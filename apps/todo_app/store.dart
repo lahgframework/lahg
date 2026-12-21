@@ -1,16 +1,16 @@
 // Persistensi aplikasi todo — SQLite lewat paket lahg_database.
 //
 // Database milik aplikasi, jadi filenya berada di dalam folder app:
-// `app/data/todos.db`. Direktori `data/` adalah area privat — lahg tidak
+// `apps/todo_app/data/todos.db`. Direktori `data/` adalah area privat — lahg tidak
 // pernah menyervenya sebagai aset statis, jadi file ini tak bisa diunduh
 // lewat HTTP meski berada di bawah root web.
 //
 // Halaman `.lah` tidak bisa mengimpor Dart, jadi baca dilakukan oleh
-// `data:` provider di server.dart yang menyalakan `allTodos()` sebagai prop.
+// `data:` provider di main.dart yang menyalakan `allTodos()` sebagai prop.
 
 import 'package:lahg_database/lahg_database.dart';
 
-const _dbPath = 'app/data/todos.db';
+const _dbPath = 'apps/todo_app/data/todos.db';
 
 late final SqliteDatabase _db;
 
@@ -32,7 +32,7 @@ void openStore() {
 void _seed() {
   const seed = <List<Object?>>[
     ['Rancang struktur views/components/partials', 1, 'Senin, 09:15'],
-    ['Tulis route code-first di server.dart', 1, 'Senin, 14:00'],
+    ['Tulis route code-first di main.dart', 1, 'Senin, 14:00'],
     ['Implementasi halaman daftar tugas', 0, 'Hari ini, 08:30'],
     ['Tambah tugas lewat form statis', 0, 'Hari ini, 10:00'],
     ['Uji integration test lewat HTTP', 0, 'Hari ini, 16:45'],

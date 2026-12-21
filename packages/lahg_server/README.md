@@ -331,7 +331,7 @@ are excluded from public routes — they are only used for error responses.
 - **Private paths are never served** — any segment starting with `_` and any
   directory named `data` are invisible to `GET`, even though they live under
   `root`. That is where databases and other app-internal files belong
-  (`app/data/todos.db`), so they stay downloadable-by-nobody without
+  (`apps/todo_app/data/todos.db`), so they stay downloadable-by-nobody without
   special configuration:
 - **Security headers on every response**: `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`.
@@ -359,5 +359,5 @@ are excluded from public routes — they are only used for error responses.
 ```bash
 dart analyze .
 dart run test/test.dart        # document rendering, routing, server errors
-dart run test/integration.dart # boots app/server.dart over HTTP
+dart run test/integration.dart # boots apps/todo_app/main.dart over HTTP
 ```

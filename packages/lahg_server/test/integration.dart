@@ -1,4 +1,4 @@
-// Integration test: boots the real app server (dart run app/server.dart) and
+// Integration test: boots the real app server (dart run apps/todo_app/main.dart) and
 // verifies the served todo application end-to-end.
 //
 // Run with: dart run test/integration.dart   (from packages/lahg_server)
@@ -10,7 +10,7 @@ int _failures = 0;
 int _checks = 0;
 
 Future<void> main() async {
-  stdout.writeln('== Integration (app/server.dart over HTTP)');
+  stdout.writeln('== Integration (apps/todo_app/main.dart over HTTP)');
 
   // Repo root: packages/lahg_server -> packages -> repo root
   final packageDir = Directory.current.path;
@@ -28,13 +28,14 @@ Future<void> main() async {
 
   // Fresh database so the seed and the form-action checks are deterministic.
   final dataDir = Directory(
-    '$repoRoot${Platform.pathSeparator}app${Platform.pathSeparator}data',
+    '$repoRoot${Platform.pathSeparator}apps${Platform.pathSeparator}todo_app'
+    '${Platform.pathSeparator}data',
   );
   if (dataDir.existsSync()) dataDir.deleteSync(recursive: true);
 
   final server = await Process.start(
     'dart',
-    ['run', 'app/server.dart'],
+    ['run', 'apps/todo_app/main.dart'],
     workingDirectory: repoRoot,
   );
   server.stdout.transform(utf8.decoder).listen(stdout.write);
@@ -50,7 +51,7 @@ Future<void> main() async {
 
     final client = HttpClient();
 
-    // Home: / (views/index.lah) --------------------------------------------
+    // Home: / (views/beranda.lah) ------------------------------------------
     final page = await _get(client, '/');
     _expect('GET / responds 200', page.status, HttpStatus.ok);
     _expect(
@@ -183,15 +184,15 @@ Future<void> main() async {
       detail: home3.body,
     );
 
-    // The database lives inside app/data/ — a private directory. The file
-    // physically sits under the web root, yet `data/` paths are never
+    // The database lives inside apps/todo_app/data/ — a private directory. The
+    // file physically sits under the web root, yet `data/` paths are never
     // served, so the 404 proves the protection rather than an absent file.
     final dbFile = File(
-      '$repoRoot${Platform.pathSeparator}app${Platform.pathSeparator}data'
-      '${Platform.pathSeparator}todos.db',
+      '$repoRoot${Platform.pathSeparator}apps${Platform.pathSeparator}todo_app'
+      '${Platform.pathSeparator}data${Platform.pathSeparator}todos.db',
     );
     _expect(
-      'the database physically exists under the web root (app/data/todos.db)',
+      'the database physically exists under the web root (apps/todo_app/data/todos.db)',
       dbFile.existsSync(),
       true,
     );
@@ -336,9 +337,9 @@ Future<void> main() async {
 
     // Negative ---------------------------------------------------------------
     // An explicit-extension URL resolves to the rendered page, never raw source.
-    final pageSource = await _get(client, '/index.lah');
+    final pageSource = await _get(client, '/beranda.lah');
     _expect(
-      'GET /index.lah never leaks the .lah source',
+      'GET /beranda.lah never leaks the .lah source',
       !pageSource.body.contains('export default') &&
           !pageSource.body.contains("from '../components/navbar.lah'") &&
           pageSource.body.startsWith('<!DOCTYPE html>'),

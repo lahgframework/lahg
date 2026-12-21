@@ -58,9 +58,9 @@ const styles = {
   },
 };
 
-// `todos` datang dari data provider di server.dart (baris database),
+// `todos` datang dari data provider di main.dart (baris database),
 // bukan dari modul data — halaman .lah tidak bisa mengimpor Dart.
-function Index({ todos }) {
+function Beranda({ todos }) {
   const aktif = todos.filter((item) => !item.selesai).length;
   const selesai = todos.length - aktif;
 
@@ -88,4 +88,5 @@ function Index({ todos }) {
   );
 }
 
-export default Index;
+export default Beranda;
+export const route = '/';

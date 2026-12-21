@@ -3,13 +3,13 @@ description: app example of lahg
 
 dependencies:
   lahg_render:
-    path: ../packages/lahg_render
+    path: ../../packages/lahg_render
   lahg_server:
-    path: ../packages/lahg_server
+    path: ../../packages/lahg_server
   lahg_database:
-    path: ../packages/lahg_database
+    path: ../../packages/lahg_database
   lahg_client:
-    path: ../packages/lahg_client
+    path: ../../packages/lahg_client
 
 environment:
   sdk: ^3.14.0

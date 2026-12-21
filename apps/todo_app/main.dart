@@ -15,12 +15,12 @@ const _runtimeJs = 'packages/lahg_client/build/lahg.js';
 Future<void> main() async {
   // Aplikasi todo dengan persistensi SQLite + client runtime lahg:
   //
-  //   app/views/        halaman: index.lah -> /, selesai.lah -> /selesai
-  //   app/components/   komponen: navbar, todo-list, todo-item, tambah-form
-  //   app/partials/     potongan UI bersama: footer.lah
-  //   app/store.dart    persistensi (SQLite lewat paket lahg_database)
-  //   app/data/todos.db file database — direktori data/ privat, tak bisa
-  //                     diunduh sebagai aset statis
+  //   apps/todo_app/views/        halaman: beranda.lah -> /, selesai.lah -> /selesai
+  //   apps/todo_app/components/   komponen: navbar, todo-list, todo-item, tambah-form
+  //   apps/todo_app/partials/     potongan UI bersama: footer.lah
+  //   apps/todo_app/store.dart    persistensi (SQLite lewat paket lahg_database)
+  //   apps/todo_app/data/todos.db file database — direktori data/ privat, tak bisa
+  //                               diunduh sebagai aset statis
   //
   // Tiga lapis routing, urut prioritas:
   //   1. code-first  — didaftarkan lewat callback routes: di bawah
@@ -37,7 +37,7 @@ Future<void> main() async {
   final runtimeJs = await _prepareRuntime();
 
   final app = LahgServer(
-    root: 'app',
+    root: 'apps/todo_app',
     port: 1234,
     exposeErrors: true,
     views: 'views',

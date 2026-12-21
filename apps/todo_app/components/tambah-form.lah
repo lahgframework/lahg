@@ -24,7 +24,7 @@ const styles = {
   },
 };
 
-// Form action: POST ke /tambah (handler di server.dart), lalu
+// Form action: POST ke /tambah (handler di main.dart), lalu
 // Post/Redirect/Get kembali ke / — refresh tidak mengulang submit.
 // Dengan runtime klien, hasil redirect yang sama di-swap ke #konten:
 // daftar, statistik dan input kosong diperbarui tanpa reload halaman.
