@@ -1,4 +1,3 @@
-import { todos } from './data.lah';
 import TodoItem from './todo-item.lah';
 
 const styles = {
@@ -12,7 +11,9 @@ const styles = {
   },
 };
 
-function TodoList({ selesai }) {
+// `todos` diteruskan dari halaman (data provider), `selesai` memilih
+// tugas aktif atau yang sudah selesai.
+function TodoList({ todos, selesai }) {
   const items = todos.filter((item) => item.selesai === selesai);
   return (
     <ul style={styles.list}>

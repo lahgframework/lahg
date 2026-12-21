@@ -6,6 +6,8 @@ dependencies:
     path: ../packages/lahg_render
   lahg_server:
     path: ../packages/lahg_server
+  lahg_database:
+    path: ../packages/lahg_database
 
 environment:
   sdk: ^3.14.0

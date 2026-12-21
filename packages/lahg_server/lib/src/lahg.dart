@@ -26,6 +26,18 @@ import 'package:lahg_render/lahg_render.dart';
 
 import 'routing/route.dart';
 
+/// Supplies extra props for a rendered page — the bridge between Dart-side
+/// state (a database, configuration, sessions) and `.lah` pages, which are
+/// JSX and cannot import Dart directly.
+///
+/// `params` and `query` are reserved and always win over values returned
+/// here, so a provider can never shadow the request data.
+typedef PageDataProvider = Map<String, Object?> Function(
+  String page,
+  Map<String, String> params,
+  Map<String, String> query,
+);
+
 /// Renders HTML documents whose elements reference JSX modules, and resolves
 /// URL paths to those documents automatically.
 ///
@@ -41,6 +53,7 @@ class Lahg implements RouteHost {
     this.serveStatic = true,
     this.exposeErrors = false,
     this.views,
+    this.data,
     CssRegistry? css,
     bool cacheModules = true,
   })  : root = root is Directory ? root : Directory('$root'),
@@ -74,6 +87,10 @@ class Lahg implements RouteHost {
   /// file outside `views/` can ever become a route — the rest of the tree
   /// (`components/`, `partials/`, ...) is free to be organized by meaning.
   final String? views;
+
+  /// Extra props merged into every rendered page (see [PageDataProvider]) —
+  /// how database rows reach JSX pages, which cannot import Dart.
+  final PageDataProvider? data;
 
   /// The underlying module loader/renderer (exposed for advanced use).
   final LahgRuntime runtime;
@@ -395,7 +412,8 @@ class Lahg implements RouteHost {
   // -------------------------------------------------------------------------
 
   /// [RouteHost]: renders the page file at [file] (relative to [root]) with
-  /// the route [params] and request [query] as props of the default export.
+  /// the route [params] and request [query] as props of the default export,
+  /// plus whatever [data] returns for this page (database rows, config, ...).
   ///
   /// `.lah` files go through [compiler] (so `function Post({ params })`
   /// receives the dynamic segments), `.html` files render as skeletons.
@@ -410,7 +428,13 @@ class Lahg implements RouteHost {
       throw LahgException('HTML file not found: $file');
     }
     if (LahgRuntime.normalizePath(target.path).toLowerCase().endsWith('.lah')) {
-      return compiler.render(target, props: {'params': params, 'query': query});
+      final props = <String, Object?>{
+        ...?data?.call(file, params, query),
+        // Reserved: request data always wins over provider values.
+        'params': params,
+        'query': query,
+      };
+      return compiler.render(target, props: props);
     }
     return _renderDocument(target);
   }
@@ -710,6 +734,7 @@ class LahgServer {
     bool serveStatic = true,
     bool exposeErrors = false,
     String? views,
+    PageDataProvider? data,
     void Function(Lahg routes)? routes,
   }) : lahg = Lahg(
           root: root,
@@ -717,6 +742,7 @@ class LahgServer {
           serveStatic: serveStatic,
           exposeErrors: exposeErrors,
           views: views,
+          data: data,
         ) {
     routes?.call(lahg);
   }

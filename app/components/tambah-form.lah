@@ -24,10 +24,11 @@ const styles = {
   },
 };
 
-// Form statis: mengirim GET ke / (belum ada handler dinamis).
+// Form action: POST ke /tambah (handler di server.dart), lalu
+// Post/Redirect/Get kembali ke / — refresh tidak mengulang submit.
 function TambahForm() {
   return (
-    <form action="/" method="get" style={styles.form}>
+    <form action="/tambah" method="post" style={styles.form}>
       <input
         type="text"
         name="judul"

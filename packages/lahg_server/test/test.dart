@@ -27,6 +27,9 @@ Future<void> main() async {
   _section('OOP routing (code-first, declared, views)');
   await _oopRouting();
 
+  _section('Page data provider');
+  await _pageData();
+
   _section('Document edge cases');
   _documentEdgeCases();
 
@@ -724,6 +727,82 @@ export const route = '/sama-sama';
   app.deleteSync(recursive: true);
   live.deleteSync(recursive: true);
   dup.deleteSync(recursive: true);
+}
+
+// ---------------------------------------------------------------------------
+// Page data provider (Dart state -> .lah props)
+// ---------------------------------------------------------------------------
+
+Future<void> _pageData() async {
+  final dir = _tempDir();
+  File('${dir.path}/page.lah').writeAsStringSync('''
+function Page({ items, params, query }) {
+  return (
+    <div>
+      <ul>{(items || []).map((item) => <li>{item}</li>)}</ul>
+      <p id="route">{params.id}</p>
+      <p id="search">{query.q}</p>
+    </div>
+  );
+}
+
+export default Page;
+''');
+
+  String? seenPage;
+  String? seenParam;
+  final lahg = Lahg(
+    root: dir.path,
+    data: (page, params, query) {
+      seenPage = page;
+      seenParam = params['id'];
+      return {
+        'items': <Object?>['alpha', 'beta'],
+        // A provider must never be able to shadow the request data:
+        'params': {'id': 'from-provider'},
+        'query': {'q': 'from-provider'},
+      };
+    },
+  );
+
+  final html = lahg.renderPage('page.lah', {'id': 'route-7'}, {'q': 'x'});
+  _expect(
+    'data provider props reach the page',
+    html.contains('<li>alpha</li>') && html.contains('<li>beta</li>'),
+    true
+  );
+  _expect('provider receives the page path', seenPage, 'page.lah');
+  _expect('provider receives the route params', seenParam, 'route-7');
+  _expect(
+    'route params win over provider values (reserved)',
+    html.contains('<p id="route">route-7</p>'),
+    true
+  );
+  _expect(
+    'query wins over provider values (reserved)',
+    html.contains('<p id="search">x</p>'),
+    true
+  );
+
+  final app = LahgServer(
+    root: dir.path,
+    data: (page, params, query) => {'items': <Object?>['gamma']},
+  );
+  final serverHtml = app.lahg.renderPage('page.lah', {}, {});
+  _expect(
+    'LahgServer passes data: through to the Lahg instance',
+    serverHtml.contains('<li>gamma</li>'),
+    true
+  );
+
+  final plain = Lahg(root: dir.path).renderPage('page.lah', {}, {});
+  _expect(
+    'without a provider the page still renders (empty items)',
+    plain.contains('<ul></ul>'),
+    true
+  );
+
+  dir.deleteSync(recursive: true);
 }
 
 // ---------------------------------------------------------------------------

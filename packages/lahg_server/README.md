@@ -148,6 +148,47 @@ the same pattern raise a `LahgException`.
 Method mismatches answer `405` with an `Allow` header (`GET`/`HEAD` for
 page routes); `HEAD` never carries a body.
 
+## Data: database → pages
+
+`.lah` pages are JSX and cannot import Dart, so server-side state reaches
+them through the **data provider** — a callback whose return value is merged
+into the page's props:
+
+```dart
+LahgServer(
+  root: 'app',
+  views: 'views',
+  data: (page, params, query) => {'todos': allTodos()},   // from lahg_database
+  routes: (lahg) {
+    lahg.post('/tambah', handler: (request, params) async {
+      final body = await utf8.decoder.bind(request).join();
+      final judul = (Uri.splitQueryString(body)['judul'] ?? '').trim();
+      if (judul.isNotEmpty) addTodo(judul);
+      return RedirectResult('/', status: HttpStatus.seeOther);  // PRG
+    });
+  },
+).start();
+```
+
+```jsx
+// views/index.lah — `todos` arrives as a prop
+function Index({ todos }) {
+  const aktif = todos.filter((item) => !item.selesai).length;
+  return <main>...</main>;
+}
+```
+
+Rules:
+
+* `params` and `query` are **reserved** — they always win, a provider can
+  never shadow request data.
+* The provider runs on every `.lah` page render; `.html` skeletons are
+  unaffected.
+* Mutations use **Post/Redirect/Get** (`303` back to a GET page) so a refresh
+  never repeats the submit.
+* Keep the callback cheap: it runs inside the render path, which is
+  synchronous. SQLite fits this perfectly (`SqliteDatabase.selectSync`).
+
 ## API
 
 ```dart
@@ -167,10 +208,18 @@ await lahg.respond(request);            // text/html response (500 on errors)
 // Routing:
 lahg.routes;                            // RouteTable (code-first + declared)
 lahg.get('/x', file: 'views/x.lah');    // + post/put/delete/any/redirect/group
+lahg.post('/tambah', handler: (request, params) async {
+  final body = await utf8.decoder.bind(request).join();   // form body
+  ...
+  return RedirectResult('/', status: HttpStatus.seeOther); // PRG
+});
 lahg.declaredRoutes;                    // export const route, rescanned by mtime
 lahg.pages;                             // ['/', '/about', '/login']
 lahg.resolvePage('/login');             // -> <root>/views/login.lah, then .html
 lahg.resolveAsset('/styles.css');       // -> <root>/styles.css, null for pages/source
+
+// Data (Dart state -> page props, see the next section):
+LahgServer(root: 'app', data: (page, params, query) => {'todos': allTodos()});
 
 // Low-level (from lahg_render):
 lahg.runtime.renderModule('app.jsx');   // just the JSX output

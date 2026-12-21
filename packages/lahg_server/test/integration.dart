@@ -26,6 +26,10 @@ Future<void> main() async {
     return;
   }
 
+  // Fresh database so the seed and the form-action checks are deterministic.
+  final dataDir = Directory('$repoRoot${Platform.pathSeparator}data');
+  if (dataDir.existsSync()) dataDir.deleteSync(recursive: true);
+
   final server = await Process.start(
     'dart',
     ['run', 'app/server.dart'],
@@ -139,6 +143,52 @@ Future<void> main() async {
       detail: 'content-type=${icon.contentType}',
     );
 
+    // Form action: POST /tambah -> 303 -> / (Post/Redirect/Get) ------------
+    final submit = await _postForm(client, '/tambah', {'judul': 'Beli beras'});
+    _expect(
+      'POST /tambah answers 303 (Post/Redirect/Get)',
+      submit.status,
+      HttpStatus.seeOther,
+    );
+    _expect('POST /tambah redirects back to /', submit.location, '/');
+
+    final home2 = await _get(client, '/');
+    _expect(
+      'GET / after the submit lists the stored todo',
+      home2.body.contains('Beli beras'),
+      true,
+      detail: home2.body,
+    );
+    _expect(
+      'stats recompute from the database (4 aktif)',
+      home2.body.contains('4 aktif'),
+      true,
+      detail: home2.body,
+    );
+
+    // Blank submissions are ignored by the handler.
+    final blank = await _postForm(client, '/tambah', {'judul': '   '});
+    _expect(
+      'POST with a blank judul still redirects',
+      blank.status,
+      HttpStatus.seeOther,
+    );
+    final home3 = await _get(client, '/');
+    _expect(
+      'a blank judul is not stored',
+      home3.body.contains('4 aktif') && !home3.body.contains('5 aktif'),
+      true,
+      detail: home3.body,
+    );
+
+    // The database lives outside the web root and can never be downloaded.
+    final dbLeak = await _get(client, '/data/todos.db');
+    _expect(
+      'GET /data/todos.db answers 404 (database outside the web root)',
+      dbLeak.status,
+      HttpStatus.notFound,
+    );
+
     // Negative ---------------------------------------------------------------
     // An explicit-extension URL resolves to the rendered page, never raw source.
     final pageSource = await _get(client, '/index.lah');
@@ -172,6 +222,9 @@ Future<void> main() async {
     }
     await server.exitCode;
   }
+
+  // The runtime database is test output — keep the repo clean.
+  if (dataDir.existsSync()) dataDir.deleteSync(recursive: true);
 
   stdout.writeln('$_checks checks, $_failures failed');
   if (_failures > 0) {
@@ -226,6 +279,28 @@ Future<_RawResponse> _getRaw(HttpClient client, String path) async {
     Uri(scheme: 'http', host: '127.0.0.1', port: 1234, path: path),
   );
   request.followRedirects = false;
+  final response = await request.close();
+  await utf8.decoder.bind(response).drain<void>();
+  return _RawResponse(
+    response.statusCode,
+    response.headers.value(HttpHeaders.locationHeader),
+  );
+}
+
+/// POSTs an `application/x-www-form-urlencoded` body without following
+/// redirects — returns status + Location (for PRG assertions).
+Future<_RawResponse> _postForm(
+  HttpClient client,
+  String path,
+  Map<String, String> fields,
+) async {
+  final request = await client.postUrl(
+    Uri(scheme: 'http', host: '127.0.0.1', port: 1234, path: path),
+  );
+  request.followRedirects = false;
+  request.headers.contentType =
+      ContentType('application', 'x-www-form-urlencoded');
+  request.write(Uri(queryParameters: fields).query);
   final response = await request.close();
   await utf8.decoder.bind(response).drain<void>();
   return _RawResponse(

@@ -2,7 +2,6 @@ import Navbar from '../components/navbar.lah';
 import TambahForm from '../components/tambah-form.lah';
 import TodoList from '../components/todo-list.lah';
 import Footer from '../partials/footer.lah';
-import { todos } from '../components/data.lah';
 
 const styles = {
   page: {
@@ -59,7 +58,9 @@ const styles = {
   },
 };
 
-function Index() {
+// `todos` datang dari data provider di server.dart (baris database),
+// bukan dari modul data — halaman .lah tidak bisa mengimpor Dart.
+function Index({ todos }) {
   const aktif = todos.filter((item) => !item.selesai).length;
   const selesai = todos.length - aktif;
 
@@ -79,7 +80,7 @@ function Index() {
         </div>
         <section style={styles.card}>
           <TambahForm />
-          <TodoList selesai={false} />
+          <TodoList todos={todos} selesai={false} />
         </section>
       </main>
       <Footer />

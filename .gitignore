@@ -9,3 +9,6 @@ build/
 # OS
 Thumbs.db
 .DS_Store
+
+# Runtime data (SQLite database, logs)
+data/
