@@ -1,0 +1,57 @@
+const styles = {
+  nav: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '14px 24px',
+    backgroundColor: '#ffffff',
+    borderBottom: '1px solid #e5e7eb',
+  },
+  brand: {
+    fontSize: '16px',
+    fontWeight: 'bold',
+    color: '#2563eb',
+    letterSpacing: '0.3px',
+  },
+  links: {
+    display: 'flex',
+    gap: '8px',
+  },
+  link: {
+    color: '#374151',
+    textDecoration: 'none',
+    fontSize: '14px',
+    padding: '6px 12px',
+    borderRadius: '8px',
+  },
+  linkAktif: {
+    color: '#4338ca',
+    backgroundColor: '#eef2ff',
+    textDecoration: 'none',
+    fontSize: '14px',
+    fontWeight: 'bold',
+    padding: '6px 12px',
+    borderRadius: '8px',
+  },
+};
+
+function Navbar({ aktif }) {
+  return (
+    <nav style={styles.nav}>
+      <span style={styles.brand}>✓ Tugas</span>
+      <div style={styles.links}>
+        <a href="/" style={aktif === 'beranda' ? styles.linkAktif : styles.link}>
+          Beranda
+        </a>
+        <a
+          href="/selesai"
+          style={aktif === 'selesai' ? styles.linkAktif : styles.link}
+        >
+          Selesai
+        </a>
+      </div>
+    </nav>
+  );
+}
+
+export default Navbar;

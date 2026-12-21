@@ -1,0 +1,90 @@
+import Navbar from '../components/navbar.lah';
+import TambahForm from '../components/tambah-form.lah';
+import TodoList from '../components/todo-list.lah';
+import Footer from '../partials/footer.lah';
+import { todos } from '../components/data.lah';
+
+const styles = {
+  page: {
+    minHeight: '100vh',
+    display: 'flex',
+    flexDirection: 'column',
+    backgroundColor: '#f3f4f6',
+    fontFamily: 'Arial, Helvetica, sans-serif',
+  },
+  main: {
+    width: '100%',
+    maxWidth: '640px',
+    margin: '0 auto',
+    padding: '32px 20px 48px',
+    boxSizing: 'border-box',
+  },
+  title: {
+    margin: '0 0 4px',
+    fontSize: '28px',
+    color: '#111827',
+  },
+  subtitle: {
+    margin: '0 0 20px',
+    fontSize: '14px',
+    color: '#6b7280',
+  },
+  stats: {
+    display: 'flex',
+    gap: '8px',
+    marginBottom: '20px',
+  },
+  stat: {
+    fontSize: '13px',
+    padding: '6px 12px',
+    borderRadius: '999px',
+    backgroundColor: '#eff6ff',
+    color: '#2563eb',
+    fontWeight: 'bold',
+  },
+  statSelesai: {
+    fontSize: '13px',
+    padding: '6px 12px',
+    borderRadius: '999px',
+    backgroundColor: '#ecfdf5',
+    color: '#059669',
+    fontWeight: 'bold',
+  },
+  card: {
+    padding: '20px',
+    border: '1px solid #e5e7eb',
+    borderRadius: '14px',
+    backgroundColor: '#ffffff',
+    boxShadow: '0 4px 16px rgba(0, 0, 0, 0.04)',
+  },
+};
+
+function Index() {
+  const aktif = todos.filter((item) => !item.selesai).length;
+  const selesai = todos.length - aktif;
+
+  return (
+    <div style={styles.page}>
+      <title>Daftar Tugas — Todo Lahg</title>
+      <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+      <Navbar aktif="beranda" />
+      <main style={styles.main}>
+        <h1 style={styles.title}>Daftar Tugas</h1>
+        <p style={styles.subtitle}>
+          {todos.length}{' '}tugas tercatat · diperbarui hari ini
+        </p>
+        <div style={styles.stats}>
+          <span style={styles.stat}>{aktif} aktif</span>
+          <span style={styles.statSelesai}>{selesai} selesai</span>
+        </div>
+        <section style={styles.card}>
+          <TambahForm />
+          <TodoList selesai={false} />
+        </section>
+      </main>
+      <Footer />
+    </div>
+  );
+}
+
+export default Index;

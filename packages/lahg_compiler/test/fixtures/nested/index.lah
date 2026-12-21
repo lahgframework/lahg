@@ -1,0 +1,5 @@
+function Nested() {
+  return <p>Tanpa elemen judul — nama folder menjadi judul halaman.</p>;
+}
+
+export default Nested;

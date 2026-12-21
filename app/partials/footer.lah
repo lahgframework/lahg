@@ -1,0 +1,18 @@
+const styles = {
+  footer: {
+    padding: '20px 24px',
+    textAlign: 'center',
+    fontSize: '12px',
+    color: '#9ca3af',
+  },
+};
+
+function Footer() {
+  return (
+    <footer style={styles.footer}>
+      lahg — HTML sebagai kerangka, JSX sebagai komponen, CSS lewat style object.
+    </footer>
+  );
+}
+
+export default Footer;

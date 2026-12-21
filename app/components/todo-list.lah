@@ -1,0 +1,26 @@
+import { todos } from './data.lah';
+import TodoItem from './todo-item.lah';
+
+const styles = {
+  list: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '10px',
+    margin: '12px 0 0',
+    padding: '0',
+    listStyle: 'none',
+  },
+};
+
+function TodoList({ selesai }) {
+  const items = todos.filter((item) => item.selesai === selesai);
+  return (
+    <ul style={styles.list}>
+      {items.map((item) => (
+        <TodoItem item={item} />
+      ))}
+    </ul>
+  );
+}
+
+export default TodoList;

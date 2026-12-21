@@ -1,0 +1,11 @@
+name: lahg_app_example
+description: app example of lahg
+
+dependencies:
+  lahg_render:
+    path: ../packages/lahg_render
+  lahg_server:
+    path: ../packages/lahg_server
+
+environment:
+  sdk: ^3.14.0

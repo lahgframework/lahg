@@ -1,0 +1,44 @@
+const styles = {
+  form: {
+    display: 'flex',
+    gap: '8px',
+  },
+  input: {
+    flex: '1',
+    boxSizing: 'border-box',
+    padding: '11px 14px',
+    border: '1px solid #d1d5db',
+    borderRadius: '8px',
+    fontSize: '14px',
+    backgroundColor: '#f9fafb',
+  },
+  button: {
+    padding: '11px 18px',
+    border: 'none',
+    borderRadius: '8px',
+    backgroundColor: '#2563eb',
+    color: '#ffffff',
+    fontSize: '14px',
+    fontWeight: 'bold',
+    cursor: 'pointer',
+  },
+};
+
+// Form statis: mengirim GET ke / (belum ada handler dinamis).
+function TambahForm() {
+  return (
+    <form action="/" method="get" style={styles.form}>
+      <input
+        type="text"
+        name="judul"
+        placeholder="Tugas baru..."
+        style={styles.input}
+      />
+      <button type="submit" style={styles.button}>
+        Tambah
+      </button>
+    </form>
+  );
+}
+
+export default TambahForm;

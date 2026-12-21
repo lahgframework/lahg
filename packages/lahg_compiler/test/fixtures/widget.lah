@@ -1,0 +1,5 @@
+function Widget() {
+  return <section data-widget="yes">Widget isi</section>;
+}
+
+export default Widget;

@@ -1,0 +1,22 @@
+import './styles.css';
+
+const items = ['Satu', 'Dua'];
+
+const styles = {
+  box: { padding: '8px', color: '#111827' },
+};
+
+function Home() {
+  return (
+    <div style={styles.box}>
+      <title>Halaman Uji</title>
+      <meta name="description" content="fixture uji" />
+      <h1>Halo {items.length}</h1>
+      <ul>
+        {items.map((item) => <li>{item}</li>)}
+      </ul>
+    </div>
+  );
+}
+
+export default Home;

@@ -1,0 +1,736 @@
+/// High-level API: render HTML skeletons with their JSX modules and serve
+/// them over HTTP with automatic routing.
+///
+/// Routing has three layers, resolved in this order:
+///
+/// 1. **code-first** — routes registered on [routes] (`..get('/x', file: ...)`,
+///    `..post('/x', handler: ...)`, `..group(...)`),
+/// 2. **declared in the page file** — `export const route = '/x';` inside a
+///    `.lah` file, so the URL never depends on where the file lives,
+/// 3. **file-based fallback** — every remaining `*.html` / `*.lah` page under
+///    [views] (or [root] when [views] is null) becomes a route named after its
+///    path; segments starting with `_` are private and never become routes.
+///
+/// ```dart
+/// final lahg = Lahg(root: 'app', views: 'views')
+///   ..get('/tulisan/:slug', file: 'views/post.lah')
+///   ..post('/masuk', handler: masuk);
+/// server.listen(lahg.serve);
+/// ```
+library;
+
+import 'dart:io';
+
+import 'package:lahg_compiler/lahg_compiler.dart';
+import 'package:lahg_render/lahg_render.dart';
+
+import 'routing/route.dart';
+
+/// Renders HTML documents whose elements reference JSX modules, and resolves
+/// URL paths to those documents automatically.
+///
+/// ```dart
+/// final lahg = Lahg(root: Directory('app'));
+/// final html = lahg.render();       // app/index.html
+/// server.listen(lahg.serve);        // every *.html under app/ is a route
+/// ```
+class Lahg implements RouteHost {
+  Lahg({
+    required Object root,
+    this.entry = 'index.html',
+    this.serveStatic = true,
+    this.exposeErrors = false,
+    this.views,
+    CssRegistry? css,
+    bool cacheModules = true,
+  })  : root = root is Directory ? root : Directory('$root'),
+        runtime = LahgRuntime(
+          root: root,
+          css: css,
+          cacheModules: cacheModules,
+        );
+
+  /// Directory the HTML pages, JSX modules and assets live in.
+  final Directory root;
+
+  /// HTML file served by [render] when no path is given.
+  final String entry;
+
+  /// Whether [serve] also answers non-HTML files (css, js, images, fonts...)
+  /// found under [root].
+  final bool serveStatic;
+
+  /// Whether error responses repeat the failure message to the client.
+  ///
+  /// `false` (the default, safe for production): clients only see
+  /// `Internal Server Error` while the detail is logged to stderr.
+  /// `true` (development): the response body carries `Lahg error: ...`.
+  final bool exposeErrors;
+
+  /// Sub-directory of [root] that holds the pages (e.g. `'views'`), or `null`
+  /// to scan [root] itself.
+  ///
+  /// When set, URLs drop the prefix: `views/tentang.lah` → `/tentang`, and no
+  /// file outside `views/` can ever become a route — the rest of the tree
+  /// (`components/`, `partials/`, ...) is free to be organized by meaning.
+  final String? views;
+
+  /// The underlying module loader/renderer (exposed for advanced use).
+  final LahgRuntime runtime;
+
+  /// Route table: code-first routes plus the routes declared in page files.
+  late final RouteTable routes = RouteTable(host: this);
+
+  /// Assembles `.lah` page modules into complete documents.
+  late final PageCompiler compiler = PageCompiler(runtime: runtime);
+
+  /// CSS collected from imports and CSS-in-JS templates.
+  CssRegistry get css => runtime.css;
+
+  // -------------------------------------------------------------------------
+  // Rendering
+  // -------------------------------------------------------------------------
+
+  /// Renders [path] (relative to [root], defaults to [entry]) to a complete
+  /// HTML string.
+  ///
+  /// Elements with `module="*.jsx"` are replaced by their rendered JSX and
+  /// collected CSS is injected into `<head>`.
+  String render([String? path]) {
+    final target = path ?? _entryPath;
+    final file = File(_resolve(target));
+    if (!file.existsSync()) {
+      throw LahgException('HTML file not found: $target');
+    }
+    return _renderDocument(file);
+  }
+
+  /// Page file of [render] when no path is given — [entry] inside [views]
+  /// when one is configured.
+  String get _entryPath {
+    final path = _viewsPath;
+    if (path != null && !entry.contains('/') && !entry.contains('\\')) {
+      return '$path/$entry';
+    }
+    return entry;
+  }
+
+  /// [views] as a normalized relative POSIX path (`views`), or `null` when
+  /// pages live directly under [root].
+  String? get _viewsPath {
+    final value = views;
+    if (value == null) return null;
+    final trimmed =
+        value.replaceAll('\\', '/').replaceAll(RegExp(r'^/+|/+$'), '');
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  /// URL prefix of [views] (`/views`), or `null` when pages live at the root.
+  String? get _viewsPrefix {
+    final path = _viewsPath;
+    return path == null ? null : '/$path';
+  }
+
+  /// Renders [path] and writes it to [request] with `Content-Type: text/html`.
+  ///
+  /// Rendering failures produce a 500 response with the error message.
+  Future<void> respond(
+    HttpRequest request, {
+    String? path,
+    int statusCode = HttpStatus.ok,
+  }) async {
+    final response = request.response;
+    applySecurityHeaders(response);
+    try {
+      final html = render(path);
+      response.statusCode = statusCode;
+      response.headers.contentType = ContentType.html;
+      response.write(html);
+    } catch (error) {
+      _writeError(response, error);
+    } finally {
+      await response.close();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Automatic routing
+  // -------------------------------------------------------------------------
+
+  /// Every page file under [views] (or [root]) as a normalized path,
+  /// sorted — the raw material of [pages] and of the declared-route scan.
+  ///
+  /// * `404.html`/`404.lah` are excluded (error page only),
+  /// * any file with a `_`-prefixed segment is private and excluded
+  ///   (`views/_partials/head.html` can never become a route).
+  List<String> get pageFiles {
+    final base = _pageBasePrefix;
+    final files = <String>{};
+    final entities =
+        root.existsSync() ? root.listSync(recursive: true) : <FileSystemEntity>[];
+    for (final entity in entities) {
+      if (entity is! File) continue;
+      final normalized = LahgRuntime.normalizePath(entity.path);
+      if (!normalized.startsWith(base)) continue;
+
+      final lower = normalized.toLowerCase();
+      if (!lower.endsWith('.lah') && !lower.endsWith('.html')) continue;
+
+      final relative = normalized.substring(base.length);
+      if (relative.split('/').any((segment) => segment.startsWith('_'))) {
+        continue;
+      }
+      final name = relative.split('/').last.toLowerCase();
+      if (name == '404.html' || name == '404.lah') continue;
+
+      files.add(normalized);
+    }
+    return files.toList()..sort();
+  }
+
+  /// All page routes under [views] (or [root]) as URL routes, sorted.
+  ///
+  /// * `index.html` / `index.lah` → `/`
+  /// * `about.html` / `about.lah` → `/about`
+  /// * `blog/index.html` → `/blog`
+  /// * `blog/post.html` → `/blog/post`
+  ///
+  /// When `x.html` and `x.lah` describe the same route, only one entry is
+  /// produced (`.lah` wins at resolution time).
+  List<String> get pages =>
+      (pageFiles.map(_routeOfFile).toSet().toList()..sort());
+
+  /// URL route a page file maps to: `index.html` → `/`, `blog/post.lah` →
+  /// `/blog/post`, `blog/index.html` → `/blog`.
+  String _routeOfFile(String normalized) {
+    var relative = normalized.startsWith(_pageBasePrefix)
+        ? normalized.substring(_pageBasePrefix.length)
+        : normalized;
+    final lower = relative.toLowerCase();
+    if (lower.endsWith('.lah')) {
+      relative = relative.substring(0, relative.length - 4);
+    } else if (lower.endsWith('.html')) {
+      relative = relative.substring(0, relative.length - 5);
+    }
+    final stem = relative.toLowerCase();
+    if (stem == 'index') {
+      relative = '';
+    } else if (stem.endsWith('/index')) {
+      relative = relative.substring(0, relative.length - '/index'.length);
+    }
+    return relative.isEmpty ? '/' : '/$relative';
+  }
+
+  /// Directory prefix page files live under (`<root>/views/` or `<root>/`).
+  String get _pageBasePrefix {
+    final rootPath = LahgRuntime.normalizePath(root.path);
+    final rootPrefix = rootPath.endsWith('/') ? rootPath : '$rootPath/';
+    final viewsPath = _viewsPath;
+    return viewsPath == null ? rootPrefix : '$rootPrefix$viewsPath/';
+  }
+
+  /// Resolves a URL path to an absolute page file under [root], or `null`.
+  ///
+  /// Resolution order for `/about`:
+  /// `about.lah`, then `about.html`, then `about/index.lah`,
+  /// then `about/index.html`. `/` maps to `index.lah`/`index.html` and
+  /// `/page.html` maps to itself. Paths that escape [root] never resolve.
+  /// `404.*` is not a public route; pass [errorPage] to resolve it.
+  ///
+  /// When [views] is configured the URL is resolved inside it: `/about` →
+  /// `views/about.lah`.
+  String? resolvePage(String urlPath, {bool errorPage = false}) {
+    final prefix = _viewsPrefix;
+    var target = urlPath;
+    if (prefix != null) {
+      final lower = urlPath.toLowerCase();
+      final base = prefix.toLowerCase();
+      target = (urlPath.isEmpty || urlPath == '/')
+          ? '$prefix/'
+          : (lower == base || lower.startsWith('$base/'))
+              ? urlPath
+              : '$prefix$urlPath';
+    }
+    final clean = _cleanPath(target);
+    if (clean == null) return null;
+    if (clean.split('/').any((segment) => segment.startsWith('_'))) {
+      return null; // `_`-prefixed segments are private, never routes
+    }
+
+    final lower = clean.toLowerCase();
+    final candidates = clean == '/'
+        ? const <String>['index.lah', 'index.html']
+        : lower.endsWith('.html') || lower.endsWith('.lah')
+            ? <String>[clean]
+            : <String>[
+                '$clean.lah',
+                '$clean.html',
+                '$clean/index.lah',
+                '$clean/index.html',
+              ];
+
+    for (final candidate in candidates) {
+      final file = _fileUnderRoot(candidate);
+      if (file == null) continue;
+      final name = file.split('/').last.toLowerCase();
+      if (!errorPage && (name == '404.html' || name == '404.lah')) {
+        continue; // error page only, not a public route
+      }
+      return file;
+    }
+    return null;
+  }
+
+  /// Resolves a URL path to a non-page asset under [root], or `null`.
+  ///
+  /// Source files (`.html`, `.lah`, `.jsx`) are never served raw — they are
+  /// either rendered as pages or must not leak to clients.
+  String? resolveAsset(String urlPath) {
+    if (!serveStatic) return null;
+    final clean = _cleanPath(urlPath);
+    if (clean == null || clean == '/') return null;
+    final file = _fileUnderRoot(clean);
+    if (file == null) return null;
+    final lower = file.toLowerCase();
+    if (lower.endsWith('.html') ||
+        lower.endsWith('.htm') ||
+        lower.endsWith('.lah') ||
+        lower.endsWith('.jsx')) {
+      return null;
+    }
+    return file;
+  }
+
+  /// Serves [request] through the three routing layers:
+  ///
+  /// 1. **code-first + declared** routes from [routes] — `params` and
+  ///    `query` are passed to the page as props; a path that matches but not
+  ///    the method answers `405` with an `Allow` header,
+  /// 2. **file-based fallback** — any remaining HTML/LAH page under [views],
+  /// 3. **static assets**, then a rendered `404.html` if present, else
+  ///    `Not Found`.
+  ///
+  /// Accepts `GET` and `HEAD`; other methods answer `405`. Rendering
+  /// failures answer `500` (the message only when [exposeErrors]).
+  Future<void> serve(HttpRequest request) async {
+    final response = request.response;
+    applySecurityHeaders(response);
+    final method = request.method;
+    final isHead = method == 'HEAD';
+
+    try {
+      // Layer 1: code-first routes and routes declared in page files.
+      _refreshDeclared();
+      final path = _cleanPath(request.uri.path) ?? '/';
+      final resolution = routes.resolve(path, method);
+      final match = resolution.match;
+      if (match != null) {
+        await match.route.handle(request, match.params);
+        return;
+      }
+      if (resolution.allowed.isNotEmpty) {
+        final allowed = <String>{...resolution.allowed};
+        if (allowed.contains('GET')) allowed.add('HEAD');
+        response.statusCode = HttpStatus.methodNotAllowed;
+        response.headers
+            .set(HttpHeaders.allowHeader, (allowed.toList()..sort()).join(', '));
+        response.headers.contentType = ContentType.text;
+        if (!isHead) response.write('Method Not Allowed');
+        return;
+      }
+      if (method != 'GET' && !isHead) {
+        response.statusCode = HttpStatus.methodNotAllowed;
+        response.headers.set(HttpHeaders.allowHeader, 'GET, HEAD');
+        response.headers.contentType = ContentType.text;
+        response.write('Method Not Allowed');
+        return;
+      }
+
+      // Layer 2: file-based fallback — pages under views/ (or root).
+      final page = resolvePage(request.uri.path);
+      if (page != null) {
+        response.statusCode = HttpStatus.ok;
+        response.headers.contentType = ContentType.html;
+        if (!isHead) {
+          response.write(renderPage(
+            _relativeToRoot(LahgRuntime.normalizePath(page)),
+            const {},
+            request.uri.queryParameters,
+          ));
+        }
+        return;
+      }
+
+      // Layer 3: static assets, then 404.
+      final asset = resolveAsset(request.uri.path);
+      if (asset != null) {
+        final file = File(asset);
+        response.statusCode = HttpStatus.ok;
+        response.headers.contentType = contentTypeFor(asset);
+        response.headers.contentLength = await file.length();
+        if (!isHead) await response.addStream(file.openRead());
+        return;
+      }
+
+      response.statusCode = HttpStatus.notFound;
+      final notFoundPage = resolvePage('/404', errorPage: true);
+      if (notFoundPage != null) {
+        response.headers.contentType = ContentType.html;
+        if (!isHead) response.write(_renderDocument(File(notFoundPage)));
+      } else {
+        response.headers.contentType = ContentType.text;
+        if (!isHead) response.write('Not Found');
+      }
+    } catch (error) {
+      // Any failure — missing module, parse error, bug in the page — answers
+      // 500 instead of leaving the connection without a response.
+      _writeError(response, error, writeBody: !isHead);
+    } finally {
+      await response.close();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Code-first routes
+  // -------------------------------------------------------------------------
+
+  /// [RouteHost]: renders the page file at [file] (relative to [root]) with
+  /// the route [params] and request [query] as props of the default export.
+  ///
+  /// `.lah` files go through [compiler] (so `function Post({ params })`
+  /// receives the dynamic segments), `.html` files render as skeletons.
+  @override
+  String renderPage(
+    String file,
+    Map<String, String> params,
+    Map<String, String> query,
+  ) {
+    final target = File(_resolve(file));
+    if (!target.existsSync()) {
+      throw LahgException('HTML file not found: $file');
+    }
+    if (LahgRuntime.normalizePath(target.path).toLowerCase().endsWith('.lah')) {
+      return compiler.render(target, props: {'params': params, 'query': query});
+    }
+    return _renderDocument(target);
+  }
+
+  /// Registers a page route in code (highest precedence):
+  /// `lahg.get('/tentang', file: 'views/tentang.lah')` — or a hand-written
+  /// GET endpoint with `handler:`.
+  RouteTable get(String pattern, {String? file, RouteHandler? handler}) =>
+      routes.get(pattern, file: file, handler: handler);
+
+  /// Registers a POST route with a hand-written [handler]:
+  /// `lahg.post('/masuk', handler: (request, params) => ...)`.
+  RouteTable post(String pattern, {RouteHandler? handler, Set<String>? methods}) =>
+      routes.post(pattern, handler: handler, methods: methods);
+
+  /// Registers a PUT route with a hand-written [handler].
+  RouteTable put(String pattern, {RouteHandler? handler}) =>
+      routes.put(pattern, handler: handler);
+
+  /// Registers a DELETE route with a hand-written [handler].
+  RouteTable delete(String pattern, {RouteHandler? handler}) =>
+      routes.delete(pattern, handler: handler);
+
+  /// Registers a route that answers every HTTP method.
+  RouteTable any(String pattern, {RouteHandler? handler}) =>
+      routes.any(pattern, handler: handler);
+
+  /// Registers a redirect; `:param` placeholders in [to] are filled from the
+  /// matched route.
+  RouteTable redirect(
+    String pattern, {
+    required String to,
+    int status = HttpStatus.found,
+  }) =>
+      routes.redirect(pattern, to: to, status: status);
+
+  /// Registers a group of routes sharing a [prefix]:
+  /// `lahg.group('/admin', (a) => a..get('/dashboard', file: 'views/admin/home.lah'))`.
+  RouteTable group(String prefix, void Function(RouteTable routes) build) =>
+      routes.group(prefix, build);
+
+  // -------------------------------------------------------------------------
+  // Declared routes (`export const route = '/x'` inside a page file)
+  // -------------------------------------------------------------------------
+
+  /// Routes declared inside `.lah` page files, re-scanned whenever one of
+  /// those files changes on disk.
+  List<Route> get declaredRoutes {
+    _refreshDeclared();
+    return List.unmodifiable(_declaredCache);
+  }
+
+  final Map<String, int> _declaredStamps = <String, int>{};
+  List<Route> _declaredCache = const <Route>[];
+
+  /// Re-scans `.lah` pages for `export const route = '...'` /
+  /// `export const routes = [{route: '...'}]` when their mtime changed, and
+  /// pushes the result into [routes].
+  void _refreshDeclared() {
+    final stamps = <String, int>{};
+    for (final file in pageFiles) {
+      if (!file.toLowerCase().endsWith('.lah')) continue;
+      stamps[file] = File(file).lastModifiedSync().millisecondsSinceEpoch;
+    }
+    if (stamps.length == _declaredStamps.length &&
+        stamps.entries.every((entry) => _declaredStamps[entry.key] == entry.value)) {
+      return;
+    }
+
+    final found = <Route>[];
+    final seen = <String, String>{};
+    for (final file in stamps.keys) {
+      final source = File(file).readAsStringSync();
+      for (final route in _declaredIn(source, file)) {
+        final previous = seen[route.pattern];
+        if (previous != null) {
+          throw LahgException(
+              'duplicate route "${route.pattern}" declared in $previous and $file');
+        }
+        seen[route.pattern] = file;
+        found.add(route);
+      }
+    }
+    // Only remember the stamps after a successful scan, so a broken
+    // declaration is retried (and re-reported) on the next request.
+    _declaredStamps
+      ..clear()
+      ..addAll(stamps);
+    _declaredCache = found;
+    routes.replaceDeclared(found);
+  }
+
+  /// `export const route` / `export const routes` declarations of one file.
+  List<Route> _declaredIn(String source, String absolutePath) {
+    final file = _relativeToRoot(LahgRuntime.normalizePath(absolutePath));
+    final result = <Route>[];
+
+    // export const route = '/tentang';
+    final single =
+        RegExp(r'''export\s+const\s+route\s*=\s*['"]([^'"]+)['"]''')
+            .firstMatch(source);
+    if (single != null) {
+      result.add(PageRoute(_normalizePattern(single.group(1)!),
+          file: file, host: this));
+    }
+
+    // export const routes = [{route: '/a'}, {route: '/b', file: 'views/b.lah'}];
+    final list =
+        RegExp(r'''export\s+const\s+routes\s*=\s*\[(.*?)\]''', dotAll: true)
+            .firstMatch(source);
+    if (list != null) {
+      final entry = RegExp(
+          r'''\{\s*route\s*:\s*['"]([^'"]+)['"]\s*(?:,\s*file\s*:\s*['"]([^'"]+)['"])?\s*\}''');
+      for (final match in entry.allMatches(list.group(1)!)) {
+        final target = match.group(2) ?? file;
+        result.add(PageRoute(_normalizePattern(match.group(1)!),
+            file: target, host: this));
+      }
+    }
+    return result;
+  }
+
+  /// Ensures a declared pattern starts with `/` and has no trailing slash.
+  static String _normalizePattern(String value) {
+    var pattern = value.trim();
+    if (!pattern.startsWith('/')) pattern = '/$pattern';
+    if (pattern.length > 1 && pattern.endsWith('/')) {
+      pattern = pattern.substring(0, pattern.length - 1);
+    }
+    return pattern;
+  }
+
+  // -------------------------------------------------------------------------
+  // Errors
+  // -------------------------------------------------------------------------
+
+  /// Writes a 500 response for [error], always logging it server-side.
+  void _writeError(HttpResponse response, Object error, {bool writeBody = true}) {
+    stderr.writeln('Lahg error: ${_describe(error)}');
+    try {
+      response.statusCode = HttpStatus.internalServerError;
+      response.headers.contentType = ContentType.text;
+      if (writeBody) {
+        response.write(
+          exposeErrors ? 'Lahg error: ${_describe(error)}' : 'Internal Server Error',
+        );
+      }
+    } catch (_) {
+      // Headers already sent (e.g. a stream failed halfway) — nothing to do.
+    }
+  }
+
+  static String _describe(Object error) =>
+      error is LahgException ? error.message : '$error';
+
+  // -------------------------------------------------------------------------
+  // Helpers
+  // -------------------------------------------------------------------------
+
+  /// Renders the page at [file]: a `.lah` module through [compiler], an
+  /// HTML skeleton with its `module="*"` placeholders through [runtime].
+  String _renderDocument(File file) {
+    final normalized = LahgRuntime.normalizePath(file.absolute.path);
+    if (normalized.toLowerCase().endsWith('.lah')) {
+      return compiler.render(file);
+    }
+
+    final absolute = file.absolute;
+    final document = HtmlDocument(absolute.readAsStringSync());
+    final htmlDirectory = _parentOf(absolute.path);
+
+    return document.render(
+      renderModule: (modulePath) => runtime.renderModule(
+        _resolveFrom(htmlDirectory, modulePath),
+      ),
+      css: () => runtime.css.render(),
+    );
+  }
+
+  /// Percent-decoded, normalized URL path (`/a/../b` → `/b`), or `null` when
+  /// it cannot be interpreted.
+  String? _cleanPath(String urlPath) {
+    var path = urlPath;
+    try {
+      path = Uri.decodeComponent(urlPath);
+    } catch (_) {
+      // Already decoded (or malformed): keep as-is.
+    }
+    path = path.replaceAll('\\', '/');
+    if (path.isEmpty) return '/';
+    if (!path.startsWith('/')) path = '/$path';
+    return LahgRuntime.normalizePath(path);
+  }
+
+  /// Absolute path of [urlPath] joined under [root]; `null` if it does not
+  /// exist or escapes the root directory.
+  String? _fileUnderRoot(String urlPath) {
+    final rootPath = LahgRuntime.normalizePath(root.path);
+    final joined = LahgRuntime.normalizePath('$rootPath/$urlPath');
+    final prefix = rootPath.endsWith('/') ? rootPath : '$rootPath/';
+    if (!joined.startsWith(prefix)) return null;
+    final file = File(joined);
+    return file.existsSync() ? joined : null;
+  }
+
+  String get _rootPrefix {
+    final rootPath = LahgRuntime.normalizePath(root.path);
+    return rootPath.endsWith('/') ? rootPath : '$rootPath/';
+  }
+
+  /// [normalized] path relative to [root], POSIX-style (`views/post.lah`).
+  String _relativeToRoot(String normalized) {
+    final prefix = _rootPrefix;
+    return normalized.startsWith(prefix)
+        ? normalized.substring(prefix.length)
+        : normalized;
+  }
+
+  String _resolve(String path) {
+    if (path.startsWith('/') || RegExp(r'^[a-zA-Z]:').hasMatch(path)) {
+      return path;
+    }
+    return '${root.path}${Platform.pathSeparator}${path.replaceAll('/', Platform.pathSeparator)}';
+  }
+
+  String _resolveFrom(String directory, String path) {
+    if (path.startsWith('/') || RegExp(r'^[a-zA-Z]:').hasMatch(path)) {
+      return path;
+    }
+    final separator = Platform.pathSeparator;
+    final base = directory.replaceAll('/', separator);
+    return LahgRuntime.normalizePath(
+        '$base$separator${path.replaceAll('/', separator)}');
+  }
+
+  String _parentOf(String path) {
+    final normalized = path.replaceAll('\\', '/');
+    final index = normalized.lastIndexOf('/');
+    return index <= 0 ? path : path.substring(0, path.length - (normalized.length - index));
+  }
+}
+
+/// Security headers attached to every response served by [Lahg.serve] and
+/// [Lahg.respond].
+///
+/// * `nosniff` — a response with a declared content type is never re-guessed
+///   by the browser (stops `text/plain` sniffing into HTML/JS).
+/// * `SAMEORIGIN` — the page cannot be embedded in a frame of another origin
+///   (clickjacking).
+/// * `strict-origin-when-cross-origin` — the full URL is only sent when
+///   navigating to the same origin.
+void applySecurityHeaders(HttpResponse response) {
+  response.headers.set('X-Content-Type-Options', 'nosniff');
+  response.headers.set('X-Frame-Options', 'SAMEORIGIN');
+  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+}
+
+/// Content type for common static asset extensions.
+ContentType contentTypeFor(String path) {
+  final dot = path.lastIndexOf('.');
+  final ext = dot < 0 ? '' : path.substring(dot + 1).toLowerCase();
+  return switch (ext) {
+    'html' || 'htm' => ContentType.html,
+    'css' => ContentType('text', 'css', charset: 'utf-8'),
+    'js' || 'mjs' => ContentType('text', 'javascript', charset: 'utf-8'),
+    'json' => ContentType('application', 'json', charset: 'utf-8'),
+    'txt' || 'text' => ContentType('text', 'plain', charset: 'utf-8'),
+    'xml' => ContentType('text', 'xml', charset: 'utf-8'),
+    'svg' => ContentType('image', 'svg+xml'),
+    'png' => ContentType('image', 'png'),
+    'jpg' || 'jpeg' => ContentType('image', 'jpeg'),
+    'gif' => ContentType('image', 'gif'),
+    'webp' => ContentType('image', 'webp'),
+    'ico' => ContentType('image', 'x-icon'),
+    'woff' => ContentType('font', 'woff'),
+    'woff2' => ContentType('font', 'woff2'),
+    'ttf' => ContentType('font', 'ttf'),
+    'pdf' => ContentType('application', 'pdf'),
+    'mp4' => ContentType('video', 'mp4'),
+    'webm' => ContentType('video', 'webm'),
+    'mp3' => ContentType('audio', 'mpeg'),
+    'wav' => ContentType('audio', 'wav'),
+    _ => ContentType('application', 'octet-stream'),
+  };
+}
+
+/// One-liner HTTP server with automatic routing:
+///
+/// ```dart
+/// await LahgServer(root: 'app', port: 1234).start();
+/// ```
+class LahgServer {
+  LahgServer({
+    required Object root,
+    this.port = 8080,
+    String entry = 'index.html',
+    bool serveStatic = true,
+    bool exposeErrors = false,
+    String? views,
+    void Function(Lahg routes)? routes,
+  }) : lahg = Lahg(
+          root: root,
+          entry: entry,
+          serveStatic: serveStatic,
+          exposeErrors: exposeErrors,
+          views: views,
+        ) {
+    routes?.call(lahg);
+  }
+
+  final Lahg lahg;
+  final int port;
+
+  /// Binds the port and serves every page under the root automatically.
+  Future<HttpServer> start({InternetAddress? address}) async {
+    final server = await HttpServer.bind(
+      address ?? InternetAddress.loopbackIPv4,
+      port,
+    );
+    server.listen(lahg.serve);
+    return server;
+  }
+}

@@ -1,0 +1,68 @@
+import Navbar from '../components/navbar.lah';
+import TodoList from '../components/todo-list.lah';
+import Footer from '../partials/footer.lah';
+import { todos } from '../components/data.lah';
+
+const styles = {
+  page: {
+    minHeight: '100vh',
+    display: 'flex',
+    flexDirection: 'column',
+    backgroundColor: '#f3f4f6',
+    fontFamily: 'Arial, Helvetica, sans-serif',
+  },
+  main: {
+    width: '100%',
+    maxWidth: '640px',
+    margin: '0 auto',
+    padding: '32px 20px 48px',
+    boxSizing: 'border-box',
+  },
+  title: {
+    margin: '0 0 4px',
+    fontSize: '28px',
+    color: '#111827',
+  },
+  subtitle: {
+    margin: '0 0 20px',
+    fontSize: '14px',
+    color: '#6b7280',
+  },
+  card: {
+    padding: '20px',
+    border: '1px solid #e5e7eb',
+    borderRadius: '14px',
+    backgroundColor: '#ffffff',
+    boxShadow: '0 4px 16px rgba(0, 0, 0, 0.04)',
+  },
+  kembali: {
+    display: 'inline-block',
+    marginTop: '18px',
+    fontSize: '14px',
+    color: '#2563eb',
+    textDecoration: 'none',
+  },
+};
+
+function Selesai() {
+  const jumlah = todos.filter((item) => item.selesai).length;
+
+  return (
+    <div style={styles.page}>
+      <title>Tugas Selesai — Todo Lahg</title>
+      <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+      <Navbar aktif="selesai" />
+      <main style={styles.main}>
+        <h1 style={styles.title}>Tugas Selesai</h1>
+        <p style={styles.subtitle}>{jumlah} tugas sudah ditandai selesai</p>
+        <section style={styles.card}>
+          <TodoList selesai={true} />
+        </section>
+        <a href="/" style={styles.kembali}>← Kembali ke daftar tugas</a>
+      </main>
+      <Footer />
+    </div>
+  );
+}
+
+export default Selesai;

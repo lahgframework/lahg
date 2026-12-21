@@ -1,0 +1,5 @@
+function Dual() {
+  return <h1>Versi .lah</h1>;
+}
+
+export default Dual;

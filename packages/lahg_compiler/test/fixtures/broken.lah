@@ -1,0 +1,5 @@
+function Broken() {
+  return <div><p>tag tidak pernah ditutup</div>;
+}
+
+export default Broken;

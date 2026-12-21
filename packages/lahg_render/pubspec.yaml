@@ -1,0 +1,5 @@
+name: lahg_render
+description: Server-side rendering package that uses HTML as the document skeleton and JSX as components, with className, inline style objects, and CSS-in-JS support.
+version: 0.1.0
+environment:
+  sdk: ^3.14.0

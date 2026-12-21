@@ -1,0 +1,12 @@
+import Widget from './widget.lah';
+
+function Detail() {
+  return (
+    <main>
+      <title>Detail</title>
+      <Widget />
+    </main>
+  );
+}
+
+export default Detail;

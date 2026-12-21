@@ -1,0 +1,268 @@
+// Integration test: boots the real app server (dart run app/server.dart) and
+// verifies the served todo application end-to-end.
+//
+// Run with: dart run test/integration.dart   (from packages/lahg_server)
+
+import 'dart:convert';
+import 'dart:io';
+
+int _failures = 0;
+int _checks = 0;
+
+Future<void> main() async {
+  stdout.writeln('== Integration (app/server.dart over HTTP)');
+
+  // Repo root: packages/lahg_server -> packages -> repo root
+  final packageDir = Directory.current.path;
+  final repoRoot = Directory(
+    '$packageDir${Platform.pathSeparator}..${Platform.pathSeparator}..',
+  ).absolute.path;
+
+  // Refuse to test against a stale server from a previous run.
+  final portFree = await _isPortFree(1234);
+  _expect('port 1234 is free before the test', portFree, true);
+  if (!portFree) {
+    exitCode = 1;
+    return;
+  }
+
+  final server = await Process.start(
+    'dart',
+    ['run', 'app/server.dart'],
+    workingDirectory: repoRoot,
+  );
+  server.stdout.transform(utf8.decoder).listen(stdout.write);
+  server.stderr.transform(utf8.decoder).listen(stderr.write);
+
+  try {
+    final reachable = await _waitForServer(1234);
+    _expect('server starts and listens on 127.0.0.1:1234', reachable, true);
+    if (!reachable) {
+      exitCode = 1;
+      return;
+    }
+
+    final client = HttpClient();
+
+    // Home: / (views/index.lah) --------------------------------------------
+    final page = await _get(client, '/');
+    _expect('GET / responds 200', page.status, HttpStatus.ok);
+    _expect(
+      'GET / responds with Content-Type text/html',
+      page.contentType?.startsWith('text/html') ?? false,
+      true,
+      detail: 'content-type=${page.contentType}',
+    );
+    _expect(
+      'GET / keeps the HTML skeleton intact',
+      page.body.startsWith('<!DOCTYPE html>') && page.body.trim().endsWith('</html>'),
+      true,
+      detail: page.body,
+    );
+    _expect(
+      'GET / serves the todo heading',
+      page.body.contains('Daftar Tugas'),
+      true,
+      detail: page.body,
+    );
+    _expect(
+      'GET / assembles navbar, form and list from components',
+      page.body.contains('✓ Tugas') &&
+          page.body.contains('Tugas baru...') &&
+          page.body.contains('Implementasi halaman daftar tugas'),
+      true,
+      detail: page.body,
+    );
+    _expect(
+      'GET / computes the stats from the shared data module',
+      page.body.contains('3 aktif') && page.body.contains('2 selesai'),
+      true,
+      detail: page.body,
+    );
+    _expect(
+      'GET / lists only unfinished todos',
+      page.body.contains('Uji integration test lewat HTTP') &&
+          !page.body.contains('Rancang struktur views/components/partials'),
+      true,
+      detail: page.body,
+    );
+    _expect(
+      'GET / hoists the page <title> and the favicon <link> into <head>',
+      page.body.contains('<title>Daftar Tugas — Todo Lahg</title>') &&
+          page.body.contains('rel="icon"') &&
+          page.body.indexOf('<title>') < page.body.indexOf('</head>') &&
+          page.body.indexOf('rel="icon"') < page.body.indexOf('</head>'),
+      true,
+      detail: page.body,
+    );
+
+    // Completed page: /selesai (views/selesai.lah) ---------------------------
+    final selesai = await _get(client, '/selesai');
+    _expect('GET /selesai responds 200', selesai.status, HttpStatus.ok);
+    _expect(
+      'GET /selesai lists only completed todos',
+      selesai.body.contains('Rancang struktur views/components/partials') &&
+          !selesai.body.contains('Uji integration test lewat HTTP'),
+      true,
+      detail: selesai.body,
+    );
+    _expect(
+      'GET /selesai strikes completed titles through',
+      selesai.body.contains('text-decoration: line-through'),
+      true,
+      detail: selesai.body,
+    );
+    _expect(
+      'GET /selesai marks the nav item active',
+      selesai.body.contains('Tugas Selesai') &&
+          selesai.body.contains('2 tugas sudah ditandai selesai'),
+      true,
+      detail: selesai.body,
+    );
+
+    // Code-first route -------------------------------------------------------
+    final beranda = await _getRaw(client, '/beranda');
+    _expect(
+      'GET /beranda answers 302 (code-first redirect)',
+      beranda.status,
+      HttpStatus.found,
+    );
+    _expect('GET /beranda points at /', beranda.location, '/');
+
+    // Static asset -----------------------------------------------------------
+    final icon = await _get(client, '/favicon.svg');
+    _expect('GET /favicon.svg responds 200 (static asset)', icon.status, HttpStatus.ok);
+    _expect(
+      'GET /favicon.svg is served as image/svg+xml',
+      icon.contentType?.startsWith('image/svg+xml') ?? false,
+      true,
+      detail: 'content-type=${icon.contentType}',
+    );
+
+    // Negative ---------------------------------------------------------------
+    // An explicit-extension URL resolves to the rendered page, never raw source.
+    final pageSource = await _get(client, '/index.lah');
+    _expect(
+      'GET /index.lah never leaks the .lah source',
+      !pageSource.body.contains('export default') &&
+          !pageSource.body.contains("from '../components/navbar.lah'") &&
+          pageSource.body.startsWith('<!DOCTYPE html>'),
+      true,
+      detail: pageSource.body,
+    );
+
+    final componentSource = await _get(client, '/components/navbar.lah');
+    _expect(
+      'GET /components/navbar.lah responds 404 (component source never served)',
+      componentSource.status,
+      HttpStatus.notFound,
+    );
+
+    final missing = await _get(client, '/missing');
+    _expect('GET /missing responds 404', missing.status, HttpStatus.notFound);
+
+    client.close(force: true);
+  } finally {
+    // `dart run` spawns a child (dartvm.exe on Windows) that owns the socket;
+    // kill the whole tree so the port is really released.
+    if (Platform.isWindows) {
+      await Process.run('taskkill', ['/PID', '${server.pid}', '/T', '/F']);
+    } else {
+      server.kill(ProcessSignal.sigterm);
+    }
+    await server.exitCode;
+  }
+
+  stdout.writeln('$_checks checks, $_failures failed');
+  if (_failures > 0) {
+    exitCode = 1;
+  }
+}
+
+/// True when nothing is listening on [port].
+Future<bool> _isPortFree(int port) async {
+  try {
+    final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, port);
+    await probe.close();
+    return true;
+  } on SocketException {
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+class _Response {
+  _Response(this.status, this.contentType, this.body);
+
+  final int status;
+  final String? contentType;
+  final String body;
+}
+
+class _RawResponse {
+  _RawResponse(this.status, this.location);
+
+  final int status;
+  final String? location;
+}
+
+Future<_Response> _get(HttpClient client, String path) async {
+  final request = await client.getUrl(
+    Uri(scheme: 'http', host: '127.0.0.1', port: 1234, path: path),
+  );
+  final response = await request.close();
+  final body = await utf8.decoder.bind(response).join();
+  return _Response(
+    response.statusCode,
+    response.headers.contentType?.toString(),
+    body,
+  );
+}
+
+/// Like [_get], but without following redirects — returns status + Location.
+Future<_RawResponse> _getRaw(HttpClient client, String path) async {
+  final request = await client.getUrl(
+    Uri(scheme: 'http', host: '127.0.0.1', port: 1234, path: path),
+  );
+  request.followRedirects = false;
+  final response = await request.close();
+  await utf8.decoder.bind(response).drain<void>();
+  return _RawResponse(
+    response.statusCode,
+    response.headers.value(HttpHeaders.locationHeader),
+  );
+}
+
+/// Polls the server until it accepts a connection (max ~5 seconds).
+Future<bool> _waitForServer(int port) async {
+  for (var attempt = 0; attempt < 50; attempt++) {
+    try {
+      final socket = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        port,
+        timeout: const Duration(milliseconds: 200),
+      );
+      socket.destroy();
+      return true;
+    } on SocketException {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+  return false;
+}
+
+void _expect(String name, Object? actual, Object? expected, {String? detail}) {
+  _checks++;
+  final passed = actual == expected;
+  if (!passed) {
+    _failures++;
+  }
+  stdout.writeln(
+    '${passed ? 'PASS' : 'FAIL'} $name'
+    '${passed ? '' : '\n     actual:   $actual\n     expected: $expected${detail == null ? '' : '\n     $detail'}'}',
+  );
+  if (!passed) {
+    stdout.writeln('$_checks checks so far, $_failures failed');
+  }
+}

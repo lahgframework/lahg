@@ -1,0 +1,3 @@
+function tanpaExport() {
+  return <p>File ini lupa menulis export default.</p>;
+}

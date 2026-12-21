@@ -1,0 +1,16 @@
+const styles = {
+  wrap: { padding: '20px', fontFamily: 'Arial, sans-serif' },
+  title: { margin: '0 0 8px', color: '#111827' },
+};
+
+function Login() {
+  return (
+    <main style={styles.wrap}>
+      <title>Login — Lahg</title>
+      <h1 style={styles.title}>Masuk</h1>
+      <p>Halaman dari berkas .lah</p>
+    </main>
+  );
+}
+
+export default Login;

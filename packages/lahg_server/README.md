@@ -1,0 +1,230 @@
+# lahg_server
+
+Renders lahg pages and serves them over HTTP with **three-layer routing** —
+built on top of [`lahg_render`](../lahg_render) (the engine) and
+[`lahg_compiler`](../lahg_compiler) (the `.lah` page assembler).
+
+Routing is resolved in this order:
+
+1. **code-first** — routes you register in Dart (`..get`, `..post`,
+   `..redirect`, `..group`) — highest precedence,
+2. **declared in the page file** — `export const route = '/x';` inside a
+   `.lah` file, so the URL never depends on where the file lives,
+3. **file-based fallback** — every remaining `*.lah` / `*.html` page under
+   `views/` becomes a route named after its path. No manual registration
+   needed for ordinary pages.
+
+```dart
+import 'package:lahg_server/lahg_server.dart';
+
+Future<void> main() async {
+  await LahgServer(
+    root: 'app',
+    port: 1234,
+    views: 'views', // pages live in app/views/
+    routes: (lahg) {
+      // Code-first: wins over declared and file-based routes.
+      lahg.get('/tentang', file: 'views/tentang.lah');
+      lahg.post('/masuk', handler: (request, params) => JsonResult('ok'));
+      lahg.redirect('/beranda', to: '/');
+      lahg.group('/admin', (a) => a.get('/dashboard', file: 'views/admin/home.lah'));
+    },
+  ).start();
+}
+```
+
+Page files resolve to URLs like this:
+
+```dart
+//   app/views/login.lah        -> /login      (JSX page module, no HTML needed)
+//   app/views/index.html       -> /
+//   app/views/about.html       -> /about
+//   app/views/blog/index.html  -> /blog
+//   app/views/_draft.lah       -> never a route (`_` segments are private)
+```
+
+Static assets (`*.css`, images, fonts, ...) under `root` are served too, and a
+`404.html` (rendered through its JSX modules) is used for not-found responses.
+
+This library re-exports `lahg_render` **and** `PageCompiler` **and** the route
+model, so one import gives you the whole server-side API: `Lahg`, `LahgServer`,
+`RouteTable`, `Route`, `JsonResult`, `PageCompiler`, `LahgRuntime`,
+`HtmlDocument`, `CssRegistry`, ...
+
+## The `.lah` file format
+
+A `.lah` file is a plain JSX module — **identical syntax to `.jsx`** — that
+also acts as the page entry point. It contains no HTML skeleton:
+
+```lahg
+const styles = {
+  page: { minHeight: '100vh', display: 'flex', alignItems: 'center' },
+};
+
+function Login() {
+  return (
+    <main style={styles.page}>
+      <title>Login — Lahg</title>
+      <h1 style={styles.title}>Masuk</h1>
+    </main>
+  );
+}
+
+export default Login;
+```
+
+`GET /login` renders it into a complete document: generated
+`<!DOCTYPE html>` / `<html>` / `<head>` / `<body>`, the component's
+`<title>`, `<meta>` and `<link>` elements hoisted into `<head>`, and collected
+CSS injected as `<style>`.
+
+Because a `.lah` file is just a module, it stays **composable** — the same
+file imported elsewhere is a plain component with no skeleton:
+
+```lahg
+import Login from './login.lah';
+
+function Checkout() {
+  return (
+    <div>
+      <h1>Checkout</h1>
+      <Login />
+    </div>
+  );
+}
+
+export default Checkout;
+```
+
+Rules:
+
+- With `views: 'views'`, only that folder becomes routes — the rest of the
+  tree (`components/`, `partials/`, ...) is free to be organized by meaning.
+- Any path segment starting with `_` is **private** and never becomes a route.
+- When `x.html` and `x.lah` exist for the same route, **`.lah` wins**.
+- Source files (`.html`, `.lah`, `.jsx`) are **never** served as raw assets.
+- `.html` skeletons with `module="*.jsx"` keep working exactly as before.
+
+## Routing (OOP, code-first)
+
+Routes are objects (`RouteTable` of `Route`s), so they read like the app's
+URL map:
+
+```dart
+final lahg = Lahg(root: 'app', views: 'views');
+
+lahg.get('/tentang', file: 'views/tentang.lah');   // page route
+lahg.get('/cari', handler: (request, params) =>    // hand-written GET
+    TextResult('hasil'));
+lahg.post('/masuk', handler: masuk);               // form action / API
+lahg.redirect('/lama', to: '/tulisan/:slug');      // 302, :param reuse
+lahg.group('/admin', (a) {                         // shared prefix
+  a.get('/dashboard', file: 'views/admin/home.lah');
+});
+```
+
+Pattern segments: static (`/tentang`), `:param` (`/tulisan/:slug`) and
+`*rest` (`/unduh/*sisa`). When several routes match, the most specific wins
+(static > `:param` > `*rest`), ties broken by declaration order — and
+code-first always beats a declared or file-based route with the same
+specificity.
+
+`params` (dynamic segments) and `query` (the query string) are passed to the
+page as props:
+
+```lahg
+function Post({ params, query }) {
+  return <article><h1>{params.slug}</h1></article>;
+}
+export default Post;
+export const route = '/tulisan/:slug';   // URL no longer depends on the path
+```
+
+`export const routes = [{route: '/a'}, {route: '/b', file: 'views/x.lah'}];`
+declares several patterns from one file. Declared routes are re-scanned
+automatically whenever a page file changes (mtime), and two files declaring
+the same pattern raise a `LahgException`.
+
+Method mismatches answer `405` with an `Allow` header (`GET`/`HEAD` for
+page routes); `HEAD` never carries a body.
+
+## API
+
+```dart
+// One-liner server with automatic routing:
+await LahgServer(root: 'app', port: 1234, views: 'views').start();
+
+// Or wire it yourself:
+final lahg = Lahg(root: 'app', views: 'views');
+server.listen(lahg.serve);             // routes -> pages -> assets -> 404
+
+// Manual rendering (mostly for tests / custom servers):
+final html = lahg.render();             // app/views/index.html
+lahg.render('login.lah');               // any page under root
+lahg.compiler.render(File('x.lah'));    // .lah -> full document, directly
+await lahg.respond(request);            // text/html response (500 on errors)
+
+// Routing:
+lahg.routes;                            // RouteTable (code-first + declared)
+lahg.get('/x', file: 'views/x.lah');    // + post/put/delete/any/redirect/group
+lahg.declaredRoutes;                    // export const route, rescanned by mtime
+lahg.pages;                             // ['/', '/about', '/login']
+lahg.resolvePage('/login');             // -> <root>/views/login.lah, then .html
+lahg.resolveAsset('/styles.css');       // -> <root>/styles.css, null for pages/source
+
+// Low-level (from lahg_render):
+lahg.runtime.renderModule('app.jsx');   // just the JSX output
+lahg.runtime.renderJsx('<b>hi</b>');    // a raw JSX snippet
+lahg.css.render();                      // collected CSS body
+```
+
+## Routing rules
+
+| URL | Resolved by |
+| --- | --- |
+| any registered pattern | code-first routes (`lahg.get`, `group`, ...) |
+| `export const route = '/x'` | declared route in the page file |
+| `/` | `views/index.lah`, fallback `views/index.html` |
+| `/about` | `views/about.lah`, `about.html`, `about/index.lah`, `about/index.html` |
+| `/about.html` | `about.html` (direct file) |
+| `/blog/` | `views/blog/index.lah`, fallback `blog/index.html` |
+| `/_draft` | never — `_` segments are private (404) |
+| `/styles.css` | static asset (any non-page file under root) |
+| anything else | rendered `404.html` (or plain `Not Found`) |
+
+Paths are percent-decoded and normalized so `../` can never escape `root`,
+and render failures answer `500` with the error message. `404.html`/`404.lah`
+are excluded from public routes — they are only used for error responses.
+
+## Hardening
+
+- **Source files are never served raw** — `.html`, `.lah` and `.jsx` resolve as
+  pages (rendered) or not at all; `GET /app.jsx` answers `404`.
+- **Security headers on every response**: `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`.
+- **Errors stay server-side by default**: `exposeErrors: false` (the default)
+  returns `Internal Server Error` while the detail goes to stderr. Pass
+  `exposeErrors: true` while developing:
+
+  ```dart
+  await LahgServer(root: 'app', port: 1234, exposeErrors: true).start();
+  ```
+
+- **Any render failure answers 500** (parse errors included) instead of
+  dropping the connection.
+- **mtime-based cache invalidation**: editing a `.lah`/`.jsx`/`.css` file is
+  picked up by the next request — the module, its importers and its
+  stylesheets are re-evaluated automatically. No restart needed.
+- **CSS registry is server-wide**: rules from `css` tags and file imports
+  land in every page's `<style>`. Define component CSS as a **style object**
+  per component (`style={styles.card}`), and when you do use a `css` tag, keep
+  its selectors scoped to the component's classes (e.g. `body:has(.page)`)
+  — a global selector like `html, body` will bleed into other pages.
+
+## Tests
+
+```bash
+dart analyze .
+dart run test/test.dart        # document rendering, routing, server errors
+dart run test/integration.dart # boots app/server.dart over HTTP
+```
