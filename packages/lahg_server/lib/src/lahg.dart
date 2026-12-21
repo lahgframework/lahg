@@ -11,6 +11,9 @@
 ///    [views] (or [root] when [views] is null) becomes a route named after its
 ///    path; segments starting with `_` are private and never become routes.
 ///
+/// Static assets follow the same privacy rule: paths with a `_` segment or a
+/// `data` directory (databases, app-internal files) are never served.
+///
 /// ```dart
 /// final lahg = Lahg(root: 'app', views: 'views')
 ///   ..get('/tulisan/:slug', file: 'views/post.lah')
@@ -336,11 +339,15 @@ class Lahg implements RouteHost {
   /// Resolves a URL path to a non-page asset under [root], or `null`.
   ///
   /// Source files (`.html`, `.lah`, `.jsx`) are never served raw — they are
-  /// either rendered as pages or must not leak to clients.
+  /// either rendered as pages or must not leak to clients. Private paths
+  /// never resolve either: segments starting with `_` and directories named
+  /// `data` hold app-internal files (databases, uploads) that must never be
+  /// downloadable even though they live under [root].
   String? resolveAsset(String urlPath) {
     if (!serveStatic) return null;
     final clean = _cleanPath(urlPath);
     if (clean == null || clean == '/') return null;
+    if (_isPrivatePath(clean)) return null;
     final file = _fileUnderRoot(clean);
     if (file == null) return null;
     final lower = file.toLowerCase();
@@ -721,6 +728,15 @@ class Lahg implements RouteHost {
     if (!path.startsWith('/')) path = '/$path';
     return LahgRuntime.normalizePath(path);
   }
+
+  /// Whether [urlPath] points into a private area of the app: a segment
+  /// starting with `_` (the rule routes already follow) or a directory named
+  /// `data` — databases and other app-internal files live there and must
+  /// never be downloadable, even though they sit under [root].
+  static bool _isPrivatePath(String urlPath) => urlPath
+      .split('/')
+      .where((segment) => segment.isNotEmpty)
+      .any((segment) => segment.startsWith('_') || segment == 'data');
 
   /// Absolute path of [urlPath] joined under [root]; `null` if it does not
   /// exist or escapes the root directory.

@@ -205,6 +205,57 @@ Future<void> _routing() async {
     null,
   );
 
+  // Private paths: `_` segments and `data/` directories never serve --------
+  final priv = _tempDir();
+  File('${priv.path}/publik.txt').writeAsStringSync('terbuka');
+  File('${priv.path}/data.json').writeAsStringSync('{"terbuka": true}');
+  Directory('${priv.path}/data').createSync();
+  File('${priv.path}/data/rahasia.db').writeAsStringSync('rahasia');
+  Directory('${priv.path}/_internal').createSync();
+  File('${priv.path}/_internal/rahasia.txt').writeAsStringSync('rahasia');
+  final privateLahg = Lahg(root: priv.path);
+
+  _expect(
+    'a regular file still resolves as an asset',
+    privateLahg.resolveAsset('/publik.txt') != null,
+    true,
+  );
+  _expect(
+    'a file whose name merely starts with "data" still resolves',
+    privateLahg.resolveAsset('/data.json') != null,
+    true,
+  );
+  _expect(
+    'files under a data/ directory never resolve as assets',
+    privateLahg.resolveAsset('/data/rahasia.db'),
+    null,
+  );
+  _expect(
+    'files under a _ segment never resolve as assets',
+    privateLahg.resolveAsset('/_internal/rahasia.txt'),
+    null,
+  );
+
+  final privateLeak = await _fetch(privateLahg, '/data/rahasia.db');
+  _expect(
+    'GET /data/rahasia.db answers 404 over HTTP',
+    privateLeak.status,
+    HttpStatus.notFound,
+  );
+  final underscoreLeak = await _fetch(privateLahg, '/_internal/rahasia.txt');
+  _expect(
+    'GET /_internal/rahasia.txt answers 404 over HTTP',
+    underscoreLeak.status,
+    HttpStatus.notFound,
+  );
+  final publicAsset = await _fetch(privateLahg, '/publik.txt');
+  _expect(
+    'GET /publik.txt still answers 200',
+    publicAsset.status,
+    HttpStatus.ok,
+  );
+  priv.deleteSync(recursive: true);
+
   // Serving ---------------------------------------------------------------------
   final home = await _fetch(lahg, '/');
   _expect('GET / renders index.html', home.status, HttpStatus.ok);

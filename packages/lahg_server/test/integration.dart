@@ -27,7 +27,9 @@ Future<void> main() async {
   }
 
   // Fresh database so the seed and the form-action checks are deterministic.
-  final dataDir = Directory('$repoRoot${Platform.pathSeparator}data');
+  final dataDir = Directory(
+    '$repoRoot${Platform.pathSeparator}app${Platform.pathSeparator}data',
+  );
   if (dataDir.existsSync()) dataDir.deleteSync(recursive: true);
 
   final server = await Process.start(
@@ -181,10 +183,21 @@ Future<void> main() async {
       detail: home3.body,
     );
 
-    // The database lives outside the web root and can never be downloaded.
+    // The database lives inside app/data/ — a private directory. The file
+    // physically sits under the web root, yet `data/` paths are never
+    // served, so the 404 proves the protection rather than an absent file.
+    final dbFile = File(
+      '$repoRoot${Platform.pathSeparator}app${Platform.pathSeparator}data'
+      '${Platform.pathSeparator}todos.db',
+    );
+    _expect(
+      'the database physically exists under the web root (app/data/todos.db)',
+      dbFile.existsSync(),
+      true,
+    );
     final dbLeak = await _get(client, '/data/todos.db');
     _expect(
-      'GET /data/todos.db answers 404 (database outside the web root)',
+      'GET /data/todos.db answers 404 (data/ is private, never served)',
       dbLeak.status,
       HttpStatus.notFound,
     );

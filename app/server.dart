@@ -19,7 +19,8 @@ Future<void> main() async {
   //   app/components/   komponen: navbar, todo-list, todo-item, tambah-form
   //   app/partials/     potongan UI bersama: footer.lah
   //   app/store.dart    persistensi (SQLite lewat paket lahg_database)
-  //   data/todos.db     file database — DI LUAR root web, tak bisa diunduh
+  //   app/data/todos.db file database — direktori data/ privat, tak bisa
+  //                     diunduh sebagai aset statis
   //
   // Tiga lapis routing, urut prioritas:
   //   1. code-first  — didaftarkan lewat callback routes: di bawah

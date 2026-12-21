@@ -43,8 +43,10 @@ Page files resolve to URLs like this:
 //   app/views/_draft.lah       -> never a route (`_` segments are private)
 ```
 
-Static assets (`*.css`, images, fonts, ...) under `root` are served too, and a
-`404.html` (rendered through its JSX modules) is used for not-found responses.
+Static assets (`*.css`, images, fonts, ...) under `root` are served too —
+except private paths (segments starting with `_`, directories named `data`,
+where databases and app-internal files live) — and a `404.html` (rendered
+through its JSX modules) is used for not-found responses.
 
 This library re-exports `lahg_render` **and** `PageCompiler` **and** the route
 model, so one import gives you the whole server-side API: `Lahg`, `LahgServer`,
@@ -314,6 +316,7 @@ lahg.css.render();                      // collected CSS body
 | `/about.html` | `about.html` (direct file) |
 | `/blog/` | `views/blog/index.lah`, fallback `blog/index.html` |
 | `/_draft` | never — `_` segments are private (404) |
+| `/data/todos.db` | never — `data/` directories are private (404) |
 | `/styles.css` | static asset (any non-page file under root) |
 | anything else | rendered `404.html` (or plain `Not Found`) |
 
@@ -325,6 +328,11 @@ are excluded from public routes — they are only used for error responses.
 
 - **Source files are never served raw** — `.html`, `.lah` and `.jsx` resolve as
   pages (rendered) or not at all; `GET /app.jsx` answers `404`.
+- **Private paths are never served** — any segment starting with `_` and any
+  directory named `data` are invisible to `GET`, even though they live under
+  `root`. That is where databases and other app-internal files belong
+  (`app/data/todos.db`), so they stay downloadable-by-nobody without
+  special configuration:
 - **Security headers on every response**: `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`.
 - **Errors stay server-side by default**: `exposeErrors: false` (the default)
