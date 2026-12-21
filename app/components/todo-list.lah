@@ -12,11 +12,13 @@ const styles = {
 };
 
 // `todos` diteruskan dari halaman (data provider), `selesai` memilih
-// tugas aktif atau yang sudah selesai.
+// tugas aktif atau yang sudah selesai. `id="daftar"` menandai isi daftar;
+// tujuan swap runtime klien adalah `#konten` (di halaman) supaya statistik
+// ikut diperbarui saat ada tugas berubah.
 function TodoList({ todos, selesai }) {
   const items = todos.filter((item) => item.selesai === selesai);
   return (
-    <ul style={styles.list}>
+    <ul id="daftar" style={styles.list}>
       {items.map((item) => (
         <TodoItem item={item} />
       ))}

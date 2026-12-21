@@ -8,6 +8,8 @@ dependencies:
     path: ../packages/lahg_server
   lahg_database:
     path: ../packages/lahg_database
+  lahg_client:
+    path: ../packages/lahg_client
 
 environment:
   sdk: ^3.14.0

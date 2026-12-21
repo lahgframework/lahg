@@ -38,6 +38,25 @@ typedef PageDataProvider = Map<String, Object?> Function(
   Map<String, String> query,
 );
 
+/// URL the compiled lahg client runtime is served from (see
+/// `package:lahg_client`).
+///
+/// The script behind it is written in Dart and compiled by the Dart SDK;
+/// `lahg_server` only ever ships the artifact.
+const String clientRuntimeUrl = '/_lahg/runtime.js';
+
+/// Attribute marker that makes a rendered document *interactive*.
+///
+/// A document containing this substring receives [clientRuntimeTag] in its
+/// `<head>`; a document without it — a plain, static page — never loads the
+/// runtime at all, so non-interactive pages cost nothing.
+const String clientRuntimeMarker = 'data-lahg-';
+
+/// Script tag injected into interactive documents. `defer` keeps it out of
+/// the critical path: the page renders and paints before it executes.
+const String clientRuntimeTag =
+    '<script defer src="$clientRuntimeUrl"></script>';
+
 /// Renders HTML documents whose elements reference JSX modules, and resolves
 /// URL paths to those documents automatically.
 ///
@@ -54,6 +73,7 @@ class Lahg implements RouteHost {
     this.exposeErrors = false,
     this.views,
     this.data,
+    this.clientRuntime,
     CssRegistry? css,
     bool cacheModules = true,
   })  : root = root is Directory ? root : Directory('$root'),
@@ -91,6 +111,21 @@ class Lahg implements RouteHost {
   /// Extra props merged into every rendered page (see [PageDataProvider]) —
   /// how database rows reach JSX pages, which cannot import Dart.
   final PageDataProvider? data;
+
+  /// Path to the compiled lahg client runtime (`build/lahg.js` of
+  /// `package:lahg_client`), or `null` to never serve or inject one.
+  ///
+  /// When set, two things happen:
+  ///
+  /// * [serve] answers [clientRuntimeUrl] from this file — with a 404 that
+  ///   names the build command when the artifact is missing, and
+  /// * every rendered document containing [clientRuntimeMarker] receives
+  ///   [clientRuntimeTag], so interactive pages gain no-reload updates while
+  ///   plain pages stay script-free.
+  ///
+  /// The path is resolved against the working directory; build the artifact
+  /// with `dart run build.dart` from `packages/lahg_client`.
+  final String? clientRuntime;
 
   /// The underlying module loader/renderer (exposed for advanced use).
   final LahgRuntime runtime;
@@ -339,6 +374,14 @@ class Lahg implements RouteHost {
       // Layer 1: code-first routes and routes declared in page files.
       _refreshDeclared();
       final path = _cleanPath(request.uri.path) ?? '/';
+
+      // The lahg client runtime itself, ahead of routing: it is infrastructure,
+      // not a page, and must answer even when it has not been built yet.
+      if (path == clientRuntimeUrl) {
+        await _serveClientRuntime(response, isHead);
+        return;
+      }
+
       final resolution = routes.resolve(path, method);
       final match = resolution.match;
       if (match != null) {
@@ -407,6 +450,37 @@ class Lahg implements RouteHost {
     }
   }
 
+  /// Answers [clientRuntimeUrl]: the compiled runtime when it exists, or a
+  /// 404 that names the build command when it does not — never a silent
+  /// failure that leaves the page wondering why nothing responds.
+  Future<void> _serveClientRuntime(HttpResponse response, bool isHead) async {
+    final path = clientRuntime;
+    if (path == null) {
+      response.statusCode = HttpStatus.notFound;
+      response.headers.contentType = ContentType.text;
+      if (!isHead) response.write('Not Found');
+      return;
+    }
+
+    final file = File(path);
+    if (!file.existsSync()) {
+      response.statusCode = HttpStatus.notFound;
+      response.headers.contentType = ContentType.text;
+      if (!isHead) {
+        response.write(
+          'lahg client runtime is not built: $path\n'
+          'run "dart run build.dart" in packages/lahg_client\n',
+        );
+      }
+      return;
+    }
+
+    response.statusCode = HttpStatus.ok;
+    response.headers.contentType = contentTypeFor(path);
+    response.headers.contentLength = file.lengthSync();
+    if (!isHead) await response.addStream(file.openRead());
+  }
+
   // -------------------------------------------------------------------------
   // Code-first routes
   // -------------------------------------------------------------------------
@@ -434,7 +508,7 @@ class Lahg implements RouteHost {
         'params': params,
         'query': query,
       };
-      return compiler.render(target, props: props);
+      return _withClientRuntime(compiler.render(target, props: props));
     }
     return _renderDocument(target);
   }
@@ -599,19 +673,38 @@ class Lahg implements RouteHost {
   String _renderDocument(File file) {
     final normalized = LahgRuntime.normalizePath(file.absolute.path);
     if (normalized.toLowerCase().endsWith('.lah')) {
-      return compiler.render(file);
+      return _withClientRuntime(compiler.render(file));
     }
 
     final absolute = file.absolute;
     final document = HtmlDocument(absolute.readAsStringSync());
     final htmlDirectory = _parentOf(absolute.path);
 
-    return document.render(
-      renderModule: (modulePath) => runtime.renderModule(
-        _resolveFrom(htmlDirectory, modulePath),
+    return _withClientRuntime(
+      document.render(
+        renderModule: (modulePath) => runtime.renderModule(
+          _resolveFrom(htmlDirectory, modulePath),
+        ),
+        css: () => runtime.css.render(),
       ),
-      css: () => runtime.css.render(),
     );
+  }
+
+  /// Adds [clientRuntimeTag] to [html] when a client runtime is configured
+  /// and the document actually uses one.
+  ///
+  /// Three gates, in order: no runtime configured → nothing; no `data-lahg-`
+  /// marker in the document → a static page, nothing; tag already present
+  /// (a page that includes it by hand) → idempotent, nothing. The tag lands
+  /// before `</head>` so `defer` keeps it out of the rendering path.
+  String _withClientRuntime(String html) {
+    if (clientRuntime == null) return html;
+    if (!html.contains(clientRuntimeMarker)) return html;
+    if (html.contains(clientRuntimeTag)) return html;
+
+    final index = html.toLowerCase().indexOf('</head>');
+    if (index < 0) return '$clientRuntimeTag\n$html';
+    return '${html.substring(0, index)}$clientRuntimeTag\n${html.substring(index)}';
   }
 
   /// Percent-decoded, normalized URL path (`/a/../b` → `/b`), or `null` when
@@ -735,6 +828,7 @@ class LahgServer {
     bool exposeErrors = false,
     String? views,
     PageDataProvider? data,
+    String? clientRuntime,
     void Function(Lahg routes)? routes,
   }) : lahg = Lahg(
           root: root,
@@ -743,6 +837,7 @@ class LahgServer {
           exposeErrors: exposeErrors,
           views: views,
           data: data,
+          clientRuntime: clientRuntime,
         ) {
     routes?.call(lahg);
   }

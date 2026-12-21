@@ -69,7 +69,7 @@ function Index({ todos }) {
       <title>Daftar Tugas — Todo Lahg</title>
       <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
       <Navbar aktif="beranda" />
-      <main style={styles.main}>
+      <main id="konten" style={styles.main}>
         <h1 style={styles.title}>Daftar Tugas</h1>
         <p style={styles.subtitle}>
           {todos.length}{' '}tugas tercatat · diperbarui hari ini

@@ -189,6 +189,138 @@ Future<void> main() async {
       HttpStatus.notFound,
     );
 
+    // Client runtime: selective injection + the compiled asset --------------
+    const scriptTag = '<script defer src="/_lahg/runtime.js"></script>';
+    _expect(
+      'GET / injects the client runtime script',
+      page.body.contains(scriptTag),
+      true,
+      detail: page.body,
+    );
+    _expect(
+      'the script tag sits in <head> (defer keeps it out of rendering)',
+      page.body.indexOf(scriptTag) >= 0 &&
+          page.body.indexOf(scriptTag) < page.body.indexOf('</head>'),
+      true,
+      detail: page.body,
+    );
+    _expect(
+      'the script tag appears exactly once',
+      page.body.split(scriptTag).length - 1,
+      1,
+      detail: page.body,
+    );
+    _expect(
+      'GET /selesai loads the runtime too (it has data-lahg- markers)',
+      selesai.body.contains(scriptTag),
+      true,
+      detail: selesai.body,
+    );
+
+    final runtime = await _get(client, '/_lahg/runtime.js');
+    _expect(
+      'GET /_lahg/runtime.js responds 200',
+      runtime.status,
+      HttpStatus.ok,
+    );
+    _expect(
+      'the runtime is served as JavaScript',
+      runtime.contentType?.startsWith('text/javascript') ?? false,
+      true,
+      detail: 'content-type=${runtime.contentType}',
+    );
+    _expect(
+      'the runtime body is the compiled artifact',
+      runtime.body.length > 10000,
+      true,
+      detail: 'length=${runtime.body.length}',
+    );
+
+    // Mutations: runtime path (real DELETE) and no-JS path (POST + _method) --
+    final hapus = await _send(client, 'DELETE', '/todos/6');
+    _expect(
+      'DELETE /todos/:id answers 303 (Post/Redirect/Get)',
+      hapus.status,
+      HttpStatus.seeOther,
+    );
+    _expect(
+      'without a Referer the redirect falls back to /',
+      hapus.location,
+      '/',
+    );
+    final afterHapus = await _get(client, '/');
+    _expect(
+      'the deleted todo is gone from the list',
+      afterHapus.body.contains('Beli beras'),
+      false,
+      detail: afterHapus.body,
+    );
+    _expect(
+      'stats recompute after the delete (3 aktif)',
+      afterHapus.body.contains('3 aktif'),
+      true,
+      detail: afterHapus.body,
+    );
+
+    final spoofed = await _send(
+      client,
+      'POST',
+      '/todos/1',
+      fields: {'_method': 'delete'},
+      referer: 'http://127.0.0.1:1234/selesai',
+    );
+    _expect(
+      'POST with _method=delete answers 303 (form without JavaScript)',
+      spoofed.status,
+      HttpStatus.seeOther,
+    );
+    _expect(
+      'the redirect returns to the page the form came from',
+      spoofed.location,
+      '/selesai',
+    );
+    final selesai2 = await _get(client, '/selesai');
+    _expect(
+      'the completed todo was deleted from /selesai',
+      selesai2.body.contains('Rancang struktur views/components/partials'),
+      false,
+      detail: selesai2.body,
+    );
+    _expect(
+      'the completed count drops to 1',
+      selesai2.body.contains('1 tugas sudah ditandai selesai'),
+      true,
+      detail: selesai2.body,
+    );
+
+    final toggle = await _send(client, 'POST', '/todos/3/toggle');
+    _expect(
+      'POST /todos/:id/toggle answers 303',
+      toggle.status,
+      HttpStatus.seeOther,
+    );
+    final afterToggle = await _get(client, '/');
+    _expect(
+      'the toggled todo leaves the active list',
+      afterToggle.body.contains('Implementasi halaman daftar tugas'),
+      false,
+      detail: afterToggle.body,
+    );
+    final selesai3 = await _get(client, '/selesai');
+    _expect(
+      '...and lands in the completed list',
+      selesai3.body.contains('Implementasi halaman daftar tugas'),
+      true,
+      detail: selesai3.body,
+    );
+
+    final unknown = await _send(client, 'DELETE', '/todos/99999');
+    _expect(
+      'deleting an unknown id still redirects instead of failing',
+      unknown.status,
+      HttpStatus.seeOther,
+    );
+
     // Negative ---------------------------------------------------------------
     // An explicit-extension URL resolves to the rendered page, never raw source.
     final pageSource = await _get(client, '/index.lah');
@@ -293,14 +425,31 @@ Future<_RawResponse> _postForm(
   HttpClient client,
   String path,
   Map<String, String> fields,
-) async {
-  final request = await client.postUrl(
+) =>
+    _send(client, 'POST', path, fields: fields);
+
+/// Sends [method] to [path] with an optional urlencoded body and `Referer`,
+/// without following redirects — returns status + Location.
+Future<_RawResponse> _send(
+  HttpClient client,
+  String method,
+  String path, {
+  Map<String, String>? fields,
+  String? referer,
+}) async {
+  final request = await client.openUrl(
+    method,
     Uri(scheme: 'http', host: '127.0.0.1', port: 1234, path: path),
   );
   request.followRedirects = false;
-  request.headers.contentType =
-      ContentType('application', 'x-www-form-urlencoded');
-  request.write(Uri(queryParameters: fields).query);
+  if (referer != null) {
+    request.headers.set(HttpHeaders.refererHeader, referer);
+  }
+  if (fields != null) {
+    request.headers.contentType =
+        ContentType('application', 'x-www-form-urlencoded');
+    request.write(Uri(queryParameters: fields).query);
+  }
   final response = await request.close();
   await utf8.decoder.bind(response).drain<void>();
   return _RawResponse(

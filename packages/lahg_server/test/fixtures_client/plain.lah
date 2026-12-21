@@ -1,0 +1,10 @@
+function Plain() {
+  return (
+    <main>
+      <title>Diam</title>
+      <p>Halaman tanpa penanda interaktivitas.</p>
+    </main>
+  );
+}
+
+export default Plain;

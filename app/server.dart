@@ -1,12 +1,19 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:lahg_client/lahg_client.dart';
 import 'package:lahg_server/lahg_server.dart';
 
 import 'store.dart';
 
+/// Artefak runtime klien, relatif terhadap working directory (repo root).
+///
+/// Ditulis dalam Dart di `packages/lahg_client/bin/runtime.dart`; yang
+/// dikompilasi ke JS hanyalah keluaran `dart compile js`.
+const _runtimeJs = 'packages/lahg_client/build/lahg.js';
+
 Future<void> main() async {
-  // Aplikasi todo dengan persistensi SQLite + form action dinamis:
+  // Aplikasi todo dengan persistensi SQLite + client runtime lahg:
   //
   //   app/views/        halaman: index.lah -> /, selesai.lah -> /selesai
   //   app/components/   komponen: navbar, todo-list, todo-item, tambah-form
@@ -19,15 +26,21 @@ Future<void> main() async {
   //   2. deklarasi   — export const route = '/x'; di dalam file .lah
   //   3. fallback    — sisa file di views/ jadi route sesuai path-nya
   //
+  // Halaman berpenanda `data-lahg-*` dimuat bersama runtime klien, jadi
+  // hapus/toggle/tambah menukar fragment tanpa reload. Tanpa JavaScript
+  // (atau tanpa runtime) semuanya jatuh kembali ke Post/Redirect/Get.
+  //
   // exposeErrors: true hanya untuk pengembangan — di produksi biarkan false
   // agar detail error tidak bocor ke klien (tetap tercatat di stderr).
   openStore();
+  final runtimeJs = await _prepareRuntime();
 
   final app = LahgServer(
     root: 'app',
     port: 1234,
     exposeErrors: true,
     views: 'views',
+    clientRuntime: runtimeJs,
     // Jembatan Dart -> halaman .lah: halaman tidak bisa mengimpor Dart,
     // jadi baris database dikirim sebagai prop `todos` lewat provider ini.
     data: (page, params, query) => {'todos': allTodos()},
@@ -35,15 +48,18 @@ Future<void> main() async {
       // Route code-first: menang atas deklarasi & fallback berbasis file.
       lahg.redirect('/beranda', to: '/');
 
-      // Form action: simpan tugas baru, lalu Post/Redirect/Get (303 -> /)
-      // supaya refresh tidak mengulang submit.
-      lahg.post('/tambah', handler: (request, params) async {
-        final body = await utf8.decoder.bind(request).join();
-        final fields = Uri.splitQueryString(body);
-        final judul = (fields['judul'] ?? '').trim();
-        if (judul.isNotEmpty) addTodo(judul);
-        return RedirectResult('/', status: HttpStatus.seeOther);
-      });
+      // Form action: simpan tugas baru, lalu Post/Redirect/Get (303)
+      // supaya refresh tidak mengulang submit. Dengan runtime klien, hasil
+      // redirect yang sama di-swap jadi fragment — satu jalur, dua mode.
+      lahg.post('/tambah', handler: tambah);
+
+      // Hapus: menerima DELETE asli (runtime klien) maupun POST berisi
+      // `_method=delete` (form HTML tanpa JavaScript — HTML hanya bisa
+      // mengirim GET/POST).
+      lahg.post('/todos/:id', handler: hapus, methods: const {'POST', 'DELETE'});
+
+      // Toggle selesai/belum: checkbox mengirim POST lalu di-swap.
+      lahg.post('/todos/:id/toggle', handler: toggle);
     },
   );
   final server = await app.start();
@@ -57,4 +73,89 @@ Future<void> main() async {
 
   print('server listening at http://${server.address.address}:${server.port}');
   print('routes: ${routes.join(', ')}');
+}
+
+// ---------------------------------------------------------------------------
+// Form actions
+// ---------------------------------------------------------------------------
+
+/// Simpan tugas baru dari form tambah.
+Future<RedirectResult> tambah(
+  HttpRequest request,
+  Map<String, String> params,
+) async {
+  final fields = await _fields(request);
+  final judul = (fields['judul'] ?? '').trim();
+  if (judul.isNotEmpty) addTodo(judul);
+  return RedirectResult(_kembali(request), status: HttpStatus.seeOther);
+}
+
+/// Hapus satu tugas — dua jalur masuk, satu hasil:
+///
+/// * `DELETE /todos/3` dari runtime klien (dengan `data-lahg-confirm`),
+/// * `POST /todos/3` berisi `_method=delete` dari form tanpa JavaScript.
+Future<RedirectResult> hapus(
+  HttpRequest request,
+  Map<String, String> params,
+) async {
+  final id = int.tryParse(params['id'] ?? '');
+  if (id != null) {
+    final fields = await _fields(request);
+    final spoofed = (fields['_method'] ?? '').toLowerCase();
+    if (request.method == 'DELETE' || spoofed == 'delete') deleteTodo(id);
+  }
+  return RedirectResult(_kembali(request), status: HttpStatus.seeOther);
+}
+
+/// Menukar status selesai/belum selesai satu tugas.
+Future<RedirectResult> toggle(
+  HttpRequest request,
+  Map<String, String> params,
+) async {
+  final id = int.tryParse(params['id'] ?? '');
+  if (id != null) toggleTodo(id);
+  return RedirectResult(_kembali(request), status: HttpStatus.seeOther);
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/// Isi form `application/x-www-form-urlencoded` sebagai pasangan kunci-nilai.
+Future<Map<String, String>> _fields(HttpRequest request) async {
+  final body = await utf8.decoder.bind(request).join();
+  return Uri.splitQueryString(body);
+}
+
+/// Halaman asal permintaan, diambil dari header `Referer`.
+///
+/// Setelah Post/Redirect/Get pengguna harus kembali ke tempat dia berada —
+/// menghapus dari `/selesai` tidak boleh mendarat di `/`. Hanya path+query
+/// yang dipakai, sehingga lokasi redirect selalu same-origin.
+String _kembali(HttpRequest request) {
+  final referer = request.headers.value(HttpHeaders.refererHeader);
+  if (referer == null) return '/';
+  final uri = Uri.tryParse(referer);
+  if (uri == null || !uri.path.startsWith('/')) return '/';
+  return uri.query.isEmpty ? uri.path : '${uri.path}?${uri.query}';
+}
+
+/// Membangun runtime klien bila sumbernya lebih baru dari artefaknya, lalu
+/// mengembalikan path artefak — atau `null` bila tidak tersedia, supaya
+/// halaman tidak memuat skrip yang pasti 404.
+Future<String?> _prepareRuntime() async {
+  try {
+    final result = await ClientRuntime().ensureBuilt();
+    if (result.built) {
+      print(
+        'client runtime dibangun dalam ${result.elapsed.inMilliseconds} ms '
+        '(${result.bytes} mentah / ${result.gzipBytes} gzip)',
+      );
+    }
+  } on LahgClientException catch (error) {
+    stderr.writeln('client runtime gagal dibangun:');
+    stderr.writeln(error.message);
+    stderr.writeln('halaman tetap jalan; interaksi jatuh ke navigasi penuh.');
+  }
+  return File(_runtimeJs).existsSync() ? _runtimeJs : null;
 }

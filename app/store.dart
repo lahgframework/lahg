@@ -69,3 +69,13 @@ void addTodo(String judul) {
     [judul, 'Hari ini, $jam'],
   );
 }
+
+/// Menghapus satu tugas; id yang tak dikenal tidak membuat error.
+void deleteTodo(int id) {
+  _db.executeSync('DELETE FROM todos WHERE id = ?', [id]);
+}
+
+/// Menukar status selesai/belum selesai satu tugas.
+void toggleTodo(int id) {
+  _db.executeSync('UPDATE todos SET selesai = 1 - selesai WHERE id = ?', [id]);
+}

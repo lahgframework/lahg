@@ -189,6 +189,76 @@ Rules:
 * Keep the callback cheap: it runs inside the render path, which is
   synchronous. SQLite fits this perfectly (`SqliteDatabase.selectSync`).
 
+## Client runtime: no-reload interactions
+
+Pages can swap fragments instead of reloading — driven by
+[`lahg_client`](../lahg_client), a runtime **written in Dart** and compiled to
+JS by the Dart SDK (no hand-written JavaScript anywhere in the framework).
+
+Enable it by pointing the server at the compiled artifact:
+
+```dart
+await LahgServer(
+  root: 'app',
+  port: 1234,
+  views: 'views',
+  clientRuntime: 'packages/lahg_client/build/lahg.js',
+).start();
+```
+
+Build (or refresh) the artifact with `dart run build.dart` in
+`packages/lahg_client`; `LahgClient.ensureBuilt()` at startup recompiles it
+automatically whenever a source file is newer than the artifact.
+
+What happens then:
+
+* `GET /_lahg/runtime.js` serves the artifact (a 404 naming the build
+  command if it is missing),
+* every rendered document containing a `data-lahg-` marker receives
+  `<script defer src="/_lahg/runtime.js"></script>` in `<head>` — pages
+  **without** markers stay completely script-free,
+* without the option (or without JavaScript) everything degrades to plain
+  Post/Redirect/Get: same markup, same handlers, full navigation.
+
+### Attributes
+
+| Attribute | Meaning |
+| --- | --- |
+| `data-lahg-get="url"` | GET `url` and swap the response in |
+| `data-lahg-post="url"` | POST (form body is serialized as urlencoded) |
+| `data-lahg-put="url"` / `data-lahg-patch="url"` / `data-lahg-delete="url"` | other methods, same machinery |
+| `data-lahg-target="#sel"` | element receiving the swap (default: the element itself) |
+| `data-lahg-swap="outerHTML"` | `outerHTML` (default), `innerHTML` or `beforeend` |
+| `data-lahg-on="click"` | trigger event (default: `click` for links/buttons, `submit` for forms) |
+| `data-lahg-confirm="Yakin?"` | `window.confirm` before sending |
+| `data-lahg-loading="cls"` | class added to the target while in flight |
+
+Rules of the pipeline:
+
+* the final document of a `303` redirect is parsed and **only the target node
+  is replaced** — server routing and rendering stay untouched,
+* requests carry an `X-Lahg: 1` header so handlers can tell them apart,
+* swaps run one at a time (a serial queue), so two clicks can never interleave,
+* a form keeps working without JavaScript: it posts normally and the server
+  answers with a full-page redirect.
+
+```jsx
+<form
+  action="/todos/1"
+  method="post"
+  data-lahg-delete="/todos/1"
+  data-lahg-target="#konten"
+  data-lahg-confirm="Hapus tugas ini?"
+>
+  <input type="hidden" name="_method" value="delete" />
+  <button type="submit">Hapus</button>
+</form>
+```
+
+With JavaScript this sends `DELETE /todos/1` and swaps `#konten`; without it
+the same form posts `_method=delete` and follows the redirect — one handler,
+both modes.
+
 ## API
 
 ```dart
@@ -220,6 +290,12 @@ lahg.resolveAsset('/styles.css');       // -> <root>/styles.css, null for pages/
 
 // Data (Dart state -> page props, see the next section):
 LahgServer(root: 'app', data: (page, params, query) => {'todos': allTodos()});
+
+// Client runtime (no-reload swaps, see "Client runtime" above):
+LahgServer(root: 'app', clientRuntime: 'packages/lahg_client/build/lahg.js');
+clientRuntimeUrl;                       // '/_lahg/runtime.js'
+clientRuntimeMarker;                    // 'data-lahg-'
+clientRuntimeTag;                       // the injected <script defer> tag
 
 // Low-level (from lahg_render):
 lahg.runtime.renderModule('app.jsx');   // just the JSX output

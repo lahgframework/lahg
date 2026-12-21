@@ -26,9 +26,17 @@ const styles = {
 
 // Form action: POST ke /tambah (handler di server.dart), lalu
 // Post/Redirect/Get kembali ke / — refresh tidak mengulang submit.
+// Dengan runtime klien, hasil redirect yang sama di-swap ke #konten:
+// daftar, statistik dan input kosong diperbarui tanpa reload halaman.
 function TambahForm() {
   return (
-    <form action="/tambah" method="post" style={styles.form}>
+    <form
+      action="/tambah"
+      method="post"
+      style={styles.form}
+      data-lahg-post="/tambah"
+      data-lahg-target="#konten"
+    >
       <input
         type="text"
         name="judul"

@@ -51,7 +51,7 @@ function Selesai({ todos }) {
       <title>Tugas Selesai — Todo Lahg</title>
       <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
       <Navbar aktif="selesai" />
-      <main style={styles.main}>
+      <main id="konten" style={styles.main}>
         <h1 style={styles.title}>Tugas Selesai</h1>
         <p style={styles.subtitle}>{jumlah} tugas sudah ditandai selesai</p>
         <section style={styles.card}>

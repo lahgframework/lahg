@@ -49,12 +49,39 @@ const styles = {
     backgroundColor: '#ecfdf5',
     color: '#059669',
   },
+  hapusForm: {
+    margin: '0',
+  },
+  hapus: {
+    padding: '6px 12px',
+    border: '1px solid #e5e7eb',
+    borderRadius: '8px',
+    backgroundColor: '#ffffff',
+    color: '#6b7280',
+    fontSize: '12px',
+    cursor: 'pointer',
+  },
 };
 
+// Dua kontrol interaktif, satu kontrak `data-lahg-*`:
+//
+//   checkbox  POST /todos/:id/toggle -> 303 -> daftar baru, di-swap
+//   Hapus     form + DELETE /todos/:id, ada confirm sebelum kirim
+//
+// Keduanya tetap berbentuk elemen HTML biasa: tanpa JavaScript, checkbox
+// diam dan form Hapus melakukan Post/Redirect/Get penuh lewat POST dengan
+// `_method=delete` (HTML hanya bisa mengirim GET/POST).
 function TodoItem({ item }) {
   return (
     <li style={styles.item}>
-      <input type="checkbox" style={styles.box} checked={item.selesai} readOnly />
+      <input
+        type="checkbox"
+        style={styles.box}
+        checked={item.selesai}
+        readOnly
+        data-lahg-post={`/todos/${item.id}/toggle`}
+        data-lahg-target="#konten"
+      />
       <div style={styles.body}>
         <p style={item.selesai ? styles.judulSelesai : styles.judul}>
           {item.judul}
@@ -64,6 +91,19 @@ function TodoItem({ item }) {
       <span style={item.selesai ? styles.badgeSelesai : styles.badgeAktif}>
         {item.selesai ? 'Selesai' : 'Aktif'}
       </span>
+      <form
+        action={`/todos/${item.id}`}
+        method="post"
+        style={styles.hapusForm}
+        data-lahg-delete={`/todos/${item.id}`}
+        data-lahg-target="#konten"
+        data-lahg-confirm="Hapus tugas ini?"
+      >
+        <input type="hidden" name="_method" value="delete" />
+        <button type="submit" style={styles.hapus}>
+          Hapus
+        </button>
+      </form>
     </li>
   );
 }

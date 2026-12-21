@@ -1,0 +1,13 @@
+function Interactive() {
+  return (
+    <main>
+      <title>Interaktif</title>
+      <ul id="daftar">
+        <li>Satu</li>
+      </ul>
+      <button data-lahg-delete="/todos/1" data-lahg-target="#daftar">Hapus</button>
+    </main>
+  );
+}
+
+export default Interactive;

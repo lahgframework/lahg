@@ -30,6 +30,9 @@ Future<void> main() async {
   _section('Page data provider');
   await _pageData();
 
+  _section('Client runtime');
+  await _clientRuntime();
+
   _section('Document edge cases');
   _documentEdgeCases();
 
@@ -803,6 +806,98 @@ export default Page;
   );
 
   dir.deleteSync(recursive: true);
+}
+
+// ---------------------------------------------------------------------------
+// Client runtime: selective script injection and the /_lahg/runtime.js asset
+// ---------------------------------------------------------------------------
+
+Future<void> _clientRuntime() async {
+  final fixtures = Directory('test/fixtures_client').path;
+  final temp = _tempDir();
+  final script = File('${temp.path}/lahg.js')
+    ..writeAsStringSync('/* lahg runtime */');
+  final missing = '${temp.path}/absent.js';
+
+  final on = Lahg(root: fixtures, clientRuntime: script.path);
+
+  // Injection --------------------------------------------------------------
+  final interactive = on.renderPage('interactive.lah', const {}, const {});
+  _expect(
+    'an interactive .lah page gets the runtime tag',
+    interactive.contains(clientRuntimeTag),
+    true,
+  );
+  _expect(
+    'the tag lands before </head> (defer keeps it out of rendering)',
+    interactive.indexOf(clientRuntimeTag) <
+        interactive.indexOf('</head>') &&
+        interactive.indexOf(clientRuntimeTag) >= 0,
+    true,
+  );
+
+  final plain = on.renderPage('plain.lah', const {}, const {});
+  _expect(
+    'a page without data-lahg- markers stays script-free',
+    plain.contains(clientRuntimeTag),
+    false,
+  );
+
+  final skeleton = on.renderPage('marked.html', const {}, const {});
+  _expect(
+    'an HTML skeleton with markers gets the tag too',
+    skeleton.contains(clientRuntimeTag),
+    true,
+  );
+
+  final selfContained = on.renderPage('selfcontained.html', const {}, const {});
+  _expect(
+    'a page that already ships the tag keeps exactly one',
+    selfContained.split(clientRuntimeTag).length - 1,
+    1,
+  );
+
+  final off = Lahg(root: fixtures);
+  final unconfigured = off.renderPage('interactive.lah', const {}, const {});
+  _expect(
+    'without a configured runtime nothing is injected',
+    unconfigured.contains(clientRuntimeTag),
+    false,
+  );
+
+  // Serving ----------------------------------------------------------------
+  final served = await _fetch(on, clientRuntimeUrl);
+  _expect('the runtime script answers 200', served.status, 200);
+  _expect('the runtime script is JavaScript', served.type, 'text/javascript');
+  _expect('the runtime script body is the artifact', served.body,
+      '/* lahg runtime */');
+  _expect('the runtime script carries nosniff', served.headers['nosniff'],
+      'nosniff');
+
+  final head = await _fetch(on, clientRuntimeUrl, method: 'HEAD');
+  _expect('HEAD on the runtime answers 200', head.status, 200);
+
+  final unbuilt = await _fetch(
+    Lahg(root: fixtures, clientRuntime: missing),
+    clientRuntimeUrl,
+  );
+  _expect('an unbuilt runtime answers 404', unbuilt.status, 404);
+  _expect('the 404 says it is not built', unbuilt.body.contains('not built'),
+      true);
+  _expect('the 404 names the build command',
+      unbuilt.body.contains('build.dart'), true);
+
+  final none = await _fetch(Lahg(root: fixtures), clientRuntimeUrl);
+  _expect('without a configured runtime the URL is a plain 404', none.status,
+      404);
+
+  // The URL is infrastructure: a path bending through it must never resolve
+  // as a page — `_`-prefixed segments stay private.
+  final asPage = await _fetch(on, '/_lahg/runtime.js/../interactive');
+  _expect('the runtime path cannot be bent into a page route', asPage.status,
+      404);
+
+  temp.deleteSync(recursive: true);
 }
 
 // ---------------------------------------------------------------------------
