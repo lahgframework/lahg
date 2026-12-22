@@ -1,6 +1,6 @@
 name: lahg_client
 description: The lahg client runtime — hypermedia (fetch + fragment swap) for lahg pages, written entirely in Dart and compiled to JS by the Dart SDK.
-version: 0.1.0
+version: 0.2.0
 repository: https://github.com/fajarbesari/lahg
 
 environment:

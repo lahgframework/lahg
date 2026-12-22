@@ -1,9 +1,10 @@
 name: lahg_compiler
 description: Turns .lah page modules into complete HTML documents — JSX page files with an auto-generated HTML skeleton, for the lahg framework.
-version: 0.1.0
+version: 0.2.0
 publish_to: none
 environment:
   sdk: ^3.14.0
 dependencies:
   lahg_render:
     path: ../lahg_render
+    version: ^0.2.0

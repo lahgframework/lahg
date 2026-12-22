@@ -188,8 +188,11 @@ Rules:
   unaffected.
 * Mutations use **Post/Redirect/Get** (`303` back to a GET page) so a refresh
   never repeats the submit.
-* Keep the callback cheap: it runs inside the render path, which is
-  synchronous. SQLite fits this perfectly (`SqliteDatabase.selectSync`).
+* The provider returns `FutureOr<Map<String, Object?>>`: a plain map works
+  everywhere, and an `async` callback (e.g. `await database.select(...)`) is
+  awaited by `serve` and `Lahg.renderPageAsync`. The synchronous
+  `Lahg.renderPage` refuses a Future with a `LahgException` pointing at
+  `renderPageAsync` — never a hang and never a map of Futures.
 
 ## Client runtime: no-reload interactions
 
@@ -275,6 +278,8 @@ server.listen(lahg.serve);             // routes -> pages -> assets -> 404
 final html = lahg.render();             // app/views/index.html
 lahg.render('login.lah');               // any page under root
 lahg.compiler.render(File('x.lah'));    // .lah -> full document, directly
+await lahg.renderPageAsync('index.lah', params, query);  // async data provider
+lahg.renderPage('index.lah', params, query);             // sync provider only
 await lahg.respond(request);            // text/html response (500 on errors)
 
 // Routing:
@@ -298,11 +303,19 @@ LahgServer(root: 'app', clientRuntime: 'packages/lahg_client/build/lahg.js');
 clientRuntimeUrl;                       // '/_lahg/runtime.js'
 clientRuntimeMarker;                    // 'data-lahg-'
 clientRuntimeTag;                       // the injected <script defer> tag
+lahgServerVersion;                      // '0.2.0' — sent as X-Lahg-Version
 
 // Low-level (from lahg_render):
 lahg.runtime.renderModule('app.jsx');   // just the JSX output
 lahg.runtime.renderJsx('<b>hi</b>');    // a raw JSX snippet
 lahg.css.render();                      // collected CSS body
+lahgRenderVersion;                      // '0.2.0' — framework version
+contentHash(declarations);              // the CSS class hash helper
+
+// Structured results (document + CSS + warnings + island metadata):
+final result = lahg.compiler.renderResult('index.lah');       // sync
+final done = await lahg.compiler.renderResultAsync('index.lah'); // async
+result.html; result.css; result.warnings; result.state;   // island states
 ```
 
 ## Routing rules
@@ -334,7 +347,9 @@ are excluded from public routes — they are only used for error responses.
   (`apps/todo_app/data/todos.db`), so they stay downloadable-by-nobody without
   special configuration:
 - **Security headers on every response**: `X-Content-Type-Options: nosniff`,
-  `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`.
+  `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`,
+  and `X-Lahg-Version` (the `lahgServerVersion` constant) so a deployed page
+  can be traced back to the framework version that rendered it.
 - **Errors stay server-side by default**: `exposeErrors: false` (the default)
   returns `Internal Server Error` while the detail goes to stderr. Pass
   `exposeErrors: true` while developing:

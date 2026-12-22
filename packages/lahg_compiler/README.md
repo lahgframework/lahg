@@ -33,6 +33,29 @@ final html = compiler.render(File('app/login.lah'));
 In practice you don't call this directly — [`lahg_server`](../lahg_server)
 wires it into routing (`lahg.compiler`, or `lahg.render('login.lah')`).
 
+## Structured and async rendering
+
+```dart
+// Structured result: document, its own CSS, warnings, island states.
+final result = compiler.renderResult(File('app/login.lah'));
+result.html; result.css; result.warnings; result.state;
+
+// Futures resolved at every render boundary (async data, async globals):
+final html  = await compiler.renderAsync(File('app/login.lah'));
+final done  = await compiler.renderResultAsync(File('app/login.lah'));
+
+// Warnings (non-analyzable island handlers, ...) reach your logger:
+final compiler = PageCompiler(
+  runtime: runtime,
+  onWarning: (warning) => stderr.writeln(warning),
+);
+```
+
+`render` / `renderResult` share the runtime's server-wide CSS registry;
+the `*Result` variants start a fresh registry per page and replay only the
+modules that page pulled in, with class names content-hashed so identical
+rules collapse into one class.
+
 ## Guarantees
 
 - **No syntax translation.** `.lah` and `.jsx` are parsed by the same engine;
