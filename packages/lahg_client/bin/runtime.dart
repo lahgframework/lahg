@@ -14,13 +14,27 @@
 /// | `data-lahg-get/post/put/patch/delete` | request URL + method |
 /// | `data-lahg-target` | CSS selector of the node to swap |
 /// | `data-lahg-swap` | `outerHTML` (default), `innerHTML`, `beforeend` |
-/// | `data-lahg-on` | triggering event (default: form→submit, field→change, else click) |
+/// | `data-lahg-on` | triggering event (default: form→submit, field→change, else click); a JSON object instead marks an **island** event binding |
 /// | `data-lahg-confirm` | `window.confirm` message shown before sending |
 /// | `data-lahg-loading` | `false` disables the busy state for this element |
+/// | `data-lahg-island` | island root; its id keys the live state |
+/// | `data-lahg-state` | serialised initial state of the island |
+/// | `data-lahg-update` | state key → expression evaluated on update |
+/// | `data-lahg-bind` | expression rendered as the element's text |
+/// | `data-lahg-value` | expression rendered as the field's value |
+/// | `data-lahg-class` | expression rendered as the element's class |
+/// | `data-lahg-attrs` | attribute name → expression |
+///
+/// An explicit `data-lahg-get/post/...` action always wins over an island
+/// update on the same element: hypermedia pages keep behaving exactly as
+/// before islands existed. The expression grammar itself lives in
+/// `package:lahg_client/src/island.dart` (pure Dart, no DOM).
 library;
 
+import 'dart:convert';
 import 'dart:js_interop';
 
+import 'package:lahg_client/src/island.dart';
 import 'package:web/web.dart';
 
 /// URL `lahg_server` serves this runtime from.
@@ -72,6 +86,8 @@ void main() {
   document.addEventListener('click', _onClick.toJS);
   document.addEventListener('submit', _onSubmit.toJS);
   document.addEventListener('change', _onChange.toJS);
+  document.addEventListener('input', _onInput.toJS);
+  _bindIslands();
 }
 
 void _onClick(Event event) => _route(event, 'click');
@@ -80,8 +96,11 @@ void _onSubmit(Event event) => _route(event, 'submit');
 
 void _onChange(Event event) => _route(event, 'change');
 
-/// Delegated entry point: find the nearest element with an action attribute
-/// and check that this event is the one it waits for.
+void _onInput(Event event) => _route(event, 'input');
+
+/// Delegated entry point: an explicit hypermedia action answers first (it
+/// always wins over an island update on the same element), then the island
+/// bindings of the nearest handler.
 void _route(Event event, String type) {
   final raw = event.target;
   if (raw == null) return;
@@ -89,20 +108,34 @@ void _route(Event event, String type) {
   if (node.nodeType != 1) return; // ELEMENT_NODE
   final target = node as Element;
 
-  final element = target.closest(_selector);
-  if (element == null) return;
+  // Layer 1: hypermedia — `data-lahg-get/post/...` plus its trigger event.
+  final actionElement = target.closest(_selector);
+  if (actionElement != null) {
+    final on = _hypermediaEvent(actionElement);
+    if (on == type) {
+      // Submitting a form or following a link is the browser's default
+      // action; once we handle it ourselves it must not happen twice.
+      if (type == 'submit' || type == 'click') event.preventDefault();
 
-  final on = element.getAttribute('${_prefix}on') ?? _defaultEvent(element);
-  if (on != type) return;
+      final confirm = actionElement.getAttribute('${_prefix}confirm');
+      if (confirm != null && !window.confirm(confirm)) return;
 
-  // Submitting a form or following a link is the browser's default action;
-  // once we handle it ourselves it must not happen a second time.
-  if (type == 'submit' || type == 'click') event.preventDefault();
+      _enqueue(() => _act(actionElement));
+      return;
+    }
+  }
 
-  final confirm = element.getAttribute('${_prefix}confirm');
-  if (confirm != null && !window.confirm(confirm)) return;
+  // Layer 2: island state updates.
+  _islandEvent(target, type, event);
+}
 
-  _enqueue(() => _act(element));
+/// The event an element reacts to when `data-lahg-on` is a plain string.
+/// A JSON object is the island form of the same attribute and never acts
+/// as a trigger name here.
+String _hypermediaEvent(Element element) {
+  final on = element.getAttribute('${_prefix}on');
+  if (on != null && !on.trimLeft().startsWith('{')) return on;
+  return _defaultEvent(element);
 }
 
 /// Event an element reacts to when `data-lahg-on` is absent.
@@ -120,6 +153,258 @@ String _defaultEvent(Element element) {
     default:
       return 'click';
   }
+}
+
+// ---------------------------------------------------------------------------
+// Islands: stateful components the server rendered declaratively
+// ---------------------------------------------------------------------------
+
+/// Live state of every island on the page, keyed by the id in
+/// `data-lahg-island`. Rebuilt from the markup whenever the page (re)binds,
+/// so a swapped-in island always starts from the state the server sent.
+final Map<String, Map<String, Object?>> _islandStates =
+    <String, Map<String, Object?>>{};
+
+/// Parses `data-lahg-state` of every island root and applies the bindings
+/// once, so the DOM matches the state map even if the markup drifted.
+///
+/// Runs at start-up and after every hypermedia swap (the response carries
+/// fresh islands).
+void _bindIslands() {
+  final found = <String, Map<String, Object?>>{};
+  final roots = document.querySelectorAll('[data-lahg-island]');
+  for (var i = 0; i < roots.length; i++) {
+    final node = roots.item(i);
+    if (node is! Element) continue;
+    final id = node.getAttribute('${_prefix}island');
+    if (id == null || id.isEmpty) continue;
+    try {
+      found[id] = islandState(node.getAttribute('${_prefix}state') ?? '{}');
+    } catch (error) {
+      console.warn('lahg: $error'.toJS);
+      continue;
+    }
+    _rebind(node, found[id]!);
+  }
+  _islandStates
+    ..clear()
+    ..addAll(found);
+}
+
+/// Nearest ancestor-or-self of [target] carrying an island event binding —
+/// a `data-lahg-on` whose value is a JSON object. A plain string is the
+/// hypermedia trigger of the same name and is skipped here.
+Element? _islandElementOf(Element target) {
+  Element? node = target;
+  while (node != null) {
+    final on = node.getAttribute('${_prefix}on');
+    if (on != null && on.trimLeft().startsWith('{')) return node;
+    node = node.parentElement;
+  }
+  return null;
+}
+
+/// Handles one event for the island [target] belongs to: evaluates the
+/// update expressions the server derived from the handler, writes them into
+/// the island state and re-applies every binding of that island.
+void _islandEvent(Element target, String type, Event event) {
+  final element = _islandElementOf(target);
+  if (element == null) return;
+  final root = element.closest('[data-lahg-island]');
+  if (root == null) return;
+
+  final Map<String, List<String>> on;
+  final Map<String, String> updates;
+  try {
+    on = islandEvents(element.getAttribute('${_prefix}on') ?? '');
+    updates = islandUpdates(element.getAttribute('${_prefix}update') ?? '');
+  } catch (error) {
+    console.warn('lahg: $error'.toJS);
+    return;
+  }
+  final keys = on[type];
+  if (keys == null || keys.isEmpty) return;
+
+  final state = _stateOf(root);
+  if (state == null) return;
+
+  // Following a link or submitting a form is the browser's default action;
+  // the island handled it, so it must not happen a second time.
+  if (type == 'submit' || element.closest('a[href]') != null) {
+    event.preventDefault();
+  }
+
+  final eventValue = _eventOf(event);
+  try {
+    applyIslandUpdates(
+      {
+        for (final key in keys)
+          if (updates.containsKey(key)) key: updates[key]!,
+      },
+      state,
+      event: eventValue,
+    );
+  } catch (error) {
+    console.warn('lahg: island update failed: $error'.toJS);
+    return;
+  }
+
+  _rebind(root, state);
+}
+
+/// The state of island [root]: the parsed map kept alive across events,
+/// falling back to the serialised attribute for a dynamically added island.
+Map<String, Object?>? _stateOf(Element root) {
+  final id = root.getAttribute('${_prefix}island');
+  if (id == null || id.isEmpty) return null;
+  final stored = _islandStates[id];
+  if (stored != null) return stored;
+  try {
+    final state = islandState(root.getAttribute('${_prefix}state') ?? '{}');
+    _islandStates[id] = state;
+    return state;
+  } catch (error) {
+    console.warn('lahg: $error'.toJS);
+    return null;
+  }
+}
+
+/// Re-applies every binding inside island [root] (never inside a nested
+/// island — that one owns its own state) and keeps `data-lahg-state` in step
+/// with the live map.
+void _rebind(Element root, Map<String, Object?> state) {
+  final id = root.getAttribute('${_prefix}island');
+  final bindings = root.querySelectorAll(
+    '[${_prefix}bind],[${_prefix}value],[${_prefix}class],[${_prefix}attrs]',
+  );
+  for (var i = 0; i < bindings.length; i++) {
+    final node = bindings.item(i);
+    if (node is! Element) continue;
+    // A nested island's bindings belong to the nested island's state.
+    final owner = node.closest('[data-lahg-island]');
+    final ownerId = owner?.getAttribute('${_prefix}island');
+    if (owner == null || ownerId == id) {
+      _applyBindings(node, state);
+    }
+  }
+  if (_hasBindings(root)) _applyBindings(root, state);
+
+  try {
+    root.setAttribute('${_prefix}state', jsonEncode(state));
+  } catch (error) {
+    console.warn('lahg: island state is not serialisable: $error'.toJS);
+  }
+}
+
+bool _hasBindings(Element element) =>
+    element.hasAttribute('${_prefix}bind') ||
+    element.hasAttribute('${_prefix}value') ||
+    element.hasAttribute('${_prefix}class') ||
+    element.hasAttribute('${_prefix}attrs');
+
+/// Writes one element's bindings from the current state.
+void _applyBindings(Element element, Map<String, Object?> state) {
+  final bind = element.getAttribute('${_prefix}bind');
+  if (bind != null) {
+    try {
+      element.textContent =
+          islandText(evaluateIsland(bind, state: state));
+    } catch (error) {
+      console.warn('lahg: bind failed: $error'.toJS);
+    }
+  }
+
+  final value = element.getAttribute('${_prefix}value');
+  if (value != null) {
+    try {
+      _setInputValue(
+        element,
+        islandInputValue(evaluateIsland(value, state: state)),
+      );
+    } catch (error) {
+      console.warn('lahg: value binding failed: $error'.toJS);
+    }
+  }
+
+  final className = element.getAttribute('${_prefix}class');
+  if (className != null) {
+    try {
+      element.setAttribute(
+        'class',
+        islandText(evaluateIsland(className, state: state)),
+      );
+    } catch (error) {
+      console.warn('lahg: class binding failed: $error'.toJS);
+    }
+  }
+
+  final attributes = element.getAttribute('${_prefix}attrs');
+  if (attributes != null) {
+    try {
+      islandAttributes(attributes).forEach((name, source) {
+        final value = evaluateIsland(source, state: state);
+        if (islandDropsAttribute(value)) {
+          element.removeAttribute(name);
+        } else {
+          element.setAttribute(name, islandAttributeValue(value));
+        }
+      });
+    } catch (error) {
+      console.warn('lahg: attribute binding failed: $error'.toJS);
+    }
+  }
+}
+
+/// Sets the value of a form control (or the `value` attribute of anything
+/// else that carries one).
+void _setInputValue(Element element, String value) {
+  switch (element.tagName.toLowerCase()) {
+    case 'input':
+      (element as HTMLInputElement).value = value;
+    case 'textarea':
+      (element as HTMLTextAreaElement).value = value;
+    case 'select':
+      (element as HTMLSelectElement).value = value;
+    default:
+      element.setAttribute('value', value);
+  }
+}
+
+/// `$event` for the expression engine: a plain map of what the handler
+/// reads (`$event.target.value`), built from the DOM event.
+Map<String, Object?> _eventOf(Event event) {
+  final map = <String, Object?>{'type': event.type};
+  final target = event.target;
+  if (target is Element) {
+    map['target'] = _elementState(target);
+  }
+  return map;
+}
+
+Map<String, Object?> _elementState(Element element) {
+  final map = <String, Object?>{
+    'tagName': element.tagName.toLowerCase(),
+  };
+  final name = element.getAttribute('name');
+  if (name != null) map['name'] = name;
+  final href = element.getAttribute('href');
+  if (href != null) map['href'] = href;
+
+  switch (element.tagName.toLowerCase()) {
+    case 'input':
+      final input = element as HTMLInputElement;
+      map['value'] = input.value;
+      map['checked'] = input.checked;
+      map['type'] = (input.getAttribute('type') ?? 'text').toLowerCase();
+    case 'textarea':
+      map['value'] = (element as HTMLTextAreaElement).value;
+    case 'select':
+      map['value'] = (element as HTMLSelectElement).value;
+    default:
+      map['value'] = element.getAttribute('value') ?? '';
+      map['textContent'] = element.textContent ?? '';
+  }
+  return map;
 }
 
 /// The action of [element]: `data-lahg-post="/x"` → `POST /x`.
@@ -298,6 +583,10 @@ void _swap(Element element, String html) {
     default:
       current.outerHTML = next.outerHTML;
   }
+
+  // The response carries its own islands: parse their state and apply their
+  // bindings so the swapped-in markup is live immediately.
+  _bindIslands();
 }
 
 /// Busy state while a request is in flight: a `lahg-loading` class plus a

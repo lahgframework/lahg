@@ -53,6 +53,39 @@ The pipeline:
 the same markup posts normally and the server answers with a full-page
 redirect (Post/Redirect/Get) — one set of handlers, both modes.
 
+## Islands
+
+Stateful components (`useState`) rendered by `lahg_server` become **islands**:
+the server serialises their state and derives declarative updates from the
+handler code, and this runtime evaluates them in the browser — no component
+bundle, no virtual DOM.
+
+| Attribute | Meaning |
+| --- | --- |
+| `data-lahg-island="id"` | island root; its id keys the live state |
+| `data-lahg-state='{"count":0}'` | serialised initial state |
+| `data-lahg-on='{"click":["count"]}'` | DOM event → the state keys that event updates |
+| `data-lahg-update='{"count":"count + 1"}'` | state key → expression evaluated on update |
+| `data-lahg-bind="count"` | expression rendered as the element's text |
+| `data-lahg-value="query"` | expression rendered as the field's value |
+| `data-lahg-class="..."` | expression rendered as the element's class |
+| `data-lahg-attrs='{"placeholder":"q.length > 2 ? q : \'\'"}'` | attribute name → expression |
+
+* The expression grammar lives in `lib/src/island.dart` — pure Dart with **no
+  DOM**, so the engine runs and is tested anywhere; `bin/runtime.dart` is the
+  only file that knows elements exist.
+* The subset matches what `lahg_render`'s `printExpression` emits: literals,
+  island state identifiers, `$event`, member access, whitelisted
+  String/Array/Number methods, operators, ternaries, arrays, objects with
+  spreads and template literals. Anything else raises an `IslandException`
+  that the runtime reports instead of silently doing nothing.
+* An explicit `data-lahg-get/post/...` action **always wins** over an island
+  update on the same element, so hypermedia pages behave exactly as before.
+* Islands are re-bound after every hypermedia swap — the response carries
+  fresh state and bindings.
+* `constructor`, `prototype` and `__proto__` reads are refused: markup can
+  never reach the host JavaScript object model.
+
 ## Building
 
 ```bash

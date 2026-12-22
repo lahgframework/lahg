@@ -21,6 +21,9 @@ Future<void> main() async {
   _section('Source contract');
   _contract();
 
+  _section('Island engine');
+  _islands();
+
   _section('Package discovery');
   _discovery();
 
@@ -71,15 +74,185 @@ void _contract() {
     'data-lahg-on',
     'data-lahg-confirm',
     'data-lahg-loading',
+    'data-lahg-island',
+    'data-lahg-state',
+    'data-lahg-update',
+    'data-lahg-bind',
+    'data-lahg-value',
+    'data-lahg-class',
+    'data-lahg-attrs',
   ]) {
     _expect('runtime reads $attribute', source.contains(attribute), true);
   }
+
+  _expect(
+    'the runtime delegates expressions to the pure island engine',
+    source.contains("import 'package:lahg_client/src/island.dart';"),
+    true,
+  );
+  _expect(
+    'islands are re-bound after a hypermedia swap',
+    source.contains('_bindIslands();'),
+    true,
+  );
+  _expect(
+    'an explicit action attribute wins over an island update',
+    source.contains('_hypermediaEvent'),
+    true,
+  );
 
   _expect(
     'requests are marked with the X-Lahg header',
     source.contains('X-Lahg'),
     true,
   );
+}
+
+// ---------------------------------------------------------------------------
+// The island engine: attribute contract and expression evaluation
+// ---------------------------------------------------------------------------
+
+void _islands() {
+  _expect(
+    'data-lahg-state parses into the live state map',
+    islandState('{"count":0,"query":"a"}'),
+    <String, Object?>{'count': 0, 'query': 'a'},
+  );
+  _expect(
+    'data-lahg-on parses into event → state keys',
+    islandEvents('{"click":["count"],"input":["query"]}'),
+    <String, List<String>>{
+      'click': <String>['count'],
+      'input': <String>['query'],
+    },
+  );
+  _expect(
+    'data-lahg-update parses into key → expression',
+    islandUpdates('{"count":"count + 1"}'),
+    <String, String>{'count': 'count + 1'},
+  );
+  _expect(
+    'data-lahg-attrs parses into attribute → expression',
+    islandAttributes('{"placeholder":"q.length > 2 ? q : \'\'"}').keys.toList(),
+    <String>['placeholder'],
+  );
+  _expectThrows(
+    'malformed island JSON is an IslandException',
+    () => islandState('{oops}'),
+    (error) => error is IslandException,
+  );
+
+  final state = <String, Object?>{'count': 4, 'query': ' halo '};
+
+  _expect(
+    'arithmetic reads island state',
+    evaluateIsland('count + 1', state: state),
+    5,
+  );
+  _expect(
+    'string methods are evaluated in the browser',
+    evaluateIsland('query.trim().toLowerCase()', state: state),
+    'halo',
+  );
+  _expect(
+    'member access reaches nested state',
+    evaluateIsland('user.name', state: <String, Object?>{
+      'user': <String, Object?>{'name': 'Ayu'},
+    }),
+    'Ayu',
+  );
+  _expect(
+    'computed access reads arrays and maps',
+    evaluateIsland('items[1]', state: <String, Object?>{
+      'items': <Object?>['a', 'b'],
+    }),
+    'b',
+  );
+  _expect(
+    'optional chaining short-circuits on null',
+    evaluateIsland('missing?.deep ?? "kosong"', state: <String, Object?>{
+      ...state,
+      'missing': null,
+    }),
+    'kosong',
+  );
+  _expect(
+    r'the event parameter is available as $event',
+    evaluateIsland(
+      r'$event.target.value',
+      state: state,
+      event: <String, Object?>{
+        'target': <String, Object?>{'value': 'ketik'},
+      },
+    ),
+    'ketik',
+  );
+  _expect(
+    'template literals interpolate state',
+    evaluateIsland(r'`x${count}!`', state: state),
+    'x4!',
+  );
+  _expect(
+    'ternaries and logical operators work',
+    evaluateIsland('count > 2 ? "besar" : "kecil"', state: state),
+    'besar',
+  );
+  _expect(
+    'object literals with spreads evaluate',
+    evaluateIsland('{...base, b: 2}', state: <String, Object?>{
+      'base': <String, Object?>{'a': 1},
+    }),
+    <String, Object?>{'a': 1, 'b': 2},
+  );
+
+  _expectThrows(
+    'an identifier outside the island state is refused',
+    () => evaluateIsland('someGlobal', state: state),
+    (error) => error is IslandException,
+  );
+  _expectThrows(
+    'a method outside the whitelist is refused',
+    () => evaluateIsland('query.constructor', state: state),
+    (error) => error is IslandException,
+  );
+  _expectThrows(
+    'a free function call is refused',
+    () => evaluateIsland('alert(query)', state: state),
+    (error) => error is IslandException,
+  );
+  _expectThrows(
+    'syntax outside the subset is refused',
+    () => evaluateIsland('count +', state: state),
+    (error) => error is IslandException,
+  );
+
+  final target = <String, Object?>{'count': 4, 'query': 'x'};
+  final changed = applyIslandUpdates(
+    <String, String>{'count': 'count + 1', 'query': '"y"'},
+    target,
+  );
+  _expect(
+    'applyIslandUpdates writes every updated key',
+    target,
+    <String, Object?>{'count': 5, 'query': 'y'},
+  );
+  _expect(
+    'applyIslandUpdates reports what changed',
+    changed.toList()..sort(),
+    <String>['count', 'query'],
+  );
+
+  _expect('null renders as empty text', islandText(null), '');
+  _expect('booleans render as empty text', islandText(false), '');
+  _expect('integral numbers drop the .0', islandText(5.0), '5');
+  _expect('strings pass through', islandText('halo'), 'halo');
+  _expect('a true attribute renders empty', islandAttributeValue(true), '');
+  _expect(
+    'false and null drop an attribute',
+    islandDropsAttribute(false) && islandDropsAttribute(null),
+    true,
+  );
+  _expect('an empty field never becomes "null"', islandInputValue(null), '');
 }
 
 // ---------------------------------------------------------------------------
@@ -166,13 +339,69 @@ Future<void> _build() async {
 
 void _expect(String name, Object? actual, Object? expected) {
   _checks++;
-  final passed = actual == expected;
+  final passed = _deepEquals(actual, expected);
   if (!passed) {
     _failures++;
   }
   stdout.writeln(
     '${passed ? 'PASS' : 'FAIL'} $name'
     '${passed ? '' : '\n     actual:   $actual\n     expected: $expected'}',
+  );
+}
+
+/// Structural equality: Dart's `==` on maps and lists is identity.
+bool _deepEquals(Object? a, Object? b) {
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_deepEquals(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (a is Set && b is Set) {
+    if (a.length != b.length) return false;
+    for (final item in a) {
+      if (!b.contains(item)) return false;
+    }
+    return true;
+  }
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final key in a.keys) {
+      if (!b.containsKey(key) || !_deepEquals(a[key], b[key])) return false;
+    }
+    return true;
+  }
+  return a == b;
+}
+
+void _expectThrows(
+  String name,
+  Object? Function() body,
+  bool Function(Object error) matches,
+) {
+  _checks++;
+  String detail;
+  bool passed;
+  try {
+    final value = body();
+    passed = false;
+    detail = 'no exception, returned: $value';
+  } catch (error) {
+    if (matches(error)) {
+      passed = true;
+      detail = '';
+    } else {
+      passed = false;
+      detail = 'wrong error type: ${error.runtimeType}: $error';
+    }
+  }
+  if (!passed) {
+    _failures++;
+  }
+  stdout.writeln(
+    '${passed ? 'PASS' : 'FAIL'} $name'
+    '${passed ? '' : '\n     $detail'}',
   );
 }
 
