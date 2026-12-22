@@ -27,6 +27,9 @@ Future<void> main() async {
   _section('OOP routing (code-first, declared, views)');
   await _oopRouting();
 
+  _section('Scan cache (pageFiles, resolution, invalidation)');
+  await _scanCache();
+
   _section('Page data provider');
   await _pageData();
 
@@ -41,6 +44,15 @@ Future<void> main() async {
 
   _section('Server errors');
   await _serverErrors();
+
+  _section('Middleware pipeline and typed errors');
+  await _middleware();
+
+  _section('Request helpers and method override');
+  await _requestHelpers();
+
+  _section('RPC (registry, two transport doors)');
+  await _rpc();
 
   _section('Hardening');
   await _hardening();
@@ -394,6 +406,8 @@ Future<({int status, String? type, String body, Map<String, String> headers})> _
   String method = 'GET',
   String query = '',
   bool followRedirects = true,
+  Map<String, String> headers = const {},
+  String? payload,
 }) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   server.listen(lahg.serve);
@@ -411,6 +425,8 @@ Future<({int status, String? type, String body, Map<String, String> headers})> _
         ),
       );
       request.followRedirects = followRedirects;
+      headers.forEach(request.headers.set);
+      if (payload != null) request.write(payload);
       final response = await request.close();
       final body = await utf8.decoder.bind(response).join();
       return (
@@ -424,6 +440,13 @@ Future<({int status, String? type, String body, Map<String, String> headers})> _
           'version': response.headers.value('X-Lahg-Version') ?? '',
           'allow': response.headers.value(HttpHeaders.allowHeader) ?? '',
           'location': response.headers.value(HttpHeaders.locationHeader) ?? '',
+          'acao': response.headers
+                  .value(HttpHeaders.accessControlAllowOriginHeader) ??
+              '',
+          'vary': response.headers.value(HttpHeaders.varyHeader) ?? '',
+          'acam': response.headers
+                  .value(HttpHeaders.accessControlAllowMethodsHeader) ??
+              '',
         },
       );
     } finally {
@@ -571,6 +594,10 @@ export const route = '/cari';
   lahg.redirect('/pindah/:id', to: '/tulisan/:id');
   lahg.group('/admin', (admin) {
     admin.get('/dashboard', file: 'views/dashboard.lah');
+    // Nested groups stack their prefixes: /admin + /api + /status.
+    admin.group('/api', (api) {
+      api.get('/status', handler: (request, params) => TextResult('API OK'));
+    });
   });
   lahg.get('/produk/baru', file: 'views/tentang.lah');
   lahg.get('/produk/:slug', file: 'views/dashboard.lah');
@@ -619,6 +646,43 @@ export const route = '/cari';
     'group prefixes its routes',
     (dashboard.status, dashboard.body.contains('DASHBOARD')),
     (200, true),
+  );
+
+  final nested = await _fetch(lahg, '/admin/api/status');
+  _expect(
+    'nested group prefixes stack (/admin + /api)',
+    (nested.status, nested.body),
+    (200, 'API OK'),
+  );
+
+  final innerOnly = await _fetch(lahg, '/api/status');
+  _expect(
+    'a nested group never leaks its inner prefix alone',
+    innerOnly.status,
+    HttpStatus.notFound,
+  );
+
+  _expectThrows(
+    'registering the same pattern and method twice raises LahgException',
+    () {
+      final clash = Lahg(root: _fixtures);
+      clash.get('/bentrok', file: 'views/login.lah');
+      clash.get('/bentrok', file: 'views/login.lah');
+      return clash;
+    },
+    (error) => error is LahgException,
+  );
+
+  _expect(
+    'the same pattern with different methods is legal',
+    () {
+      final twoMethods = Lahg(root: _fixtures);
+      twoMethods.get('/dua-metode', file: 'views/login.lah');
+      twoMethods.post('/dua-metode',
+          handler: (request, params) => TextResult('ok'));
+      return twoMethods.routes.patterns.contains('/dua-metode');
+    }(),
+    true,
   );
 
   final statis = await _fetch(lahg, '/produk/baru');
@@ -788,6 +852,101 @@ export const route = '/sama-sama';
   app.deleteSync(recursive: true);
   live.deleteSync(recursive: true);
   dup.deleteSync(recursive: true);
+}
+
+// ---------------------------------------------------------------------------
+// Scan cache: one walk of root, answered from memory until it goes stale
+// ---------------------------------------------------------------------------
+
+Future<void> _scanCache() async {
+  final app = _tempDir();
+  final sep = Platform.pathSeparator;
+  void write(String relative, String content) {
+    final file = File('${app.path}$sep${relative.replaceAll('/', sep)}');
+    file.parent.createSync(recursive: true);
+    file.writeAsStringSync(content);
+  }
+
+  write('views/index.html', '<html><body><p>AWAL</p></body></html>');
+  final lahg = Lahg(root: app.path, views: 'views');
+
+  final first = await _fetch(lahg, '/');
+  _expect('baseline page renders from the cache', first.status, HttpStatus.ok);
+
+  // A file that appears after the scan resolves on its very first request:
+  // resolution stats when the cached set does not know the path.
+  write('views/baru.lah', '''
+function Baru() {
+  return <div><p>HALAMAN BARU</p></div>;
+}
+export default Baru;
+''');
+  final baru = await _fetch(lahg, '/baru');
+  _expect(
+    'a new page file resolves before the next scan',
+    (baru.status, baru.body.contains('HALAMAN BARU')),
+    (200, true),
+  );
+
+  // A file whose declared route differs from its path can only be found by
+  // re-walking: invalidate() makes the next request pick it up at once.
+  write('views/istimewa.lah', '''
+function Istimewa() {
+  return <div><p>ISTIMEWA</p></div>;
+}
+export default Istimewa;
+export const route = '/khusus';
+''');
+  lahg.invalidate();
+  final khusus = await _fetch(lahg, '/khusus');
+  _expect(
+    'invalidate() picks up a new declared route immediately',
+    (khusus.status, khusus.body.contains('ISTIMEWA')),
+    (200, true),
+  );
+
+  // Without invalidate() the TTL is the backstop: a new declared route
+  // appears on its own once the scan has expired.
+  write('views/tenggat.lah', '''
+function Tenggat() {
+  return <div><p>TENGGAT</p></div>;
+}
+export default Tenggat;
+export const route = '/tenggat-url';
+''');
+  await Future<void>.delayed(const Duration(milliseconds: 650));
+  final tenggat = await _fetch(lahg, '/tenggat-url');
+  _expect(
+    'the scan TTL picks up a new declared route without invalidate()',
+    (tenggat.status, tenggat.body.contains('TENGGAT')),
+    (200, true),
+  );
+
+  // A file deleted under the cache answers 404 — the stale entry is caught
+  // where the page is read and the scan is dropped, never a 500.
+  final beforeDelete = await _fetch(lahg, '/baru');
+  _expect('page exists before deletion', beforeDelete.status, HttpStatus.ok);
+
+  File('${app.path}$sep${'views/baru.lah'.replaceAll('/', sep)}').deleteSync();
+
+  final afterDelete = await _fetch(lahg, '/baru');
+  _expect(
+    'a deleted page answers 404, not 500',
+    afterDelete.status,
+    HttpStatus.notFound,
+  );
+
+  lahg.invalidate();
+  _expect(
+    'invalidate() refreshes the page listing',
+    lahg.pages.contains('/baru'),
+    false,
+  );
+
+  final asset = await _fetch(lahg, '/styles.css');
+  _expect('a missing asset still answers 404', asset.status, HttpStatus.notFound);
+
+  app.deleteSync(recursive: true);
 }
 
 // ---------------------------------------------------------------------------
@@ -1217,6 +1376,627 @@ Future<void> _serverErrors() async {
     (status: 500, body: 'Lahg error: kaboom'),
   );
 }
+
+// ---------------------------------------------------------------------------
+// Middleware pipeline: onion ordering, short-circuit, helpers, typed errors
+// ---------------------------------------------------------------------------
+
+Future<void> _middleware() async {
+  final app = _tempDir();
+  final sep = Platform.pathSeparator;
+  void write(String relative, String content) {
+    final file = File('${app.path}$sep${relative.replaceAll('/', sep)}');
+    file.parent.createSync(recursive: true);
+    file.writeAsStringSync(content);
+  }
+
+  write('views/index.html', '<html><body><p>INDEX</p></body></html>');
+  write('views/404.html', '<html><body><p>HILANG</p></body></html>');
+
+  // -- ordering: first registered wraps the rest ----------------------------
+  final lahg = Lahg(root: app.path, views: 'views');
+  final order = <String>[];
+  lahg.use((request, next) async {
+    order.add('a-before');
+    await next();
+    order.add('a-after');
+  });
+  lahg.use((request, next) async {
+    order.add('b-before');
+    await next();
+    order.add('b-after');
+  });
+  lahg.get('/api/halo', handler: (request, params) => TextResult('halo'));
+
+  final halo = await _fetch(lahg, '/api/halo');
+  _expect('middleware reaches routing', halo.body, 'halo');
+  _expect(
+    'middleware wraps in registration order (onion)',
+    order.toString(),
+    ['a-before', 'b-before', 'b-after', 'a-after'].toString(),
+  );
+
+  // -- short-circuit: no next() means no routing ---------------------------
+  final guard = Lahg(root: app.path, views: 'views');
+  guard.use((request, next) async {
+    if (request.uri.path.startsWith('/api')) {
+      request.response
+        ..statusCode = HttpStatus.unauthorized
+        ..write('go away');
+      return;
+    }
+    await next();
+  });
+  guard.get('/api/rahasia', handler: (request, params) => TextResult('rahasia'));
+  guard.get('/publik', handler: (request, params) => TextResult('publik'));
+
+  final blocked = await _fetch(guard, '/api/rahasia');
+  _expect(
+    'a middleware that skips next() blocks routing',
+    (blocked.status, blocked.body),
+    (401, 'go away'),
+  );
+  final open = await _fetch(guard, '/publik');
+  _expect('a middleware that calls next() lets routing answer', (open.status, open.body),
+      (200, 'publik'));
+
+  // -- exceptions inside the pipeline are mapped ---------------------------
+  final failing = Lahg(root: app.path, views: 'views');
+  failing.use((request, next) async => throw StateError('middleware kacau'));
+  failing.get('/x', handler: (request, params) => TextResult('x'));
+
+  final middlewareBoom = await _fetch(failing, '/x');
+  _expect(
+    'a middleware exception answers 500, never hangs',
+    middlewareBoom.status,
+    HttpStatus.internalServerError,
+  );
+
+  // -- ApiException: own status + JSON envelope ----------------------------
+  final api = Lahg(root: app.path, views: 'views');
+  api.get('/api/bentrok', handler: (request, params) {
+    throw ApiException(
+      status: HttpStatus.conflict,
+      code: 'sudah_ada',
+      message: 'todo itu sudah ada',
+      details: {'judul': 'duplikat'},
+    );
+  });
+  api.get('/api/hilang', handler: (request, params) {
+    throw NotFoundException('todo tidak ditemukan');
+  });
+
+  final bentrok = await _fetch(api, '/api/bentrok');
+  final envelope =
+      (jsonDecode(bentrok.body) as Map<String, Object?>)['error']
+          as Map<String, Object?>;
+  _expect(
+    'ApiException answers its own status',
+    bentrok.status,
+    HttpStatus.conflict,
+  );
+  _expect(
+    'ApiException answers application/json',
+    bentrok.type,
+    'application/json',
+  );
+  _expect(
+    'the envelope carries code, message and details',
+    envelope.toString(),
+    {
+      'code': 'sudah_ada',
+      'message': 'todo itu sudah ada',
+      'details': {'judul': 'duplikat'},
+    }.toString(),
+  );
+
+  final hilang = await _fetch(api, '/api/hilang');
+  _expect(
+    'NotFoundException from a handler answers the app 404 page',
+    (hilang.status, hilang.body.contains('HILANG')),
+    (HttpStatus.notFound, true),
+  );
+
+  // -- logRequests() -------------------------------------------------------
+  final lines = <String>[];
+  final logged = Lahg(root: app.path, views: 'views');
+  logged.use(logRequests(log: lines.add));
+  logged.get('/tercatat', handler: (request, params) => TextResult('ok'));
+
+  await _fetch(logged, '/tercatat');
+  _expect(
+    'logRequests() writes METHOD path status time',
+    lines.length == 1 &&
+        lines.single.startsWith('GET /tercatat 200 ') &&
+        lines.single.endsWith('ms'),
+    true,
+  );
+
+  // -- cors(): preflight answered without reaching routing -----------------
+  final cross = Lahg(root: app.path, views: 'views');
+  cross.use(cors(origins: ['https://app.example']));
+  cross.get('/api/data', handler: (request, params) => TextResult('data'));
+
+  final preflight = await _fetch(
+    cross,
+    '/api/data',
+    method: 'OPTIONS',
+    headers: {
+      'origin': 'https://app.example',
+      'access-control-request-method': 'GET',
+    },
+  );
+  _expect(
+    'a preflight OPTIONS answers 204 without a route',
+    preflight.status,
+    HttpStatus.noContent,
+  );
+  _expect(
+    'the preflight allows the requested origin',
+    preflight.headers['acao'],
+    'https://app.example',
+  );
+  _expect(
+    'the preflight varies on Origin',
+    preflight.headers['vary'],
+    'Origin',
+  );
+
+  final actual = await _fetch(
+    cross,
+    '/api/data',
+    headers: {'origin': 'https://app.example'},
+  );
+  _expect(
+    'a real request passes through with CORS headers',
+    (actual.status, actual.body, actual.headers['acao']),
+    (200, 'data', 'https://app.example'),
+  );
+
+  final stranger = await _fetch(
+    cross,
+    '/api/data',
+    headers: {'origin': 'https://evil.example'},
+  );
+  _expect(
+    'a disallowed origin gets no CORS headers',
+    (stranger.status, stranger.headers['acao']),
+    (200, ''),
+  );
+
+  final wildcard = Lahg(root: app.path, views: 'views');
+  wildcard.use(cors());
+  wildcard.get('/api/data', handler: (request, params) => TextResult('data'));
+  final anyOrigin = await _fetch(
+    wildcard,
+    '/api/data',
+    headers: {'origin': 'https://anything'},
+  );
+  _expect(
+    'cors() without origins allows any origin and skips Vary',
+    (anyOrigin.headers['acao'], anyOrigin.headers['vary']),
+    ('*', ''),
+  );
+
+  // -- LahgServer lifecycle ------------------------------------------------
+  final server = LahgServer(root: app.path, port: 0, views: 'views');
+  _expect('a fresh LahgServer is not running', server.isRunning, false);
+  await server.start();
+  _expect('start() marks the server running', server.isRunning, true);
+  await server.stop();
+  _expect('stop() marks the server stopped', server.isRunning, false);
+  await server.stop(); // idempotent
+
+  app.deleteSync(recursive: true);
+}
+
+// ---------------------------------------------------------------------------
+// Request helpers: shared body cache, typed parsing, method override
+// ---------------------------------------------------------------------------
+
+Future<void> _requestHelpers() async {
+  final app = _tempDir();
+
+  final lahg = Lahg(root: app.path);
+
+  // -- one read, shared ----------------------------------------------------
+  lahg.post('/echo', handler: (request, params) async {
+    final first = await request.text();
+    final second = await request.text();
+    final fields = await request.form();
+    return TextResult('same=${identical(first, second) || first == second} '
+        'judul=${fields['judul']}');
+  });
+
+  final echo = await _fetch(
+    lahg,
+    '/echo',
+    method: 'POST',
+    headers: {'content-type': 'application/x-www-form-urlencoded'},
+    payload: 'judul=belajar&jumlah=3',
+  );
+  _expect(
+    'form() parses urlencoded fields',
+    echo.body,
+    'same=true judul=belajar',
+  );
+
+  // -- typed parsing -------------------------------------------------------
+  lahg.post('/json', handler: (request, params) async {
+    final body = await request.json() as Map<String, Object?>;
+    return TextResult('nama=${body['nama']}');
+  });
+
+  final jsonOk = await _fetch(
+    lahg,
+    '/json',
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    payload: '{"nama": "lahg"}',
+  );
+  _expect('json() decodes the body', (jsonOk.status, jsonOk.body),
+      (200, 'nama=lahg'));
+
+  final jsonBad = await _fetch(
+    lahg,
+    '/json',
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    payload: '{nama: rusak',
+  );
+  final badEnvelope =
+      (jsonDecode(jsonBad.body) as Map<String, Object?>)['error']
+          as Map<String, Object?>;
+  _expect(
+    'json() answers 400 invalid_json on a malformed body',
+    (jsonBad.status, jsonBad.type, badEnvelope['code']),
+    (400, 'application/json', 'invalid_json'),
+  );
+
+  lahg.post('/form-json', handler: (request, params) async {
+    await request.form();
+    return TextResult('tidak tercapai');
+  });
+  final wrongType = await _fetch(
+    lahg,
+    '/form-json',
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    payload: '{"a": 1}',
+  );
+  _expect(
+    'form() on a JSON body answers 415, not an empty map',
+    (wrongType.status, (jsonDecode(wrongType.body)['error'] as Map)['code']),
+    (415, 'unsupported_media_type'),
+  );
+
+  // -- size cap ------------------------------------------------------------
+  lahg.post('/besar', handler: (request, params) async {
+    final body = await request.text(maxBytes: 16);
+    return TextResult('panjang=${body.length}');
+  });
+  final tooBig = await _fetch(
+    lahg,
+    '/besar',
+    method: 'POST',
+    headers: {'content-type': 'text/plain'},
+    payload: 'x' * 64,
+  );
+  final bigEnvelope =
+      (jsonDecode(tooBig.body) as Map<String, Object?>)['error']
+          as Map<String, Object?>;
+  _expect(
+    'a body over maxBytes answers 413 payload_too_large',
+    (tooBig.status, bigEnvelope['code']),
+    (413, 'payload_too_large'),
+  );
+
+  // -- effective method & runtime marker -----------------------------------
+  lahg.get('/metode', handler: (request, params) =>
+      TextResult('${request.effectiveMethod}|${request.isRuntimeRequest}'));
+
+  final plain = await _fetch(lahg, '/metode');
+  _expect('effectiveMethod defaults to the real method', plain.body,
+      'GET|false');
+  final marked = await _fetch(lahg, '/metode', headers: {'X-Lahg': '1'});
+  _expect('isRuntimeRequest sees the X-Lahg header', marked.body, 'GET|true');
+
+  // -- method override -----------------------------------------------------
+  final over = Lahg(root: app.path, methodOverride: true);
+  over.post('/todos/:id',
+      handler: (request, params) => TextResult(request.effectiveMethod),
+      methods: const {'POST', 'DELETE', 'PUT'});
+  over.post('/hanya-post',
+      handler: (request, params) => TextResult('post'), methods: const {'POST'});
+
+  final spoofed = await _fetch(
+    over,
+    '/todos/7',
+    method: 'POST',
+    headers: {'content-type': 'application/x-www-form-urlencoded'},
+    payload: '_method=delete',
+  );
+  _expect(
+    'methodOverride reads _method before routing',
+    (spoofed.status, spoofed.body),
+    (200, 'DELETE'),
+  );
+
+  final spoofedGet = await _fetch(
+    over,
+    '/todos/7',
+    method: 'POST',
+    headers: {'content-type': 'application/x-www-form-urlencoded'},
+    payload: '_method=PUT',
+  );
+  _expect(
+    'a method the form cannot send is reachable through _method',
+    (spoofedGet.status, spoofedGet.body),
+    (200, 'PUT'),
+  );
+
+  final spoofedMiss = await _fetch(
+    over,
+    '/todos/7',
+    method: 'POST',
+    headers: {'content-type': 'application/x-www-form-urlencoded'},
+    payload: '_method=PATCH',
+  );
+  _expect(
+    'a method no route accepts answers 405 with the real allowed set',
+    (spoofedMiss.status, spoofedMiss.headers['allow']),
+    (405, 'DELETE, POST, PUT'),
+  );
+
+  final realDelete = await _fetch(over, '/todos/7', method: 'DELETE');
+  _expect('a real DELETE still works', (realDelete.status, realDelete.body),
+      (200, 'DELETE'));
+
+  final noOverride = await _fetch(
+    over,
+    '/hanya-post',
+    method: 'POST',
+    headers: {'content-type': 'application/x-www-form-urlencoded'},
+    payload: 'judul=bebas',
+  );
+  _expect('a POST without _method is untouched', noOverride.body, 'post');
+
+  final bogus = await _fetch(
+    over,
+    '/todos/7',
+    method: 'POST',
+    headers: {'content-type': 'application/x-www-form-urlencoded'},
+    payload: '_method=TRACE',
+  );
+  _expect(
+    'an unsupported _method is ignored, not honoured',
+    (bogus.status, bogus.body),
+    (200, 'POST'),
+  );
+
+  // Off by default: the same request routes as POST.
+  final off = Lahg(root: app.path);
+  off.post('/todos/:id',
+      handler: (request, params) => TextResult(request.effectiveMethod),
+      methods: const {'POST', 'DELETE'});
+  final untouched = await _fetch(
+    off,
+    '/todos/7',
+    method: 'POST',
+    headers: {'content-type': 'application/x-www-form-urlencoded'},
+    payload: '_method=delete',
+  );
+  _expect(
+    'methodOverride is off unless requested',
+    (untouched.status, untouched.body),
+    (200, 'POST'),
+  );
+
+  // The override reads through the body cache: a handler still sees the
+  // fields after routing has already looked at them.
+  final cached = Lahg(root: app.path, methodOverride: true);
+  cached.post('/cached',
+      handler: (request, params) async {
+        final fields = await request.form();
+        return TextResult('${request.effectiveMethod}:${fields['_method']}');
+      },
+      methods: const {'POST', 'DELETE'});
+  final afterOverride = await _fetch(
+    cached,
+    '/cached',
+    method: 'POST',
+    headers: {'content-type': 'application/x-www-form-urlencoded'},
+    payload: '_method=delete',
+  );
+  _expect(
+    'the handler reads the same body the override already consumed',
+    (afterOverride.status, afterOverride.body),
+    (200, 'DELETE:delete'),
+  );
+
+  app.deleteSync(recursive: true);
+}
+
+// ---------------------------------------------------------------------------
+// RPC: registry + the per-name and dispatcher transport doors
+// ---------------------------------------------------------------------------
+
+Future<void> _rpc() async {
+  final app = _tempDir();
+  final lahg = Lahg(root: app.path);
+
+  lahg.rpc('todos.toggle', (call) async => <String, Object?>{
+        'id': call.args['id'],
+        'selesai': true,
+        'path': call.request.uri.path,
+        'argCount': call.args.length,
+      });
+  lahg.rpc('kosong', (call) => <String, Object?>{});
+  lahg.rpc(
+    'gagal',
+    (call) => throw ApiException(
+      status: HttpStatus.conflict,
+      code: 'sudah_ada',
+      message: 'todo itu sudah ada',
+    ),
+  );
+
+  // -- per-name door -------------------------------------------------------
+  final ok = await _fetch(
+    lahg,
+    '/_lahg/rpc/todos.toggle',
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    payload: '{"args":{"id":"7"}}',
+  );
+  final okState = jsonDecode(ok.body)['state'] as Map;
+  _expect(
+    'the per-name door answers {"state": ...} with the handler result',
+    (ok.status, ok.type, okState['id'], okState['selesai'], okState['path']),
+    (200, 'application/json', '7', true, '/_lahg/rpc/todos.toggle'),
+  );
+
+  final noArgs = await _fetch(
+    lahg,
+    '/_lahg/rpc/kosong',
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    payload: '{}',
+  );
+  _expect(
+    'a body without "args" runs the handler with an empty map',
+    (noArgs.status, noArgs.body),
+    (200, '{"state":{}}'),
+  );
+
+  final wrongMethod = await _fetch(lahg, '/_lahg/rpc/todos.toggle');
+  _expect(
+    'GET an action answers 405 with Allow: POST',
+    (wrongMethod.status, wrongMethod.headers['allow']),
+    (405, 'POST'),
+  );
+
+  final stray = await _fetch(
+    lahg,
+    '/_lahg/rpc/tidak.ada',
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    payload: '{"args":{}}',
+  );
+  _expect(
+    'an unregistered action answers 404 unknown_action as JSON',
+    (stray.status, stray.type, _errorCode(stray.body)),
+    (404, 'application/json', 'unknown_action'),
+  );
+
+  final failed = await _fetch(
+    lahg,
+    '/_lahg/rpc/gagal',
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    payload: '{"args":{}}',
+  );
+  _expect(
+    'a failing handler keeps its typed status and JSON envelope',
+    (failed.status, _errorCode(failed.body), _errorMessage(failed.body)),
+    (409, 'sudah_ada', 'todo itu sudah ada'),
+  );
+
+  final badArgs = await _fetch(
+    lahg,
+    '/_lahg/rpc/kosong',
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    payload: '{"args":5}',
+  );
+  _expect(
+    '"args" that are not an object answer 400 invalid_args',
+    (badArgs.status, _errorCode(badArgs.body)),
+    (400, 'invalid_args'),
+  );
+
+  final badJson = await _fetch(
+    lahg,
+    '/_lahg/rpc/kosong',
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    payload: '{oops',
+  );
+  _expect(
+    'a malformed body answers 400 invalid_json',
+    (badJson.status, _errorCode(badJson.body)),
+    (400, 'invalid_json'),
+  );
+
+  // -- dispatcher door -----------------------------------------------------
+  final disp = await _fetch(
+    lahg,
+    '/_lahg/rpc',
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    payload: '{"name":"todos.toggle","args":{"id":"9"}}',
+  );
+  final dispState = jsonDecode(disp.body)['state'] as Map;
+  _expect(
+    'the dispatcher routes by "name"',
+    (disp.status, dispState['id'], dispState['argCount']),
+    (200, '9', 1),
+  );
+
+  final dispMissing = await _fetch(
+    lahg,
+    '/_lahg/rpc',
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    payload: '{"args":{}}',
+  );
+  _expect(
+    'the dispatcher without a "name" answers 400 missing_action',
+    (dispMissing.status, _errorCode(dispMissing.body)),
+    (400, 'missing_action'),
+  );
+
+  final dispUnknown = await _fetch(
+    lahg,
+    '/_lahg/rpc',
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    payload: '{"name":"booo","args":{}}',
+  );
+  _expect(
+    'the dispatcher forwards an unknown name as 404 unknown_action',
+    (dispUnknown.status, _errorCode(dispUnknown.body)),
+    (404, 'unknown_action'),
+  );
+
+  final dispGet = await _fetch(lahg, '/_lahg/rpc');
+  _expect(
+    'GET the dispatcher answers 405 with Allow: POST',
+    (dispGet.status, dispGet.headers['allow']),
+    (405, 'POST'),
+  );
+
+  // -- registration validation ---------------------------------------------
+  _expectThrows(
+    'a duplicate action name throws at registration',
+    () => lahg.rpc('todos.toggle', (call) => <String, Object?>{}),
+    (error) => error is LahgException,
+  );
+  _expectThrows(
+    'an action name that is not a URL segment throws',
+    () => lahg.rpc('a/b', (call) => <String, Object?>{}),
+    (error) => error is LahgException,
+  );
+
+  app.deleteSync(recursive: true);
+}
+
+/// `error.code` of a JSON error envelope.
+String? _errorCode(String body) => (jsonDecode(body)['error'] as Map)['code'] as String?;
+
+/// `error.message` of a JSON error envelope.
+String? _errorMessage(String body) =>
+    (jsonDecode(body)['error'] as Map)['message'] as String?;
 
 // ---------------------------------------------------------------------------
 // Hardening: security headers on every response

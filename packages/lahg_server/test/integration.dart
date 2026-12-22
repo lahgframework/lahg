@@ -86,6 +86,38 @@ Future<void> main() async {
       true,
       detail: page.body,
     );
+
+    // RPC: the stats island on / calls a Dart action and applies its state -
+    _expect(
+      'GET / ships the stats island with its rpc binding',
+      page.body.contains('data-lahg-island') &&
+          page.body.contains('data-lahg-rpc') &&
+          page.body.contains('todos.refresh'),
+      true,
+      detail: page.body,
+    );
+    final rpcOk = await _postJson(
+      client,
+      '/_lahg/rpc/todos.refresh',
+      '{"args":{}}',
+    );
+    _expect(
+      'POST /_lahg/rpc/todos.refresh answers the island state as JSON',
+      (rpcOk.status, rpcOk.type, rpcOk.body),
+      (200, 'application/json', '{"state":{"nAktif":3,"nSelesai":2}}'),
+      detail: rpcOk.body,
+    );
+    final rpcMiss = await _postJson(
+      client,
+      '/_lahg/rpc/tidak.ada',
+      '{"args":{}}',
+    );
+    _expect(
+      'an unregistered action answers 404 unknown_action',
+      (rpcMiss.status, rpcMiss.body.contains('unknown_action')),
+      (404, true),
+      detail: rpcMiss.body,
+    );
     _expect(
       'GET / lists only unfinished todos',
       page.body.contains('Uji integration test lewat HTTP') &&
@@ -441,6 +473,29 @@ Future<_RawResponse> _postForm(
   Map<String, String> fields,
 ) =>
     _send(client, 'POST', path, fields: fields);
+
+/// Sends a JSON [body] to [path] as `POST`, without following redirects —
+/// returns status + content-type + body (RPC and other JSON endpoints).
+Future<({int status, String? type, String body})> _postJson(
+  HttpClient client,
+  String path,
+  String body,
+) async {
+  final request = await client.openUrl(
+    'POST',
+    Uri(scheme: 'http', host: '127.0.0.1', port: 1234, path: path),
+  );
+  request.followRedirects = false;
+  request.headers.contentType = ContentType.json;
+  request.write(body);
+  final response = await request.close();
+  final text = await utf8.decoder.bind(response).join();
+  return (
+    status: response.statusCode,
+    type: response.headers.contentType?.mimeType,
+    body: text,
+  );
+}
 
 /// Sends [method] to [path] with an optional urlencoded body and `Referer`,
 /// without following redirects — returns status + Location.

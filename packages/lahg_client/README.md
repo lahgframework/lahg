@@ -66,6 +66,7 @@ bundle, no virtual DOM.
 | `data-lahg-state='{"count":0}'` | serialised initial state |
 | `data-lahg-on='{"click":["count"]}'` | DOM event → the state keys that event updates |
 | `data-lahg-update='{"count":"count + 1"}'` | state key → expression evaluated on update |
+| `data-lahg-rpc='{"click":{"action":"todos.toggle","args":"{id: 1}"}}'` | event → RPC: POST `/_lahg/rpc/<action>` with the evaluated args, apply the returned state |
 | `data-lahg-bind="count"` | expression rendered as the element's text |
 | `data-lahg-value="query"` | expression rendered as the field's value |
 | `data-lahg-class="..."` | expression rendered as the element's class |
@@ -80,7 +81,9 @@ bundle, no virtual DOM.
   spreads and template literals. Anything else raises an `IslandException`
   that the runtime reports instead of silently doing nothing.
 * An explicit `data-lahg-get/post/...` action **always wins** over an island
-  update on the same element, so hypermedia pages behave exactly as before.
+  update on the same element, so hypermedia pages behave exactly as before;
+  an `rpc()` binding wins over a local update of the same event — the server
+  decides the state, the client never guesses.
 * Islands are re-bound after every hypermedia swap — the response carries
   fresh state and bindings.
 * `constructor`, `prototype` and `__proto__` reads are refused: markup can

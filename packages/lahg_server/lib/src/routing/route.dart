@@ -25,6 +25,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:lahg_render/lahg_render.dart' show LahgException;
+
 // ---------------------------------------------------------------------------
 // Results
 // ---------------------------------------------------------------------------
@@ -382,10 +384,19 @@ class RouteTable {
   /// ```dart
   /// ..group('/admin', (a) => a..get('/dashboard', file: 'views/admin/home.lah'))
   /// ```
+  ///
+  /// Groups nest: a group registered inside another group receives both
+  /// prefixes — `admin.group('/api', ...)` produces `/admin/api/x`, never
+  /// `/api/x`.
   RouteTable group(String prefix, void Function(RouteTable routes) build) {
     final group = RouteGroup(host: host, prefix: prefix);
     build(group);
-    _explicit.addAll(group._explicit);
+    // Register through `_register` instead of copying the list: a nested
+    // group's routes still lack *this* table's prefix, and only `_register`
+    // applies it (RouteGroup._register).
+    for (final route in group._explicit) {
+      _register(route);
+    }
     return this;
   }
 
@@ -424,6 +435,19 @@ class RouteTable {
   }
 
   void _register(Route route) {
+    // The same pattern answering the same method twice is always an accident:
+    // resolution would keep the first registration and silently drop the
+    // second. Overlapping *but different* method sets stay legal —
+    // `get('/x')` plus `post('/x')` is one path with two handlers.
+    for (final existing in _explicit) {
+      if (existing.pattern != route.pattern) continue;
+      final overlap = existing.methods.intersection(route.methods);
+      if (overlap.isEmpty) continue;
+      throw LahgException(
+        'duplicate route "${route.pattern}" '
+        '(${(overlap.toList()..sort()).join(', ')} already registered)',
+      );
+    }
     _explicit.add(route);
   }
 
@@ -468,8 +492,10 @@ class RouteGroup extends RouteTable {
 
   @override
   void _register(Route route) {
-    // Groups only ever receive explicit registrations: `group()` copies
-    // `_explicit` back into the parent table once the build callback returns.
+    // Every registration inside a group gains the group's prefix — including
+    // the routes a nested `group()` hands back (RouteTable.group registers
+    // them through this override, so outer prefixes stack instead of being
+    // dropped).
     super._register(route.withPrefix(prefix));
   }
 }

@@ -439,6 +439,37 @@ export default Counter;
     true,
   );
 
+  final remote = _withTempModule('remote.jsx', '''
+function Remote() {
+  const [count, setCount] = useState(0);
+  return (
+    <div>
+      <button onClick={() => rpc('counter.sync', {count: count})}>{count}</button>
+      <button onClick={() => { setCount(count + 1); rpc('counter.push', {}); }}>push</button>
+    </div>
+  );
+}
+export default Remote;
+''', (runtime, path) => runtime.renderModule(path));
+
+  _expect(
+    'rpc() derives a data-lahg-rpc binding with the action name',
+    remote.contains('data-lahg-rpc=') && remote.contains('counter.sync'),
+    true,
+  );
+  _expect(
+    'the args travel as source, to evaluate against live state',
+    remote.contains('&quot;args&quot;:&quot;{count'),
+    true,
+  );
+  _expect(
+    'rpc() owns its event — no local update is derived for it',
+    remote.contains('counter.push') &&
+        !remote.contains('data-lahg-on') &&
+        !remote.contains('data-lahg-update'),
+    true,
+  );
+
   final plain = _withTempModule('plain.jsx', '''
 function App() {
   return <p>halo</p>;

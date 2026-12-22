@@ -1,6 +1,6 @@
 name: lahg_server
 description: Serve lahg pages — .lah page modules and .html skeletons — over HTTP with automatic file-based routing.
-version: 0.2.0
+version: 0.3.0
 publish_to: none
 environment:
   sdk: ^3.14.0

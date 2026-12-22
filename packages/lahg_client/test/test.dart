@@ -77,6 +77,7 @@ void _contract() {
     'data-lahg-island',
     'data-lahg-state',
     'data-lahg-update',
+    'data-lahg-rpc',
     'data-lahg-bind',
     'data-lahg-value',
     'data-lahg-class',
@@ -106,6 +107,11 @@ void _contract() {
     source.contains('X-Lahg'),
     true,
   );
+  _expect(
+    'the runtime posts to the same RPC prefix the server mounts',
+    source.contains("const String rpcPrefix = '/_lahg/rpc/'"),
+    true,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -130,6 +136,26 @@ void _islands() {
     'data-lahg-update parses into key → expression',
     islandUpdates('{"count":"count + 1"}'),
     <String, String>{'count': 'count + 1'},
+  );
+  _expect(
+    'data-lahg-rpc parses into event → action + args source',
+    '${islandRpc('{"click":{"action":"todos.toggle","args":"{id: 3}"}}')}',
+    '{click: (action: todos.toggle, args: {id: 3})}',
+  );
+  _expect(
+    'an rpc binding without args defaults to an empty object',
+    islandRpc('{"click":{"action":"x.y"}}')['click']!.args,
+    '{}',
+  );
+  _expectThrows(
+    'a non-object rpc binding is an IslandException',
+    () => islandRpc('{"click":"x.y"}'),
+    (error) => error is IslandException,
+  );
+  _expectThrows(
+    'an rpc binding without an action is an IslandException',
+    () => islandRpc('{"click":{"args":"{}"}}'),
+    (error) => error is IslandException,
   );
   _expect(
     'data-lahg-attrs parses into attribute → expression',

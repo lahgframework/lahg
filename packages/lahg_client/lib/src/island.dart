@@ -7,6 +7,9 @@
 ///   <button data-lahg-on='{"click":["count"]}'
 ///           data-lahg-update='{"count":"count + 1"}'
 ///           data-lahg-bind="count">0</button>
+///   <button data-lahg-rpc='{"click":{"action":"counter.sync","args":"{}"}}'>
+///     Sync
+///   </button>
 /// </div>
 /// ```
 ///
@@ -87,6 +90,33 @@ Map<String, String> islandAttributes(String source) {
   }
   final out = <String, String>{};
   decoded.forEach((key, value) => out['$key'] = '$value');
+  return out;
+}
+
+/// `data-lahg-rpc` → DOM event name → the action to call and the args
+/// **source**, evaluated against island state when the event fires.
+///
+/// ```dart
+/// islandRpc('{"click":{"action":"todos.toggle","args":"{id: 3}"}}');
+/// // → {click: (action: todos.toggle, args: {id: 3})}
+/// ```
+Map<String, ({String action, String args})> islandRpc(String source) {
+  if (source.trim().isEmpty) return <String, ({String action, String args})>{};
+  final decoded = _json(source, 'rpc');
+  if (decoded is! Map) {
+    throw IslandException('rpc is not an object: $source');
+  }
+  final out = <String, ({String action, String args})>{};
+  decoded.forEach((key, value) {
+    if (value is! Map) {
+      throw IslandException('rpc binding is not an object: $value');
+    }
+    final action = value['action'];
+    if (action is! String || action.isEmpty) {
+      throw IslandException('rpc binding needs an action name: $value');
+    }
+    out['$key'] = (action: action, args: '${value['args'] ?? '{}'}');
+  });
   return out;
 }
 

@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:lahg_client/lahg_client.dart';
@@ -16,7 +15,8 @@ Future<void> main() async {
   // Aplikasi todo dengan persistensi SQLite + client runtime lahg:
   //
   //   apps/todo_app/views/        halaman: beranda.lah -> /, selesai.lah -> /selesai
-  //   apps/todo_app/components/   komponen: navbar, todo-list, todo-item, tambah-form
+  //   apps/todo_app/components/   komponen: navbar, stats (island + RPC), todo-list,
+  //                               todo-item, tambah-form
   //   apps/todo_app/partials/     potongan UI bersama: footer.lah
   //   apps/todo_app/store.dart    persistensi (SQLite lewat paket lahg_database)
   //   apps/todo_app/data/todos.db file database — direktori data/ privat, tak bisa
@@ -42,6 +42,9 @@ Future<void> main() async {
     exposeErrors: true,
     views: 'views',
     clientRuntime: runtimeJs,
+    // Form HTML tanpa JavaScript hanya bisa POST; `_method=delete` di dalam
+    // body diterjemahkan jadi DELETE sebelum routing (lihat hapus()).
+    methodOverride: true,
     // Jembatan Dart -> halaman .lah: halaman tidak bisa mengimpor Dart,
     // jadi baris database dikirim sebagai prop `todos` lewat provider ini.
     // Provider boleh async (FutureOr): serve/renderPageAsync akan meng-await-nya.
@@ -62,6 +65,18 @@ Future<void> main() async {
 
       // Toggle selesai/belum: checkbox mengirim POST lalu di-swap.
       lahg.post('/todos/:id/toggle', handler: toggle);
+
+      // RPC: panggilan island -> handler Dart -> state penuh kembali
+      // (bukan HTML). Papan skor di beranda.lah memanggilnya lewat
+      // rpc('todos.refresh', {}) dan state jawabannya me-rebind angkanya.
+      lahg.rpc('todos.refresh', (call) async {
+        final todos = allTodos();
+        final aktif = todos.where((item) => item['selesai'] != true).length;
+        return <String, Object?>{
+          'nAktif': aktif,
+          'nSelesai': todos.length - aktif,
+        };
+      });
     },
   );
   final server = await app.start();
@@ -86,7 +101,7 @@ Future<RedirectResult> tambah(
   HttpRequest request,
   Map<String, String> params,
 ) async {
-  final fields = await _fields(request);
+  final fields = await request.form();
   final judul = (fields['judul'] ?? '').trim();
   if (judul.isNotEmpty) addTodo(judul);
   return RedirectResult(_kembali(request), status: HttpStatus.seeOther);
@@ -95,17 +110,15 @@ Future<RedirectResult> tambah(
 /// Hapus satu tugas — dua jalur masuk, satu hasil:
 ///
 /// * `DELETE /todos/3` dari runtime klien (dengan `data-lahg-confirm`),
-/// * `POST /todos/3` berisi `_method=delete` dari form tanpa JavaScript.
+/// * `POST /todos/3` berisi `_method=delete` dari form tanpa JavaScript —
+///   `methodOverride: true` sudah menerjemahkannya sebelum routing, jadi
+///   [HttpRequest.effectiveMethod] DELETE di kedua kasus.
 Future<RedirectResult> hapus(
   HttpRequest request,
   Map<String, String> params,
 ) async {
   final id = int.tryParse(params['id'] ?? '');
-  if (id != null) {
-    final fields = await _fields(request);
-    final spoofed = (fields['_method'] ?? '').toLowerCase();
-    if (request.method == 'DELETE' || spoofed == 'delete') deleteTodo(id);
-  }
+  if (id != null && request.effectiveMethod == 'DELETE') deleteTodo(id);
   return RedirectResult(_kembali(request), status: HttpStatus.seeOther);
 }
 
@@ -122,12 +135,6 @@ Future<RedirectResult> toggle(
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/// Isi form `application/x-www-form-urlencoded` sebagai pasangan kunci-nilai.
-Future<Map<String, String>> _fields(HttpRequest request) async {
-  final body = await utf8.decoder.bind(request).join();
-  return Uri.splitQueryString(body);
-}
 
 /// Halaman asal permintaan, diambil dari header `Referer`.
 ///

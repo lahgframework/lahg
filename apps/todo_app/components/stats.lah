@@ -1,0 +1,60 @@
+const styles = {
+  row: {
+    display: 'flex',
+    gap: '8px',
+    marginBottom: '20px',
+  },
+  stat: {
+    fontSize: '13px',
+    padding: '6px 12px',
+    borderRadius: '999px',
+    backgroundColor: '#eff6ff',
+    color: '#2563eb',
+    fontWeight: 'bold',
+  },
+  statSelesai: {
+    fontSize: '13px',
+    padding: '6px 12px',
+    borderRadius: '999px',
+    backgroundColor: '#ecfdf5',
+    color: '#059669',
+    fontWeight: 'bold',
+  },
+  segarkan: {
+    fontSize: '13px',
+    padding: '6px 12px',
+    border: '1px solid #e5e7eb',
+    borderRadius: '999px',
+    backgroundColor: '#ffffff',
+    color: '#6b7280',
+    cursor: 'pointer',
+  },
+};
+
+// Papan skor sebagai island — contoh RPC penuh di aplikasi ini:
+//
+//   angka awal  props dari data provider (baris database, dihitung saat render)
+//   tombol      rpc('todos.refresh', {}) -> POST /_lahg/rpc/todos.refresh
+//   jawaban     {"state": {"nAktif": ..., "nSelesai": ...}} dari handler Dart
+//               di main.dart, di-assign ke state island lalu di-rebind —
+//               tanpa menukar HTML dan tanpa reload.
+function Stats({ aktif, selesai }) {
+  const [nAktif, setNAktif] = useState(aktif);
+  const [nSelesai, setNSelesai] = useState(selesai);
+
+  return (
+    <div style={styles.row}>
+      <span style={styles.stat}>{nAktif + ' aktif'}</span>
+      <span style={styles.statSelesai}>{nSelesai + ' selesai'}</span>
+      <button
+        type="button"
+        style={styles.segarkan}
+        onClick={() => rpc('todos.refresh', {})}
+      >
+        Segarkan
+      </button>
+    </div>
+  );
+}
+
+export default Stats;

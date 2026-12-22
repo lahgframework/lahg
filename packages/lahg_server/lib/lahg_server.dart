@@ -28,5 +28,9 @@ library;
 export 'package:lahg_compiler/lahg_compiler.dart' show PageCompiler;
 export 'package:lahg_render/lahg_render.dart';
 
+export 'src/errors.dart';
 export 'src/lahg.dart';
+export 'src/middleware.dart';
+export 'src/request.dart';
 export 'src/routing/route.dart';
+export 'src/rpc.dart';

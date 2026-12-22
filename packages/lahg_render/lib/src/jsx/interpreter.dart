@@ -1986,8 +1986,9 @@ class Evaluator {
   // -------------------------------------------------------------------------
 
   /// Writes everything an island needs on one host element: the root marker
-  /// (once), `data-lahg-on`/`data-lahg-update` for event handlers and the
-  /// automatic `data-lahg-bind`/`-value`/`-class`/`-attrs` bindings.
+  /// (once), `data-lahg-rpc` for `rpc()` calls, `data-lahg-on`/
+  /// `data-lahg-update` for event handlers and the automatic
+  /// `data-lahg-bind`/`-value`/`-class`/`-attrs` bindings.
   ///
   /// Manual `data-lahg-*` attributes always win over the derived ones.
   void _writeIslandExtras(
@@ -2026,18 +2027,38 @@ class Evaluator {
     Set<String> keys,
     Set<String> explicit,
   ) {
-    if (explicit.contains('data-lahg-on') ||
-        explicit.contains('data-lahg-update')) {
-      return;
-    }
+    final deriveUpdates = !explicit.contains('data-lahg-on') &&
+        !explicit.contains('data-lahg-update');
+    final deriveRpc = !explicit.contains('data-lahg-rpc');
 
     final updates = <String, String>{};
     final events = <String, List<String>>{};
+    final rpcs = <String, Map<String, String>>{};
     var broken = false;
 
     for (final attribute in node.attributes) {
       if (attribute is! JsxNameAttribute) continue;
       if (!_isEventAttribute(attribute.name)) continue;
+      final event = _eventName(attribute.name);
+
+      // `rpc('action', args)` owns its event outright — one event, one
+      // mechanism — so a local update in the same handler is dropped and
+      // the server decides the resulting state.
+      if (deriveRpc) {
+        final call = _rpcCall(
+          attribute.value,
+          island,
+          scope,
+          keys,
+          rc,
+          attribute.name,
+        );
+        if (call != null) {
+          rpcs[event] = call;
+          continue;
+        }
+      }
+      if (!deriveUpdates) continue;
 
       final analysis = _analyzeHandler(attribute.value, island, scope, keys);
       if (analysis == null) {
@@ -2060,7 +2081,6 @@ class Evaluator {
       }
       if (analysis.updates.isEmpty) continue;
 
-      final event = _eventName(attribute.name);
       analysis.updates.forEach((key, source) {
         final previous = updates[key];
         if (previous != null && previous != source) {
@@ -2073,6 +2093,9 @@ class Evaluator {
       });
     }
 
+    if (rpcs.isNotEmpty) {
+      out.write(' data-lahg-rpc="${escapeHtml(jsonEncode(rpcs))}"');
+    }
     if (broken || updates.isEmpty) return;
     out.write(' data-lahg-update="${escapeHtml(jsonEncode(updates))}"');
     out.write(' data-lahg-on="${escapeHtml(jsonEncode(events))}"');
@@ -2235,6 +2258,86 @@ class Evaluator {
       _analyzeUpdate(statement, island, scope, keys, rename, analysis);
     }
     return analysis;
+  }
+
+  /// `() => rpc('todos.toggle', {id: item.id})` → `{"action": ..., "args":
+  /// ...}` — the shape written into `data-lahg-rpc`.
+  ///
+  /// The action must be a string literal (it travels in the URL); the args
+  /// stay **source**, printed as they were written, to be evaluated against
+  /// the island's live state the moment the event fires — so `item.id` reads
+  /// the current state, not a value frozen at render time. Every identifier
+  /// in the args must be island state (or the `$event` parameter), exactly
+  /// like a derived binding.
+  ///
+  /// Returns `null` when the handler is not an rpc call at all; a *malformed*
+  /// one warns and is left to the normal analysis, which drops it — a broken
+  /// handler must never ship as a dead button without a trace.
+  Map<String, String>? _rpcCall(
+    Expression? expression,
+    Island island,
+    Scope scope,
+    Set<String> keys,
+    RenderContext rc,
+    String attribute,
+  ) {
+    final body = _handlerBody(expression, scope);
+    if (body == null) return null;
+
+    final statements = <Expression>[];
+    if (body.isExpressionBody) {
+      statements.add(body.body as Expression);
+    } else {
+      for (final statement in body.body as List<Statement>) {
+        if (statement is! ExpressionStatement) return null;
+        statements.add(statement.expression);
+      }
+    }
+
+    CallExpression? call;
+    for (final statement in statements) {
+      // A user-defined `rpc` function in scope keeps its own meaning; the
+      // magic only applies to the free identifier.
+      if (statement is CallExpression &&
+          statement.callee is IdentifierExpression &&
+          (statement.callee as IdentifierExpression).name == 'rpc' &&
+          scope.lookup('rpc') == null) {
+        call = statement;
+        break;
+      }
+    }
+    if (call == null) return null;
+
+    if (call.arguments.length != 2) {
+      rc.warn(
+        'event handler $attribute: rpc() takes an action name and an args '
+        'object — rpc(\'todos.toggle\', {id: 1})',
+      );
+      return null;
+    }
+    final name = call.arguments.first;
+    if (name is! LiteralExpression || name.value is! String) {
+      rc.warn(
+        'event handler $attribute: rpc() action must be a string literal',
+      );
+      return null;
+    }
+    final rename = <String, String>{};
+    if (body.params.isNotEmpty) rename[body.params.first.name] = r'$event';
+    final args = _bindingSource(
+      call.arguments[1],
+      island,
+      keys,
+      rename,
+      requireState: false,
+    );
+    if (args == null) {
+      rc.warn(
+        'event handler $attribute: rpc() args may only read island state',
+      );
+      return null;
+    }
+    return {'action': name.value as String, 'args': args};
   }
 
   void _analyzeUpdate(

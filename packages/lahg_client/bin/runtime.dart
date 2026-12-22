@@ -20,6 +20,7 @@
 /// | `data-lahg-island` | island root; its id keys the live state |
 /// | `data-lahg-state` | serialised initial state of the island |
 /// | `data-lahg-update` | state key → expression evaluated on update |
+/// | `data-lahg-rpc` | event → `{action, args}`: POST `/_lahg/rpc/<action>`, apply the returned state |
 /// | `data-lahg-bind` | expression rendered as the element's text |
 /// | `data-lahg-value` | expression rendered as the field's value |
 /// | `data-lahg-class` | expression rendered as the element's class |
@@ -27,7 +28,9 @@
 ///
 /// An explicit `data-lahg-get/post/...` action always wins over an island
 /// update on the same element: hypermedia pages keep behaving exactly as
-/// before islands existed. The expression grammar itself lives in
+/// before islands existed. An `rpc()` binding wins over a local update of
+/// the same event — the server decides the state, the client never guesses.
+/// The expression grammar itself lives in
 /// `package:lahg_client/src/island.dart` (pure Dart, no DOM).
 library;
 
@@ -39,6 +42,9 @@ import 'package:web/web.dart';
 
 /// URL `lahg_server` serves this runtime from.
 const String runtimeUrl = '/_lahg/runtime.js';
+
+/// Prefix of the RPC doors on the server: `POST /_lahg/rpc/<action>`.
+const String rpcPrefix = '/_lahg/rpc/';
 
 /// Header carried by every request issued from here, so the server can tell
 /// a runtime request from a plain navigation.
@@ -99,8 +105,9 @@ void _onChange(Event event) => _route(event, 'change');
 void _onInput(Event event) => _route(event, 'input');
 
 /// Delegated entry point: an explicit hypermedia action answers first (it
-/// always wins over an island update on the same element), then the island
-/// bindings of the nearest handler.
+/// always wins over an island binding on the same element), then the island
+/// bindings of the nearest handler — an `rpc()` call there before a local
+/// update of the same event.
 void _route(Event event, String type) {
   final raw = event.target;
   if (raw == null) return;
@@ -192,26 +199,58 @@ void _bindIslands() {
 }
 
 /// Nearest ancestor-or-self of [target] carrying an island event binding —
-/// a `data-lahg-on` whose value is a JSON object. A plain string is the
-/// hypermedia trigger of the same name and is skipped here.
+/// a `data-lahg-on` whose value is a JSON object, or a `data-lahg-rpc`
+/// action. A plain-string `data-lahg-on` is the hypermedia trigger of the
+/// same name and is skipped here.
 Element? _islandElementOf(Element target) {
   Element? node = target;
   while (node != null) {
     final on = node.getAttribute('${_prefix}on');
     if (on != null && on.trimLeft().startsWith('{')) return node;
+    final rpc = node.getAttribute('${_prefix}rpc');
+    if (rpc != null && rpc.trimLeft().startsWith('{')) return node;
     node = node.parentElement;
   }
   return null;
 }
 
-/// Handles one event for the island [target] belongs to: evaluates the
-/// update expressions the server derived from the handler, writes them into
-/// the island state and re-applies every binding of that island.
+/// Handles one event for the island [target] belongs to.
+///
+/// Two mechanisms, in precedence order: an `rpc()` binding of this event
+/// posts to the server and applies the state it sends back; otherwise the
+/// update expressions the server derived from the handler run locally and
+/// re-bind immediately.
 void _islandEvent(Element target, String type, Event event) {
   final element = _islandElementOf(target);
   if (element == null) return;
   final root = element.closest('[data-lahg-island]');
   if (root == null) return;
+
+  final state = _stateOf(root);
+  if (state == null) return;
+
+  // Following a link or submitting a form is the browser's default action;
+  // the island handled it, so it must not happen a second time.
+  final followsDefault =
+      type == 'submit' || element.closest('a[href]') != null;
+
+  // Layer 3: `rpc('action', args)` — the server answers with the island's
+  // full new state. Args are evaluated now, against the state this event
+  // actually saw; the round trip rides the same serial queue as any
+  // hypermedia swap, so the two can never interleave.
+  final rpc = _rpcOf(element, type);
+  if (rpc != null) {
+    if (followsDefault) event.preventDefault();
+    Object? args;
+    try {
+      args = evaluateIsland(rpc.args, state: state, event: _eventOf(event));
+    } catch (error) {
+      console.warn('lahg: rpc args failed: $error'.toJS);
+      return;
+    }
+    _enqueue(() => _callRpc(element, root, rpc.action, args));
+    return;
+  }
 
   final Map<String, List<String>> on;
   final Map<String, String> updates;
@@ -225,14 +264,7 @@ void _islandEvent(Element target, String type, Event event) {
   final keys = on[type];
   if (keys == null || keys.isEmpty) return;
 
-  final state = _stateOf(root);
-  if (state == null) return;
-
-  // Following a link or submitting a form is the browser's default action;
-  // the island handled it, so it must not happen a second time.
-  if (type == 'submit' || element.closest('a[href]') != null) {
-    event.preventDefault();
-  }
+  if (followsDefault) event.preventDefault();
 
   final eventValue = _eventOf(event);
   try {
@@ -250,6 +282,68 @@ void _islandEvent(Element target, String type, Event event) {
   }
 
   _rebind(root, state);
+}
+
+/// The `rpc()` binding of [element] for event [type], or `null` when it has
+/// none (or carries malformed JSON — warned, never thrown at the page).
+({String action, String args})? _rpcOf(Element element, String type) {
+  try {
+    return islandRpc(element.getAttribute('${_prefix}rpc') ?? '')[type];
+  } catch (error) {
+    console.warn('lahg: $error'.toJS);
+    return null;
+  }
+}
+
+/// One RPC round trip: POST the evaluated args, assign the returned state
+/// over the island's live map and re-bind every binding of that island.
+///
+/// A failure — network, 4xx/5xx, a body without `state` — logs, marks the
+/// element with `lahg-error` and leaves the state untouched: the server did
+/// not speak, so the client must not guess what it would have said.
+Future<void> _callRpc(
+  Element element,
+  Element root,
+  String action,
+  Object? args,
+) async {
+  _busy(element, true);
+  try {
+    final state = _stateOf(root);
+    if (state == null) return;
+
+    final init = RequestInit(method: 'POST');
+    init.headers = _headers(json: true);
+    init.body = jsonEncode(<String, Object?>{
+      'args': args is Map ? args : <String, Object?>{},
+    }).toJS;
+
+    final response = await window.fetch('${rpcPrefix}$action'.toJS, init).toDart;
+    final text = (await response.text().toDart).toDart;
+    if (!response.ok) {
+      console.error('lahg: rpc $action → ${response.status}'.toJS);
+      element.classList.add('lahg-error');
+      return;
+    }
+
+    final decoded = jsonDecode(text);
+    final next = decoded is Map ? decoded['state'] : null;
+    if (next is! Map) {
+      console.error('lahg: rpc $action answered without a state'.toJS);
+      element.classList.add('lahg-error');
+      return;
+    }
+    state.addAll(<String, Object?>{
+      for (final entry in next.entries) '${entry.key}': entry.value,
+    });
+    _rebind(root, state);
+    element.classList.remove('lahg-error');
+  } catch (error) {
+    console.error('lahg: rpc $action failed: $error'.toJS);
+    element.classList.add('lahg-error');
+  } finally {
+    _busy(element, false);
+  }
 }
 
 /// The state of island [root]: the parsed map kept alive across events,
@@ -443,13 +537,21 @@ Future<void> _act(Element element) async {
     }
 
     final response = await window.fetch(url.toJS, init).toDart;
-    final html = (await response.text().toDart).toDart;
+    final contentType = response.headers.get('content-type') ?? '';
+    final text = (await response.text().toDart).toDart;
     if (!response.ok) {
       console.error('lahg: $method $url → ${response.status}'.toJS);
       return;
     }
-    if (html.isEmpty) return; // 204 / empty body: nothing to swap
-    _swap(element, html);
+    if (contentType.contains('application/json')) {
+      // A JSON answer carries state for an island (or an error envelope),
+      // never markup — feeding it to the HTML parser would paint raw JSON
+      // into the page. Handlers that want a swap must answer HTML.
+      console.warn('lahg: $method $url answered JSON; nothing to swap'.toJS);
+      return;
+    }
+    if (text.isEmpty) return; // 204 / empty body: nothing to swap
+    _swap(element, text);
   } catch (error) {
     console.error('lahg: $method $url failed: $error'.toJS);
   } finally {
@@ -457,8 +559,11 @@ Future<void> _act(Element element) async {
   }
 }
 
-/// Headers of every runtime request.
-JSObject _headers() => <String, String>{runtimeHeader: '1'}.jsify() as JSObject;
+/// Headers of every runtime request; [json] declares a JSON body.
+JSObject _headers({bool json = false}) => <String, String>{
+      runtimeHeader: '1',
+      if (json) 'content-type': 'application/json',
+    }.jsify() as JSObject;
 
 /// Request body: the containing form (urlencoded), or the element itself.
 String? _bodyOf(Element element) {

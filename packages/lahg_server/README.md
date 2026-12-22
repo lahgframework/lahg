@@ -150,6 +150,67 @@ the same pattern raise a `LahgException`.
 Method mismatches answer `405` with an `Allow` header (`GET`/`HEAD` for
 page routes); `HEAD` never carries a body.
 
+Groups nest: `admin.group('/api', ...)` registers `/admin/api/x` — the
+outer prefix is never dropped. Registering the same pattern with an
+overlapping method set twice throws a `LahgException` at registration;
+`GET /x` plus `POST /x` stays legal.
+
+### Forms, JSON and method override
+
+`HttpRequest` is a single-use stream, so the request helpers buffer its body
+once and hand the same text to every later call:
+
+```dart
+final fields = await request.form();   // urlencoded → Map<String, String>
+final body   = await request.json();   // JSON → value, null when empty
+final raw    = await request.text();   // raw text
+```
+
+Failures are typed, not silent: `413 payload_too_large` past `maxBytes`
+(default 1 MiB), `400 invalid_json` on a malformed body, `415
+unsupported_media_type` when `form()` is pointed at JSON.
+
+HTML forms can only send `GET` and `POST`, so a no-JavaScript delete posts
+`_method=delete`. Enable `methodOverride: true` and routing matches it as
+`DELETE`, while `request.method` still reports what arrived:
+
+```dart
+LahgServer(root: 'app', methodOverride: true, routes: (lahg) {
+  lahg.post('/todos/:id', handler: hapus, methods: const {'POST', 'DELETE'});
+});
+
+// inside hapus():
+if (request.effectiveMethod == 'DELETE') deleteTodo(id);
+```
+
+Two more request properties: `request.effectiveMethod` (the method routing
+honoured, override included) and `request.isRuntimeRequest` (true when the
+lahg client runtime sent it, via the `X-Lahg` header).
+
+## Middleware
+
+`use()` wraps every request — before routing when it calls `next`, instead
+of routing when it does not:
+
+```dart
+lahg.use(logRequests());                       // METHOD path status Nms
+lahg.use(cors(origins: ['https://app.example']));
+
+lahg.use((request, next) async {
+  if (request.headers.value('x-api-key') != secret) {
+    request.response.statusCode = 401;
+    request.response.write('unauthorized');
+    return;                                    // never calls next
+  }
+  await next();
+});
+```
+
+Middleware run in registration order (the first added is outermost), and an
+exception thrown anywhere — middleware or handler — is mapped like any other
+failure: `ApiException` to its status with a JSON envelope,
+`NotFoundException` to the app's `404.html`, anything else to `500`.
+
 ## Data: database → pages
 
 `.lah` pages are JSX and cannot import Dart, so server-side state reaches
@@ -163,8 +224,8 @@ LahgServer(
   data: (page, params, query) => {'todos': allTodos()},   // from lahg_database
   routes: (lahg) {
     lahg.post('/tambah', handler: (request, params) async {
-      final body = await utf8.decoder.bind(request).join();
-      final judul = (Uri.splitQueryString(body)['judul'] ?? '').trim();
+      final fields = await request.form();       // buffered once, shared
+      final judul = (fields['judul'] ?? '').trim();
       if (judul.isNotEmpty) addTodo(judul);
       return RedirectResult('/', status: HttpStatus.seeOther);  // PRG
     });
@@ -264,6 +325,51 @@ With JavaScript this sends `DELETE /todos/1` and swaps `#konten`; without it
 the same form posts `_method=delete` and follows the redirect — one handler,
 both modes.
 
+## RPC: islands call into Dart
+
+A handler that needs the server — a database, a rule the browser must not
+decide — cannot be a pure `data-lahg-update` expression. Declare the call
+with `rpc()` in JSX and register the action in Dart:
+
+```jsx
+<button onClick={() => rpc('todos.toggle', {id: todo.id})}>Toggle</button>
+```
+
+```dart
+lahg.rpc('todos.toggle', (call) async {
+  toggleTodo(int.parse(call.args['id'] as String));
+  return {'todos': allTodos()};   // full island state → rebind
+});
+```
+
+The handler returns the island's **full new state**: the runtime assigns it
+over the live state and re-binds every binding, so the server stays the
+source of truth — no drift, no partial patches. The args expression is
+evaluated in the browser *at event time* against the island's state, so
+`todo.id` reads the current value, not one frozen at render time.
+
+Two transport doors, one registry:
+
+| Door | Body | Reached through |
+| --- | --- | --- |
+| `POST /_lahg/rpc/<name>` | `{"args": {...}}` | mounted automatically by `lahg.rpc()` — a wrong method answers `405 Allow`, middleware sees it |
+| `POST /_lahg/rpc` | `{"name": ..., "args": {...}}` | one URL for every action, checked in `serve` before routing |
+
+Both answer `{"state": {...}}`; failures reuse the `ApiException` envelope —
+`404 unknown_action`, `400 invalid_args`, or whatever the handler throws.
+
+Rules:
+
+* an `rpc()` event wins over a local update in the same handler: one event,
+  one mechanism, the server decides the result;
+* the round trip rides the runtime's serial queue, so it can never interleave
+  with a hypermedia swap;
+* on failure the runtime logs, marks the element with `lahg-error` and leaves
+  the state untouched;
+* names are URL-safe (`letters, digits, . _ -`) and unique — a duplicate or
+  an invalid name throws a `LahgException` at registration, like a duplicate
+  route.
+
 ## API
 
 ```dart
@@ -286,14 +392,38 @@ await lahg.respond(request);            // text/html response (500 on errors)
 lahg.routes;                            // RouteTable (code-first + declared)
 lahg.get('/x', file: 'views/x.lah');    // + post/put/delete/any/redirect/group
 lahg.post('/tambah', handler: (request, params) async {
-  final body = await utf8.decoder.bind(request).join();   // form body
+  final fields = await request.form();  // buffered once, shared with json()/text()
   ...
   return RedirectResult('/', status: HttpStatus.seeOther); // PRG
 });
 lahg.declaredRoutes;                    // export const route, rescanned by mtime
 lahg.pages;                             // ['/', '/about', '/login']
+lahg.invalidate();                      // drop the file scan (see below)
 lahg.resolvePage('/login');             // -> <root>/views/login.lah, then .html
 lahg.resolveAsset('/styles.css');       // -> <root>/styles.css, null for pages/source
+
+// RPC (island -> Dart -> full state back, see the RPC section above):
+lahg.rpc('todos.toggle', (call) async { // mounts POST /_lahg/rpc/todos.toggle
+  ...
+  return {'todos': allTodos()};         // island state -> {"state": {...}}
+});
+lahg.rpcRegistry;                       // registered names + handlers
+
+// Middleware (wraps every request, registration order):
+lahg.use((request, next) async { ... }); // skip next() to answer directly
+logRequests(log: print);                 // 'GET /x 200 3ms'
+cors(origins: ['https://app.example']);  // preflight answered without routing
+
+// Request helpers (body buffered once and shared):
+await request.text();                    // raw text (413 past maxBytes)
+await request.form();                    // urlencoded map (415 on a JSON body)
+await request.json();                    // decoded value (400 invalid_json)
+request.effectiveMethod;                 // method override applied, if any
+request.isRuntimeRequest;                // X-Lahg header from the runtime
+
+// Typed errors (mapped to a status instead of a blanket 500):
+throw ApiException(status: 409, code: 'conflict', message: '...');  // + JSON envelope
+throw NotFoundException('gone');         // -> the app's 404.html
 
 // Data (Dart state -> page props, see the next section):
 LahgServer(root: 'app', data: (page, params, query) => {'todos': allTodos()});
@@ -303,7 +433,13 @@ LahgServer(root: 'app', clientRuntime: 'packages/lahg_client/build/lahg.js');
 clientRuntimeUrl;                       // '/_lahg/runtime.js'
 clientRuntimeMarker;                    // 'data-lahg-'
 clientRuntimeTag;                       // the injected <script defer> tag
-lahgServerVersion;                      // '0.2.0' — sent as X-Lahg-Version
+lahgServerVersion;                      // '0.3.0' — sent as X-Lahg-Version
+
+// Server lifecycle:
+final server = LahgServer(root: 'app', port: 1234, log: true);
+await server.start();                   // -> HttpServer (also server.server)
+server.isRunning;                       // true until stop()
+await server.stop();                    // drains in-flight requests (force:)
 
 // Low-level (from lahg_render):
 lahg.runtime.renderModule('app.jsx');   // just the JSX output

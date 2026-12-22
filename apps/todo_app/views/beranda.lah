@@ -1,4 +1,5 @@
 import Navbar from '../components/navbar.lah';
+import Stats from '../components/stats.lah';
 import TambahForm from '../components/tambah-form.lah';
 import TodoList from '../components/todo-list.lah';
 import Footer from '../partials/footer.lah';
@@ -28,27 +29,6 @@ const styles = {
     fontSize: '14px',
     color: '#6b7280',
   },
-  stats: {
-    display: 'flex',
-    gap: '8px',
-    marginBottom: '20px',
-  },
-  stat: {
-    fontSize: '13px',
-    padding: '6px 12px',
-    borderRadius: '999px',
-    backgroundColor: '#eff6ff',
-    color: '#2563eb',
-    fontWeight: 'bold',
-  },
-  statSelesai: {
-    fontSize: '13px',
-    padding: '6px 12px',
-    borderRadius: '999px',
-    backgroundColor: '#ecfdf5',
-    color: '#059669',
-    fontWeight: 'bold',
-  },
   card: {
     padding: '20px',
     border: '1px solid #e5e7eb',
@@ -74,10 +54,7 @@ function Beranda({ todos }) {
         <p style={styles.subtitle}>
           {todos.length}{' '}tugas tercatat · diperbarui hari ini
         </p>
-        <div style={styles.stats}>
-          <span style={styles.stat}>{aktif} aktif</span>
-          <span style={styles.statSelesai}>{selesai} selesai</span>
-        </div>
+        <Stats aktif={aktif} selesai={selesai} />
         <section style={styles.card}>
           <TambahForm />
           <TodoList todos={todos} selesai={false} />
