@@ -1,5 +1,10 @@
-const styles = {
+﻿const styles = {
   form: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+  },
+  row: {
     display: 'flex',
     gap: '8px',
   },
@@ -22,13 +27,26 @@ const styles = {
     fontWeight: 'bold',
     cursor: 'pointer',
   },
+  hint: {
+    margin: '0',
+    minHeight: '18px',
+    fontSize: '12px',
+    color: '#6b7280',
+  },
 };
 
 // Form action: POST ke /tambah (handler di main.dart), lalu
 // Post/Redirect/Get kembali ke / — refresh tidak mengulang submit.
-// Dengan runtime klien, hasil redirect yang sama di-swap ke #konten:
-// daftar, statistik dan input kosong diperbarui tanpa reload halaman.
+//
+// Komponen ini juga sebuah *island* (pakai useState): server merender state
+// awal dan menurunkan atribut data-lahg-* deklaratif, lalu runtime klien
+// mengevaluasinya sehingga pratinjau di bawah input diperbarui saat mengetik —
+// tanpa bundle komponen, tanpa virtual DOM. Tanpa JavaScript form tetap
+// terkirim normal (Post/Redirect/Get) karena action/method + data-lahg-post
+// di elemen <form> tetap utuh; island hanya menambah pratinjau.
 function TambahForm() {
+  const [judul, setJudul] = useState('');
+
   return (
     <form
       action="/tambah"
@@ -37,15 +55,22 @@ function TambahForm() {
       data-lahg-post="/tambah"
       data-lahg-target="#konten"
     >
-      <input
-        type="text"
-        name="judul"
-        placeholder="Tugas baru..."
-        style={styles.input}
-      />
-      <button type="submit" style={styles.button}>
-        Tambah
-      </button>
+      <div style={styles.row}>
+        <input
+          type="text"
+          name="judul"
+          placeholder="Tugas baru..."
+          style={styles.input}
+          value={judul}
+          onInput={(e) => setJudul(e.target.value)}
+        />
+        <button type="submit" style={styles.button}>
+          Tambah
+        </button>
+      </div>
+      <p style={styles.hint}>
+        {judul.trim().length > 0 ? `Siap menambah: ${judul.trim()}` : 'Ketik judul tugas, lalu tekan Tambah.'}
+      </p>
     </form>
   );
 }

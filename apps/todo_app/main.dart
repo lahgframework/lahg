@@ -44,7 +44,8 @@ Future<void> main() async {
     clientRuntime: runtimeJs,
     // Jembatan Dart -> halaman .lah: halaman tidak bisa mengimpor Dart,
     // jadi baris database dikirim sebagai prop `todos` lewat provider ini.
-    data: (page, params, query) => {'todos': allTodos()},
+    // Provider boleh async (FutureOr): serve/renderPageAsync akan meng-await-nya.
+    data: (page, params, query) async => {'todos': allTodos()},
     routes: (lahg) {
       // Route code-first: menang atas deklarasi & fallback berbasis file.
       lahg.redirect('/beranda', to: '/');
