@@ -22,6 +22,7 @@
 /// ```
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
@@ -29,13 +30,22 @@ import 'package:lahg_render/lahg_render.dart';
 
 import 'routing/route.dart';
 
+/// Version of this package, mirrored in `pubspec.yaml` and the CHANGELOG and
+/// sent as the `X-Lahg-Version` response header, so a deployed page can be
+/// traced to the exact release that rendered it.
+const String lahgServerVersion = '0.2.0';
+
 /// Supplies extra props for a rendered page — the bridge between Dart-side
 /// state (a database, configuration, sessions) and `.lah` pages, which are
 /// JSX and cannot import Dart directly.
 ///
 /// `params` and `query` are reserved and always win over values returned
 /// here, so a provider can never shadow the request data.
-typedef PageDataProvider = Map<String, Object?> Function(
+///
+/// The value may be a [Future]: `serve` and [Lahg.renderPageAsync] await it,
+/// the synchronous [Lahg.renderPage] reports it as an error instead of
+/// blocking the isolate.
+typedef PageDataProvider = FutureOr<Map<String, Object?>> Function(
   String page,
   Map<String, String> params,
   Map<String, String> query,
@@ -68,7 +78,7 @@ const String clientRuntimeTag =
 /// final html = lahg.render();       // app/index.html
 /// server.listen(lahg.serve);        // every *.html under app/ is a route
 /// ```
-class Lahg implements RouteHost {
+class Lahg implements RouteHost, AsyncRouteHost {
   Lahg({
     required Object root,
     this.entry = 'index.html',
@@ -137,7 +147,13 @@ class Lahg implements RouteHost {
   late final RouteTable routes = RouteTable(host: this);
 
   /// Assembles `.lah` page modules into complete documents.
-  late final PageCompiler compiler = PageCompiler(runtime: runtime);
+  ///
+  /// Render warnings (e.g. an event handler the browser runtime cannot
+  /// evaluate) are logged to stderr as they happen.
+  late final PageCompiler compiler = PageCompiler(
+    runtime: runtime,
+    onWarning: (warning) => stderr.writeln('Lahg warning: $warning'),
+  );
 
   /// CSS collected from imports and CSS-in-JS templates.
   CssRegistry get css => runtime.css;
@@ -419,7 +435,7 @@ class Lahg implements RouteHost {
         response.statusCode = HttpStatus.ok;
         response.headers.contentType = ContentType.html;
         if (!isHead) {
-          response.write(renderPage(
+          response.write(await renderPageAsync(
             _relativeToRoot(LahgRuntime.normalizePath(page)),
             const {},
             request.uri.queryParameters,
@@ -443,7 +459,9 @@ class Lahg implements RouteHost {
       final notFoundPage = resolvePage('/404', errorPage: true);
       if (notFoundPage != null) {
         response.headers.contentType = ContentType.html;
-        if (!isHead) response.write(_renderDocument(File(notFoundPage)));
+        if (!isHead) {
+          response.write(await _renderDocumentAsync(File(notFoundPage)));
+        }
       } else {
         response.headers.contentType = ContentType.text;
         if (!isHead) response.write('Not Found');
@@ -509,15 +527,47 @@ class Lahg implements RouteHost {
       throw LahgException('HTML file not found: $file');
     }
     if (LahgRuntime.normalizePath(target.path).toLowerCase().endsWith('.lah')) {
+      final provided = data?.call(file, params, query);
+      if (provided is Future) {
+        throw LahgException(
+          'the data provider for $file returned a Future: '
+          'use renderPageAsync (or serve, which awaits it)',
+        );
+      }
       final props = <String, Object?>{
-        ...?data?.call(file, params, query),
+        ...?provided,
         // Reserved: request data always wins over provider values.
         'params': params,
         'query': query,
       };
-      return _withClientRuntime(compiler.render(target, props: props));
+      return _withClientRuntime(compiler.renderResult(target, props: props).html);
     }
     return _renderDocument(target);
+  }
+
+  /// [renderPage] with the data provider and every render-boundary Future
+  /// awaited — the path [serve] takes for every page.
+  @override
+  Future<String> renderPageAsync(
+    String file,
+    Map<String, String> params,
+    Map<String, String> query,
+  ) async {
+    final target = File(_resolve(file));
+    if (!target.existsSync()) {
+      throw LahgException('HTML file not found: $file');
+    }
+    if (LahgRuntime.normalizePath(target.path).toLowerCase().endsWith('.lah')) {
+      final props = <String, Object?>{
+        ...?await data?.call(file, params, query),
+        // Reserved: request data always wins over provider values.
+        'params': params,
+        'query': query,
+      };
+      final result = await compiler.renderResultAsync(target, props: props);
+      return _withClientRuntime(result.html);
+    }
+    return _renderDocumentAsync(target);
   }
 
   /// Registers a page route in code (highest precedence):
@@ -697,6 +747,28 @@ class Lahg implements RouteHost {
     );
   }
 
+  /// [renderModuleAsync] pipeline: every module (and its CSS) may complete
+  /// asynchronously, so pages with async globals render here.
+  Future<String> _renderDocumentAsync(File file) async {
+    final normalized = LahgRuntime.normalizePath(file.absolute.path);
+    if (normalized.toLowerCase().endsWith('.lah')) {
+      return _withClientRuntime(await compiler.renderAsync(file));
+    }
+
+    final absolute = file.absolute;
+    final document = HtmlDocument(absolute.readAsStringSync());
+    final htmlDirectory = _parentOf(absolute.path);
+
+    return _withClientRuntime(
+      await document.renderAsync(
+        renderModule: (modulePath) => runtime.renderModuleAsync(
+          _resolveFrom(htmlDirectory, modulePath),
+        ),
+        css: () async => runtime.css.render(),
+      ),
+    );
+  }
+
   /// Adds [clientRuntimeTag] to [html] when a client runtime is configured
   /// and the document actually uses one.
   ///
@@ -799,6 +871,9 @@ void applySecurityHeaders(HttpResponse response) {
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('X-Frame-Options', 'SAMEORIGIN');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  // Which release produced this response — the traceability half of the
+  // version constraint between the packages.
+  response.headers.set('X-Lahg-Version', lahgServerVersion);
 }
 
 /// Content type for common static asset extensions.

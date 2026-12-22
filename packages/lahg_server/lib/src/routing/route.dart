@@ -155,6 +155,22 @@ abstract class RouteHost {
   String renderPage(String file, Map<String, String> params, Map<String, String> query);
 }
 
+/// A [RouteHost] that can render asynchronously.
+///
+/// Implemented by `Lahg`: its data provider may return a [Future] and pages
+/// may read async globals, neither of which the synchronous [RouteHost]
+/// signature can express. [PageRoute] prefers this interface whenever the
+/// host implements it, so served pages always take the async pipeline;
+/// [RouteHost.renderPage] stays for direct, synchronous callers.
+abstract class AsyncRouteHost implements RouteHost {
+  /// Asynchronous counterpart of [RouteHost.renderPage].
+  Future<String> renderPageAsync(
+    String file,
+    Map<String, String> params,
+    Map<String, String> query,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Route
 // ---------------------------------------------------------------------------
@@ -209,7 +225,11 @@ class PageRoute extends Route {
 
   @override
   Future<void> handle(HttpRequest request, Map<String, String> params) async {
-    final html = host.renderPage(file, params, request.uri.queryParameters);
+    final host = this.host;
+    final query = request.uri.queryParameters;
+    final html = host is AsyncRouteHost
+        ? await host.renderPageAsync(file, params, query)
+        : host.renderPage(file, params, query);
     final response = request.response;
     response.statusCode = HttpStatus.ok;
     response.headers.contentType = ContentType.html;

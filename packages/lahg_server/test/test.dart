@@ -30,6 +30,9 @@ Future<void> main() async {
   _section('Page data provider');
   await _pageData();
 
+  _section('Async rendering and version traceability');
+  await _asyncRendering();
+
   _section('Client runtime');
   await _clientRuntime();
 
@@ -92,7 +95,10 @@ void _document() {
 
   _expect(
     'CSS-in-JS rule is injected',
-    html.contains('.lahg1 {color: blue; font-weight: bold;}'),
+    html.contains(
+      '.lahg${contentHash('color: blue; font-weight: bold;')} '
+      '{color: blue; font-weight: bold;}',
+    ),
     true,
   );
 
@@ -415,6 +421,7 @@ Future<({int status, String? type, String body, Map<String, String> headers})> _
           'nosniff': response.headers.value('X-Content-Type-Options') ?? '',
           'frame': response.headers.value('X-Frame-Options') ?? '',
           'referrer': response.headers.value('Referrer-Policy') ?? '',
+          'version': response.headers.value('X-Lahg-Version') ?? '',
           'allow': response.headers.value(HttpHeaders.allowHeader) ?? '',
           'location': response.headers.value(HttpHeaders.locationHeader) ?? '',
         },
@@ -860,6 +867,93 @@ export default Page;
 }
 
 // ---------------------------------------------------------------------------
+// Async rendering: Future-returning data providers, renderPageAsync, the
+// AsyncRouteHost interface and the X-Lahg-Version response header
+// ---------------------------------------------------------------------------
+
+Future<void> _asyncRendering() async {
+  final dir = _tempDir();
+  File('${dir.path}/page.lah').writeAsStringSync('''
+function Page({ items }) {
+  return <ul>{(items || []).map((item) => <li>{item}</li>)}</ul>;
+}
+
+export default Page;
+''');
+  File('${dir.path}/async.html').writeAsStringSync(
+    '<html><head></head><body><div module="static.jsx"></div></body></html>',
+  );
+  File('${dir.path}/static.jsx').writeAsStringSync(
+    "function App() { return <p>statik</p>; }\nexport default App;",
+  );
+
+  final lahg = Lahg(
+    root: dir.path,
+    data: (page, params, query) async {
+      // The provider may take as long as it likes, and the values it
+      // returns may themselves be Futures.
+      await Future<void>.delayed(Duration.zero);
+      return {
+        'items': Future<List<Object?>>.value(<Object?>['satu', 'dua']),
+      };
+    },
+  );
+
+  final RouteHost host = lahg;
+  _expect('Lahg implements AsyncRouteHost', host is AsyncRouteHost, true);
+
+  _expectThrows(
+    'the synchronous renderPage refuses a Future-returning provider',
+    () => lahg.renderPage('page.lah', const {}, const {}),
+    (error) =>
+        error is LahgException && '$error'.contains('renderPageAsync'),
+  );
+
+  final html = await lahg.renderPageAsync('page.lah', const {}, const {});
+  _expect(
+    'renderPageAsync awaits the data provider',
+    html.contains('<li>satu</li>') && html.contains('<li>dua</li>'),
+    true,
+  );
+
+  final skeleton = await lahg.renderPageAsync('async.html', const {}, const {});
+  _expect(
+    'renderPageAsync renders HTML skeletons too',
+    skeleton.contains('<p>statik</p>'),
+    true,
+  );
+
+  // A code-first PageRoute resolves through the async host.
+  lahg.get('/halo', file: 'page.lah');
+
+  final ok = await _fetch(lahg, '/page');
+  _expect('async page answers 200', ok.status, HttpStatus.ok);
+  _expect(
+    'the served body awaited the provider',
+    ok.body.contains('<li>satu</li>'),
+    true,
+  );
+  _expect('200 carries X-Lahg-Version', ok.headers['version'], lahgServerVersion);
+
+  final routed = await _fetch(lahg, '/halo');
+  _expect(
+    'a code-first PageRoute renders through the async host',
+    routed.body.contains('<li>dua</li>'),
+    true,
+  );
+  _expect('the routed response is versioned too', routed.headers['version'], lahgServerVersion);
+
+  final missing = await _fetch(lahg, '/tidak-ada');
+  _expect('404 carries X-Lahg-Version', missing.headers['version'], lahgServerVersion);
+
+  try {
+    dir.deleteSync(recursive: true);
+  } catch (_) {
+    // best effort
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Client runtime: selective script injection and the /_lahg/runtime.js asset
 // ---------------------------------------------------------------------------
 
@@ -1201,7 +1295,9 @@ void _regression() {
   // CSS collected while rendering must be injected (lazy css callback).
   _expect(
     'CSS-in-JS used inside a module appears in the same render',
-    Lahg(root: _fixtures).render().contains('.lahg1 {color: blue;'),
+    Lahg(root: _fixtures)
+        .render()
+        .contains('.lahg${contentHash('color: blue; font-weight: bold;')} {color: blue;'),
     true,
   );
 }
