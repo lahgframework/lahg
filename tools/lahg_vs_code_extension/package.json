@@ -1,0 +1,50 @@
+{
+  "name": "lahg-vscode-extension",
+  "displayName": "Lahg",
+  "description": "Syntax highlighting untuk file .lah (Lahg framework)",
+  "version": "0.0.1",
+  "publisher": "lahg",
+  "license": "UNLICENSED",
+  "private": true,
+  "icon": "icon.png",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "lahg",
+        "aliases": [
+          "Lahg",
+          "lah"
+        ],
+        "extensions": [
+          ".lah"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icon.png",
+          "dark": "./icon.png"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "lahg",
+        "scopeName": "source.lahg",
+        "path": "./syntaxes/lahg.tmLanguage.json",
+        "embeddedLanguages": {
+          "source.js": "javascript",
+          "source.js.jsx": "javascriptreact",
+          "meta.tag.js": "jsx-tags",
+          "meta.tag.without-attributes.js": "jsx-tags",
+          "meta.tag.attributes.js.jsx": "javascriptreact",
+          "meta.embedded.expression.js": "javascriptreact"
+        }
+      }
+    ]
+  }
+}
