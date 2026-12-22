@@ -28,6 +28,9 @@ Future<void> main() async {
   _section('Error reporting');
   _errors();
 
+  _section('Structured and async rendering');
+  await _structured();
+
   stdout.writeln('');
   stdout.writeln('$_checks checks, $_failures failed');
   if (_failures > 0) {
@@ -169,6 +172,120 @@ void _errors() {
 }
 
 // ---------------------------------------------------------------------------
+// Structured and async rendering: RenderResult, isolated CSS, warnings
+// ---------------------------------------------------------------------------
+
+Future<void> _structured() async {
+  // Legacy render first: it fills the runtime's *shared* registry...
+  final shared = _compiler();
+  shared.render(File('$_fixtures/home.lah'));
+
+  // ...which a structured render must not see.
+  final isolated = shared.renderResult(File('$_fixtures/widget.lah'));
+  _expect('structured render isolates its CSS', isolated.css, '');
+  _expect(
+    'structured render still assembles a document',
+    isolated.html.startsWith('<!DOCTYPE html>'),
+    true,
+  );
+  _expect('structured render carries no island state', isolated.state, <String, Map<String, Object?>>{});
+  _expect('structured render carries no warnings', isolated.warnings, <String>[]);
+
+  final home = _compiler().renderResult(File('$_fixtures/home.lah'));
+  _expect(
+    'structured render collects its own stylesheet',
+    home.css.contains('.box {'),
+    true,
+  );
+  _expect(
+    'the skeleton injects the isolated CSS',
+    home.html.contains('<style>\n${home.css}\n</style>'),
+    true,
+  );
+
+  final dir = Directory.systemTemp.createTempSync('lahg_compiler_');
+  try {
+    File('${dir.path}${Platform.pathSeparator}stateful.lah').writeAsStringSync('''
+function Page({ name }) {
+  const [count, setCount] = useState(0);
+  return (
+    <div className={css`color: teal;`}>
+      <h1>{name}</h1>
+      <button onClick={() => setCount(count + 1)}>{count}</button>
+      <button onClick={() => setCount(name)}>{count}</button>
+    </div>
+  );
+}
+
+export default Page;
+''');
+
+    final warnings = <String>[];
+    final compiler = PageCompiler(
+      runtime: LahgRuntime(root: dir.path),
+      lang: 'id',
+      onWarning: warnings.add,
+    );
+    final file = File('${dir.path}${Platform.pathSeparator}stateful.lah');
+
+    final page = await compiler.renderResultAsync(
+      file,
+      props: {'name': Future.value('Ayu')},
+    );
+    _expect(
+      'async props are awaited before rendering',
+      page.html.contains('<h1>Ayu</h1>'),
+      true,
+    );
+    _expect(
+      'async structured render returns a full document',
+      page.html.contains('</html>'),
+      true,
+    );
+    _expect(
+      'the island state travels with the document',
+      page.state,
+      <String, Map<String, Object?>>{
+        'island-1': <String, Object?>{'count': 0},
+      },
+    );
+    _expect(
+      'island markup lands in the body',
+      page.html.contains('data-lahg-island="island-1"'),
+      true,
+    );
+    _expect(
+      'the CSS-in-JS class is part of the isolated CSS',
+      page.css.contains('color: teal;'),
+      true,
+    );
+    _expect(
+      'warnings are reported to the host',
+      warnings.isNotEmpty,
+      true,
+    );
+    _expect(
+      'warnings reach the result too',
+      page.warnings.length,
+      warnings.length,
+    );
+
+    final body = await compiler.renderAsync(file, props: {'name': 'Budi'});
+    _expect(
+      'renderAsync yields the assembled document',
+      body.contains('<h1>Budi</h1>') && body.endsWith('</html>\n'),
+      true,
+    );
+  } finally {
+    try {
+      dir.deleteSync(recursive: true);
+    } catch (_) {
+      // best effort
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
@@ -188,7 +305,7 @@ void _section(String name) {
 
 void _expect(String name, Object? actual, Object? expected) {
   _checks++;
-  if (actual == expected) {
+  if (_deepEquals(actual, expected)) {
     stdout.writeln('  ok   $name');
   } else {
     _failures++;
@@ -196,6 +313,25 @@ void _expect(String name, Object? actual, Object? expected) {
     stdout.writeln('       expected: $expected');
     stdout.writeln('       actual:   $actual');
   }
+}
+
+/// Structural equality: Dart's `==` on maps and lists is identity.
+bool _deepEquals(Object? a, Object? b) {
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_deepEquals(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final key in a.keys) {
+      if (!b.containsKey(key) || !_deepEquals(a[key], b[key])) return false;
+    }
+    return true;
+  }
+  return a == b;
 }
 
 void _expectThrows(String name, void Function() body, {required bool isLahgException}) {

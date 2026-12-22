@@ -20,13 +20,22 @@ import 'package:lahg_render/lahg_render.dart';
 /// Nothing about the `.lah` syntax differs from `.jsx` — this class only
 /// performs page assembly, never syntax translation.
 class PageCompiler {
-  PageCompiler({required this.runtime, this.lang = 'en'});
+  PageCompiler({
+    required this.runtime,
+    this.lang = 'en',
+    this.onWarning,
+  });
 
   /// Module loader/runtime used to evaluate `.lah` files.
   final LahgRuntime runtime;
 
   /// Value of the generated `<html lang="...">` attribute.
   final String lang;
+
+  /// Called once per warning a structured render produced (e.g. an event
+  /// handler the browser runtime cannot evaluate). Server hosts typically
+  /// forward this to their logger.
+  final void Function(String warning)? onWarning;
 
   static final _titlePattern = RegExp(
     r'<title(?:\s[^>]*)?>([\s\S]*?)</title>',
@@ -66,6 +75,81 @@ class PageCompiler {
       body: hoisted.body,
     );
   }
+
+  // -------------------------------------------------------------------------
+  // Structured and asynchronous rendering
+  // -------------------------------------------------------------------------
+
+  /// Like [render], but the CSS registry starts empty for this page: the
+  /// document only contains the styles its own modules pulled in, and the
+  /// result carries the island state and any warnings the render produced.
+  RenderResult renderResult(
+    File file, {
+    Map<Object?, Object?> props = const {},
+    Map<Object?, Object?> globals = const {},
+  }) {
+    final result = runtime.renderModuleResult(
+      _path(file),
+      props: props,
+      globals: globals,
+    );
+    _report(result.warnings);
+    return _assemble(file, result);
+  }
+
+  /// [render] with every render-boundary Future awaited (globals, props,
+  /// component return values, expression containers).
+  Future<String> renderAsync(
+    File file, {
+    Map<Object?, Object?> props = const {},
+    Map<Object?, Object?> globals = const {},
+  }) async =>
+      (await renderResultAsync(file, props: props, globals: globals)).html;
+
+  /// The asynchronous counterpart of [renderResult].
+  Future<RenderResult> renderResultAsync(
+    File file, {
+    Map<Object?, Object?> props = const {},
+    Map<Object?, Object?> globals = const {},
+  }) async {
+    final result = await runtime.renderModuleResultAsync(
+      _path(file),
+      props: props,
+      globals: globals,
+    );
+    _report(result.warnings);
+    return _assemble(file, result);
+  }
+
+  /// Wraps a render's body in the generated skeleton, keeping the render's
+  /// CSS, state and warnings intact.
+  RenderResult _assemble(File file, RenderResult result) {
+    final hoisted = _hoistHead(result.html);
+    return RenderResult(
+      html: _skeleton(
+        title: (hoisted.title == null || hoisted.title!.isEmpty)
+            ? _defaultTitle(file)
+            : hoisted.title!,
+        head: hoisted.tags,
+        css: result.css,
+        body: hoisted.body,
+      ),
+      css: result.css,
+      state: result.state,
+      warnings: result.warnings,
+    );
+  }
+
+  void _report(List<String> warnings) {
+    final sink = onWarning;
+    if (sink == null) return;
+    for (final warning in warnings) {
+      sink(warning);
+    }
+  }
+
+  String _path(File file) =>
+      LahgRuntime.normalizePath(file.absolute.path);
 
   // -------------------------------------------------------------------------
   // Head hoisting
