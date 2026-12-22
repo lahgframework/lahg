@@ -160,7 +160,9 @@ class _Printer {
           if (part is String) {
             _templateText(part);
           } else {
+            out.write(r'${');
             write(part as Expression);
+            out.write('}');
           }
         }
         out.write('`');
