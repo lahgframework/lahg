@@ -220,7 +220,7 @@ class Lexer {
   }
 
   String _readPunct() {
-    const threeChar = ['===', '!==', '...'];
+    const threeChar = ['===', '!==', '...', '??=', '&&=', '||='];
     for (final op in threeChar) {
       if (_startsWith(op)) {
         for (var i = 0; i < op.length; i++) {
@@ -229,7 +229,10 @@ class Lexer {
         return op;
       }
     }
-    const twoChar = ['==', '!=', '<=', '>=', '&&', '||', '=>'];
+    const twoChar = [
+      '==', '!=', '<=', '>=', '&&', '||', '=>', '??',
+      '+=', '-=', '*=', '/=', '%=', '++', '--',
+    ];
     for (final op in twoChar) {
       if (_startsWith(op)) {
         for (var i = 0; i < op.length; i++) {
@@ -237,6 +240,15 @@ class Lexer {
         }
         return op;
       }
+    }
+    // `?.` is optional chaining, but `a ? .5 : b` is a conditional with a
+    // leading-dot number — only treat `?.` as one token when the dot is not
+    // the start of a number.
+    if (_startsWith('?.') &&
+        (_peek(2) == null || !_isDigit(_peek(2)!))) {
+      _advance();
+      _advance();
+      return '?.';
     }
     const oneChar = '<>{}()[],.;:?+-*/%!=&|~';
     if (_index < source.length && oneChar.contains(source[_index])) {

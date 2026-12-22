@@ -56,10 +56,39 @@ class HtmlDocument {
 
     // Apply replacements back-to-front so earlier offsets stay valid.
     for (final target in targets.reversed) {
-      html = _applyTarget(html, target, renderModule);
+      html = _replaceTarget(
+        html,
+        target,
+        renderModule(_modulePathFromTag(target.openTagText)),
+      );
     }
 
     final cssText = css?.call() ?? '';
+    if (cssText.trim().isNotEmpty) {
+      html = _injectStyle(html, cssText);
+    }
+    return html;
+  }
+
+  /// Same as [render], but every module (and the CSS callback) may complete
+  /// asynchronously — the pipeline `renderModuleAsync` feeds.
+  Future<String> renderAsync({
+    required Future<String> Function(String modulePath) renderModule,
+    Future<String> Function()? css,
+  }) async {
+    var html = source;
+
+    final all = _findModuleTargets(html);
+    final targets = all.where((target) => !_isNested(target, all)).toList();
+
+    for (final target in targets.reversed) {
+      final rendered = await renderModule(
+        _modulePathFromTag(target.openTagText),
+      );
+      html = _replaceTarget(html, target, rendered);
+    }
+
+    final cssText = css == null ? '' : await css();
     if (cssText.trim().isNotEmpty) {
       html = _injectStyle(html, cssText);
     }
@@ -171,13 +200,7 @@ class HtmlDocument {
     return targets.where((target) => target.closeStart != null || target.selfClosing).toList();
   }
 
-  String _applyTarget(
-    String html,
-    _ModuleTarget target,
-    String Function(String modulePath) renderModule,
-  ) {
-    final rendered = renderModule(_modulePathFromTag(target.openTagText));
-
+  String _replaceTarget(String html, _ModuleTarget target, String rendered) {
     if (target.selfClosing) {
       // `<div module="app.jsx" />` -> `<div module="app.jsx">...</div>`
       final trimmed = target.openTagText.replaceFirst(RegExp(r'\s*/\s*>$'), '>');

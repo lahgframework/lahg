@@ -40,12 +40,125 @@ class FunctionDeclaration extends Statement {
 
 class VariableDeclaration extends Statement {
   const VariableDeclaration({
-    required this.name,
+    this.name,
+    this.pattern,
     required this.initializer,
   });
 
-  final String name;
+  /// Simple binding (`const x = ...`); `null` when [pattern] is set.
+  final String? name;
+
+  /// Destructuring bindings (`const [a, b] = ...`, `const {a, b: c} = ...`);
+  /// `null` for a simple binding.
+  final List<Binding>? pattern;
+
   final Expression initializer;
+}
+
+/// One binding of a destructuring pattern.
+///
+/// `const [a, b] = pair` produces `Binding('a', index: 0)` and
+/// `Binding('b', index: 1)`; `const {x, y: z} = obj` produces
+/// `Binding('x', key: 'x')` and `Binding('z', key: 'y')`.
+class Binding {
+  const Binding(this.name, {this.key, this.index, this.defaultValue});
+
+  /// Local name introduced by the binding.
+  final String name;
+
+  /// Key to read from an object pattern (`{ key: name }`), if any.
+  final String? key;
+
+  /// Position to read from an array pattern, if any.
+  final int? index;
+
+  /// Default used when the extracted value is `null` (`[a = 1]`).
+  final Expression? defaultValue;
+}
+
+class ForStatement extends Statement {
+  const ForStatement({
+    this.init,
+    this.condition,
+    this.update,
+    required this.body,
+  });
+
+  /// `for (init; ...)` — a [VariableDeclaration] or an expression statement.
+  final Statement? init;
+
+  /// `for (...; condition; ...)`; `null` loops forever.
+  final Expression? condition;
+
+  /// `for (...; ...; update)` — evaluated after every iteration.
+  final Expression? update;
+
+  final List<Statement> body;
+}
+
+/// `for (const item of list)` / `for (const key in object)`.
+class ForInOfStatement extends Statement {
+  const ForInOfStatement({
+    required this.kind, // 'of' | 'in'
+    required this.name,
+    required this.iterable,
+    required this.body,
+    this.declaration = true,
+  });
+
+  final String kind;
+  final String name;
+  final Expression iterable;
+  final List<Statement> body;
+
+  /// Whether the binding was introduced with `const`/`let`/`var`.
+  final bool declaration;
+}
+
+class WhileStatement extends Statement {
+  const WhileStatement({required this.condition, required this.body});
+
+  final Expression condition;
+  final List<Statement> body;
+}
+
+class DoWhileStatement extends Statement {
+  const DoWhileStatement({required this.body, required this.condition});
+
+  final List<Statement> body;
+  final Expression condition;
+}
+
+class BreakStatement extends Statement {
+  const BreakStatement();
+}
+
+class ContinueStatement extends Statement {
+  const ContinueStatement();
+}
+
+/// `try { ... } catch (e) { ... } finally { ... }` — the catch parameter and
+/// the finally block are both optional (at least one of them must be present,
+/// enforced by the parser).
+class TryStatement extends Statement {
+  const TryStatement({
+    required this.body,
+    this.catchParam,
+    this.catchBody,
+    this.finallyBody,
+  });
+
+  final List<Statement> body;
+  final String? catchParam;
+  final List<Statement>? catchBody;
+  final List<Statement>? finallyBody;
+}
+
+class BlockStatement extends Statement {
+  const BlockStatement(this.statements);
+
+  /// Introduces a scope: `let`/`const` declared inside do not leak out.
+  final List<Statement> statements;
 }
 
 class ReturnStatement extends Statement {
@@ -98,11 +211,23 @@ sealed class Expression {
 /// Several bindings can share one [argIndex] when they come from the same
 /// pattern: `({ title, children })` is a single argument destructured twice.
 class Param {
-  const Param(this.name, {this.destructured = false, this.argIndex = 0});
+  const Param(
+    this.name, {
+    this.destructured = false,
+    this.argIndex = 0,
+    this.rest = false,
+    this.defaultValue,
+  });
 
   final String name;
   final bool destructured;
   final int argIndex;
+
+  /// `...rest` collects every remaining argument into a list.
+  final bool rest;
+
+  /// Default used when no argument arrives (`function f(a = 1)`).
+  final Expression? defaultValue;
 }
 
 class LiteralExpression extends Expression {
@@ -118,18 +243,63 @@ class IdentifierExpression extends Expression {
 }
 
 class MemberExpression extends Expression {
-  const MemberExpression(this.object, this.property, {this.computed = false});
+  const MemberExpression(
+    this.object,
+    this.property, {
+    this.computed = false,
+    this.optional = false,
+  });
 
   final Expression object;
   final Expression property;
   final bool computed;
+
+  /// `a?.b` — evaluates to `null` instead of throwing when `a` is null.
+  final bool optional;
 }
 
 class CallExpression extends Expression {
-  const CallExpression(this.callee, this.arguments);
+  const CallExpression(this.callee, this.arguments, {this.optional = false});
 
   final Expression callee;
   final List<Expression> arguments;
+
+  /// `a?.b()` — evaluates to `null` instead of calling when `a` is null.
+  final bool optional;
+}
+
+/// `target = value` and compound assignments (`+=`, `-=`, `??=`, ...).
+class AssignmentExpression extends Expression {
+  const AssignmentExpression(this.target, this.operator, this.value);
+
+  /// [IdentifierExpression] or [MemberExpression].
+  final Expression target;
+
+  /// `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&&=`, `||=`, `??=`.
+  final String operator;
+  final Expression value;
+}
+
+/// `count++`, `--count`, ... — [prefix] distinguishes `++count` from
+/// `count++` (the expression's value differs, the effect does not).
+class UpdateExpression extends Expression {
+  const UpdateExpression(this.target, this.operator, {this.prefix = false});
+
+  /// [IdentifierExpression] or [MemberExpression].
+  final Expression target;
+
+  /// `++` or `--`.
+  final String operator;
+
+  final bool prefix;
+}
+
+/// `f(...args)` / `[a, ...rest]` — expands a list into the surrounding
+/// argument list or array literal.
+class SpreadExpression extends Expression {
+  const SpreadExpression(this.target);
+
+  final Expression target;
 }
 
 class BinaryExpression extends Expression {

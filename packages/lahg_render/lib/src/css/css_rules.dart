@@ -11,14 +11,15 @@ class CssRegistry {
   final Set<String> _seen = <String>{};
   final Map<String, String> _classesByDeclarations = <String, String>{};
   final Map<String, String> _fileBlocks = <String, String>{};
-  int _counter = 0;
 
   /// Registers a CSS chunk and returns the generated class name.
   ///
-  /// * Declarations (`color: red;`) are wrapped into `.lahg-N { ... }` and the
-  ///   generated class name is returned, ready for `className`. Identical
-  ///   declarations always map to the same class, so repeated renders (or
-  ///   repeated templates) stay stable and deduplicated.
+  /// * Declarations (`color: red;`) are wrapped into `.lahg-<hash> { ... }`
+  ///   and the generated class name is returned, ready for `className`.
+  ///   The name is a hash of the declarations, so identical declarations
+  ///   always map to the same class — in every registry, in every render.
+  ///   A per-registry counter could not do that: two isolated renders would
+  ///   disagree about which class a rule belongs to.
   /// * Full rule sets (containing `{`) are registered verbatim as global CSS
   ///   and an empty string is returned.
   String register(String css) {
@@ -35,8 +36,7 @@ class CssRegistry {
       return existing;
     }
 
-    _counter++;
-    final className = 'lahg$_counter';
+    final className = 'lahg${contentHash(trimmed)}';
     _classesByDeclarations[trimmed] = className;
     _add('.$className {$trimmed}');
     return className;
@@ -87,8 +87,22 @@ class CssRegistry {
     _seen.clear();
     _classesByDeclarations.clear();
     _fileBlocks.clear();
-    _counter = 0;
   }
+}
+
+/// Stable, content-derived suffix for a generated CSS class name.
+///
+/// FNV-1a over the declaration text, printed in base 36: the same input
+/// always produces the same name, in any process and in any registry, so a
+/// class emitted by an isolated render matches the rule another render
+/// collected.
+String contentHash(String text) {
+  var hash = 0x811C9DC5;
+  for (final unit in text.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0xFFFFFFFF;
+  }
+  return hash.toRadixString(36);
 }
 
 const _unitlessProperties = <String>{

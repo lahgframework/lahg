@@ -19,3 +19,12 @@ export 'src/jsx/interpreter.dart'
         LahgException, LahgFunction, LahgModule, LahgRuntime, Scope, escapeHtml;
 export 'src/jsx/lexer.dart' show LexerException;
 export 'src/jsx/parser.dart' show ParseException;
+export 'src/jsx/print.dart' show printExpression;
+export 'src/render/render_context.dart'
+    show Context, HookSlot, InstanceFrame, Island, RenderContext, StateCell;
+export 'src/render/render_result.dart' show RenderResult;
+
+/// Version of this package, mirrored in `pubspec.yaml` and the CHANGELOG so
+/// a dependency's behaviour can be traced to the exact release that
+/// introduced it.
+const String lahgRenderVersion = '0.2.0';
