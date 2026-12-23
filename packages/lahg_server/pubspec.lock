@@ -7,13 +7,6 @@ packages:
       path: "../lahg_compiler"
       relative: true
     source: path
-    version: "0.2.0"
-  lahg_render:
-    dependency: "direct main"
-    description:
-      path: "../lahg_render"
-      relative: true
-    source: path
-    version: "0.2.0"
+    version: "0.4.0"
 sdks:
   dart: ">=3.14.0 <4.0.0"

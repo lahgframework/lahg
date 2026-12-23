@@ -19,14 +19,13 @@
 /// When `x.html` and `x.lah` describe the same route, `.lah` wins. Source
 /// files (`.html`, `.lah`, `.jsx`) are never served as static assets.
 ///
-/// This library re-exports [lahg_render] (the rendering engine) and
-/// [PageCompiler] (the `.lah` assembler), so a single import gives you the
-/// whole server-side API: `Lahg`, `LahgServer`, `PageCompiler`,
-/// `LahgRuntime`, `HtmlDocument`, `CssRegistry`, ...
+/// This library re-exports [lahg_compiler] (the `.lah` translator: JSX
+/// engine, CSS-in-JS and the [PageCompiler] assembler), so a single import
+/// gives you the whole server-side API: `Lahg`, `LahgServer`,
+/// `PageCompiler`, `LahgRuntime`, `HtmlDocument`, `CssRegistry`, ...
 library;
 
-export 'package:lahg_compiler/lahg_compiler.dart' show PageCompiler;
-export 'package:lahg_render/lahg_render.dart';
+export 'package:lahg_compiler/lahg_compiler.dart';
 
 export 'src/errors.dart';
 export 'src/lahg.dart';

@@ -1,15 +1,15 @@
 import 'dart:io';
 
-import 'package:lahg_client/lahg_client.dart';
+import 'package:lahg_render/lahg_render.dart';
 import 'package:lahg_server/lahg_server.dart';
 
 import 'store.dart';
 
 /// Artefak runtime klien, relatif terhadap working directory (repo root).
 ///
-/// Ditulis dalam Dart di `packages/lahg_client/bin/runtime.dart`; yang
+/// Ditulis dalam Dart di `packages/lahg_render/bin/runtime.dart`; yang
 /// dikompilasi ke JS hanyalah keluaran `dart compile js`.
-const _runtimeJs = 'packages/lahg_client/build/lahg.js';
+const _runtimeJs = 'packages/lahg_render/build/lahg.js';
 
 Future<void> main() async {
   // Aplikasi todo dengan persistensi SQLite + client runtime lahg:

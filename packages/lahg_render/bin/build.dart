@@ -5,7 +5,7 @@
 /// version control; sources in `bin/` and `lib/` are the truth.
 import 'dart:io';
 
-import 'package:lahg_client/lahg_client.dart';
+import 'package:lahg_render/lahg_render.dart';
 
 Future<void> main(List<String> args) async {
   final runtime = ClientRuntime();

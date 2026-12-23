@@ -3,7 +3,8 @@ library;
 
 import 'dart:io';
 
-import 'package:lahg_render/lahg_render.dart';
+import 'jsx/interpreter.dart';
+import 'render/render_result.dart';
 
 /// Turns a `.lah` page module into a full HTML document.
 ///

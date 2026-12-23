@@ -27,7 +27,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
-import 'package:lahg_render/lahg_render.dart';
 
 import 'errors.dart';
 import 'middleware.dart';
@@ -38,7 +37,7 @@ import 'rpc.dart';
 /// Version of this package, mirrored in `pubspec.yaml` and the CHANGELOG and
 /// sent as the `X-Lahg-Version` response header, so a deployed page can be
 /// traced to the exact release that rendered it.
-const String lahgServerVersion = '0.3.0';
+const String lahgServerVersion = '0.4.0';
 
 /// Supplies extra props for a rendered page — the bridge between Dart-side
 /// state (a database, configuration, sessions) and `.lah` pages, which are
@@ -57,7 +56,7 @@ typedef PageDataProvider = FutureOr<Map<String, Object?>> Function(
 );
 
 /// URL the compiled lahg client runtime is served from (see
-/// `package:lahg_client`).
+/// `package:lahg_render`).
 ///
 /// The script behind it is written in Dart and compiled by the Dart SDK;
 /// `lahg_server` only ever ships the artifact.
@@ -132,7 +131,7 @@ class Lahg implements RouteHost, AsyncRouteHost {
   final PageDataProvider? data;
 
   /// Path to the compiled lahg client runtime (`build/lahg.js` of
-  /// `package:lahg_client`), or `null` to never serve or inject one.
+  /// `package:lahg_render`), or `null` to never serve or inject one.
   ///
   /// When set, two things happen:
   ///
@@ -143,7 +142,7 @@ class Lahg implements RouteHost, AsyncRouteHost {
   ///   plain pages stay script-free.
   ///
   /// The path is resolved against the working directory; build the artifact
-  /// with `dart run build.dart` from `packages/lahg_client`.
+  /// with `dart run build.dart` from `packages/lahg_render`.
   final String? clientRuntime;
 
   /// Whether a form's `_method` field may stand in for the HTTP method.
@@ -740,7 +739,7 @@ class Lahg implements RouteHost, AsyncRouteHost {
       if (!isHead) {
         response.write(
           'lahg client runtime is not built: $path\n'
-          'run "dart run build.dart" in packages/lahg_client\n',
+          'run "dart run build.dart" in packages/lahg_render\n',
         );
       }
       return;

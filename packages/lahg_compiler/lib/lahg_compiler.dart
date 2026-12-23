@@ -1,7 +1,21 @@
-/// lahg_compiler - assembles complete HTML documents from `.lah` page modules.
+/// lahg_compiler — the lahg compiler: translates `.lah` source modules into
+/// the target artefacts a browser renders (HTML document + CSS + island
+/// state), following the classic compiler pipeline:
 ///
-/// A `.lah` file is a plain JSX module — **identical syntax to `.jsx`** — that
-/// additionally acts as a route entry point. It contains no HTML skeleton:
+/// 1. **front-end** — `src/jsx/{lexer,parser,ast}` tokenises and parses the
+///    JSX-identical `.lah` syntax into an AST;
+/// 2. **middle-end** — `src/jsx/interpreter.dart` evaluates the module
+///    (scope, hooks, islands, expressions) in `LahgRuntime`;
+/// 3. **back-end (codegen)** — the same evaluator emits the target: HTML
+///    with escaping, the declarative `data-lahg-*` instructions the browser
+///    runtime executes, collected CSS and serialised island state;
+/// 4. **assembly** — `src/page.dart` wraps the result in a complete
+///    document (generated skeleton, `<title>/<meta>/<link>` hoisting,
+///    `<style>` injection).
+///
+/// A `.lah` file is a plain JSX module — **identical syntax to `.jsx`** —
+/// that additionally acts as a route entry point. It contains no HTML
+/// skeleton:
 ///
 /// ```lahg
 /// function Login() {
@@ -12,12 +26,29 @@
 /// ```
 ///
 /// When rendered as a page its default export is wrapped in a generated
-/// document (`<!DOCTYPE html>`, `<html>`, `<head>`, `<body>`), `<title>`,
-/// `<meta>` and `<link>` elements it renders are hoisted into `<head>`, and
-/// collected CSS is injected as a `<style>` tag.
+/// document (`<!DOCTYPE html>`, `<html>`, `<head>`, `<body>`); when the same
+/// file is imported by another module it behaves like any other component,
+/// so pages stay composable.
 ///
-/// When the same file is imported by another module it behaves like any other
-/// component: no skeleton is added, so pages stay composable and reusable.
+/// The browser half of the framework lives in `package:lahg_render`, which
+/// executes the `data-lahg-*` contract this package emits.
 library;
 
+export 'src/css/css_rules.dart';
+export 'src/html/html_document.dart';
+export 'src/jsx/ast.dart';
+export 'src/jsx/interpreter.dart'
+    show BoundJsx, ChildrenValue, CssTag, Evaluator, FunctionClosure,
+        LahgException, LahgFunction, LahgModule, LahgRuntime, Scope, escapeHtml;
+export 'src/jsx/lexer.dart' show LexerException;
+export 'src/jsx/parser.dart' show ParseException;
+export 'src/jsx/print.dart' show printExpression;
 export 'src/page.dart';
+export 'src/render/render_context.dart'
+    show Context, HookSlot, InstanceFrame, Island, RenderContext, StateCell;
+export 'src/render/render_result.dart' show RenderResult;
+
+/// Version of this package, mirrored in `pubspec.yaml` and the CHANGELOG so
+/// a dependency's behaviour can be traced to the exact release that
+/// introduced it.
+const String lahgCompilerVersion = '0.4.0';

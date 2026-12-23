@@ -2,18 +2,15 @@ name: lahg_app_example
 description: app example of lahg
 
 dependencies:
-  lahg_render:
-    path: ../../packages/lahg_render
-    version: ^0.2.0
   lahg_server:
     path: ../../packages/lahg_server
-    version: ^0.2.0
+    version: ^0.4.0
   lahg_database:
     path: ../../packages/lahg_database
     version: ^0.1.0
-  lahg_client:
-    path: ../../packages/lahg_client
-    version: ^0.2.0
+  lahg_render:
+    path: ../../packages/lahg_render
+    version: ^0.4.0
 
 environment:
   sdk: ^3.14.0

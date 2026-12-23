@@ -2,7 +2,7 @@
 // HTTP behaviour (no external dependencies).
 //
 // Categories: document rendering, auto-routing, server errors, regression.
-// Engine-only tests (JSX parser/interpreter, CSS) live in lahg_render.
+// Engine-only tests (JSX parser/interpreter, CSS) live in lahg_compiler.
 // Run with: dart run test/test.dart
 // Integration: dart run test/integration.dart
 

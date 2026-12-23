@@ -31,13 +31,13 @@
 /// before islands existed. An `rpc()` binding wins over a local update of
 /// the same event — the server decides the state, the client never guesses.
 /// The expression grammar itself lives in
-/// `package:lahg_client/src/island.dart` (pure Dart, no DOM).
+/// `package:lahg_render/src/island.dart` (pure Dart, no DOM).
 library;
 
 import 'dart:convert';
 import 'dart:js_interop';
 
-import 'package:lahg_client/src/island.dart';
+import 'package:lahg_render/src/island.dart';
 import 'package:web/web.dart';
 
 /// URL `lahg_server` serves this runtime from.

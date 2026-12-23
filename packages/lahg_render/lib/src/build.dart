@@ -60,15 +60,15 @@ class BuildResult {
 /// ```
 ///
 /// Package root discovery walks up from the current directory looking for
-/// this package — either directly (running inside `packages/lahg_client`) or
-/// through a monorepo `packages/lahg_client` layout (running from the repo
+/// this package — either directly (running inside `packages/lahg_render`) or
+/// through a monorepo `packages/lahg_render` layout (running from the repo
 /// root), so an application can simply write `ClientRuntime()`.
 class ClientRuntime {
   ClientRuntime({Directory? packageRoot})
       : packageRoot = packageRoot ?? findPackageRoot() {
     if (!File('${this.packageRoot.path}/bin/runtime.dart').existsSync()) {
       throw LahgClientException(
-        'not a lahg_client package: ${this.packageRoot.path}',
+        'not a lahg_render package: ${this.packageRoot.path}',
       );
     }
   }
@@ -98,7 +98,7 @@ class ClientRuntime {
 
   /// Whether the artifact is missing or older than any of its sources.
   ///
-  /// Mtime-based, exactly like the module cache in `lahg_render`: edit a
+  /// Mtime-based, exactly like the module cache in `lahg_compiler`: edit a
   /// source and the next check notices, with no timestamps to maintain.
   bool get isStale {
     if (!isBuilt) return true;
@@ -178,8 +178,8 @@ class ClientRuntime {
   // -------------------------------------------------------------------------
 
   /// Finds this package by walking up from the current directory: either the
-  /// directory itself is `lahg_client`, or it contains
-  /// `packages/lahg_client` (the repository layout).
+  /// directory itself is `lahg_render`, or it contains
+  /// `packages/lahg_render` (the repository layout).
   static Directory findPackageRoot() {
     var dir = Directory.current.absolute;
     while (true) {
@@ -188,7 +188,7 @@ class ClientRuntime {
       }
       final nested = Directory(
         '${dir.path}${Platform.pathSeparator}packages'
-        '${Platform.pathSeparator}lahg_client',
+        '${Platform.pathSeparator}lahg_render',
       );
       final nestedPubspec =
           File('${nested.path}${Platform.pathSeparator}pubspec.yaml');
@@ -199,11 +199,11 @@ class ClientRuntime {
       dir = parent;
     }
     throw LahgClientException(
-      'cannot find the lahg_client package from ${Directory.current.path}',
+      'cannot find the lahg_render package from ${Directory.current.path}',
     );
   }
 
   static bool _isThisPackage(File pubspec) =>
       pubspec.existsSync() &&
-      pubspec.readAsStringSync().contains('name: lahg_client');
+      pubspec.readAsStringSync().contains('name: lahg_render');
 }

@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
-import 'package:lahg_render/lahg_render.dart';
 
 Future<void> main(List<String> args) async {
   final root = Directory('packages/lahg_compiler/test/fixtures');

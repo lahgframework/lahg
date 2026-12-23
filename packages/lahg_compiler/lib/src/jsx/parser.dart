@@ -1,4 +1,4 @@
-/// Recursive-descent parser for the JS/JSX subset understood by lahg_render.
+/// Recursive-descent parser for the JS/JSX subset understood by lahg_compiler.
 ///
 /// The parser works on raw source offsets instead of a fully pre-lexed token
 /// stream so that JSX text children (which may contain quotes, braces-free

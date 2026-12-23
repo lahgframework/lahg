@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0
+
+- **Package restructure** — the rendering engine (JSX/CSS/HTML,
+  `LahgRuntime`) now lives in `lahg_compiler` together with `PageCompiler`,
+  so the server depends on two packages instead of three: `lahg_compiler`
+  (source → target) and `lahg_render` (browser runtime, formerly
+  `lahg_client`). `lahg_server`'s barrel re-exports `lahg_compiler`.
+- `clientRuntime` docs and the missing-artifact 404 now point at
+  `packages/lahg_render`; `lahgRenderVersion` is replaced by
+  `lahgCompilerVersion` ('0.4.0') in the rendered document, matching
+  `lahgServerVersion` in `X-Lahg-Version`.
+- Depends on `lahg_compiler ^0.4.0` only.
+
 ## 0.3.0
 
 - **RPC** — `lahg.rpc('todos.toggle', handler)` registers a Dart action an

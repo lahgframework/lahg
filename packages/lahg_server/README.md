@@ -1,8 +1,8 @@
 # lahg_server
 
 Renders lahg pages and serves them over HTTP with **three-layer routing** —
-built on top of [`lahg_render`](../lahg_render) (the engine) and
-[`lahg_compiler`](../lahg_compiler) (the `.lah` page assembler).
+built on top of [`lahg_compiler`](../lahg_compiler) (the engine + `.lah`
+page assembler) and [`lahg_render`](../lahg_render) (the browser runtime).
 
 Routing is resolved in this order:
 
@@ -48,8 +48,8 @@ except private paths (segments starting with `_`, directories named `data`,
 where databases and app-internal files live) — and a `404.html` (rendered
 through its JSX modules) is used for not-found responses.
 
-This library re-exports `lahg_render` **and** `PageCompiler` **and** the route
-model, so one import gives you the whole server-side API: `Lahg`, `LahgServer`,
+This library re-exports `lahg_compiler` **and** the route model, so one
+import gives you the whole server-side API: `Lahg`, `LahgServer`,
 `RouteTable`, `Route`, `JsonResult`, `PageCompiler`, `LahgRuntime`,
 `HtmlDocument`, `CssRegistry`, ...
 
@@ -258,7 +258,7 @@ Rules:
 ## Client runtime: no-reload interactions
 
 Pages can swap fragments instead of reloading — driven by
-[`lahg_client`](../lahg_client), a runtime **written in Dart** and compiled to
+[`lahg_render`](../lahg_render), a runtime **written in Dart** and compiled to
 JS by the Dart SDK (no hand-written JavaScript anywhere in the framework).
 
 Enable it by pointing the server at the compiled artifact:
@@ -268,12 +268,12 @@ await LahgServer(
   root: 'app',
   port: 1234,
   views: 'views',
-  clientRuntime: 'packages/lahg_client/build/lahg.js',
+  clientRuntime: 'packages/lahg_render/build/lahg.js',
 ).start();
 ```
 
 Build (or refresh) the artifact with `dart run build.dart` in
-`packages/lahg_client`; `LahgClient.ensureBuilt()` at startup recompiles it
+`packages/lahg_render`; `ClientRuntime.ensureBuilt()` at startup recompiles it
 automatically whenever a source file is newer than the artifact.
 
 What happens then:
@@ -429,11 +429,11 @@ throw NotFoundException('gone');         // -> the app's 404.html
 LahgServer(root: 'app', data: (page, params, query) => {'todos': allTodos()});
 
 // Client runtime (no-reload swaps, see "Client runtime" above):
-LahgServer(root: 'app', clientRuntime: 'packages/lahg_client/build/lahg.js');
+LahgServer(root: 'app', clientRuntime: 'packages/lahg_render/build/lahg.js');
 clientRuntimeUrl;                       // '/_lahg/runtime.js'
 clientRuntimeMarker;                    // 'data-lahg-'
 clientRuntimeTag;                       // the injected <script defer> tag
-lahgServerVersion;                      // '0.3.0' — sent as X-Lahg-Version
+lahgServerVersion;                      // '0.4.0' — sent as X-Lahg-Version
 
 // Server lifecycle:
 final server = LahgServer(root: 'app', port: 1234, log: true);
@@ -441,11 +441,11 @@ await server.start();                   // -> HttpServer (also server.server)
 server.isRunning;                       // true until stop()
 await server.stop();                    // drains in-flight requests (force:)
 
-// Low-level (from lahg_render):
+// Low-level (from lahg_compiler):
 lahg.runtime.renderModule('app.jsx');   // just the JSX output
 lahg.runtime.renderJsx('<b>hi</b>');    // a raw JSX snippet
 lahg.css.render();                      // collected CSS body
-lahgRenderVersion;                      // '0.2.0' — framework version
+lahgCompilerVersion;                    // '0.4.0' — framework version
 contentHash(declarations);              // the CSS class hash helper
 
 // Structured results (document + CSS + warnings + island metadata):

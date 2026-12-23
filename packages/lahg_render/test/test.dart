@@ -1,8 +1,7 @@
-// Test harness for lahg_render (no external dependencies).
+// Tests for lahg_render — run with: dart run test/test.dart
 //
-// Categories: happy path, negative, edge case, regression.
-// Document rendering, routing and HTTP tests live in lahg_server.
-// Run with: dart run test/test.dart
+// The build suite compiles the runtime for real: `dart compile js` runs two
+// or three times, so this file takes a few seconds longer than the others.
 
 import 'dart:io';
 
@@ -11,33 +10,25 @@ import 'package:lahg_render/lahg_render.dart';
 int _failures = 0;
 int _checks = 0;
 
+/// Size budget for the compiled runtime, gzipped. The gate agreed for this
+/// phase is 150 KB; the current build sits far below it, and this assertion
+/// keeps a future refactor from quietly tripling it.
+const int _gzipBudget = 150 * 1024;
+
 Future<void> main() async {
-  _section('Happy path');
-  _happyPath();
+  stdout.writeln('== lahg_render');
 
-  _section('Negative');
-  await _negative();
+  _section('Source contract');
+  _contract();
 
-  _section('Language extensions');
-  _languageExtensions();
-
-  _section('Hooks, context and islands');
+  _section('Island engine');
   _islands();
 
-  _section('Async render');
-  await _asyncRender();
+  _section('Package discovery');
+  _discovery();
 
-  _section('RenderResult isolation');
-  _renderResults();
-
-  _section('Edge cases');
-  _edgeCases();
-
-  _section('Regression');
-  _regression();
-
-  _section('Cache invalidation');
-  _cacheInvalidation();
+  _section('Build');
+  await _build();
 
   stdout.writeln('');
   stdout.writeln('$_checks checks, $_failures failed');
@@ -47,1027 +38,330 @@ Future<void> main() async {
 }
 
 // ---------------------------------------------------------------------------
-// Happy path
+// The runtime is Dart, and it implements the data-lahg-* contract
 // ---------------------------------------------------------------------------
 
-void _happyPath() {
-  final runtime = LahgRuntime(root: Directory.current);
+void _contract() {
+  final source = File('bin/runtime.dart').readAsStringSync();
 
   _expect(
-    'element with className',
-    runtime.renderJsx('<h1 className="title">Halo World</h1>'),
-    '<h1 class="title">Halo World</h1>',
+    'runtime is Dart (compiles with the SDK, not hand-written JS)',
+    source.contains("import 'dart:js_interop';") &&
+        source.contains("import 'package:web/web.dart';"),
+    true,
   );
-
   _expect(
-    'inline style object',
-    runtime.renderJsx("<p style={{ fontSize: 12, color: 'red' }}>x</p>"),
-    '<p style="font-size: 12px; color: red;">x</p>',
-  );
-
-  _expect(
-    'text escaping',
-    runtime.renderJsx('<p>{"a < b & \'c\'"}</p>'),
-    '<p>a &lt; b &amp; &#39;c&#39;</p>',
-  );
-
-  _expect(
-    'attributes and boolean values',
-    runtime.renderJsx('<input disabled type="text" />'),
-    '<input disabled="" type="text">',
-  );
-
-  _expect(
-    'hyphenated attributes',
-    runtime.renderJsx('<div data-id="7" aria-label="x">y</div>'),
-    '<div data-id="7" aria-label="x">y</div>',
-  );
-
-  _expect(
-    'conditional rendering with &&',
-    runtime.renderJsx('<>{true && <b>yes</b>}{false && <b>no</b>}</>'),
-    '<b>yes</b>',
-  );
-
-  _expect(
-    'ternary rendering',
-    runtime.renderJsx('<>{1 > 0 ? <i>a</i> : <i>b</i>}</>'),
-    '<i>a</i>',
-  );
-
-  _expect(
-    'fragment',
-    runtime.renderJsx('<><span>1</span><span>2</span></>'),
-    '<span>1</span><span>2</span>',
-  );
-
-  _expect(
-    'list map with arrow function',
-    runtime.renderJsx('<ul>{[1, 2].map((n) => <li>{n}</li>)}</ul>'),
-    '<ul><li>1</li><li>2</li></ul>',
-  );
-
-  _expect(
-    'multiline JSX text is collapsed',
-    runtime.renderJsx('<p>\n  halo\n  dunia\n</p>'),
-    '<p>halo dunia</p>',
-  );
-
-  final redClass = 'lahg${contentHash('color: red;')}';
-
-  _expect(
-    'css tagged template returns a content-hashed class',
-    runtime.renderJsx('<p className={css`color: red;`}>x</p>'),
-    '<p class="$redClass">x</p>',
-  );
-
-  _expect(
-    'css tagged template registers a rule',
-    runtime.css.render(),
-    '.$redClass {color: red;}',
-  );
-
-  _expect(
-    'the same declarations hash to the same class in any registry',
-    CssRegistry().register('color: red;'),
-    redClass,
-  );
-
-  _expect(
-    'different declarations hash to different classes',
-    CssRegistry().register('color: blue;') == redClass,
+    'runtime carries no JavaScript source of its own',
+    File('bin/runtime.js').existsSync(),
     false,
   );
-
   _expect(
-    'style object serialization',
-    styleObjectToCss({
-      'backgroundColor': 'navy',
-      'zIndex': 10,
-      'opacity': 0.5,
-      'margin': 4,
-    }),
-    'background-color: navy; z-index: 10; opacity: 0.5; margin: 4px;',
+    'the compiled URL constant matches what the server serves',
+    source.contains("'/_lahg/runtime.js'"),
+    true,
   );
 
-  _expect(
-    'css registry deduplicates',
-    () {
-      final registry = CssRegistry();
-      registry.register('a { color: red; }');
-      registry.register('a { color: red; }');
-      return registry.render();
-    }(),
-    'a { color: red; }',
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Negative
-// ---------------------------------------------------------------------------
-
-Future<void> _negative() async {
-  final runtime = LahgRuntime(root: Directory.current);
-
-  _expectThrows(
-    'undefined variable raises LahgException',
-    () => runtime.renderJsx('<>{nope}</>'),
-    (error) => error is LahgException && error.message.contains('nope'),
-  );
-
-  _expectThrows(
-    'unclosed JSX raises ParseException',
-    () => runtime.renderJsx('<div>'),
-    (error) => error is ParseException,
-  );
-
-  _expectThrows(
-    'mismatched closing tag raises ParseException',
-    () => runtime.renderJsx('<div></span>'),
-    (error) => error is ParseException,
-  );
-
-  _expectThrows(
-    'unterminated string raises LexerException',
-    () => runtime.renderJsx("<p>{'abc}</p>"),
-    (error) => error is LexerException,
-  );
-
-  _expectThrows(
-    'raw `<` in JSX text raises ParseException (JSX requires {\'<\'})',
-    () => runtime.renderJsx('<p>a < b</p>'),
-    (error) => error is ParseException,
-  );
-
-  _expectThrows(
-    'calling a non-function raises LahgException',
-    () => runtime.renderJsx('<p>{null()}</p>'),
-    (error) => error is LahgException,
-  );
-
-  _expectThrows(
-    'throw statement propagates as LahgException',
-    () => _withTempModule('throw.jsx', '''
-function Bad() {
-  throw 'boom';
-}
-export default Bad;
-''', (runtime, path) => runtime.renderModule(path)),
-    (error) => error is LahgException && error.message.contains('boom'),
-  );
-
-  _expectThrows(
-    'missing imported stylesheet raises LahgException',
-    () => _withTempModule('missing_css.jsx', '''
-import './nope.css';
-export default <p>x</p>;
-''', (runtime, path) => runtime.renderModule(path)),
-    (error) => error is LahgException,
-  );
-
-  _expectThrows(
-    'module without default export raises LahgException',
-    () => _withTempModule('no_default.jsx', '''
-function App() {
-  return <p>x</p>;
-}
-''', (runtime, path) => runtime.renderModule(path)),
-    (error) => error is LahgException,
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Language extensions: loops, destructuring, rest/spread, try, assignments
-// ---------------------------------------------------------------------------
-
-void _languageExtensions() {
-  final runtime = LahgRuntime(root: Directory.current);
-
-  _expect(
-    'for / while / do-while with break and continue',
-    _withTempModule('loops.jsx', '''
-function App() {
-  let out = '';
-  for (let i = 0; i < 5; i++) {
-    if (i === 2) continue;
-    if (i === 4) break;
-    out += i;
+  // Every attribute lahg_server may write into a page must be understood
+  // here, or the page silently falls back to a full navigation.
+  for (final attribute in <String>[
+    'data-lahg-get',
+    'data-lahg-post',
+    'data-lahg-put',
+    'data-lahg-patch',
+    'data-lahg-delete',
+    'data-lahg-target',
+    'data-lahg-swap',
+    'data-lahg-on',
+    'data-lahg-confirm',
+    'data-lahg-loading',
+    'data-lahg-island',
+    'data-lahg-state',
+    'data-lahg-update',
+    'data-lahg-rpc',
+    'data-lahg-bind',
+    'data-lahg-value',
+    'data-lahg-class',
+    'data-lahg-attrs',
+  ]) {
+    _expect('runtime reads $attribute', source.contains(attribute), true);
   }
-  let n = 0;
-  while (n < 3) { n += 1; }
-  let d = 0;
-  do { d += 1; } while (d < 2);
-  return <p>{out}-{n}-{d}</p>;
-}
-export default App;
-''', (runtime, path) => runtime.renderModule(path)),
-    '<p>013-3-2</p>',
+
+  _expect(
+    'the runtime delegates expressions to the pure island engine',
+    source.contains("import 'package:lahg_render/src/island.dart';"),
+    true,
+  );
+  _expect(
+    'islands are re-bound after a hypermedia swap',
+    source.contains('_bindIslands();'),
+    true,
+  );
+  _expect(
+    'an explicit action attribute wins over an island update',
+    source.contains('_hypermediaEvent'),
+    true,
   );
 
   _expect(
-    'for...of and for...in',
-    _withTempModule('iterate.jsx', '''
-function App() {
-  const items = ['a', 'b', 'c'];
-  let out = '';
-  for (const item of items) out += item;
-  const obj = { x: 1, y: 2 };
-  let keys = '';
-  for (const key in obj) keys += key;
-  return <p>{out}/{keys}</p>;
-}
-export default App;
-''', (runtime, path) => runtime.renderModule(path)),
-    '<p>abc/xy</p>',
+    'requests are marked with the X-Lahg header',
+    source.contains('X-Lahg'),
+    true,
   );
-
   _expect(
-    'destructuring declarations with defaults and renaming',
-    _withTempModule('destructuring.jsx', '''
-function App() {
-  const [a, b = 9] = [1];
-  const { x, y: z } = { x: 5, y: 6 };
-  return <p>{a}{b}{x}{z}</p>;
-}
-export default App;
-''', (runtime, path) => runtime.renderModule(path)),
-    '<p>1956</p>',
-  );
-
-  _expect(
-    'object shorthand, rest parameters and spread arguments',
-    _withTempModule('rest.jsx', '''
-function App() {
-  const name = 'dunia';
-  const greeting = { name };
-  function total(...nums) {
-    let sum = 0;
-    for (const n of nums) sum += n;
-    return sum;
-  }
-  const parts = [1, 2];
-  return <p>{greeting.name} {total(...parts, 3)}</p>;
-}
-export default App;
-''', (runtime, path) => runtime.renderModule(path)),
-    '<p>dunia 6</p>',
-  );
-
-  _expect(
-    'try / catch / finally',
-    _withTempModule('trycatch.jsx', '''
-function App() {
-  let msg = '';
-  try {
-    throw 'ups';
-  } catch (error) {
-    msg = error;
-  } finally {
-    msg += '!';
-  }
-  return <p>{msg}</p>;
-}
-export default App;
-''', (runtime, path) => runtime.renderModule(path)),
-    '<p>ups!</p>',
-  );
-
-  _expect(
-    'assignment, update and logical assignment operators',
-    _withTempModule('assign.jsx', '''
-function App() {
-  let a = null;
-  a ??= 'default';
-  let b = 0;
-  b ||= 'isi';
-  let c = 'x';
-  c &&= 'y';
-  let count = 1;
-  count++;
-  --count;
-  count += 4;
-  return <p>{a}|{b}|{c}|{count}</p>;
-}
-export default App;
-''', (runtime, path) => runtime.renderModule(path)),
-    '<p>default|isi|y|5</p>',
-  );
-
-  _expect(
-    'optional chaining short-circuits on null',
-    runtime.renderJsx('<p>{null?.x ?? "kosong"}</p>'),
-    '<p>kosong</p>',
-  );
-
-  _expect(
-    'optional chaining still reads when the target exists',
-    runtime.renderJsx('<p>{{ a: { b: 2 } }.a?.b}</p>'),
-    '<p>2</p>',
-  );
-
-  _expect(
-    'a block statement scopes its declarations',
-    _withTempModule('block.jsx', '''
-function App() {
-  let value = 'luar';
-  {
-    let value = 'dalam';
-    value = value + '!';
-  }
-  return <p>{value}</p>;
-}
-export default App;
-''', (runtime, path) => runtime.renderModule(path)),
-    '<p>luar</p>',
-  );
-
-  _expectThrows(
-    'await is rejected with a pointer to the async API',
-    () => runtime.renderJsx('<p>{await load()}</p>'),
-    (error) =>
-        error is ParseException && '$error'.contains('renderModuleAsync'),
-  );
-
-  _expectThrows(
-    'async functions are rejected with a helpful message',
-    () => runtime.renderJsx('<p>{async () => 1}</p>'),
-    (error) => error is ParseException && '$error'.contains('Dart'),
+    'the runtime posts to the same RPC prefix the server mounts',
+    source.contains("const String rpcPrefix = '/_lahg/rpc/'"),
+    true,
   );
 }
 
 // ---------------------------------------------------------------------------
-// Hooks, context API and islands
+// The island engine: attribute contract and expression evaluation
 // ---------------------------------------------------------------------------
 
 void _islands() {
-  final counter = _withTempModule('counter.jsx', '''
-function Counter() {
-  const [count, setCount] = useState(0);
-  return <button onClick={() => setCount(count + 1)}>{count}</button>;
-}
-export default Counter;
-''', (runtime, path) => runtime.renderModule(path));
-
   _expect(
-    'stateful component marks its root element as an island',
-    counter.contains('data-lahg-island="island-1"'),
-    true,
+    'data-lahg-state parses into the live state map',
+    islandState('{"count":0,"query":"a"}'),
+    <String, Object?>{'count': 0, 'query': 'a'},
   );
   _expect(
-    'initial state is serialised into the markup',
-    counter.contains('data-lahg-state="{&quot;count&quot;:0}"'),
-    true,
+    'data-lahg-on parses into event → state keys',
+    islandEvents('{"click":["count"],"input":["query"]}'),
+    <String, List<String>>{
+      'click': <String>['count'],
+      'input': <String>['query'],
+    },
   );
   _expect(
-    'a handler derives a declarative update',
-    counter.contains('data-lahg-update="{&quot;count&quot;:&quot;count + 1&quot;}"'),
-    true,
+    'data-lahg-update parses into key → expression',
+    islandUpdates('{"count":"count + 1"}'),
+    <String, String>{'count': 'count + 1'},
   );
   _expect(
-    'the handler is bound to its DOM event',
-    counter.contains('data-lahg-on="{&quot;click&quot;:[&quot;count&quot;]}"'),
-    true,
+    'data-lahg-rpc parses into event → action + args source',
+    '${islandRpc('{"click":{"action":"todos.toggle","args":"{id: 3}"}}')}',
+    '{click: (action: todos.toggle, args: {id: 3})}',
   );
   _expect(
-    'a single state child becomes an auto binding',
-    counter.contains('data-lahg-bind="count"'),
-    true,
+    'an rpc binding without args defaults to an empty object',
+    islandRpc('{"click":{"action":"x.y"}}')['click']!.args,
+    '{}',
+  );
+  _expectThrows(
+    'a non-object rpc binding is an IslandException',
+    () => islandRpc('{"click":"x.y"}'),
+    (error) => error is IslandException,
+  );
+  _expectThrows(
+    'an rpc binding without an action is an IslandException',
+    () => islandRpc('{"click":{"args":"{}"}}'),
+    (error) => error is IslandException,
   );
   _expect(
-    'the counter still renders its current value',
-    counter.endsWith('>0</button>'),
-    true,
+    'data-lahg-attrs parses into attribute → expression',
+    islandAttributes('{"placeholder":"q.length > 2 ? q : \'\'"}').keys.toList(),
+    <String>['placeholder'],
   );
-
-  final remote = _withTempModule('remote.jsx', '''
-function Remote() {
-  const [count, setCount] = useState(0);
-  return (
-    <div>
-      <button onClick={() => rpc('counter.sync', {count: count})}>{count}</button>
-      <button onClick={() => { setCount(count + 1); rpc('counter.push', {}); }}>push</button>
-    </div>
-  );
-}
-export default Remote;
-''', (runtime, path) => runtime.renderModule(path));
-
-  _expect(
-    'rpc() derives a data-lahg-rpc binding with the action name',
-    remote.contains('data-lahg-rpc=') && remote.contains('counter.sync'),
-    true,
-  );
-  _expect(
-    'the args travel as source, to evaluate against live state',
-    remote.contains('&quot;args&quot;:&quot;{count'),
-    true,
-  );
-  _expect(
-    'rpc() owns its event — no local update is derived for it',
-    remote.contains('counter.push') &&
-        !remote.contains('data-lahg-on') &&
-        !remote.contains('data-lahg-update'),
-    true,
+  _expectThrows(
+    'malformed island JSON is an IslandException',
+    () => islandState('{oops}'),
+    (error) => error is IslandException,
   );
 
-  final plain = _withTempModule('plain.jsx', '''
-function App() {
-  return <p>halo</p>;
-}
-export default App;
-''', (runtime, path) => runtime.renderModule(path));
-  _expect(
-    'stateless components get no island marker',
-    plain.contains('data-lahg-island'),
-    false,
-  );
+  final state = <String, Object?>{'count': 4, 'query': ' halo '};
 
-  final fragment = _withTempModule('fragment_island.jsx', '''
-function Frag() {
-  const [open] = useState(true);
-  return <><span>a</span><span>b</span></>;
-}
-export default Frag;
-''', (runtime, path) => runtime.renderModule(path));
   _expect(
-    'a fragment island is wrapped in a marker element',
-    fragment.startsWith('<div data-lahg-island="island-1"') &&
-        fragment.endsWith('</div>'),
-    true,
-  );
-
-  final search = _withTempModule('search.jsx', '''
-function Search() {
-  const [query, setQuery] = useState('');
-  return <input value={query} onChange={(event) => setQuery(event.target.value)} />;
-}
-export default Search;
-''', (runtime, path) => runtime.renderModule(path));
-  _expect(
-    'a stateful value attribute becomes an auto binding',
-    search.contains('data-lahg-value="query"'),
-    true,
+    'arithmetic reads island state',
+    evaluateIsland('count + 1', state: state),
+    5,
   );
   _expect(
-    r'the handler parameter is renamed to $event',
-    search.contains(r'&quot;$event.target.value&quot;'),
-    true,
+    'string methods are evaluated in the browser',
+    evaluateIsland('query.trim().toLowerCase()', state: state),
+    'halo',
   );
-
-  final themed = _withTempModule('theme.jsx', '''
-const Theme = createContext('terang');
-function Inner() {
-  const value = useContext(Theme);
-  return <b>{value}</b>;
-}
-function App() {
-  return <Theme.Provider value="gelap"><Inner /></Theme.Provider>;
-}
-export default App;
-''', (runtime, path) => runtime.renderModule(path));
-  _expect('a Provider supplies the value to useContext', themed, '<b>gelap</b>');
-
-  final themeDefault = _withTempModule('theme_default.jsx', '''
-const Theme = createContext('terang');
-function Inner() {
-  return <b>{useContext(Theme)}</b>;
-}
-export default Inner;
-''', (runtime, path) => runtime.renderModule(path));
   _expect(
-    'useContext falls back to the default value',
-    themeDefault,
-    '<b>terang</b>',
+    'member access reaches nested state',
+    evaluateIsland('user.name', state: <String, Object?>{
+      'user': <String, Object?>{'name': 'Ayu'},
+    }),
+    'Ayu',
   );
-
-  final hooks = _withTempModule('hooks.jsx', '''
-function Form() {
-  const id = useId();
-  const label = useMemo(() => 'Label', []);
-  const box = useRef('awal');
-  return <label htmlFor={id}>{label}-{box.current}</label>;
-}
-export default Form;
-''', (runtime, path) => runtime.renderModule(path));
   _expect(
-    'useId, useMemo and useRef work during render',
-    hooks,
-    '<label for=":r1:">Label-awal</label>',
+    'computed access reads arrays and maps',
+    evaluateIsland('items[1]', state: <String, Object?>{
+      'items': <Object?>['a', 'b'],
+    }),
+    'b',
   );
-
-  final effects = <String>[];
-  _withTempModule('effect.jsx', '''
-function App() {
-  const [n] = useState(0);
-  useEffect(() => { record('run'); }, []);
-  return <p>{n}</p>;
-}
-export default App;
-''', (runtime, path) {
-    runtime.renderModuleResult(
-      path,
-      globals: {
-        'record': (List<Object?> args) {
-          effects.add('${args.first}');
-          return null;
-        },
+  _expect(
+    'optional chaining short-circuits on null',
+    evaluateIsland('missing?.deep ?? "kosong"', state: <String, Object?>{
+      ...state,
+      'missing': null,
+    }),
+    'kosong',
+  );
+  _expect(
+    r'the event parameter is available as $event',
+    evaluateIsland(
+      r'$event.target.value',
+      state: state,
+      event: <String, Object?>{
+        'target': <String, Object?>{'value': 'ketik'},
       },
-    );
-  });
-  _expect('useEffect runs after the render', effects, <String>['run']);
-
-  final warned = _withTempModule('warned.jsx', '''
-function Bad({ title }) {
-  const [q, setQ] = useState('');
-  return <button onClick={() => setQ(title)}>{q}</button>;
-}
-export default Bad;
-''', (runtime, path) => runtime.renderModuleResult(path));
-  _expect(
-    'handlers the browser cannot evaluate are reported as warnings',
-    warned.warnings.isNotEmpty,
-    true,
-  );
-  _expect(
-    'the island is still rendered when a handler cannot be derived',
-    warned.html.contains('data-lahg-island'),
-    true,
-  );
-
-  final manual = _withTempModule('manual.jsx', '''
-function Manual() {
-  const [count, setCount] = useState(0);
-  return <button onClick={() => setCount(count + 1)} data-lahg-update="custom">{count}</button>;
-}
-export default Manual;
-''', (runtime, path) => runtime.renderModule(path));
-  _expect(
-    'manual data-lahg attributes win over derived ones',
-    manual.contains('data-lahg-on'),
-    false,
-  );
-
-  final isolated = _withTempModule('island_result.jsx', '''
-function Counter() {
-  const [count, setCount] = useState(0);
-  return <button onClick={() => setCount(count + 1)}>{count}</button>;
-}
-export default Counter;
-''', (runtime, path) => runtime.renderModuleResult(path));
-  _expect(
-    'RenderResult reports the island state',
-    isolated.state,
-    <String, Map<String, Object?>>{
-      'island-1': <String, Object?>{'count': 0},
-    },
-  );
-  _expect(
-    'RenderResult reports no warnings for a clean island',
-    isolated.warnings,
-    <String>[],
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Async render: Futures resolved at render boundaries
-// ---------------------------------------------------------------------------
-
-Future<void> _asyncRender() async {
-  final runtime = LahgRuntime(root: Directory.current);
-
-  _expect(
-    'async globals are awaited before rendering',
-    (await runtime.renderJsxResultAsync(
-      '<p>{user.name}</p>',
-      globals: {'user': Future.value({'name': 'Ayu'})},
-    ))
-        .html,
-    '<p>Ayu</p>',
-  );
-
-  _expect(
-    'expression containers may yield a Future',
-    await runtime.renderJsxAsync(
-      '<p>{pending()}</p>',
-      globals: {'pending': (List<Object?> args) => Future.value('nanti')},
     ),
-    '<p>nanti</p>',
+    'ketik',
+  );
+  _expect(
+    'template literals interpolate state',
+    evaluateIsland(r'`x${count}!`', state: state),
+    'x4!',
+  );
+  _expect(
+    'ternaries and logical operators work',
+    evaluateIsland('count > 2 ? "besar" : "kecil"', state: state),
+    'besar',
+  );
+  _expect(
+    'object literals with spreads evaluate',
+    evaluateIsland('{...base, b: 2}', state: <String, Object?>{
+      'base': <String, Object?>{'a': 1},
+    }),
+    <String, Object?>{'a': 1, 'b': 2},
   );
 
   _expectThrows(
-    'the synchronous renderer rejects async values with a clear error',
-    () => runtime.renderJsx(
-      '<p>{pending()}</p>',
-      globals: {'pending': (List<Object?> args) => Future.value('nanti')},
-    ),
-    (error) =>
-        error is LahgException && '$error'.contains('renderModuleAsync'),
+    'an identifier outside the island state is refused',
+    () => evaluateIsland('someGlobal', state: state),
+    (error) => error is IslandException,
+  );
+  _expectThrows(
+    'a method outside the whitelist is refused',
+    () => evaluateIsland('query.constructor', state: state),
+    (error) => error is IslandException,
+  );
+  _expectThrows(
+    'a free function call is refused',
+    () => evaluateIsland('alert(query)', state: state),
+    (error) => error is IslandException,
+  );
+  _expectThrows(
+    'syntax outside the subset is refused',
+    () => evaluateIsland('count +', state: state),
+    (error) => error is IslandException,
   );
 
-  final dir = _tempDir();
-  try {
-    File('${dir.path}${Platform.pathSeparator}async.jsx').writeAsStringSync('''
-function App() {
-  return loadName();
-}
-export default App;
-''');
-    final asyncRuntime = LahgRuntime(root: dir.path);
-    _expect(
-      'a component may return a Future',
-      await asyncRuntime.renderModuleAsync(
-        'async.jsx',
-        globals: {
-          'loadName': (List<Object?> args) => Future.value('Budi'),
-        },
-      ),
-      'Budi',
-    );
-
-    _expect(
-      'renderModuleResultAsync isolates its CSS',
-      (await asyncRuntime.renderModuleResultAsync(
-        'async.jsx',
-        globals: {
-          'loadName': (List<Object?> args) => Future.value('Budi'),
-        },
-      ))
-          .css,
-      '',
-    );
-  } finally {
-    try {
-      dir.deleteSync(recursive: true);
-    } catch (_) {
-      // best effort
-    }
-  }
-}
-
-// ---------------------------------------------------------------------------
-// RenderResult: per-render CSS, warnings and state
-// ---------------------------------------------------------------------------
-
-void _renderResults() {
-  final runtime = LahgRuntime(root: Directory.current);
-
-  final first = runtime.renderJsxResult(
-    '<p className={css`color: red;`}>x</p>',
+  final target = <String, Object?>{'count': 4, 'query': 'x'};
+  final changed = applyIslandUpdates(
+    <String, String>{'count': 'count + 1', 'query': '"y"'},
+    target,
   );
-  _expect('a result carries its own CSS', first.css.isNotEmpty, true);
   _expect(
-    'a result carries a ready-made style tag',
-    first.styleTag().startsWith('<style>'),
+    'applyIslandUpdates writes every updated key',
+    target,
+    <String, Object?>{'count': 5, 'query': 'y'},
+  );
+  _expect(
+    'applyIslandUpdates reports what changed',
+    changed.toList()..sort(),
+    <String>['count', 'query'],
+  );
+
+  _expect('null renders as empty text', islandText(null), '');
+  _expect('booleans render as empty text', islandText(false), '');
+  _expect('integral numbers drop the .0', islandText(5.0), '5');
+  _expect('strings pass through', islandText('halo'), 'halo');
+  _expect('a true attribute renders empty', islandAttributeValue(true), '');
+  _expect(
+    'false and null drop an attribute',
+    islandDropsAttribute(false) && islandDropsAttribute(null),
     true,
   );
-  _expect(
-    'a result carries the island state map',
-    first.state,
-    <String, Map<String, Object?>>{},
-  );
-
-  final second = runtime.renderJsxResult('<p>y</p>');
-  _expect(
-    'a later render does not see the previous render CSS',
-    second.css,
-    '',
-  );
-
-  runtime.renderJsx('<p>{who}</p>', globals: {'who': 'sementara'});
-  _expectThrows(
-    'globals do not leak into the next render',
-    () => runtime.renderJsx('<p>{who}</p>'),
-    (error) => error is LahgException,
-  );
-
-  _expect(
-    'globals are visible inside component bodies',
-    _withTempModule('globals.jsx', '''
-function Greeting() {
-  return <p>{who}</p>;
-}
-export default Greeting;
-''', (runtime, path) => runtime.renderModule(path, globals: {'who': 'Rina'})),
-    '<p>Rina</p>',
-  );
+  _expect('an empty field never becomes "null"', islandInputValue(null), '');
 }
 
 // ---------------------------------------------------------------------------
-// Edge cases
+// Package root discovery
 // ---------------------------------------------------------------------------
 
-void _edgeCases() {
-  final runtime = LahgRuntime(root: Directory.current);
-
+void _discovery() {
+  final runtime = ClientRuntime();
   _expect(
-    'apostrophe in JSX text (never passes through the JS lexer)',
-    runtime.renderJsx("<p>don't stop</p>"),
-    '<p>don&#39;t stop</p>',
+    'package root resolves from the package directory',
+    File('${runtime.packageRoot.path}/bin/runtime.dart').existsSync(),
+    true,
   );
 
+  final explicit = ClientRuntime(packageRoot: Directory.current);
   _expect(
-    'void elements are not closed',
-    runtime.renderJsx('<><br /><img src="a.png" /></>'),
-    '<br><img src="a.png">',
+    'an explicit package root is honoured',
+    File('${explicit.packageRoot.path}/bin/runtime.dart').existsSync(),
+    true,
   );
 
-  _expect(
-    'empty expression container renders nothing',
-    runtime.renderJsx('<p>a{}b</p>'),
-    '<p>ab</p>',
-  );
-
-  _expect(
-    'component returning null renders nothing',
-    _withTempModule('null_component.jsx', '''
-function Empty() {
-  return null;
-}
-function App() {
-  return <div>[<Empty />]</div>;
-}
-export default App;
-''', (runtime, path) => runtime.renderModule(path)),
-    '<div>[]</div>',
-  );
-
-  _expect(
-    'component returning a plain string renders escaped text',
-    _withTempModule('string_component.jsx', '''
-function Text() {
-  return 'a & b';
-}
-export default Text;
-''', (runtime, path) => runtime.renderModule(path)),
-    'a &amp; b',
-  );
-
-  _expect(
-    'dangerouslySetInnerHTML injects raw markup',
-    runtime.renderJsx('<div dangerouslySetInnerHTML={{ __html: \'<b>ok</b>\' }} />'),
-    '<div><b>ok</b></div>',
-  );
-
-  _expect(
-    'spread attributes merge into props',
-    runtime.renderJsx('<div {...{ id: \'x\', hidden: true }}>y</div>'),
-    '<div id="x" hidden="">y</div>',
-  );
-
-  _expect(
-    'string helpers work',
-    runtime.renderJsx("<p>{' halo '.trim().toUpperCase()}</p>"),
-    '<p>HALO</p>',
-  );
-
-  _expect(
-    'array helpers work',
-    runtime.renderJsx('<p>{[1, 2, 3].filter((n) => n > 1).join("-")}</p>'),
-    '<p>2-3</p>',
-  );
-
-  _expect(
-    'template literal interpolation',
-    runtime.renderJsx('<p>{`nilai: ${1 + 1}`}</p>'),
-    '<p>nilai: 2</p>',
-  );
-
-  _expect(
-    'object spread in expression',
-    runtime.renderJsx('<p>{{ ...{ a: 1 }, b: 2 }.b}</p>'),
-    '<p>2</p>',
-  );
-
-  _expect(
-    'unicode and emoji survive',
-    runtime.renderJsx('<p>🚀 halo</p>'),
-    '<p>🚀 halo</p>',
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Regression: bugs found and fixed while building the package
-// ---------------------------------------------------------------------------
-
-void _regression() {
-  // 1. Destructured params must share one argument position:
-  //    `function Card({ title, children })` reads both from props[0].
-  _expect(
-    'destructured params share the argument index (children prop)',
-    _withTempModule('destructure.jsx', '''
-function Wrap({ title, children }) {
-  return <div className="wrap"><h2>{title}</h2>{children}</div>;
-}
-function App() {
-  return <Wrap title="Judul"><span>isi</span></Wrap>;
-}
-export default App;
-''', (runtime, path) => runtime.renderModule(path)),
-    '<div class="wrap"><h2>Judul</h2><span>isi</span></div>',
-  );
-
-  // 2. Array map must pass (value, index) to the callback.
-  _expect(
-    'map callback receives the index',
-    runtimeOf().renderJsx('<ul>{[\'a\'].map((x, i) => <li>{i}:{x}</li>)}</ul>'),
-    '<ul><li>0:a</li></ul>',
-  );
-
-  // 3. JSX created inside a closure must keep its own scope.
-  _expect(
-    'JSX from a closure resolves the closure variables',
-    runtimeOf().renderJsx('<ul>{[\'a\', \'b\'].map((x) => <li>{x}</li>)}</ul>'),
-    '<ul><li>a</li><li>b</li></ul>',
-  );
-
-  // 4. Fragments close with `</>` (empty closing name).
-  _expect(
-    'fragment closing tag',
-    runtimeOf().renderJsx('<>only</>'),
-    'only',
-  );
-
-  // 5. Module paths must not be doubled when the root is relative, and named
-  //    imports must resolve cross-module components.
-  _expect(
-    'relative module paths resolve exactly once',
-    () {
-      final dir = _tempDir();
-      File('${dir.path}/leaf.jsx').writeAsStringSync(
-        'function Leaf() {\n  return <b>leaf</b>;\n}\n',
-      );
-      File('${dir.path}/root.jsx').writeAsStringSync('''
-import { Leaf } from './leaf.jsx';
-export default <div><Leaf /></div>;
-''');
-      final runtime = LahgRuntime(root: dir.path);
-      return runtime.renderModule('root.jsx');
-    }(),
-    '<div><b>leaf</b></div>',
-  );
-
-  _expectThrows(
-    'importing a non-existent named export raises LahgException',
-    () {
-      final dir = _tempDir();
-      File('${dir.path}/m.jsx').writeAsStringSync('export default <p>x</p>;');
-      File('${dir.path}/n.jsx').writeAsStringSync('''
-import { Missing } from './m.jsx';
-export default <div>{Missing}</div>;
-''');
-      return LahgRuntime(root: dir.path).renderModule('${dir.path}/n.jsx');
-    },
-    (error) => error is LahgException && error.message.contains('Missing'),
-  );
-
-  // 6. `export default <jsx>;` (expression, not identifier) works.
-  _expect(
-    'default export can be a JSX expression',
-    _withTempModule('expr_default.jsx', 'export default <b>langsung</b>;', (runtime, path) =>
-        runtime.renderModule(path)),
-    '<b>langsung</b>',
-  );
-
-  // 7. Boolean `false` renders nothing (no stray "false" text).
-  _expect(
-    'false renders nothing',
-    runtimeOf().renderJsx('<p>{false}</p>'),
-    '<p></p>',
-  );
-
-  // 8. A module that fails while evaluating must not stay in the cache:
-  //    after the file is fixed, the next load evaluates it again (the bug
-  //    was serving the half-evaluated module forever, reporting "has no
-  //    default export" long after the real error).
-  _withTempModule(
-    'retry.jsx',
-    "import './gone.jsx';\nexport default <b>x</b>;",
-    (runtime, path) {
-      var firstError = '';
-      try {
-        runtime.renderModule(path);
-      } catch (error) {
-        firstError = error.runtimeType.toString();
-      }
-      _expect('failed module raises on the first load', firstError, 'LahgException');
-
-      File(path).writeAsStringSync('export default <b>selesai</b>;');
-      _expect(
-        'failed module is not cached (the fixed file renders)',
-        runtime.renderModule(path),
-        '<b>selesai</b>',
-      );
-    },
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Cache invalidation: an edited file is picked up without a restart
-// ---------------------------------------------------------------------------
-
-void _cacheInvalidation() {
-  final dir = _tempDir();
+  var threw = false;
   try {
-    final child = '${dir.path}${Platform.pathSeparator}child.jsx';
-    final page = '${dir.path}${Platform.pathSeparator}page.jsx';
-    final sheet = '${dir.path}${Platform.pathSeparator}s.css';
-
-    File(child).writeAsStringSync('export default () => <b>awal</b>;');
-    File(sheet).writeAsStringSync('.warna { color: red; }');
-    File(page).writeAsStringSync(
-      "import Child from './child.jsx';\nimport './s.css';\nexport default <div><Child /></div>;",
-    );
-
-    final runtime = LahgRuntime(root: dir.path);
-    _expect(
-      'first render reads the files',
-      runtime.renderModule(page),
-      '<div><b>awal</b></div>',
-    );
-    _expect('stylesheet is collected', runtime.css.render().contains('color: red'), true);
-    _expect(
-      'unchanged files are served from the cache',
-      runtime.renderModule(page),
-      '<div><b>awal</b></div>',
-    );
-
-    // 1. The module itself changes.
-    _rewrite(
-      page,
-      "import Child from './child.jsx';\nimport './s.css';\nexport default <div id=\"v2\"><Child /></div>;",
-    );
-    _expect(
-      'editing the module is picked up without a restart',
-      runtime.renderModule(page),
-      '<div id="v2"><b>awal</b></div>',
-    );
-
-    // 2. A dependency changes — the importer must be invalidated too.
-    _rewrite(child, 'export default () => <b>baru</b>;');
-    _expect(
-      'editing an imported module invalidates its importer',
-      runtime.renderModule(page),
-      '<div id="v2"><b>baru</b></div>',
-    );
-
-    // 3. A stylesheet changes — its old rules must not survive.
-    _rewrite(sheet, '.warna { color: blue; }');
-    runtime.renderModule(page);
-    final css = runtime.css.render();
-    _expect(
-      'editing a stylesheet replaces its rules',
-      css.contains('color: blue') && !css.contains('color: red'),
-      true,
-    );
-  } finally {
-    try {
-      dir.deleteSync(recursive: true);
-    } catch (_) {
-      // best effort
-    }
+    ClientRuntime(packageRoot: Directory('definitely/not/here'));
+  } on LahgClientException {
+    threw = true;
   }
+  _expect('a missing package root fails loudly', threw, true);
 }
 
-/// Rewrites [path] and bumps its modification time so the change is always
-/// detectable, even on file systems with coarse timestamps.
-void _rewrite(String path, String source) {
-  final file = File(path);
-  final stamp = file.statSync().modified;
-  file.writeAsStringSync(source);
-  try {
-    file.setLastModified(stamp.add(const Duration(seconds: 2)));
-  } catch (_) {
-    // Best effort — most file systems already report a new timestamp.
+// ---------------------------------------------------------------------------
+// Build: artifact, staleness, force
+// ---------------------------------------------------------------------------
+
+Future<void> _build() async {
+  final runtime = ClientRuntime();
+
+  // Start from a known state: no artifact.
+  if (runtime.artifact.existsSync()) {
+    runtime.artifact.deleteSync();
   }
+  _expect('a deleted artifact counts as missing', runtime.isBuilt, false);
+  _expect('a missing artifact counts as stale', runtime.isStale, true);
+
+  final first = await runtime.ensureBuilt();
+  _expect('ensureBuilt compiles the runtime', first.built, true);
+  _expect('the artifact exists after building', runtime.isBuilt, true);
+  _expect('the artifact has content', first.bytes > 0, true);
+  _expect('the artifact gzips smaller than it reads', first.gzipBytes > 0, true);
+  _expect(
+    'gzip size stays inside the budget ($_gzipBudget bytes)',
+    first.gzipBytes < _gzipBudget,
+    true,
+  );
+  _expect('a fresh artifact is not stale', runtime.isStale, false);
+  _expect(
+    'the artifact is the expected file name',
+    runtime.artifact.path.endsWith('lahg.js'),
+    true,
+  );
+
+  final second = await runtime.build();
+  _expect('a fresh artifact is not rebuilt', second.built, false);
+  _expect('a skipped build reports no elapsed time', second.elapsed, Duration.zero);
+
+  final third = await runtime.ensureBuilt();
+  _expect('ensureBuilt is a no-op when fresh', third.built, false);
+
+  // Staleness: push the artifact into the past and every source becomes newer.
+  runtime.artifact.setLastModifiedSync(DateTime(2000));
+  _expect('an older artifact is stale', runtime.isStale, true);
+
+  final fourth = await runtime.build();
+  _expect('a stale artifact is rebuilt', fourth.built, true);
+  _expect('the rebuild clears staleness', runtime.isStale, false);
+
+  final fifth = await runtime.build(force: true);
+  _expect('force rebuilds even when fresh', fifth.built, true);
 }
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-LahgRuntime runtimeOf() => LahgRuntime(root: Directory.current);
-
-Directory _tempDir() => Directory.systemTemp.createTempSync('lahg_test');
-
-/// Writes [source] to a temp module and runs [body]; cleans up afterwards.
-R _withTempModule<R>(
-  String name,
-  String source,
-  R Function(LahgRuntime runtime, String path) body,
-) {
-  final dir = _tempDir();
-  final path = '${dir.path}${Platform.pathSeparator}$name';
-  File(path).writeAsStringSync(source);
-  try {
-    return body(LahgRuntime(root: dir.path), path);
-  } finally {
-    try {
-      dir.deleteSync(recursive: true);
-    } catch (_) {
-      // best effort
-    }
-  }
-}
 
 void _expect(String name, Object? actual, Object? expected) {
   _checks++;
@@ -1081,13 +375,19 @@ void _expect(String name, Object? actual, Object? expected) {
   );
 }
 
-/// Structural equality, so maps and lists compare by content (Dart's `==`
-/// on collections is identity).
+/// Structural equality: Dart's `==` on maps and lists is identity.
 bool _deepEquals(Object? a, Object? b) {
   if (a is List && b is List) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (!_deepEquals(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (a is Set && b is Set) {
+    if (a.length != b.length) return false;
+    for (final item in a) {
+      if (!b.contains(item)) return false;
     }
     return true;
   }

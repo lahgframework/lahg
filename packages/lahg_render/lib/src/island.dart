@@ -18,7 +18,7 @@
 /// DOM, so it runs — and is tested — anywhere; `bin/runtime.dart` is the
 /// only file that knows elements exist.
 ///
-/// The expression subset is the one `lahg_render`'s `printExpression`
+/// The expression subset is the one `lahg_compiler`'s `printExpression`
 /// emits: literals, identifiers (island state and `$event`), member access
 /// and whitelisted method calls, the usual operators, ternaries, arrays,
 /// objects and template literals. Anything else throws [IslandException],

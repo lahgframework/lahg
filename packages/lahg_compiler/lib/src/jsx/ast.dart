@@ -1,4 +1,4 @@
-/// AST for the JS/JSX subset understood by lahg_render.
+/// AST for the JS/JSX subset understood by lahg_compiler.
 library;
 
 // ---------------------------------------------------------------------------

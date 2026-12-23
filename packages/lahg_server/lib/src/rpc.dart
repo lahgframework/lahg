@@ -19,7 +19,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:lahg_render/lahg_render.dart' show LahgException;
+import 'package:lahg_compiler/lahg_compiler.dart' show LahgException;
 
 import 'errors.dart';
 import 'request.dart';

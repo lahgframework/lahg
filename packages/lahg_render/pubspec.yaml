@@ -1,5 +1,10 @@
 name: lahg_render
-description: Server-side rendering package that uses HTML as the document skeleton and JSX as components, with className, inline style objects, and CSS-in-JS support.
-version: 0.2.0
+description: The lahg browser render runtime — turns the HTML, CSS and data-lahg-* instructions the compiler emits into a visual, interactive page (islands, bindings, hypermedia swap, RPC), written entirely in Dart and compiled to JS by the Dart SDK.
+version: 0.4.0
+repository: https://github.com/fajarbesari/lahg
+
 environment:
   sdk: ^3.14.0
+
+dependencies:
+  web: ^1.1.0

@@ -1,4 +1,4 @@
-/// Tokenizer for the JS/JSX subset understood by lahg_render.
+/// Tokenizer for the JS/JSX subset understood by lahg_compiler.
 library;
 
 enum TokenType {

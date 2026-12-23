@@ -1,13 +1,12 @@
 // Test harness for lahg_compiler: .lah page assembly, head hoisting,
 // generated skeleton, composability and error reporting (no external
-// dependencies). Engine tests live in lahg_render, HTTP/routing tests in
+// dependencies). Engine tests live in engine.dart (this package), HTTP/routing tests in
 // lahg_server.
 // Run with: dart run test/test.dart
 
 import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
-import 'package:lahg_render/lahg_render.dart';
 
 int _failures = 0;
 int _checks = 0;
