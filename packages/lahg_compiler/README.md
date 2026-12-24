@@ -151,17 +151,57 @@ function Counter() {
 - Hooks: `useState`, `useRef`, `useEffect`, `useMemo`, `useId`,
   `useContext`. They only resolve during a render (calling them outside a
   component raises a clear error).
-- A component that calls `useState` becomes an **island**: its root element
+- A component that calls `useState`, declares `cycle.state(...)` or runs
+  `cycle.query(...)` becomes an **island**: its root element
   gets `data-lahg-island` + `data-lahg-state` (the serialised state), and
   codegen derives what the browser runtime needs — `data-lahg-on`
   (event → state keys), `data-lahg-update` (state key → expression),
-  `data-lahg-rpc` (`rpc()` calls) — plus automatic `data-lahg-bind`,
-  `-value`, `-class` and `-attrs` bindings for state-driven attributes.
-  Manual `data-lahg-*` attributes always win; handlers that cannot be
-  derived are reported as warnings instead of breaking the render.
+  `data-lahg-rpc` (`rpc()` calls; an event handler written
+  `service('todos').toggle({...})` compiles to the same
+  `{"action": "todos.toggle", "args": {...}}` payload),
+  `data-lahg-query` (render-time service queries, see below) — plus
+  automatic `data-lahg-bind`, `-value`, `-class` and `-attrs` bindings for
+  state-driven attributes. Manual `data-lahg-*` attributes always win;
+  handlers that cannot be derived are reported as warnings instead of
+  breaking the render.
 - Assignments to state (`count += 1`) are written back to the state cell,
   so the markup, `RenderResult.state` and the derived bindings agree.
 - Effects queued with `useEffect` run after the markup is complete.
+
+### The `cycle` API
+
+A component may take `cycle` as its second parameter — the order-independent
+twin of the hooks, with async queries and services built in:
+
+```jsx
+function TodoList(props, cycle) {
+  const filter = cycle.state('semua');                 // .value / .set(v) / .update(fn)
+  const stub = cycle.service('todos');                 // service stub
+  const todos = cycle.query(() => stub.call('list', {}), []); // busy / success / error
+
+  cycle.effect(() => { /* ... */ }, [filter.value]);
+
+  if (todos.isBusy) return <p>Memuat…</p>;
+  if (todos.isError) return <p>Gagal: {todos.error}</p>;
+  return <ul>{todos.data.map(t => <li>{t.title}</li>)}</ul>;
+}
+```
+
+- `cycle.state(initial)` → `{value, set(v), update(fn), key}`. It may be
+  called inside conditionals — unlike `useState`, which needs a fixed call
+  order.
+- `cycle.query(fn, deps)` → `{status, data, error, isIdle, isBusy,
+  isSuccess, isError}`. A synchronous result renders immediately; a
+  `Future` renders as `busy` and is resolved by the browser runtime.
+- `cycle.service(name)` is the server-side stub for a Dart
+  `lahg.service(name)` registry method; call it as `stub.call('method',
+  {args})`. Inside `cycle.query` the render
+  records the call as **`data-lahg-query`** on the island root; the browser
+  runtime issues it through its `ServiceStub` and writes the answer into the
+  state key the component reads (renaming that cell rewrites the key, so the
+  binding never goes stale).
+- `cycle.effect(fn, deps)`, `cycle.cleanup(fn)`, `cycle.memo(fn, deps)`,
+  `cycle.ref(initial)` and `cycle.id()` round out the API.
 
 ### Async rendering
 
@@ -236,7 +276,8 @@ The grammar is a contract, tested in `test/engine.dart`:
   changes, and a *missing* config is never remembered — `pub get` after the
   server started is picked up by the next request.
 - **Package files are modules, not assets.** `lahg_server` still resolves
-  assets under the app root only, so a package's sources are never served
+  assets under the app root only — and treats `.dart_tool` as a private
+  path — so a package's sources and the config itself are never served
   over HTTP.
 - A stylesheet imported from a package keeps a portable registry key
   (`/* package:lahg_ui/theme.css */`) instead of an absolute server path.
@@ -264,7 +305,8 @@ If the component renders no `<title>`, the file name becomes the title:
 ```bash
 dart analyze .
 dart run test/test.dart    # PageCompiler: golden document, hoisting, composability, errors
-dart run test/engine.dart  # engine: JSX, CSS, hooks/islands, async, regressions
+dart run test/engine.dart  # engine: JSX, CSS, hooks/islands & cycle queries, async,
+                           # package imports (happy/negative/edge/regression), regressions
 ```
 
 Routing, HTTP and end-to-end document tests live in
