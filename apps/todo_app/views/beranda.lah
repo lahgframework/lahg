@@ -2,7 +2,6 @@ import Navbar from '../components/navbar.lah';
 import Stats from '../components/stats.lah';
 import TambahForm from '../components/tambah-form.lah';
 import TodoList from '../components/todo-list.lah';
-import ServiceDemo from '../components/service-demo.lah';
 import Footer from '../partials/footer.lah';
 
 const styles = {
@@ -60,7 +59,6 @@ function Beranda({ todos }) {
           <TambahForm />
           <TodoList todos={todos} selesai={false} />
         </section>
-        <ServiceDemo />
       </main>
       <Footer />
     </div>
