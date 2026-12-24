@@ -275,14 +275,27 @@ Future<void> _resolveQuery(
           : <String, Object?>{},
     );
 
-    // Update island state with the result.
+    // Update island state with the resolved query result (CycleQuery shape).
     if (query.key.isNotEmpty) {
-      state[query.key] = result;
+      state[query.key] = <String, Object?>{
+        'status': 'success',
+        'data': result,
+        'error': null,
+      };
       _rebind(root, state);
     }
   } catch (error) {
-    console.error('lahg: query ${query.service}.${query.method} failed: $error'
-        .toJS);
+    console.error(
+      'lahg: query ${query.service}.${query.method} failed: $error'.toJS,
+    );
+    if (query.key.isNotEmpty) {
+      state[query.key] = <String, Object?>{
+        'status': 'error',
+        'data': null,
+        'error': '$error',
+      };
+      _rebind(root, state);
+    }
   }
 }
 

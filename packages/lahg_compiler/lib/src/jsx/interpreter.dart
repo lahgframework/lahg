@@ -906,7 +906,15 @@ class Evaluator {
       // name the cell after the variable so island state, bindings and
       // `count.set(...)` handler updates all key on `count`.
       final cell = frame?.lastCell;
-      if (cell != null && name != null) cell.name = name;
+      if (cell != null && name != null) {
+        final oldName = cell.name;
+        cell.name = name;
+        if (frame != null && oldName != null && oldName != name) {
+          for (final pq in frame.pendingQueries) {
+            if (pq.stateKey == oldName) pq.stateKey = name;
+          }
+        }
+      }
       scope.define(name!, value);
       return;
     }
@@ -919,7 +927,14 @@ class Evaluator {
     final cell = frame?.lastCell;
 
     if (cell != null && value is List && value.isNotEmpty && pattern.isNotEmpty) {
-      cell.name = pattern.first.name;
+      final oldName = cell.name;
+      final newName = pattern.first.name;
+      cell.name = newName;
+      if (frame != null && oldName != null && oldName != newName) {
+        for (final pq in frame.pendingQueries) {
+          if (pq.stateKey == oldName) pq.stateKey = newName;
+        }
+      }
     }
 
     for (final binding in pattern) {

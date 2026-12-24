@@ -66,21 +66,10 @@ Future<void> main() async {
       // Toggle selesai/belum: checkbox mengirim POST lalu di-swap.
       lahg.post('/todos/:id/toggle', handler: toggle);
 
-      // RPC: panggilan island -> handler Dart -> state penuh kembali
-      // (bukan HTML). Papan skor di beranda.lah memanggilnya lewat
-      // rpc('todos.refresh', {}) dan state jawabannya me-rebind angkanya.
-      lahg.rpc('todos.refresh', (call) async {
-        final todos = allTodos();
-        final aktif = todos.where((item) => item['selesai'] != true).length;
-        return <String, Object?>{
-          'nAktif': aktif,
-          'nSelesai': todos.length - aktif,
-        };
-      });
-
       // Service: kumpulan method RPC yang dipanggil lewat service('todos')
       // di .lah, atau ServiceStub di browser. Setiap method jadi POST
-      // /_lahg/rpc/todos.<method>.
+      // /_lahg/rpc/todos.<method>. (termasuk `todos.refresh` yang dipakai
+      // papan skor di beranda.lah lewat rpc('todos.refresh', {})).
       lahg.service('todos', (s) {
         s.method('list', (call) async {
           final todos = allTodos();

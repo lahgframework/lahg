@@ -329,6 +329,16 @@ class UICycle {
     _frame.cells.add(cell);
     _frame.lastCell = cell;
 
+    // Link the most recent pending service query (recorded by
+    // CycleServiceStub.call inside the fn) to this cell's state key so the
+    // browser runtime updates the variable the component actually reads.
+    if (result.isBusy && _frame.pendingQueries.isNotEmpty) {
+      final pending = _frame.pendingQueries.last;
+      if (pending.slot == 'pending') {
+        pending.stateKey = cell.name!;
+      }
+    }
+
     _frame.slots[slot] = HookSlot(deps, result, cleanup: existing?.cleanup);
     return result;
   }
@@ -444,7 +454,7 @@ class CycleServiceStub {
 /// `data-lahg-query` on the island root so the browser runtime knows
 /// what to fetch and which state key to update.
 class PendingQuery {
-  const PendingQuery({
+  PendingQuery({
     required this.service,
     required this.method,
     required this.argsSource,
@@ -467,7 +477,7 @@ class PendingQuery {
   final String islandId;
 
   /// State key to write the resolved value into.
-  final String stateKey;
+  String stateKey;
 
   /// Hook slot index (`h0`, `h1`, ...) for ordering.
   final String slot;
