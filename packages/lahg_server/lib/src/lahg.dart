@@ -292,7 +292,9 @@ class Lahg implements RouteHost, AsyncRouteHost {
       if (!lower.endsWith('.lah') && !lower.endsWith('.html')) continue;
 
       final relative = normalized.substring(base.length);
-      if (relative.split('/').any((segment) => segment.startsWith('_'))) {
+      if (relative.split('/').any(
+        (segment) => segment.startsWith('_') || segment == '.dart_tool',
+      )) {
         continue;
       }
       final name = relative.split('/').last.toLowerCase();
@@ -330,8 +332,8 @@ class Lahg implements RouteHost, AsyncRouteHost {
   /// sorted — the raw material of [pages] and of the declared-route scan.
   ///
   /// * `404.html`/`404.lah` are excluded (error page only),
-  /// * any file with a `_`-prefixed segment is private and excluded
-  ///   (`views/_partials/head.html` can never become a route).
+  /// * any file with a `_`-prefixed segment or under `.dart_tool` is private
+  ///   and excluded (`views/_partials/head.html` can never become a route).
   List<String> get pageFiles {
     _rescanIfNeeded();
     return List<String>.of(_scannedPages!);
@@ -402,8 +404,10 @@ class Lahg implements RouteHost, AsyncRouteHost {
     }
     final clean = _cleanPath(target);
     if (clean == null) return null;
-    if (clean.split('/').any((segment) => segment.startsWith('_'))) {
-      return null; // `_`-prefixed segments are private, never routes
+    if (clean.split('/').any(
+      (segment) => segment.startsWith('_') || segment == '.dart_tool',
+    )) {
+      return null; // private segments are never routes
     }
 
     final lower = clean.toLowerCase();
@@ -434,9 +438,10 @@ class Lahg implements RouteHost, AsyncRouteHost {
   ///
   /// Source files (`.html`, `.lah`, `.jsx`) are never served raw — they are
   /// either rendered as pages or must not leak to clients. Private paths
-  /// never resolve either: segments starting with `_` and directories named
-  /// `data` hold app-internal files (databases, uploads) that must never be
-  /// downloadable even though they live under [root].
+  /// never resolve either: segments starting with `_`, directories named
+  /// `data` (databases, uploads) and `.dart_tool` (the package config, which
+  /// maps package names onto absolute server paths) hold app-internal files
+  /// that must never be downloadable even though they live under [root].
   String? resolveAsset(String urlPath) {
     if (!serveStatic) return null;
     final clean = _cleanPath(urlPath);
@@ -1150,13 +1155,20 @@ class Lahg implements RouteHost, AsyncRouteHost {
   }
 
   /// Whether [urlPath] points into a private area of the app: a segment
-  /// starting with `_` (the rule routes already follow) or a directory named
-  /// `data` — databases and other app-internal files live there and must
-  /// never be downloadable, even though they sit under [root].
+  /// starting with `_` (the rule routes already follow), a directory named
+  /// `data` — databases and other app-internal files live there — or
+  /// `.dart_tool`, whose `package_config.json` maps package names onto
+  /// absolute server paths. All of them must never be downloadable, even
+  /// though they sit under [root].
   static bool _isPrivatePath(String urlPath) => urlPath
       .split('/')
       .where((segment) => segment.isNotEmpty)
-      .any((segment) => segment.startsWith('_') || segment == 'data');
+      .any(
+        (segment) =>
+            segment.startsWith('_') ||
+            segment == 'data' ||
+            segment == '.dart_tool',
+      );
 
   /// Absolute path of [urlPath] joined under [root]; `null` if it does not
   /// exist or escapes the root directory.

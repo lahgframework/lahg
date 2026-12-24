@@ -105,6 +105,11 @@ Rules:
 - Any path segment starting with `_` is **private** and never becomes a route.
 - When `x.html` and `x.lah` exist for the same route, **`.lah` wins**.
 - Source files (`.html`, `.lah`, `.jsx`) are **never** served as raw assets.
+- `package:<name>/x.lah` imports resolve through the app's
+  `.dart_tool/package_config.json` (the file `pub get` writes), so `.lah`
+  files shipped in a package are importable by name — every other specifier
+  stays a relative path (see
+  [lahg_compiler](../lahg_compiler#packages)).
 - `.html` skeletons with `module="*.jsx"` keep working exactly as before.
 
 ## Routing (OOP, code-first)

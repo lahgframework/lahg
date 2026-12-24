@@ -1,7 +1,8 @@
 // Test harness for lahg_server: document rendering, automatic routing and
 // HTTP behaviour (no external dependencies).
 //
-// Categories: document rendering, auto-routing, server errors, regression.
+// Categories: document rendering, auto-routing, package imports, server
+// errors, regression.
 // Engine-only tests (JSX parser/interpreter, CSS) live in lahg_compiler.
 // Run with: dart run test/test.dart
 // Integration: dart run test/integration.dart
@@ -56,6 +57,9 @@ Future<void> main() async {
 
   _section('Hardening');
   await _hardening();
+
+  _section('Package imports (integration)');
+  await _packageImports();
 
   _section('Regression');
   _regression();
@@ -2080,6 +2084,87 @@ void _regression() {
         .contains('.lahg${contentHash('color: blue; font-weight: bold;')} {color: blue;'),
     true,
   );
+}
+
+// ---------------------------------------------------------------------------
+// Package imports (integration): a served page imports a package by name
+// ---------------------------------------------------------------------------
+
+Future<void> _packageImports() async {
+  final dir = _tempDir();
+  final sep = Platform.pathSeparator;
+  void write(String relative, String source) {
+    final file = File('${dir.path}$sep${relative.replaceAll('/', sep)}');
+    file.parent.createSync(recursive: true);
+    file.writeAsStringSync(source);
+  }
+
+  // The package sits *outside* the app root — `pub get` would put it in the
+  // pub cache; here it is a sibling directory of the app.
+  write('pkg/lib/tanda.lah', 'export default () => <b class="tanda">dari paket</b>;');
+  write('pkg/lib/tanda.css', '.tanda { color: teal; }');
+  write('app/.dart_tool/package_config.json', '''
+{
+  "configVersion": 2,
+  "packages": [
+    { "name": "demo_ui", "rootUri": "../../pkg", "packageUri": "lib/", "languageVersion": "3.14" }
+  ],
+  "generator": "lahg_test"
+}
+''');
+  write('app/views/index.lah', '''
+import Tanda from 'package:demo_ui/tanda.lah';
+import 'package:demo_ui/tanda.css';
+
+function Index() {
+  return (
+    <main>
+      <title>Paket</title>
+      <h1>Halaman</h1>
+      <Tanda />
+    </main>
+  );
+}
+
+export default Index;
+''');
+
+  final lahg = Lahg(root: '${dir.path}${sep}app', views: 'views');
+
+  final home = await _fetch(lahg, '/');
+  _expect('a page that imports a package answers 200', home.status, HttpStatus.ok);
+  _expect(
+    'the served body carries the package component',
+    home.body.contains('<b class="tanda">dari paket</b>'),
+    true,
+  );
+  _expect(
+    'the package stylesheet is injected into the document',
+    home.body.contains('.tanda { color: teal; }'),
+    true,
+  );
+  _expect(
+    'the stylesheet is keyed by its package name',
+    home.body.contains('/* package:demo_ui/tanda.css */'),
+    true,
+  );
+  _expect(
+    'the page is still assembled into a full document',
+    home.body.contains('<title>Paket</title>') && home.body.trim().endsWith('</html>'),
+    true,
+  );
+
+  // The package lives outside the root, so nothing about it is reachable:
+  // its source is not an asset, not a route, and neither is the file that
+  // maps package names to directories.
+  _expect('a package file outside the root never resolves as an asset',
+      lahg.resolveAsset('/../pkg/lib/tanda.lah'), null);
+  _expect('a package source is never a page', lahg.resolvePage('/tanda.lah'), null);
+  _expect('the package config is not served as an asset',
+      lahg.resolveAsset('/.dart_tool/package_config.json'), null);
+  _expect('only the app page becomes a route', lahg.pages.join(', '), '/');
+
+  dir.deleteSync(recursive: true);
 }
 
 // ---------------------------------------------------------------------------

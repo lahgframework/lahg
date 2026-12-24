@@ -42,6 +42,18 @@ Future<void> main() async {
   _section('Cache invalidation');
   _cacheInvalidation();
 
+  _section('Package imports — happy path');
+  _packageHappyPath();
+
+  _section('Package imports — negative');
+  _packageNegative();
+
+  _section('Package imports — edge cases');
+  _packageEdgeCases();
+
+  _section('Package imports — regression');
+  _packageRegression();
+
   stdout.writeln('');
   stdout.writeln('$_checks checks, $_failures failed');
   if (_failures > 0) {
@@ -1335,12 +1347,524 @@ void _rewrite(String path, String source) {
 }
 
 // ---------------------------------------------------------------------------
+// Package imports — happy path: `package:<name>/...` resolved through
+// package_config.json, side by side with ordinary relative imports
+// ---------------------------------------------------------------------------
+
+void _packageHappyPath() {
+  final f = _packageFixture();
+  try {
+    _writePackageConfig(f.app);
+    final page = f.page;
+    final runtime = LahgRuntime(root: f.app);
+    _expect(
+      'a package: specifier resolves through package_config.json',
+      runtime.renderModule(page),
+      '<div><b>dari paket</b><i>lokal</i></div>',
+    );
+
+    final css = runtime.css.render();
+    _expect(
+      'a package stylesheet is keyed by its package name',
+      css.contains('/* package:demo_ui/theme.css */'),
+      true,
+    );
+    _expect(
+      'an app stylesheet keeps its relative key',
+      css.contains('/* local.css */'),
+      true,
+    );
+    _expect(
+      'a stylesheet imported relatively inside a package keeps its package key',
+      css.contains('/* package:demo_ui/badge.css */'),
+      true,
+    );
+
+    final isolated = runtime.renderModuleResult(page);
+    _expect(
+      'an isolated render replays package stylesheets',
+      isolated.css.contains('/* package:demo_ui/theme.css */'),
+      true,
+    );
+    _expect(
+      'the isolated document still carries the package component',
+      isolated.html.contains('<b>dari paket</b>'),
+      true,
+    );
+
+    // The parser is also checked against a *real* pub-generated config — the
+    // one this package itself was resolved with — not only a hand-written
+    // one, so `rootUri`/`packageUri` stay compatible with `pub get`.
+    final packageRoot = Directory(Platform.script.toFilePath()).parent.parent;
+    final real = PackageConfig.find(packageRoot);
+    _expect(
+      'a pub-generated package_config.json is understood',
+      real != null && real.libDirOf('lahg_compiler') != null,
+      true,
+    );
+    final realLib = real?.libDirOf('lahg_compiler');
+    _expect(
+      'the package root resolves to its lib/ directory',
+      realLib == null
+          ? false
+          : File(
+              '${LahgRuntime.normalizePath('$realLib/')}/lahg_compiler.dart',
+            ).existsSync(),
+      true,
+    );
+  } finally {
+    f.cleanup();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Package imports — negative: every way a package specifier can fail
+// ---------------------------------------------------------------------------
+
+void _packageNegative() {
+  final f = _packageFixture();
+  try {
+    _writePackageConfig(f.app);
+    final runtime = LahgRuntime(root: f.app);
+    String module(String name, String source) {
+      _writeFile(f.app, name, source);
+      return '${f.app}${Platform.pathSeparator}$name';
+    }
+
+    _expectThrows(
+      'a package that is not listed is refused',
+      () => runtime.renderModule(
+        module('unknown.lah', "import X from 'package:ghost_ui/x.lah';\nexport default <p>x</p>;"),
+      ),
+      (error) => error is LahgException && error.message.contains('"ghost_ui"'),
+    );
+    _expectThrows(
+      'a specifier without a path is refused',
+      () => runtime.renderModule(
+        module('malformed.lah', "import X from 'package:demo_ui';\nexport default <p>x</p>;"),
+      ),
+      (error) =>
+          error is LahgException && error.message.contains('invalid package specifier'),
+    );
+    _expectThrows(
+      'a specifier with an empty path is refused',
+      () => runtime.renderModule(
+        module('empty.lah', "import X from 'package:demo_ui/';\nexport default <p>x</p>;"),
+      ),
+      (error) =>
+          error is LahgException && error.message.contains('invalid package specifier'),
+    );
+    _expectThrows(
+      'a path that climbs out of the package is refused',
+      () => runtime.renderModule(
+        module(
+          'escape.lah',
+          "import X from 'package:demo_ui/../../app/local.lah';\nexport default <p>x</p>;",
+        ),
+      ),
+      (error) => error is LahgException && error.message.contains('escapes package'),
+    );
+    _expectThrows(
+      'a missing file inside a listed package is refused',
+      () => runtime.renderModule(
+        module('absent.lah', "import X from 'package:demo_ui/absent.lah';\nexport default <p>x</p>;"),
+      ),
+      (error) => error is LahgException && error.message.contains('module not found'),
+    );
+    _expectThrows(
+      'a missing package stylesheet names its package key',
+      () => runtime.renderModule(
+        module('nocss.lah', "import 'package:demo_ui/absent.css';\nexport default <p>x</p>;"),
+      ),
+      (error) =>
+          error is LahgException &&
+          error.message.contains('stylesheet not found: package:demo_ui/absent.css'),
+    );
+    _expectThrows(
+      'a missing named export in a package names its package key',
+      () => runtime.renderModule(
+        module(
+          'noexport.lah',
+          "import { nada } from 'package:demo_ui/tone.lah';\nexport default <p>{nada}</p>;",
+        ),
+      ),
+      (error) =>
+          error is LahgException &&
+          error.message.contains('module package:demo_ui/tone.lah has no export "nada"'),
+    );
+  } finally {
+    f.cleanup();
+  }
+
+  // A root with no config at all: the failure is explicit rather than a
+  // silent downgrade to relative-only imports — and because the miss is
+  // never remembered, writing the config afterwards needs no restart.
+  final bare = _packageFixture();
+  try {
+    final bareRuntime = LahgRuntime(root: bare.app);
+    _expectThrows(
+      'a missing package_config.json is reported, not ignored',
+      () => bareRuntime.renderModule(bare.page),
+      (error) =>
+          error is LahgException && error.message.contains('package_config.json'),
+    );
+
+    _writePackageConfig(bare.app);
+    _expect(
+      'a config written after the failure is picked up without a restart',
+      bareRuntime.renderModule(bare.page),
+      '<div><b>dari paket</b><i>lokal</i></div>',
+    );
+  } finally {
+    bare.cleanup();
+  }
+
+  // A config that exists but cannot be parsed is a hard error, never a
+  // silent fallback to relative-only imports.
+  final broken = _packageFixture();
+  try {
+    _writePackageConfig(broken.app, broken: true);
+    final brokenRuntime = LahgRuntime(root: broken.app);
+    _expectThrows(
+      'an unparsable package_config.json is a hard error',
+      () => brokenRuntime.renderModule(broken.page),
+      (error) =>
+          error is LahgException && error.message.contains('package_config.json'),
+    );
+  } finally {
+    broken.cleanup();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Package imports — edge cases: specifiers, configs and layouts at the edge
+// ---------------------------------------------------------------------------
+
+void _packageEdgeCases() {
+  // A path nested inside lib/, and a `..` that stays inside the package.
+  final nested = _packageFixture();
+  try {
+    _writePackageConfig(nested.app);
+    final runtime = LahgRuntime(root: nested.app);
+
+    _writeFile(
+      nested.app,
+      'nested.lah',
+      "import P from 'package:demo_ui/sub/panel.lah';\nexport default <div><P /></div>;",
+    );
+    _expect(
+      'a nested path inside lib/ resolves',
+      runtime.renderModule('${nested.app}${Platform.pathSeparator}nested.lah'),
+      '<div><u>panel</u></div>',
+    );
+
+    _writeFile(
+      nested.app,
+      'dotdot.lah',
+      "import B from 'package:demo_ui/sub/../badge.lah';\nexport default <div><B /></div>;",
+    );
+    _expect(
+      'a .. that stays inside the package is allowed',
+      runtime.renderModule('${nested.app}${Platform.pathSeparator}dotdot.lah'),
+      '<div><b>dari paket</b></div>',
+    );
+
+    _writeFile(
+      nested.app,
+      'nocache.lah',
+      "import B from 'package:demo_ui/badge.lah';\nexport default <div><B /></div>;",
+    );
+    final uncached = LahgRuntime(root: nested.app, cacheModules: false);
+    _expect(
+      'package resolution does not depend on the module cache',
+      uncached.renderModule('${nested.app}${Platform.pathSeparator}nocache.lah'),
+      '<div><b>dari paket</b></div>',
+    );
+  } finally {
+    nested.cleanup();
+  }
+
+  // `rootUri` as an absolute file: URI, the form `pub get` writes for a
+  // package outside the workspace.
+  final uri = _packageFixture();
+  try {
+    _writePackageConfig(
+      uri.app,
+      packages: '[${_packageEntry('demo_ui', Uri.file('${uri.dir}${Platform.pathSeparator}pkg').toString())}]',
+    );
+    _expect(
+      'a file: URI rootUri resolves',
+      LahgRuntime(root: uri.app).renderModule(uri.page),
+      '<div><b>dari paket</b><i>lokal</i></div>',
+    );
+  } finally {
+    uri.cleanup();
+  }
+
+  // A package whose files do not live under lib/.
+  final web = _packageFixture();
+  try {
+    _writeFile(web.dir, 'pkg/web/panel.lah', 'export default () => <u>web</u>;');
+    _writePackageConfig(
+      web.app,
+      packages: '[${_packageEntry('demo_ui', '../../pkg', 'web/')}]',
+    );
+    _writeFile(
+      web.app,
+      'web.lah',
+      "import P from 'package:demo_ui/panel.lah';\nexport default <div><P /></div>;",
+    );
+    _expect(
+      'packageUri decides where specifiers resolve',
+      LahgRuntime(root: web.app).renderModule('${web.app}${Platform.pathSeparator}web.lah'),
+      '<div><u>web</u></div>',
+    );
+  } finally {
+    web.cleanup();
+  }
+
+  // The config sits one level above the app root: the walk-up finds it.
+  final ancestor = _packageFixture();
+  try {
+    _writePackageConfig(
+      ancestor.dir,
+      packages: '[${_packageEntry('demo_ui', '../pkg')}]',
+    );
+    _expect(
+      'a config in an ancestor directory is found',
+      LahgRuntime(root: ancestor.app).renderModule(ancestor.page),
+      '<div><b>dari paket</b><i>lokal</i></div>',
+    );
+  } finally {
+    ancestor.cleanup();
+  }
+
+  // A package that imports another package.
+  final two = _packageFixture();
+  try {
+    _writeFile(two.dir, 'extra/lib/angka.lah', 'export default 7;');
+    _writeFile(
+      two.lib,
+      'sum.lah',
+      "import angka from 'package:demo_extra/angka.lah';\n"
+      'export default () => <b>{angka}</b>;',
+    );
+    _writePackageConfig(
+      two.app,
+      packages:
+          '[${_packageEntry('demo_ui', '../../pkg')},${_packageEntry('demo_extra', '../../extra')}]',
+    );
+    _writeFile(
+      two.app,
+      'sum.lah',
+      "import Sum from 'package:demo_ui/sum.lah';\nexport default <div><Sum /></div>;",
+    );
+    _expect(
+      'a package may import another package',
+      LahgRuntime(root: two.app).renderModule('${two.app}${Platform.pathSeparator}sum.lah'),
+      '<div><b>7</b></div>',
+    );
+  } finally {
+    two.cleanup();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Package imports — regression: the old specifier behaviour is untouched
+// ---------------------------------------------------------------------------
+
+void _packageRegression() {
+  final f = _packageFixture();
+  try {
+    _writePackageConfig(f.app);
+    final runtime = LahgRuntime(root: f.app);
+    // Renders the page first, so its stylesheet (and the package's) is in
+    // the registry the assertions below read.
+    runtime.renderModule(f.page);
+
+    // Relative specifiers never enter the package machinery: `../` still
+    // reaches outside the app root exactly as it always has.
+    _writeFile(
+      f.app,
+      'relatif.lah',
+      "import Tone from '../pkg/lib/tone.lah';\nexport default <div>{Tone}</div>;",
+    );
+    _expect(
+      'a relative ../ import still reaches outside the root',
+      runtime.renderModule('${f.app}${Platform.pathSeparator}relatif.lah'),
+      '<div>dari paket</div>',
+    );
+
+    // The guardrail that keeps the two forms apart: a bare specifier is a
+    // path, never a package name.
+    _writeFile(
+      f.app,
+      'bare.lah',
+      "import X from 'demo_ui/badge.lah';\nexport default <p>x</p>;",
+    );
+    final relativeTarget =
+        '${f.app}/demo_ui/badge.lah'.replaceAll(Platform.pathSeparator, '/');
+    _expectThrows(
+      'a bare specifier stays relative, never a package',
+      () => runtime.renderModule('${f.app}${Platform.pathSeparator}bare.lah'),
+      (error) =>
+          error is LahgException &&
+          error.message.contains('module not found: $relativeTarget'),
+    );
+
+    // CSS keys for app files are unchanged, and no absolute server path
+    // leaks into the stylesheet.
+    final css = runtime.css.render();
+    _expect('an app stylesheet keeps its relative key', css.contains('/* local.css */'), true);
+    _expect(
+      'no absolute app path lands in the CSS',
+      css.contains(f.app.replaceAll(Platform.pathSeparator, '/')),
+      false,
+    );
+
+    // A file that is neither under the app nor inside a package keeps the
+    // absolute key it has always had.
+    _writeFile(f.dir, 'stray.css', '.stray { color: olive; }');
+    _writeFile(f.app, 'stray.lah', "import '../stray.css';\nexport default <p>s</p>;");
+    runtime.renderModule('${f.app}${Platform.pathSeparator}stray.lah');
+    final strayKey =
+        '${f.dir}/stray.css'.replaceAll(Platform.pathSeparator, '/');
+    _expect(
+      'a file outside the app and any package keeps its absolute key',
+      runtime.css.render().contains('/* $strayKey */'),
+      true,
+    );
+
+    // Package modules take part in mtime invalidation like any other
+    // dependency: they live outside the app root, but the stamp is keyed by
+    // absolute path, so editing one re-renders every importer.
+    _rewrite(
+      '${f.lib}${Platform.pathSeparator}tone.lah',
+      "export default 'sudah diubah';",
+    );
+    _expect(
+      'editing a package module invalidates its importers',
+      runtime.renderModule(f.page),
+      '<div><b>sudah diubah</b><i>lokal</i></div>',
+    );
+    _expect(
+      'an unchanged package module is served from the cache',
+      runtime.renderModule(f.page),
+      '<div><b>sudah diubah</b><i>lokal</i></div>',
+    );
+  } finally {
+    f.cleanup();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
 LahgRuntime runtimeOf() => LahgRuntime(root: Directory.current);
 
 Directory _tempDir() => Directory.systemTemp.createTempSync('lahg_test');
+
+/// Writes [source] to `<dir>/<relative>` (slashes are path separators),
+/// creating parent directories on the way.
+void _writeFile(String dir, String relative, String source) {
+  final file = File(
+    '$dir${Platform.pathSeparator}${relative.replaceAll('/', Platform.pathSeparator)}',
+  );
+  file.parent.createSync(recursive: true);
+  file.writeAsStringSync(source);
+}
+
+/// The `packages` array used by most package-import tests: `demo_ui` onto
+/// the sibling `pkg/` directory of the temp app.
+const String _defaultPackages =
+    '[{"name":"demo_ui","rootUri":"../../pkg","packageUri":"lib/","languageVersion":"3.14"}]';
+
+/// One `package_config.json` entry.
+String _packageEntry(String name, String rootUri, [String packageUri = 'lib/']) =>
+    '{"name":"$name","rootUri":"$rootUri","packageUri":"$packageUri","languageVersion":"3.14"}';
+
+/// Writes `<dir>/.dart_tool/package_config.json` — the file `pub get`
+/// writes, and the only thing `package:` specifiers are resolved against.
+void _writePackageConfig(
+  String dir, {
+  String packages = _defaultPackages,
+  bool broken = false,
+}) {
+  _writeFile(
+    dir,
+    '.dart_tool/package_config.json',
+    broken
+        ? '{ this is not json'
+        : '{\n'
+            '  "configVersion": 2,\n'
+            '  "packages": $packages,\n'
+            '  "generator": "lahg_test"\n'
+            '}\n',
+  );
+}
+
+/// Filesystem layout shared by the package-import tests:
+///
+/// ```text
+/// <tmp>/app/page.lah          package: and relative imports, side by side
+/// <tmp>/app/local.lah, local.css
+/// <tmp>/pkg/lib/tone.lah      the package's value export
+/// <tmp>/pkg/lib/badge.lah     imports ./badge.css and ./tone.lah relatively
+/// <tmp>/pkg/lib/badge.css, theme.css, sub/panel.lah
+/// ```
+///
+/// No config is written: [_writePackageConfig] decides where it lives, so a
+/// test can put it in an ancestor directory or omit it entirely.
+({
+  String dir,
+  String app,
+  String lib,
+  String page,
+  void Function() cleanup,
+}) _packageFixture() {
+  final dir = _tempDir();
+  final base = dir.path;
+  final app = '$base${Platform.pathSeparator}app';
+  final lib = '$base${Platform.pathSeparator}pkg${Platform.pathSeparator}lib';
+  final page = '$app${Platform.pathSeparator}page.lah';
+
+  _writeFile(base, 'pkg/lib/tone.lah', "export default 'dari paket';");
+  _writeFile(
+    base,
+    'pkg/lib/badge.lah',
+    "import './badge.css';\n"
+    "import tone from './tone.lah';\n"
+    'export default () => <b>{tone}</b>;',
+  );
+  _writeFile(base, 'pkg/lib/badge.css', '.badge { font-weight: bold; }');
+  _writeFile(base, 'pkg/lib/theme.css', '.badge { color: teal; }');
+  _writeFile(base, 'pkg/lib/sub/panel.lah', 'export default () => <u>panel</u>;');
+
+  _writeFile(base, 'app/local.lah', 'export default () => <i>lokal</i>;');
+  _writeFile(base, 'app/local.css', '.app { color: red; }');
+  _writeFile(base, 'app/page.lah', '''
+import Badge from 'package:demo_ui/badge.lah';
+import Local from './local.lah';
+import 'package:demo_ui/theme.css';
+import './local.css';
+export default <div><Badge /><Local /></div>;
+''');
+
+  return (
+    dir: dir.path,
+    app: app,
+    lib: lib,
+    page: page,
+    cleanup: () {
+      try {
+        dir.deleteSync(recursive: true);
+      } catch (_) {
+        // best effort
+      }
+    },
+  );
+}
 
 /// Writes [source] to a temp module and runs [body]; cleans up afterwards.
 R _withTempModule<R>(

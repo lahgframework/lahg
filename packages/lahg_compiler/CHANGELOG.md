@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- **Package imports** — a `.lah` file that ships inside a package is
+  importable by name: `import Badge from 'package:lahg_ui/badge.lah';`.
+  Resolution reads the app's `.dart_tool/package_config.json` (`pub get`) and
+  maps the name to the package's `packageUri` (usually `lib/`), so installing
+  a package is the only wiring needed.
+- **Specifier guardrails** — the grammar is explicit and decided in one
+  place (`LahgRuntime._resolveSpecifier`): only `package:` means a package,
+  everything else stays a relative path exactly as before; the normalised
+  result must remain inside the package's `lib/`, and a missing config, an
+  unlisted package, a malformed specifier or an escaping path each raise
+  their own `LahgException` (never a silent fallback).
+- The package config is cached and re-read when its mtime changes, and a
+  missing config is not remembered, so `pub get` needs no restart. Stylesheets
+  imported from a package are keyed `package:<name>/...` in the CSS registry
+  instead of by an absolute server path.
+- `PackageConfig` (`src/packages/package_config.dart`) is part of the public
+  API; engine tests gained a `Package imports` section (130 checks total).
+
 ## 0.4.0
 
 - **Engine merged in** — the full rendering engine from the old

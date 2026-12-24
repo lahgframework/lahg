@@ -13,6 +13,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../css/css_rules.dart';
+import '../packages/package_config.dart';
 import '../render/render_context.dart';
 import '../render/render_result.dart';
 import 'ast.dart';
@@ -192,8 +193,10 @@ class LahgModule {
   final Map<String, DateTime> depStamps = <String, DateTime>{};
 
   /// Ordered CSS this module contributed while it (and its import closure)
-  /// was evaluated: `('file', path relative to the root)` for an imported
-  /// stylesheet and `('source', text)` for a `css\`...\`` template.
+  /// was evaluated: `('file', path)` for an imported stylesheet and
+  /// `('source', text)` for a `css\`...\`` template. A file path is relative
+  /// to the root, `package:<name>/...` inside a listed package, and absolute
+  /// only for a file that is neither — see `LahgRuntime._displayPath`.
   ///
   /// A render that isolates its CSS replays this plan into a fresh registry,
   /// so a request only ever sees the styles its own modules pulled in.
@@ -535,26 +538,31 @@ class LahgRuntime {
 
   /// Replays a module's recorded CSS into this render's registry: imported
   /// stylesheets are read again, `css\`...\`` sources registered verbatim.
+  ///
+  /// Entries are [_displayPath] names — relative to [root], `package:...` for
+  /// a package stylesheet, or an absolute path — so the registry key stays
+  /// identical to the one the first render registered.
   void _replayCss(LahgModule module, RenderContext rc) {
     for (final entry in module.cssPlan) {
       if (entry.$1 == 'source') {
         rc.css.register(entry.$2);
         continue;
       }
-      final relative = entry.$2;
-      final absolute = relative.startsWith('/') ||
-              RegExp(r'^[a-zA-Z]:').hasMatch(relative)
-          ? relative
-          : '${root.path}${Platform.pathSeparator}$relative';
+      final display = entry.$2;
       try {
+        final absolute = display.startsWith('package:')
+            ? _resolveSpecifier(root.path, display)
+            : display.startsWith('/') || RegExp(r'^[a-zA-Z]:').hasMatch(display)
+                ? display
+                : '${root.path}${Platform.pathSeparator}$display';
         final file = File(absolute);
         if (!file.existsSync()) {
-          rc.warn('stylesheet missing during replay: $relative');
+          rc.warn('stylesheet missing during replay: $display');
           continue;
         }
-        rc.css.registerFile(file.readAsStringSync(), path: relative);
+        rc.css.registerFile(file.readAsStringSync(), path: display);
       } catch (error) {
-        rc.warn('stylesheet unreadable during replay: $relative ($error)');
+        rc.warn('stylesheet unreadable during replay: $display ($error)');
       }
     }
   }
@@ -614,6 +622,159 @@ class LahgRuntime {
   /// Forgets cached modules (e.g. after files change while `cacheModules` is
   /// enabled).
   void clearCache() => _modules.clear();
+
+  // -------------------------------------------------------------------------
+  // Specifier resolution
+  // -------------------------------------------------------------------------
+
+  /// The `.dart_tool/package_config.json` that governs [root], re-read
+  /// whenever the file changes, so a later `pub get` (or an edited config) is
+  /// picked up without a restart.
+  ///
+  /// `null` when no ancestor of [root] carries a config. That outcome is
+  /// deliberately *not* remembered: the directory walk runs again on the next
+  /// `package:` specifier, so installing a package also needs no restart.
+  PackageConfig? get packageConfig {
+    final path = _packageConfigPath;
+    if (path != null) {
+      final stamp = _stampOf(path);
+      if (stamp != null) {
+        if (stamp == _packageConfigStamp) return _packageConfig;
+        final config = _readPackageConfig(File(path));
+        _packageConfig = config;
+        _packageConfigStamp = stamp;
+        return config;
+      }
+      // The config disappeared (a cleaned checkout): search again.
+      _packageConfig = null;
+      _packageConfigPath = null;
+      _packageConfigStamp = null;
+    }
+
+    PackageConfig? found;
+    try {
+      found = PackageConfig.find(root);
+    } on FormatException catch (error) {
+      throw LahgException(error.message);
+    }
+    if (found == null) return null;
+    _packageConfig = found;
+    _packageConfigPath = found.path;
+    _packageConfigStamp = _stampOf(found.path);
+    return found;
+  }
+
+  PackageConfig? _packageConfig;
+  String? _packageConfigPath;
+  DateTime? _packageConfigStamp;
+
+  PackageConfig _readPackageConfig(File file) {
+    try {
+      return PackageConfig.read(file);
+    } on FormatException catch (error) {
+      throw LahgException(error.message);
+    }
+  }
+
+  /// Turns [specifier] into an absolute, normalised path.
+  ///
+  /// The form of the specifier decides everything — nothing is guessed:
+  ///
+  /// * `package:<name>/<path>` — resolved through [packageConfig] against the
+  ///   package's `packageUri` (usually `lib/`), and refused when the path
+  ///   climbs out of it;
+  /// * anything else — relative to the directory of [fromPath], exactly the
+  ///   behaviour the framework has always had.
+  ///
+  /// [fromPath] is the importing module's path (or [root] for a snippet), so
+  /// a relative import inside a package module keeps working: it is resolved
+  /// against the package's own file, not against the app.
+  String _resolveSpecifier(String fromPath, String specifier) {
+    if (specifier.startsWith('package:')) {
+      return _resolvePackageSpecifier(specifier);
+    }
+    final directory = fromPath.replaceAll('\\', '/');
+    final lastSlash = directory.lastIndexOf('/');
+    final parent = lastSlash <= 0 ? directory : directory.substring(0, lastSlash);
+    return normalizePath('$parent/$specifier');
+  }
+
+  /// `package:lahg_ui/button.lah` -> `<...>/packages/lahg_ui/lib/button.lah`.
+  ///
+  /// Guardrails, in order: the specifier must carry a name *and* a path, the
+  /// package must be listed in the config, and the normalised result must
+  /// stay inside the package's `packageUri` — so `package:x/../../other`
+  /// can never reach a sibling directory.
+  String _resolvePackageSpecifier(String specifier) {
+    final rest = specifier.substring('package:'.length);
+    final slash = rest.indexOf('/');
+    if (slash <= 0 || slash == rest.length - 1) {
+      throw LahgException(
+        'invalid package specifier "$specifier" (expected package:<name>/<path>)',
+      );
+    }
+    final name = rest.substring(0, slash);
+    final inner = rest.substring(slash + 1);
+
+    final config = packageConfig;
+    if (config == null) {
+      throw LahgException(
+        'cannot resolve "$specifier": no package_config.json found above '
+        '${_display(root.path)}',
+      );
+    }
+    final lib = config.libDirOf(name);
+    if (lib == null) {
+      throw LahgException(
+        'cannot resolve "$specifier": package "$name" is not listed in '
+        '${_display(config.path)}',
+      );
+    }
+
+    final base = normalizePath('$lib/');
+    final candidate = normalizePath('$base/$inner');
+    if (candidate == base || !candidate.startsWith('$base/')) {
+      throw LahgException(
+        'cannot resolve "$specifier": "$inner" escapes package "$name" '
+        '(${_display(base)})',
+      );
+    }
+    return candidate;
+  }
+
+  /// [path] relative to [root], so a stylesheet's key (and the comment
+  /// injected above it) never carries an absolute server path.
+  String _relativeToRoot(String path) {
+    final rootPath = root.path.replaceAll('\\', '/');
+    final normalized = path.replaceAll('\\', '/');
+    if (normalized.startsWith(rootPath)) {
+      return normalized.substring(rootPath.length).replaceFirst(RegExp(r'^/'), '');
+    }
+    return normalized;
+  }
+
+  /// Stable, portable name for a file: relative to [root] inside the app,
+  /// `package:<name>/...` inside a listed package, and the absolute path
+  /// only for a file that is neither (a sibling of the app, say).
+  ///
+  /// Used as the CSS registry key and as the `cssPlan` entry, so the same
+  /// file always replays under the same name in every render.
+  String _displayPath(String path) {
+    final normalized = _display(path);
+    final relative = _relativeToRoot(path);
+    if (relative != normalized) return relative;
+
+    final config = packageConfig;
+    if (config != null) {
+      for (final entry in config.libDirs.entries) {
+        final lib = normalizePath('${entry.value}/');
+        if (normalized.startsWith('$lib/')) {
+          return 'package:${entry.key}/${normalized.substring(lib.length + 1)}';
+        }
+      }
+    }
+    return normalized;
+  }
 
   String _display(String path) => path.replaceAll('\\', '/');
 
@@ -920,7 +1081,7 @@ class Evaluator {
 
   void _execImport(ImportStatement statement, Scope scope, LahgModule? module) {
     final base = module == null ? runtime.root.path : module.path;
-    final resolved = _resolveSpecifier(base, statement.source);
+    final resolved = runtime._resolveSpecifier(base, statement.source);
     // Remember when the imported file last changed, so editing it later
     // invalidates this module (and every module importing it).
     module?.depStamps[resolved] = runtime._stampOf(resolved) ?? DateTime(0);
@@ -928,11 +1089,16 @@ class Evaluator {
     if (resolved.toLowerCase().endsWith('.css')) {
       final file = File(resolved);
       if (!file.existsSync()) {
-        throw LahgException('stylesheet not found: $resolved');
+        throw LahgException(
+          'stylesheet not found: ${runtime._displayPath(resolved)}',
+        );
       }
-      final relative = _relativeToRoot(resolved);
-      module?.cssPlan.add(('file', relative));
-      runtime.css.registerFile(file.readAsStringSync(), path: relative);
+      // The registry key doubles as the comment above the rules, so it is a
+      // path relative to the root (or a `package:` name) — never an absolute
+      // server path.
+      final display = runtime._displayPath(resolved);
+      module?.cssPlan.add(('file', display));
+      runtime.css.registerFile(file.readAsStringSync(), path: display);
       return;
     }
 
@@ -949,27 +1115,11 @@ class Evaluator {
     statement.named.forEach((local, exported) {
       if (!imported.scope.contains(exported)) {
         throw LahgException(
-          'module ${_relativeToRoot(resolved)} has no export "$exported"',
+          'module ${runtime._displayPath(resolved)} has no export "$exported"',
         );
       }
       scope.define(local, imported.scope.lookup(exported));
     });
-  }
-
-  String _resolveSpecifier(String fromPath, String specifier) {
-    final directory = fromPath.replaceAll('\\', '/');
-    final lastSlash = directory.lastIndexOf('/');
-    final parent = lastSlash <= 0 ? directory : directory.substring(0, lastSlash);
-    return LahgRuntime.normalizePath('$parent/$specifier');
-  }
-
-  String _relativeToRoot(String path) {
-    final root = runtime.root.path.replaceAll('\\', '/');
-    final normalized = path.replaceAll('\\', '/');
-    if (normalized.startsWith(root)) {
-      return normalized.substring(root.length).replaceFirst(RegExp(r'^/'), '');
-    }
-    return normalized;
   }
 
   // -------------------------------------------------------------------------

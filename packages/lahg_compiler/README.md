@@ -194,9 +194,52 @@ final html = document.render(
 // Errors: LahgException (runtime), ParseException (JSX syntax),
 // LexerException (JSX tokenization)
 
+// Package resolution (the `package:` specifier, see "Packages"):
+PackageConfig.find(Directory('app'));   // .dart_tool/package_config.json, or null
+runtime.packageConfig;                  // the same, cached and re-read on change
+
 // Version traceability:
 lahgCompilerVersion;   // '0.4.0'
 ```
+
+## Packages
+
+A `.lah` file that ships inside a package is imported by name, exactly like
+a Dart `package:` URI. Resolution reads the app's
+`.dart_tool/package_config.json` — the file `pub get` writes — so installing
+a package is all the wiring there is:
+
+```lahg
+import Badge from 'package:lahg_ui/badge.lah';
+import 'package:lahg_ui/theme.css';
+```
+
+| Specifier | Resolves against |
+| --- | --- |
+| `package:<name>/<path>` | `<package root>/<packageUri>/<path>` (usually `<package>/lib/<path>`); the package must be listed in the config |
+| anything else | the importing file's directory — the behaviour the framework has always had |
+
+The grammar is a contract, tested in `test/engine.dart`:
+
+- **Nothing is guessed.** A bare specifier (`lahg_ui/badge.lah`) stays a
+  relative path exactly as before; only the explicit `package:` scheme means
+  a package.
+- **`lib/` is the boundary.** The normalised result must stay inside the
+  package's `packageUri`, so `package:x/../../other` can never reach a
+  sibling directory of the package.
+- **Relative imports inside a package keep working** — they resolve against
+  the package's own file, not against the app, so a package is portable.
+- **Failures are explicit.** A missing config, an unlisted package, a
+  malformed specifier and an escaping path each raise their own
+  `LahgException`; there is no silent downgrade to relative-only imports.
+- **No restart for a new config.** The file is re-read when its mtime
+  changes, and a *missing* config is never remembered — `pub get` after the
+  server started is picked up by the next request.
+- **Package files are modules, not assets.** `lahg_server` still resolves
+  assets under the app root only, so a package's sources are never served
+  over HTTP.
+- A stylesheet imported from a package keeps a portable registry key
+  (`/* package:lahg_ui/theme.css */`) instead of an absolute server path.
 
 ## Guarantees
 
