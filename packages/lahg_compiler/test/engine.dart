@@ -24,6 +24,9 @@ Future<void> main() async {
   _section('Hooks, context and islands');
   _islands();
 
+  _section('UICycle (lifecycle state)');
+  _uiCycle();
+
   _section('Async render');
   await _asyncRender();
 
@@ -470,6 +473,39 @@ export default Remote;
     true,
   );
 
+  // service('name').method(args) compiles to the same data-lahg-rpc shape.
+  final svc = _withTempModule('service.jsx', '''
+function Svc() {
+  const [count, setCount] = useState(0);
+  return (
+    <div>
+      <button onClick={() => service('todos').toggle({id: count})}>{count}</button>
+      <button onClick={() => service('auth').login({user: count})}>login</button>
+    </div>
+  );
+}
+export default Svc;
+''', (runtime, path) => runtime.renderModule(path));
+  _expect(
+    'service() derives a data-lahg-rpc binding with name.method action',
+    svc.contains('data-lahg-rpc=') &&
+        svc.contains('todos.toggle') &&
+        svc.contains('auth.login'),
+    true,
+  );
+  _expect(
+    'service() args travel as source, like rpc()',
+    svc.contains('&quot;args&quot;:&quot;{id'),
+    true,
+  );
+  _expect(
+    'service() owns its event — no local update is derived for it',
+    svc.contains('todos.toggle') &&
+        !svc.contains('data-lahg-on') &&
+        !svc.contains('data-lahg-update'),
+    true,
+  );
+
   final plain = _withTempModule('plain.jsx', '''
 function App() {
   return <p>halo</p>;
@@ -702,6 +738,263 @@ export default App;
       // best effort
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// UICycle: lifecycle-based state (replaces React-style hooks)
+// ---------------------------------------------------------------------------
+
+void _uiCycle() {
+  // --- cycle.state() ---
+  final stateful = _withTempModule('cycle_state.jsx', '''
+function Counter(props, cycle) {
+  const count = cycle.state(0);
+  return <button onClick={() => count.set(count.value + 1)}>{count.value}</button>;
+}
+export default Counter;
+''', (runtime, path) => runtime.renderModule(path));
+
+  _expect(
+    'cycle.state() creates an island',
+    stateful.contains('data-lahg-island="island-1"'),
+    true,
+  );
+  _expect(
+    'cycle.state() serialises initial value',
+    stateful.contains('data-lahg-state="{&quot;count&quot;:0}"'),
+    true,
+  );
+  _expect(
+    'cycle.state() renders current value',
+    stateful.endsWith('>0</button>'),
+    true,
+  );
+
+  // --- cycle.state() with explicit key ---
+  final keyed = _withTempModule('cycle_keyed.jsx', '''
+function Counter(props, cycle) {
+  const count = cycle.state(42, {key: 'count'});
+  return <span>{count.value}</span>;
+}
+export default Counter;
+''', (runtime, path) => runtime.renderModule(path));
+
+  _expect(
+    'cycle.state({key}) uses the explicit key',
+    keyed.contains('data-lahg-state="{&quot;count&quot;:42}"'),
+    true,
+  );
+
+  // --- cycle.state().set() in handler ---
+  final setter = _withTempModule('cycle_set.jsx', '''
+function Counter(props, cycle) {
+  const count = cycle.state(0);
+  return <button onClick={() => count.set(99)}>{count.value}</button>;
+}
+export default Counter;
+''', (runtime, path) => runtime.renderModule(path));
+
+  _expect(
+    'cycle.state().set() derives an update',
+    setter.contains('data-lahg-update'),
+    true,
+  );
+
+  // --- cycle.state().update() ---
+  final updater = _withTempModule('cycle_update.jsx', '''
+function Counter(props, cycle) {
+  const count = cycle.state(10);
+  return <button onClick={() => count.update((prev) => prev + 5)}>{count.value}</button>;
+}
+export default Counter;
+''', (runtime, path) => runtime.renderModule(path));
+
+  _expect(
+    'cycle.state().update() renders initial value',
+    updater.contains('>10</button>'),
+    true,
+  );
+
+  // --- cycle.memo() ---
+  final memoized = _withTempModule('cycle_memo.jsx', '''
+function Double(props, cycle) {
+  const value = props.value || 0;
+  const doubled = cycle.memo(() => value * 2, [value]);
+  return <span>{doubled}</span>;
+}
+export default Double;
+''', (runtime, path) => runtime.renderModule(
+    path, props: {'value': 21},
+  ));
+
+  _expect(
+    'cycle.memo() computes and renders',
+    memoized.contains('>42</span>'),
+    true,
+  );
+
+  // --- cycle.ref() ---
+  final refComp = _withTempModule('cycle_ref.jsx', '''
+function Input(props, cycle) {
+  const inputRef = cycle.ref(null);
+  return <input ref={inputRef} />;
+}
+export default Input;
+''', (runtime, path) => runtime.renderModule(path));
+
+  _expect(
+    'cycle.ref() renders without error',
+    refComp.contains('<input'),
+    true,
+  );
+
+  // --- cycle.id() ---
+  final idComp = _withTempModule('cycle_id.jsx', '''
+function Labeled(props, cycle) {
+  const id = cycle.id();
+  return <label htmlFor={id}>Name</label>;
+}
+export default Labeled;
+''', (runtime, path) => runtime.renderModule(path));
+
+  _expect(
+    'cycle.id() produces a deterministic id',
+    idComp.contains('for=":r'),
+    true,
+  );
+
+  // --- cycle.query() with sync result ---
+  final querySync = _withTempModule('cycle_query_sync.jsx', '''
+function Data(props, cycle) {
+  const result = cycle.query(() => ({items: [1, 2, 3]}), []);
+  if (result.isBusy) return <p>loading...</p>;
+  if (result.isError) return <p>error</p>;
+  return <ul>{result.data.items.map(i => <li>{i}</li>)}</ul>;
+}
+export default Data;
+''', (runtime, path) => runtime.renderModule(path));
+
+  _expect(
+    'cycle.query() with sync result renders success',
+    querySync.contains('<li>1</li>') &&
+        querySync.contains('<li>2</li>') &&
+        querySync.contains('<li>3</li>'),
+    true,
+  );
+
+  // --- cycle.query() with error ---
+  final queryError = _withTempModule('cycle_query_error.jsx', '''
+function Data(props, cycle) {
+  const result = cycle.query(() => { throw 'boom'; }, []);
+  if (result.isError) return <p>failed: {result.error}</p>;
+  return <p>ok</p>;
+}
+export default Data;
+''', (runtime, path) => runtime.renderModule(path));
+
+  _expect(
+    'cycle.query() catches errors',
+    queryError.contains('failed:'),
+    true,
+  );
+
+  // --- cycle.effect() runs after render ---
+  final effectLogs = <String>[];
+  final withEffect = _withTempModule('cycle_effect.jsx', '''
+function Tracked(props, cycle) {
+  const count = cycle.state(0);
+  cycle.effect(() => {
+    logEffect(count.value);
+  }, [count.value]);
+  return <span>{count.value}</span>;
+}
+export default Tracked;
+''', (runtime, path) => runtime.renderModule(
+    path,
+    globals: {
+      'logEffect': (List<Object?> args) {
+        effectLogs.add('${args.first}');
+        return null;
+      },
+    },
+  ));
+
+  _expect(
+    'cycle.effect() runs after render',
+    effectLogs.isNotEmpty && effectLogs.first == '0',
+    true,
+  );
+  _expect(
+    'cycle.effect() component still renders',
+    withEffect.contains('>0</span>'),
+    true,
+  );
+
+  // --- backward compatibility: useState still works ---
+  final legacy = _withTempModule('legacy_hooks.jsx', '''
+function Legacy() {
+  const [count, setCount] = useState(0);
+  return <button onClick={() => setCount(count + 1)}>{count}</button>;
+}
+export default Legacy;
+''', (runtime, path) => runtime.renderModule(path));
+
+  _expect(
+    'useState still works alongside cycle',
+    legacy.contains('data-lahg-island') && legacy.contains('>0</button>'),
+    true,
+  );
+
+  // --- component without cycle parameter still works ---
+  final noCycle = _withTempModule('no_cycle.jsx', '''
+function Simple() {
+  return <p>halo</p>;
+}
+export default Simple;
+''', (runtime, path) => runtime.renderModule(path));
+
+  _expect(
+    'component without cycle parameter works',
+    noCycle.contains('<p>halo</p>'),
+    true,
+  );
+
+  // --- cycle.service() ---
+  final serviceComp = _withTempModule('cycle_service.jsx', '''
+function Todos(props, cycle) {
+  const stub = cycle.service('todos');
+  return <p>service: {stub.name}</p>;
+}
+export default Todos;
+''', (runtime, path) => runtime.renderModule(path));
+
+  _expect(
+    'cycle.service() returns a stub with the service name',
+    serviceComp.contains('service: todos'),
+    true,
+  );
+
+  // --- cycle.service().call() with cycle.query() handles the Future ---
+  final serviceCall = _withTempModule('cycle_service_call.jsx', '''
+function Todos(props, cycle) {
+  const stub = cycle.service('todos');
+  const result = cycle.query(() => stub.call('list', {page: 1}), []);
+  if (result.isBusy) return <p>loading...</p>;
+  return <p>result: {result.data}</p>;
+}
+export default Todos;
+''', (runtime, path) => runtime.renderModule(path));
+
+  _expect(
+    'cycle.service().call() with cycle.query() renders busy state on server',
+    serviceCall.contains('loading'),
+    true,
+  );
+  _expect(
+    'cycle.service().call() emits data-lahg-query for browser',
+    serviceCall.contains('data-lahg-query'),
+    true,
+  );
 }
 
 // ---------------------------------------------------------------------------

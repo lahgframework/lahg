@@ -44,13 +44,16 @@ class _Body {
   final int bytes;
 }
 
-/// Body cache and effective-method slot, both keyed by the request itself.
+/// Body cache, effective-method slot and authenticated user, all keyed by
+/// the request itself.
 ///
 /// `Expando` attaches state to an object without touching its interface —
-/// and both slots live as long as the request does, never longer.
+/// and all slots live as long as the request does, never longer.
 final Expando<Object> _bodies = Expando<Object>('lahg.body');
 final Expando<String> _effectiveMethods =
     Expando<String>('lahg.effectiveMethod');
+final Expando<Map<String, Object?>> _users =
+    Expando<Map<String, Object?>>('lahg.user');
 
 /// Convenience reading of an [HttpRequest]: a cached body, typed parsing and
 /// the method routing should honour.
@@ -75,6 +78,27 @@ extension LahgRequest on HttpRequest {
   /// Useful when one route serves both: the runtime wants a fragment to swap
   /// in, a plain request wants a redirect.
   bool get isRuntimeRequest => headers.value('X-Lahg') != null;
+
+  /// The authenticated user attached by `requireAuth`/`optionalAuth`
+  /// middleware, or `null` when no auth middleware ran.
+  ///
+  /// ```dart
+  /// lahg.use(requireAuth(auth));
+  /// lahg.get('/profile', handler: (request, params) async {
+  ///   final user = request.user;  // {id, email, name}
+  ///   return JsonResult(user);
+  /// });
+  /// ```
+  Map<String, Object?>? get user => _users[this];
+
+  /// Overrides [user] — set by auth middleware before routing.
+  set user(Map<String, Object?>? value) {
+    if (value == null) {
+      _users[this] = null;
+    } else {
+      _users[this] = value;
+    }
+  }
 
   /// The raw body as text, read once and shared with every later call
   /// ([form], [json], another [text]).

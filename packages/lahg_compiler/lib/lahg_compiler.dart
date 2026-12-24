@@ -45,7 +45,18 @@ export 'src/jsx/parser.dart' show ParseException;
 export 'src/jsx/print.dart' show printExpression;
 export 'src/page.dart';
 export 'src/render/render_context.dart'
-    show Context, HookSlot, InstanceFrame, Island, RenderContext, StateCell;
+    show
+        Context,
+        CycleQuery,
+        CycleRef,
+        CycleServiceStub,
+        CycleState,
+        HookSlot,
+        InstanceFrame,
+        Island,
+        RenderContext,
+        StateCell,
+        UICycle;
 export 'src/render/render_result.dart' show RenderResult;
 
 /// Version of this package, mirrored in `pubspec.yaml` and the CHANGELOG so

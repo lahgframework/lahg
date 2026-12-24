@@ -33,6 +33,7 @@ import 'middleware.dart';
 import 'request.dart';
 import 'routing/route.dart';
 import 'rpc.dart';
+import 'service.dart';
 
 /// Version of this package, mirrored in `pubspec.yaml` and the CHANGELOG and
 /// sent as the `X-Lahg-Version` response header, so a deployed page can be
@@ -859,6 +860,54 @@ class Lahg implements RouteHost, AsyncRouteHost {
 
   /// The RPC actions registered through [rpc].
   final RpcRegistry _rpc = RpcRegistry();
+
+  // -------------------------------------------------------------------------
+  // Services (grouped RPC methods)
+  // -------------------------------------------------------------------------
+
+  /// All registered services, exposed for introspection.
+  ServiceRegistry get services => _services;
+
+  /// The service registry backed by [rpcRegistry].
+  late final ServiceRegistry _services = ServiceRegistry(rpc: _rpc);
+
+  /// Declares a **Service** — a named group of RPC-callable methods.
+  ///
+  /// Every method registered inside [build] becomes an RPC action
+  /// `<name>.<method>` in [rpcRegistry], reachable from `.lah` JSX with
+  /// `service('<name>').<method>(args)` (which the compiler compiles to the
+  /// same `data-lahg-rpc` payload as `rpc()`):
+  ///
+  /// ```dart
+  /// lahg.service('todos', (s) {
+  ///   s.method('getAll', (call) async => {'todos': await allTodos()});
+  ///   s.method('toggle', (call) async {
+  ///     await toggleTodo(int.parse(call.args['id'] as String));
+  ///     return {'todos': await allTodos()};
+  ///   });
+  /// });
+  /// ```
+  ///
+  /// ```jsx
+  /// <button onClick={() => service('todos').toggle({id: todo.id})}>Toggle</button>
+  /// ```
+  ///
+  /// The service name and each method name must be URL-safe (letters,
+  /// digits, `.`, `_`, `-`, starting alphanumeric). A duplicate service or
+  /// method name throws a [LahgException] at registration, matching how
+  /// duplicate routes behave.
+  void service(String name, ServiceBuilder build) {
+    final service = _services.build(name, build);
+    // Mount each method as POST /_lahg/rpc/<service>.<method> so the
+    // browser runtime can reach it, same as lahg.rpc() does.
+    for (final entry in service.methods.entries) {
+      final action = '${service.name}.${entry.key}';
+      post('$rpcPrefix$action', handler: (request, params) async {
+        await _rpc.serveNamed(request, action);
+        return const WrittenResult();
+      });
+    }
+  }
 
   /// Registers a PUT route with a hand-written [handler].
   RouteTable put(String pattern, {RouteHandler? handler}) =>

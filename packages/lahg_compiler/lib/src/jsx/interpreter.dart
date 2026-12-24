@@ -736,7 +736,17 @@ class Evaluator {
     RenderContext? rc,
   ) {
     if (pattern == null) {
-      scope.define(name!, evalExpr(initializer, scope, rc));
+      final frame = rc?.currentFrame;
+      // Reset before evaluating so only a state call made by *this*
+      // initializer can claim the cell (same rule as the pattern branch).
+      frame?.lastCell = null;
+      final value = evalExpr(initializer, scope, rc);
+      // `const count = cycle.state(0)` / `const count = useState(0)` —
+      // name the cell after the variable so island state, bindings and
+      // `count.set(...)` handler updates all key on `count`.
+      final cell = frame?.lastCell;
+      if (cell != null && name != null) cell.name = name;
+      scope.define(name!, value);
       return;
     }
 
@@ -1726,7 +1736,110 @@ class Evaluator {
       return null;
     }
     if (object is FunctionClosure) return null;
+    if (object is UICycle) return _cycleMember(object, '$key');
+    if (object is CycleState) return _cycleStateMember(object, '$key');
+    if (object is CycleQuery) return _cycleQueryMember(object, '$key');
+    if (object is CycleServiceStub) return _cycleServiceStubMember(object, '$key');
     return null;
+  }
+
+  /// Methods and properties exposed on `cycle` in JSX.
+  Object? _cycleMember(UICycle cycle, String key) {
+    switch (key) {
+      case 'state':
+        return (List<Object?> args) => cycle.state(
+              args.isNotEmpty ? args.first : null,
+              key: args.length > 1 && args[1] is Map
+                  ? (args[1] as Map)['key'] as String?
+                  : null,
+            );
+      case 'effect':
+        return (List<Object?> args) => cycle.effect(
+              args.isNotEmpty ? args.first : null,
+              args.length > 1 && args[1] is List ? args[1] as List : null,
+            );
+      case 'cleanup':
+        return (List<Object?> args) =>
+            cycle.cleanup(args.isNotEmpty ? args.first : null);
+      case 'memo':
+        return (List<Object?> args) => cycle.memo(
+              args.isNotEmpty ? args.first : null,
+              args.length > 1 && args[1] is List ? args[1] as List : null,
+            );
+      case 'ref':
+        return (List<Object?> args) =>
+            cycle.ref(args.isNotEmpty ? args.first : null);
+      case 'query':
+        return (List<Object?> args) => cycle.query(
+              args.isNotEmpty ? args.first : null,
+              args.length > 1 && args[1] is List ? args[1] as List : null,
+            );
+      case 'id':
+        return (List<Object?> args) => cycle.id();
+      case 'service':
+        return (List<Object?> args) => cycle.service(
+              args.isNotEmpty ? '${args[0]}' : '',
+            );
+      default:
+        return null;
+    }
+  }
+
+  /// Methods and properties exposed on a `CycleServiceStub`.
+  Object? _cycleServiceStubMember(CycleServiceStub stub, String key) {
+    switch (key) {
+      case 'name':
+        return stub.name;
+      case 'call':
+        return (List<Object?> args) => stub.call(
+              args.isNotEmpty ? '${args[0]}' : '',
+              args.length > 1 && args[1] is Map
+                  ? (args[1] as Map).map((k, v) => MapEntry('$k', v))
+                  : <String, Object?>{},
+            );
+      default:
+        return null;
+    }
+  }
+
+  /// Methods and properties exposed on a `CycleState`.
+  Object? _cycleStateMember(CycleState state, String key) {
+    switch (key) {
+      case 'value':
+        return state.value;
+      case 'set':
+        return (List<Object?> args) =>
+            state.set(args.isNotEmpty ? args.first : null);
+      case 'update':
+        return (List<Object?> args) =>
+            state.update(args.isNotEmpty ? args.first : null);
+      case 'key':
+        return state.key;
+      default:
+        return null;
+    }
+  }
+
+  /// Methods and properties exposed on a `CycleQuery`.
+  Object? _cycleQueryMember(CycleQuery query, String key) {
+    switch (key) {
+      case 'status':
+        return query.status;
+      case 'data':
+        return query.data;
+      case 'error':
+        return query.error;
+      case 'isIdle':
+        return query.isIdle;
+      case 'isBusy':
+        return query.isBusy;
+      case 'isSuccess':
+        return query.isSuccess;
+      case 'isError':
+        return query.isError;
+      default:
+        return null;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1776,9 +1889,13 @@ class Evaluator {
     String name = 'App',
   }) {
     final frame = rc.enterInstance(name);
+    final cycle = UICycle(frame, rc,
+        invoke: (fn, args) => callTarget(fn, args, scope, rc))
+      ..setFrameScope(scope);
     Object? result;
     try {
-      result = callTarget(target, args, scope, rc);
+      // Append cycle as the last argument for components that accept it.
+      result = callTarget(target, [...args, cycle], scope, rc);
     } finally {
       rc.exitInstance();
     }
@@ -1846,9 +1963,14 @@ class Evaluator {
         return renderValue(callTarget(target, [props], scope, rc), scope, rc);
       }
       final frame = rc.enterInstance(node.name);
+      final cycle = UICycle(frame, rc,
+          invoke: (fn, args) => callTarget(fn, args, scope, rc))
+        ..setFrameScope(scope);
       Object? result;
       try {
-        result = callTarget(target, [props], scope, rc);
+        // Pass cycle as second argument: `function Comp(props, cycle) { ... }`.
+        // Components that don't declare it simply ignore the extra argument.
+        result = callTarget(target, [props, cycle], scope, rc);
       } finally {
         rc.exitInstance();
       }
@@ -2012,6 +2134,14 @@ class Evaluator {
       final state = escapeHtml(RenderContext.encodeState(island.state));
       out.write(' data-lahg-island="${island.id}"');
       out.write(' data-lahg-state="$state"');
+
+      // Emit pending queries for the browser to resolve via ServiceStub.
+      if (island.pendingQueries.isNotEmpty) {
+        final queryJson = jsonEncode(
+          island.pendingQueries.map((q) => q.toJson()).toList(),
+        );
+        out.write(' data-lahg-query="${escapeHtml(queryJson)}"');
+      }
     }
 
     _writeIslandHandlers(out, node, island, rc, scope, keys, explicit);
@@ -2263,6 +2393,12 @@ class Evaluator {
   /// `() => rpc('todos.toggle', {id: item.id})` → `{"action": ..., "args":
   /// ...}` — the shape written into `data-lahg-rpc`.
   ///
+  /// Also recognises the service-call form:
+  /// `() => service('todos').toggle({id: item.id})` → the same payload with
+  /// action `todos.toggle`. The compiler resolves the service name and
+  /// method name at compile time; the browser runtime needs no new
+  /// machinery — it sees the identical `data-lahg-rpc` attribute.
+  ///
   /// The action must be a string literal (it travels in the URL); the args
   /// stay **source**, printed as they were written, to be evaluated against
   /// the island's live state the moment the event fires — so `item.id` reads
@@ -2295,6 +2431,8 @@ class Evaluator {
     }
 
     CallExpression? call;
+    String? serviceName;
+    String? methodName;
     for (final statement in statements) {
       // A user-defined `rpc` function in scope keeps its own meaning; the
       // magic only applies to the free identifier.
@@ -2305,8 +2443,51 @@ class Evaluator {
         call = statement;
         break;
       }
+      // `service('name').method(args)` — the service-call form.
+      // A user-defined `service` function in scope keeps its own meaning.
+      final serviceCall = _serviceCallOf(statement, scope);
+      if (serviceCall != null) {
+        serviceName = serviceCall.$1;
+        methodName = serviceCall.$2;
+        call = serviceCall.$3;
+        break;
+      }
     }
     if (call == null) return null;
+
+    // Service calls: `service('name').method(args)` — the method takes
+    // exactly one argument (the args object). rpc() takes two
+    // (action name + args).
+    final isService = serviceName != null && methodName != null;
+    if (isService) {
+      if (call.arguments.length != 1) {
+        rc.warn(
+          'event handler $attribute: service method takes one args '
+          'object — service(\'todos\').toggle({id: 1})',
+        );
+        return null;
+      }
+      final rename = <String, String>{};
+      if (body.params.isNotEmpty) rename[body.params.first.name] = r'$event';
+      final args = _bindingSource(
+        call.arguments.first,
+        island,
+        keys,
+        rename,
+        requireState: false,
+      );
+      if (args == null) {
+        rc.warn(
+          'event handler $attribute: service method args may only read '
+          'island state',
+        );
+        return null;
+      }
+      return {
+        'action': '$serviceName.$methodName',
+        'args': args,
+      };
+    }
 
     if (call.arguments.length != 2) {
       rc.warn(
@@ -2340,6 +2521,59 @@ class Evaluator {
     return {'action': name.value as String, 'args': args};
   }
 
+  /// Recognises `service('name').method(args)` and returns
+  /// `(serviceName, methodName, call)` — or `null` when [statement] is not
+  /// that pattern (or `service` is shadowed by a user definition).
+  ///
+  /// The AST shape is:
+  /// ```
+  /// CallExpression(
+  ///   callee: MemberExpression(
+  ///     object: CallExpression(callee: Identifier('service'), args: [Literal]),
+  ///     property: Identifier('method'),
+  ///   ),
+  ///   arguments: [...],
+  /// )
+  /// ```
+  (String, String, CallExpression)? _serviceCallOf(
+    Expression statement,
+    Scope scope,
+  ) {
+    if (statement is! CallExpression) return null;
+    final callee = statement.callee;
+    if (callee is! MemberExpression) return null;
+    if (scope.lookup('service') != null) return null;
+
+    final object = callee.object;
+    if (object is! CallExpression) return null;
+    if (object.callee is! IdentifierExpression) return null;
+    if ((object.callee as IdentifierExpression).name != 'service') return null;
+    if (object.arguments.length != 1) return null;
+
+    final serviceNameArg = object.arguments.first;
+    if (serviceNameArg is! LiteralExpression ||
+        serviceNameArg.value is! String) {
+      return null;
+    }
+
+    final property = callee.property;
+    // The parser wraps non-computed property names in LiteralExpression
+    // (see parser.dart: `LiteralExpression(name.value)`).
+    String? propertyName;
+    if (property is IdentifierExpression) {
+      propertyName = property.name;
+    } else if (property is LiteralExpression && property.value is String) {
+      propertyName = property.value as String;
+    }
+    if (propertyName == null) return null;
+
+    return (
+      serviceNameArg.value as String,
+      propertyName,
+      statement,
+    );
+  }
+
   void _analyzeUpdate(
     Expression expression,
     Island island,
@@ -2350,6 +2584,37 @@ class Evaluator {
   ) {
     if (expression is CallExpression) {
       final callee = expression.callee;
+
+      // Pattern: count.set(value) — UICycle state setter
+      if (callee is MemberExpression) {
+        final obj = callee.object;
+        if (obj is IdentifierExpression &&
+            keys.contains(obj.name) &&
+            callee.property is LiteralExpression &&
+            (callee.property as LiteralExpression).value == 'set' &&
+            expression.arguments.length == 1) {
+          final argument = expression.arguments.first;
+          if (argument is SpreadExpression) {
+            analysis.broken = true;
+            return;
+          }
+          final source = _bindingSource(
+            argument,
+            island,
+            keys,
+            rename,
+            requireState: false,
+          );
+          if (source == null) {
+            analysis.broken = true;
+            return;
+          }
+          _recordUpdate(analysis, obj.name, source);
+          return;
+        }
+        return;
+      }
+
       if (callee is! IdentifierExpression) return;
       if (expression.arguments.length != 1) return;
       final setter = scope.lookup(callee.name);
@@ -2586,9 +2851,12 @@ class Evaluator {
     String name = 'App',
   }) async {
     final frame = rc.enterInstance(name);
+    final cycle = UICycle(frame, rc,
+        invoke: (fn, args) => callTarget(fn, args, scope, rc))
+      ..setFrameScope(scope);
     Object? result;
     try {
-      result = callTarget(target, args, scope, rc);
+      result = callTarget(target, [...args, cycle], scope, rc);
     } finally {
       rc.exitInstance();
     }
@@ -2644,9 +2912,12 @@ class Evaluator {
         );
       }
       final frame = rc.enterInstance(node.name);
+      final cycle = UICycle(frame, rc,
+          invoke: (fn, args) => callTarget(fn, args, scope, rc))
+        ..setFrameScope(scope);
       Object? result;
       try {
-        result = callTarget(target, [props], scope, rc);
+        result = callTarget(target, [props, cycle], scope, rc);
       } finally {
         rc.exitInstance();
       }

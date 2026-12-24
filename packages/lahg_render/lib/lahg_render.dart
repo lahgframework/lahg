@@ -11,3 +11,4 @@ library;
 
 export 'src/build.dart';
 export 'src/island.dart';
+export 'src/service_stub.dart';

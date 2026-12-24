@@ -120,6 +120,41 @@ Map<String, ({String action, String args})> islandRpc(String source) {
   return out;
 }
 
+/// `data-lahg-query` → list of pending queries the browser must resolve
+/// via ServiceStub.
+///
+/// ```dart
+/// islandQueries('[{"service":"todos","method":"list","args":"{}","key":"query_todos_list","slot":"h0"}]');
+/// ```
+List<({String service, String method, String args, String key, String slot})>
+    islandQueries(String source) {
+  if (source.trim().isEmpty) return [];
+  final decoded = _json(source, 'query');
+  if (decoded is! List) {
+    throw IslandException('query is not an array: $source');
+  }
+  return decoded.map((item) {
+    if (item is! Map) {
+      throw IslandException('query entry is not an object: $item');
+    }
+    final service = item['service'];
+    final method = item['method'];
+    if (service is! String || service.isEmpty) {
+      throw IslandException('query entry needs a service name: $item');
+    }
+    if (method is! String || method.isEmpty) {
+      throw IslandException('query entry needs a method name: $item');
+    }
+    return (
+      service: service,
+      method: method,
+      args: '${item['args'] ?? '{}'}',
+      key: '${item['key'] ?? ''}',
+      slot: '${item['slot'] ?? ''}',
+    );
+  }).toList();
+}
+
 Object? _json(String source, String what) {
   try {
     return jsonDecode(source);
@@ -914,7 +949,10 @@ class _Evaluator {
       if (index == null || index < 0) return null;
       return index < object.length ? object[index] : null;
     }
-    // Numbers and booleans have no readable properties in the subset.
+    // Numbers, strings and booleans have no readable properties in the
+    // subset — except `.value`, which unwraps a UICycle state cell
+    // (`count.value` where the island state stores the raw value).
+    if (key == 'value') return object;
     return null;
   }
 

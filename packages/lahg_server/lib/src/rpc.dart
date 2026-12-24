@@ -23,6 +23,10 @@ import 'package:lahg_compiler/lahg_compiler.dart' show LahgException;
 
 import 'errors.dart';
 import 'request.dart';
+// Forward reference: ServiceRegistry is defined in service.dart, which
+// imports this file. Dart resolves circular imports fine as long as the
+// types are visible.
+import 'service.dart' show ServiceRegistry;
 
 /// The single-dispatcher door: `POST {"name": ..., "args": {...}}`.
 const String rpcDispatcherUrl = '/_lahg/rpc';
@@ -32,12 +36,26 @@ const String rpcPrefix = '/_lahg/rpc/';
 
 /// One RPC call: the action name, its arguments and the request it came in
 /// on (headers, cookies, client address — everything a handler may need).
+///
+/// Handlers can also call **other services** through [callService]:
+///
+/// ```dart
+/// lahg.service('todos', (s) {
+///   s.method('create', (call) async {
+///     final user = await call.callService('auth', 'verify', {
+///       'token': call.args['token'],
+///     });
+///     // ... create the todo for user['user']['id']
+///   });
+/// });
+/// ```
 class RpcRequest {
   RpcRequest({
     required this.name,
     required this.args,
     required this.request,
-  });
+    ServiceRegistry? services,
+  }) : _services = services;
 
   /// The registered action name (`todos.refresh`).
   final String name;
@@ -48,6 +66,61 @@ class RpcRequest {
 
   /// The underlying request.
   final HttpRequest request;
+
+  /// The service registry for inter-service calls, or `null` when the
+  /// registry is not wired in.
+  final ServiceRegistry? _services;
+
+  /// Calls another service's method and returns its result.
+  ///
+  /// This is the inter-service RPC path from the architecture diagram:
+  /// the Dart Server forwards to Auth Service, which forwards to the DB.
+  /// Within one process this is a direct call, but the shape matches what
+  /// a networked deployment would do — swap the transport, not the code.
+  ///
+  /// ```dart
+  /// final result = await call.callService('auth', 'verify', {'token': token});
+  /// final user = (result['user'] as Map);
+  /// ```
+  ///
+  /// Throws [ApiException] `404 unknown_service` when the service does not
+  /// exist, or `404 unknown_method` when the method is not registered.
+  Future<Map<String, Object?>> callService(
+    String serviceName,
+    String method,
+    Map<String, Object?> args,
+  ) async {
+    final registry = _services;
+    if (registry == null) {
+      throw ApiException(
+        status: 500,
+        code: 'no_service_registry',
+        message: 'service registry is not available in this context',
+      );
+    }
+    final service = registry[serviceName];
+    if (service == null) {
+      throw ApiException(
+        status: 404,
+        code: 'unknown_service',
+        message: 'no service named "$serviceName"',
+      );
+    }
+    final handler = service.methods[method];
+    if (handler == null) {
+      throw ApiException(
+        status: 404,
+        code: 'unknown_method',
+        message: 'service "$serviceName" has no method "$method"',
+      );
+    }
+    return handler(RpcRequest(
+      name: '$serviceName.$method',
+      args: args,
+      request: request,
+      services: registry,
+    ));
+  }
 }
 
 /// A server-side action an island may call:
@@ -68,6 +141,10 @@ typedef RpcHandler = FutureOr<Map<String, Object?>> Function(RpcRequest call);
 class RpcRegistry {
   /// Actions by name, in registration order.
   final Map<String, RpcHandler> handlers = <String, RpcHandler>{};
+
+  /// The service registry this registry feeds into, set by [ServiceRegistry]
+  /// at construction so every [RpcRequest] can make inter-service calls.
+  ServiceRegistry? services;
 
   /// Whether [name] has a handler.
   bool contains(String name) => handlers.containsKey(name);
@@ -146,7 +223,12 @@ class RpcRegistry {
       );
     }
     args ??= _argsOf(await request.json());
-    return handler(RpcRequest(name: name, args: args, request: request));
+    return handler(RpcRequest(
+      name: name,
+      args: args,
+      request: request,
+      services: services,
+    ));
   }
 
   /// `{"args": {...}}` (or the whole dispatcher body) → a string-keyed map.

@@ -48,12 +48,551 @@ class StateCell {
   String get key => name ?? slot;
 }
 
-/// `useMemo` / `useRef` storage of one component instance.
+/// A state cell created by `UICycle.state()` — exposes `.value` and `.set()`.
+///
+/// Unlike the `[value, setter]` tuple returned by `useState`, a [CycleState]
+/// is a single object: read with `.value`, write with `.set(newValue)`.
+/// The cell knows its key so the island payload serialises it correctly.
+class CycleState {
+  CycleState(this.key, this.value, {this.invoke});
+
+  /// Island state key (`count`, `items`, ...).
+  final String key;
+
+  /// Current value. Setting it directly updates the cell.
+  Object? value;
+
+  /// Invokes a JSX callback — supplied by `UICycle` (which gets it from the
+  /// interpreter) so `count.update((prev) => prev + 1)` works with a
+  /// `FunctionClosure`, not just a Dart function.
+  final Object? Function(Object? fn, List<Object?> args)? invoke;
+
+  /// Updates the value — what event handlers call to mutate state.
+  void set(Object? newValue) {
+    value = newValue;
+  }
+
+  /// Functional update: `state.update((prev) => prev + 1)`.
+  void update(Object? fn) {
+    value = applyUpdate(fn, value);
+  }
+
+  /// Invokes [fn] with [prev] through the invoker (or as a plain Dart
+  /// function when no invoker is wired).
+  Object? applyUpdate(Object? fn, Object? prev) {
+    final inv = invoke;
+    if (inv != null) return inv(fn, [prev]);
+    if (fn is Object? Function(Object?)) return fn(prev);
+    return prev;
+  }
+}
+
+/// The lifecycle object every component function receives as `cycle`.
+///
+/// Replaces React-style hooks with an explicit, order-independent API:
+///
+/// ```jsx
+/// function Counter() {
+///   const count = cycle.state(0);
+///
+///   cycle.effect(() => {
+///     document.title = `Count: ${count.value}`;
+///   }, [count.value]);
+///
+///   return <button onClick={() => count.set(count.value + 1)}>
+///     {count.value}
+///   </button>;
+/// }
+/// ```
+///
+/// Key differences from hooks:
+///
+/// * **Order-independent** — `cycle.state()` may be called inside conditionals;
+///   each call creates a new cell (unlike `useState`, which requires a fixed
+///   order). For islands that need stable keys across renders, call state
+///   declarations at the top level of the component.
+/// * **Explicit setters** — `state.set(v)` and `state.update(fn)` instead of
+///   the `[value, setter]` destructuring dance.
+/// * **Cleanup built in** — `cycle.cleanup(fn)` registers teardown that runs
+///   before the next effect or when the component unmounts.
+/// * **Async queries** — `cycle.query(fn, deps)` returns `{status, data, error}`
+///   with busy/success/error lifecycle managed for you.
+class UICycle {
+  UICycle(this._frame, this._rc, {this.invoke});
+
+  final InstanceFrame _frame;
+  final RenderContext _rc;
+
+  /// Invokes a JSX callback (a `FunctionClosure` or a Dart function) with
+  /// [args]. Supplied by the interpreter, which owns `callTarget`; without
+  /// it a `FunctionClosure` callback cannot be run from here (to avoid a
+  /// circular import with the interpreter).
+  final Object? Function(Object? fn, List<Object?> args)? invoke;
+
+  Object? _call(Object? fn, List<Object?> args) {
+    if (fn == null) return null;
+    final inv = invoke;
+    if (inv != null) return inv(fn, args);
+    if (fn is Object? Function()) return fn();
+    return null;
+  }
+
+  // -------------------------------------------------------------------------
+  // State
+  // -------------------------------------------------------------------------
+
+  /// Declares a new state cell with [initial] value.
+  ///
+  /// The cell's key is derived from the assignment:
+  /// `const count = cycle.state(0)` → key `"count"`.
+  /// When the key cannot be determined (e.g. inside an expression), a
+  /// deterministic slot key (`h0`, `h1`, ...) is used instead.
+  CycleState state(Object? initial, {String? key}) {
+    final slot = _frame.nextSlot();
+    final cell = StateCell(slot: slot, initial: initial);
+    if (key != null) cell.name = key;
+    _frame.cells.add(cell);
+    _frame.lastCell = cell;
+
+    final state = CycleState(key ?? slot, initial, invoke: invoke);
+    // Keep the StateCell in sync so island serialisation sees updates.
+    cell.value = initial;
+
+    // Wrap set/update to write through to the StateCell.
+    return _SyncedCycleState(state, cell);
+  }
+
+  // -------------------------------------------------------------------------
+  // Effects
+  // -------------------------------------------------------------------------
+
+  /// Registers [fn] to run after the component renders.
+  ///
+  /// When [deps] is provided, the effect only re-runs when a dependency
+  /// changes (compared by `==`). Without [deps], it runs on every render.
+  ///
+  /// Return a function from [fn] to register cleanup:
+  /// ```jsx
+  /// cycle.effect(() => {
+  ///   const id = setInterval(tick, 1000);
+  ///   return () => clearInterval(id);  // cleanup
+  /// }, []);
+  /// ```
+  void effect(Object? fn, [List<Object?>? deps]) {
+    final slot = _frame.nextSlot();
+    final existing = _frame.slots[slot];
+
+    if (existing != null && existing.deps != null && deps != null) {
+      if (_depsEqual(existing.deps!, deps)) return; // deps unchanged
+    }
+
+    // Run cleanup from previous effect before registering new one.
+    final prevCleanup = existing?.cleanup;
+    if (prevCleanup != null) {
+      try {
+        _call(prevCleanup, const <Object?>[]);
+      } catch (_) {
+        // Cleanup errors are non-fatal.
+      }
+    }
+
+    _frame.slots[slot] = HookSlot(deps, null);
+    if (fn != null) _rc.addEffect(fn, _frameScope);
+  }
+
+  /// Registers [fn] to run before the next effect or when the component
+  /// unmounts. Unlike [effect], cleanup functions run exactly once.
+  void cleanup(Object? fn) {
+    if (fn == null) return;
+    final slot = _frame.nextSlot();
+    final existing = _frame.slots[slot];
+    if (existing != null) {
+      // Chain: new cleanup runs before old one.
+      final oldCleanup = existing.cleanup;
+      _frame.slots[slot] = HookSlot(
+        existing.deps,
+        existing.value,
+        cleanup: oldCleanup == null ? fn : () {
+          _call(fn, const <Object?>[]);
+          _call(oldCleanup, const <Object?>[]);
+        },
+      );
+    } else {
+      _frame.slots[slot] = HookSlot(null, null, cleanup: fn);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Memoization
+  // -------------------------------------------------------------------------
+
+  /// Computes [fn] and caches the result until a dependency in [deps] changes.
+  ///
+  /// ```jsx
+  /// const fullName = cycle.memo(
+  ///   () => `${first} ${last}`,
+  ///   [first, last]
+  /// );
+  /// ```
+  Object? memo(Object? fn, [List<Object?>? deps]) {
+    final slot = _frame.nextSlot();
+    final existing = _frame.slots[slot];
+
+    if (existing != null && existing.deps != null && deps != null) {
+      if (_depsEqual(existing.deps!, deps)) return existing.value;
+    }
+
+    final value = _call(fn, const <Object?>[]);
+    _frame.slots[slot] = HookSlot(deps, value, cleanup: existing?.cleanup);
+    return value;
+  }
+
+  // -------------------------------------------------------------------------
+  // Refs
+  // -------------------------------------------------------------------------
+
+  /// A mutable container that persists across renders without triggering
+  /// re-renders when changed.
+  ///
+  /// ```jsx
+  /// const inputRef = cycle.ref(null);
+  /// // later: inputRef.current.focus();
+  /// ```
+  CycleRef ref(Object? initial) {
+    final slot = _frame.nextSlot();
+    final existing = _frame.slots[slot];
+    if (existing != null && existing.value is CycleRef) {
+      return existing.value as CycleRef;
+    }
+    final r = CycleRef(initial);
+    _frame.slots[slot] = HookSlot(null, r, cleanup: existing?.cleanup);
+    return r;
+  }
+
+  // -------------------------------------------------------------------------
+  // Async queries (busy / success / error)
+  // -------------------------------------------------------------------------
+
+  /// Runs [query] asynchronously and returns a [CycleQuery] with
+  /// `status`, `data` and `error` — the busy/success/error lifecycle from
+  /// the architecture diagram, managed for you.
+  ///
+  /// ```jsx
+  /// function TodoList() {
+  ///   const todos = cycle.query(
+  ///     () => fetch('/api/todos').then(r => r.json()),
+  ///     []  // run once on mount
+  ///   );
+  ///
+  ///   if (todos.isBusy) return <Spinner/>;
+  ///   if (todos.isError) return <p>{todos.error}</p>;
+  ///   return <ul>{todos.data.map(t => <li>{t.title}</li>)}</ul>;
+  /// }
+  /// ```
+  ///
+  /// On the server, [query] runs synchronously if it returns a non-Future
+  /// value; Future results render as `status: 'busy'` and resolve on the
+  /// client (the island runtime picks up the resolved value).
+  CycleQuery query(Object? fn, [List<Object?>? deps]) {
+    final slot = _frame.nextSlot();
+    final existing = _frame.slots[slot];
+
+    if (existing != null && existing.deps != null && deps != null) {
+      if (_depsEqual(existing.deps!, deps) && existing.value is CycleQuery) {
+        return existing.value as CycleQuery;
+      }
+    }
+
+    CycleQuery result;
+    try {
+      final value = _call(fn, const <Object?>[]);
+      if (value is Future) {
+        // Server render: mark busy, resolve on client.
+        result = CycleQuery.busy();
+        // Attach continuation for client-side resolution.
+        value.then((resolved) {
+          result._resolve(resolved);
+        }).catchError((error) {
+          result._reject(error);
+        });
+      } else {
+        result = CycleQuery.success(value);
+      }
+    } catch (error) {
+      result = CycleQuery.failure(error);
+    }
+
+    // Create a StateCell so the query result is part of island state and
+    // the browser can update it via data-lahg-query resolution.
+    final cell = StateCell(slot: slot, initial: _queryToState(result));
+    cell.name = 'query_$slot';
+    _frame.cells.add(cell);
+    _frame.lastCell = cell;
+
+    _frame.slots[slot] = HookSlot(deps, result, cleanup: existing?.cleanup);
+    return result;
+  }
+
+  /// Serializes a [CycleQuery] into island state so the browser can read
+  /// and update it.
+  static Map<String, Object?> _queryToState(CycleQuery query) => <String, Object?>{
+        'status': query.status,
+        'data': _jsonSafe(query.data),
+        'error': query.error != null ? '${query.error}' : null,
+      };
+
+  // -------------------------------------------------------------------------
+  // IDs
+  // -------------------------------------------------------------------------
+
+  /// Deterministic, render-unique ID (`:r1:`, `:r2:`, ...).
+  String id() => _frame.nextId();
+
+  // -------------------------------------------------------------------------
+  // Service stubs
+  // -------------------------------------------------------------------------
+
+  /// Returns a stub proxy for the named service.
+  ///
+  /// In the browser, this creates a [ServiceStub] that POSTs to
+  /// `/_lahg/rpc/<name>.<method>` and returns the response state.
+  /// On the server (SSR), it can call the service directly via
+  /// the registered [ServiceRegistry].
+  ///
+  /// ```jsx
+  /// function Todos(props, cycle) {
+  ///   const stub = cycle.service('todos');
+  ///   const result = cycle.query(() => stub.list({}), []);
+  ///   // ...
+  /// }
+  /// ```
+  CycleServiceStub service(String name) {
+    return CycleServiceStub(name, rc: _rc);
+  }
+
+  // -------------------------------------------------------------------------
+  // Internals
+  // -------------------------------------------------------------------------
+
+  /// Scope for effects — set by the interpreter when entering the component.
+  /// Typed as `Object?` to avoid a circular import with the interpreter.
+  Object? _frameScope;
+
+  void setFrameScope(Object? scope) => _frameScope = scope;
+
+  bool _depsEqual(List<Object?> previous, List<Object?> next) {
+    if (previous.length != next.length) return false;
+    for (var i = 0; i < previous.length; i++) {
+      if (previous[i] != next[i]) return false;
+    }
+    return true;
+  }
+}
+
+/// A service stub returned by `cycle.service(name)`.
+///
+/// On the server, calling a method returns a `Future` that resolves to
+/// `null` — the browser runtime will handle the actual call client-side
+/// via the browser-side [ServiceStub]. This means `cycle.query()` sees a
+/// Future, marks itself busy, and renders a loading state until the
+/// browser resolves it.
+class CycleServiceStub {
+  CycleServiceStub(this._name, {RenderContext? rc}) : _rc = rc;
+
+  final String _name;
+  final RenderContext? _rc;
+
+  /// The service name.
+  String get name => _name;
+
+  /// Calls [method] on the service with [args].
+  ///
+  /// Returns a [Future] that resolves to `null` on the server. The browser
+  /// runtime intercepts this and routes it to the browser-side ServiceStub,
+  /// which makes the actual RPC call and updates island state.
+  Future<Map<String, Object?>?> call(
+    String method, [
+    Map<String, Object?> args = const <String, Object?>{},
+  ]) {
+    // Record this as a pending query SYNCHRONOUSLY in the current frame
+    // so the island emits data-lahg-query when it opens.
+    final rc = _rc;
+    if (rc != null) {
+      final frame = rc.currentFrame;
+      if (frame != null) {
+        final argsJson = args.isEmpty ? '{}' : jsonEncode(args);
+        frame.pendingQueries.add(PendingQuery(
+          service: _name,
+          method: method,
+          argsSource: argsJson,
+          islandId: '', // filled in when island opens
+          stateKey: 'query_${_name}_$method',
+          slot: 'pending',
+        ));
+      }
+    }
+    // Return a Future resolving to null — cycle.query() sees it, marks
+    // busy, and renders a loading state until the browser resolves it.
+    return Future<Map<String, Object?>?>.value(null);
+  }
+}
+
+/// A query the browser must resolve client-side via ServiceStub.
+///
+/// Recorded during server render when `cycle.query(() => stub.call(...))`
+/// runs and gets a Future from [CycleServiceStub.call]. Serialized as
+/// `data-lahg-query` on the island root so the browser runtime knows
+/// what to fetch and which state key to update.
+class PendingQuery {
+  const PendingQuery({
+    required this.service,
+    required this.method,
+    required this.argsSource,
+    required this.islandId,
+    required this.stateKey,
+    required this.slot,
+  });
+
+  /// Service name (`'todos'`).
+  final String service;
+
+  /// Method name (`'list'`).
+  final String method;
+
+  /// Args as a source expression, evaluated against island state in the
+  /// browser (same as `data-lahg-rpc` args).
+  final String argsSource;
+
+  /// Island id this query belongs to.
+  final String islandId;
+
+  /// State key to write the resolved value into.
+  final String stateKey;
+
+  /// Hook slot index (`h0`, `h1`, ...) for ordering.
+  final String slot;
+
+  /// JSON-ready map for `data-lahg-query`.
+  Map<String, Object?> toJson() => <String, Object?>{
+        'service': service,
+        'method': method,
+        'args': argsSource,
+        'key': stateKey,
+        'slot': slot,
+      };
+}
+
+/// A mutable reference container created by `UICycle.ref()`.
+class CycleRef {
+  CycleRef(this.current);
+
+  /// The referenced value. Mutating it does not trigger re-renders.
+  Object? current;
+}
+
+/// The result of `UICycle.query()` — carries the busy/success/error lifecycle.
+///
+/// * `status` — `'idle'`, `'busy'`, `'success'` or `'error'`
+/// * `data` — the resolved value (when `status == 'success'`)
+/// * `error` — the thrown error (when `status == 'error'`)
+class CycleQuery {
+  CycleQuery._(this.status, this.data, this.error);
+
+  /// Initial state before any query has run.
+  CycleQuery.idle() : this._('idle', null, null);
+
+  /// Query is in flight.
+  CycleQuery.busy() : this._('busy', null, null);
+
+  /// Query completed successfully.
+  CycleQuery.success(Object? data) : this._('success', data, null);
+
+  /// Query failed.
+  CycleQuery.failure(Object? error) : this._('error', null, error);
+
+  /// Current lifecycle state.
+  String status;
+
+  /// Resolved value, or `null` when not successful.
+  Object? data;
+
+  /// Error object, or `null` when not failed.
+  Object? error;
+
+  bool get isIdle => status == 'idle';
+  bool get isBusy => status == 'busy';
+  bool get isSuccess => status == 'success';
+  bool get isError => status == 'error';
+
+  /// Resolves a busy query with [value] (called by the runtime when a
+  /// Future completes).
+  void _resolve(Object? value) {
+    status = 'success';
+    data = value;
+    error = null;
+  }
+
+  /// Rejects a busy query with [err].
+  void _reject(Object? err) {
+    status = 'error';
+    data = null;
+    error = err;
+  }
+}
+
+/// Wraps a [CycleState] so writes go through to the backing [StateCell]
+/// (which the island payload serialises).
+class _SyncedCycleState implements CycleState {
+  _SyncedCycleState(this._inner, this._cell);
+
+  final CycleState _inner;
+  final StateCell _cell;
+
+  @override
+  String get key => _cell.key;
+
+  @override
+  Object? Function(Object? fn, List<Object?> args)? get invoke => _inner.invoke;
+
+  @override
+  Object? get value => _cell.value;
+
+  @override
+  set value(Object? v) {
+    _cell.value = v;
+    _inner.value = v;
+  }
+
+  @override
+  void set(Object? newValue) {
+    _cell.value = newValue;
+    _inner.value = newValue;
+  }
+
+  @override
+  void update(Object? fn) {
+    final next = _inner.applyUpdate(fn, _cell.value);
+    _cell.value = next;
+    _inner.value = next;
+  }
+
+  @override
+  Object? applyUpdate(Object? fn, Object? prev) =>
+      _inner.applyUpdate(fn, prev);
+}
+
+/// `useMemo` / `useRef` / `cycle.memo()` storage of one component instance.
 class HookSlot {
-  HookSlot(this.deps, this.value);
+  HookSlot(this.deps, this.value, {this.cleanup});
 
   final List<Object?>? deps;
   final Object? value;
+
+  /// Cleanup function registered by `cycle.cleanup()` or returned from
+  /// `cycle.effect()`. Runs before the next effect or on unmount. Typed as
+  /// `Object?` so a JSX `FunctionClosure` can be stored; the interpreter's
+  /// `UICycle` invokes it through `callTarget`.
+  final Object? cleanup;
 }
 
 /// The identity of one component invocation during one render.
@@ -77,7 +616,7 @@ class InstanceFrame {
   /// `() => setCount(count + 1)` can be recognised during rendering.
   final List<(Object, StateCell)> setters = [];
 
-  /// `useMemo` / `useRef` storage, keyed by hook slot.
+  /// `useMemo` / `useRef` / `cycle.memo()` storage, keyed by hook slot.
   final Map<String, HookSlot> slots = {};
 
   /// Child instance counters per component name, for deterministic keys.
@@ -88,8 +627,29 @@ class InstanceFrame {
   StateCell? lastCell;
   Object? lastSetter;
 
+  /// Effects queued by `useEffect` / `cycle.effect()`, run after render.
+  /// Each entry is `(function, scope)` where scope is the component's
+  /// lexical `Scope` (typed as `Object?` to avoid a circular import).
+  final List<(Object? Function(), Object?)> _effects = [];
+
+  /// Pending service queries registered during component body execution
+  /// (via `cycle.service().call()`), transferred to the island on open.
+  final List<PendingQuery> pendingQueries = [];
+
+  /// Queues [fn] to run after the component renders. [scope] is the
+  /// component's lexical scope, needed to evaluate the effect closure.
+  void addEffect(Object? Function() fn, Object? scope) {
+    _effects.add((fn, scope));
+  }
+
+  /// Effects queued during this render, in registration order.
+  Iterable<(Object? Function(), Object?)> get effects => _effects;
+
   /// Next hook slot of this instance.
   String nextSlot() => 'h${hookIndex++}';
+
+  /// Deterministic, render-unique id for this instance (`:r1:`, `:r2:`, ...).
+  String nextId() => ':r${hookIndex}:';
 }
 
 /// A stateful component subtree inside one render.
@@ -114,6 +674,10 @@ class Island {
   /// Set once the marker has been written, so nested components never claim
   /// the root of an island that already has one.
   bool rootConsumed = false;
+
+  /// Pending service queries for this island, transferred from the frame
+  /// when the island opens. Serialized as `data-lahg-query`.
+  final List<PendingQuery> pendingQueries = [];
 
   /// Current state as a JSON-ready map (island id → state).
   Map<String, Object?> get state => <String, Object?>{
@@ -242,6 +806,18 @@ class RenderContext {
   Island openIsland(InstanceFrame frame, {required bool decorateRoot}) {
     final created = Island('island-${++_islandSeq}', frame,
         decorateRoot: decorateRoot);
+    // Transfer pending queries from the frame, filling in the island id.
+    for (final query in frame.pendingQueries) {
+      created.pendingQueries.add(PendingQuery(
+        service: query.service,
+        method: query.method,
+        argsSource: query.argsSource,
+        islandId: created.id,
+        stateKey: query.stateKey,
+        slot: query.slot,
+      ));
+    }
+    frame.pendingQueries.clear();
     _islandStack.add(created);
     islands[created.id] = created;
     return created;

@@ -77,6 +77,27 @@ Future<void> main() async {
           'nSelesai': todos.length - aktif,
         };
       });
+
+      // Service: kumpulan method RPC yang dipanggil lewat service('todos')
+      // di .lah, atau ServiceStub di browser. Setiap method jadi POST
+      // /_lahg/rpc/todos.<method>.
+      lahg.service('todos', (s) {
+        s.method('list', (call) async {
+          final todos = allTodos();
+          return <String, Object?>{
+            'items': todos,
+            'count': todos.length,
+          };
+        });
+        s.method('refresh', (call) async {
+          final todos = allTodos();
+          final aktif = todos.where((item) => item['selesai'] != true).length;
+          return <String, Object?>{
+            'nAktif': aktif,
+            'nSelesai': todos.length - aktif,
+          };
+        });
+      });
     },
   );
   final server = await app.start();

@@ -27,9 +27,11 @@ library;
 
 export 'package:lahg_compiler/lahg_compiler.dart';
 
+export 'src/auth.dart';
 export 'src/errors.dart';
 export 'src/lahg.dart';
 export 'src/middleware.dart';
 export 'src/request.dart';
 export 'src/routing/route.dart';
 export 'src/rpc.dart';
+export 'src/service.dart';

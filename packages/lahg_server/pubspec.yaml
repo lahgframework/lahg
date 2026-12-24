@@ -8,3 +8,6 @@ dependencies:
   lahg_compiler:
     path: ../lahg_compiler
     version: ^0.4.0
+  lahg_database:
+    path: ../lahg_database
+    version: ^0.1.0

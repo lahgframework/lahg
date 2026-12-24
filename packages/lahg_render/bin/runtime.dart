@@ -38,6 +38,7 @@ import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:lahg_render/src/island.dart';
+import 'package:lahg_render/src/service_stub.dart';
 import 'package:web/web.dart';
 
 /// URL `lahg_server` serves this runtime from.
@@ -89,11 +90,38 @@ const Set<String> _disableable = <String>{
 Future<void> _pending = Future<void>.value();
 
 void main() {
+  // Initialize the ServiceStub fetch implementation for imperative calls.
+  setFetchImpl(_browserFetch);
+  
   document.addEventListener('click', _onClick.toJS);
   document.addEventListener('submit', _onSubmit.toJS);
   document.addEventListener('change', _onChange.toJS);
   document.addEventListener('input', _onInput.toJS);
   _bindIslands();
+}
+
+/// Browser fetch implementation for ServiceStub.
+/// Returns {status, body} from the response.
+Future<Map<String, Object>> _browserFetch(
+  String url,
+  Map<String, Object> init,
+) async {
+  final method = init['method'] as String? ?? 'GET';
+  final headers = init['headers'] as Map<String, String>? ?? <String, String>{};
+  final body = init['body'] as String?;
+
+  final requestInit = RequestInit(method: method);
+  requestInit.headers = headers.jsify() as JSObject;
+  if (body != null) {
+    requestInit.body = body.toJS;
+  }
+
+  final response = await window.fetch(url.toJS, requestInit).toDart;
+  final text = (await response.text().toDart).toDart;
+  return <String, Object>{
+    'status': response.status,
+    'body': text,
+  };
 }
 
 void _onClick(Event event) => _route(event, 'click');
@@ -196,6 +224,66 @@ void _bindIslands() {
   _islandStates
     ..clear()
     ..addAll(found);
+
+  // Resolve pending service queries via ServiceStub.
+  _resolveQueries();
+}
+
+/// Reads `data-lahg-query` from every island root and resolves each query
+/// using the browser-side ServiceStub, updating island state with results.
+void _resolveQueries() {
+  final roots = document.querySelectorAll('[data-lahg-island]');
+  for (var i = 0; i < roots.length; i++) {
+    final node = roots.item(i);
+    if (node is! Element) continue;
+    final id = node.getAttribute('${_prefix}island');
+    if (id == null || id.isEmpty) continue;
+    final querySource = node.getAttribute('${_prefix}query');
+    if (querySource == null || querySource.isEmpty) continue;
+
+    try {
+      final queries = islandQueries(querySource);
+      for (final query in queries) {
+        _resolveQuery(node, id, query);
+      }
+    } catch (error) {
+      console.warn('lahg: query parse failed: $error'.toJS);
+    }
+  }
+}
+
+/// Resolves one pending query: calls ServiceStub, updates island state.
+Future<void> _resolveQuery(
+  Element root,
+  String islandId,
+  ({String service, String method, String args, String key, String slot})
+      query,
+) async {
+  final state = _stateOf(root);
+  if (state == null) return;
+
+  try {
+    // Evaluate args against island state (same as data-lahg-rpc args).
+    final args = evaluateIsland(query.args, state: state);
+
+    // Call the service via ServiceStub.
+    final stub = service(query.service);
+    final result = await stub.call(
+      query.method,
+      args is Map
+          ? args.map((k, v) => MapEntry('$k', v))
+          : <String, Object?>{},
+    );
+
+    // Update island state with the result.
+    if (query.key.isNotEmpty) {
+      state[query.key] = result;
+      _rebind(root, state);
+    }
+  } catch (error) {
+    console.error('lahg: query ${query.service}.${query.method} failed: $error'
+        .toJS);
+  }
 }
 
 /// Nearest ancestor-or-self of [target] carrying an island event binding —

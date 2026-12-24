@@ -158,6 +158,41 @@ void _islands() {
     (error) => error is IslandException,
   );
   _expect(
+    'data-lahg-query parses into service queries',
+    islandQueries(
+      '[{"service":"todos","method":"list","args":"{}","key":"query_todos_list","slot":"h0"}]',
+    ).length,
+    1,
+  );
+  _expect(
+    'a query entry carries service, method, args and key',
+    islandQueries(
+      '[{"service":"todos","method":"list","args":"{page: 1}","key":"q","slot":"h0"}]',
+    ).first,
+    (
+      service: 'todos',
+      method: 'list',
+      args: '{page: 1}',
+      key: 'q',
+      slot: 'h0',
+    ),
+  );
+  _expect(
+    'an empty data-lahg-query parses to no queries',
+    islandQueries('').isEmpty,
+    true,
+  );
+  _expectThrows(
+    'a non-array query is an IslandException',
+    () => islandQueries('{"service":"x"}'),
+    (error) => error is IslandException,
+  );
+  _expectThrows(
+    'a query without a service is an IslandException',
+    () => islandQueries('[{"method":"list"}]'),
+    (error) => error is IslandException,
+  );
+  _expect(
     'data-lahg-attrs parses into attribute → expression',
     islandAttributes('{"placeholder":"q.length > 2 ? q : \'\'"}').keys.toList(),
     <String>['placeholder'],
