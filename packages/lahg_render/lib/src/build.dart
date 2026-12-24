@@ -42,10 +42,10 @@ class BuildResult {
 
   /// The artifact was already up to date.
   BuildResult.fresh(ClientRuntime runtime)
-      : built = false,
-        bytes = runtime.sizeBytes,
-        gzipBytes = runtime.gzipBytes,
-        elapsed = Duration.zero;
+    : built = false,
+      bytes = runtime.sizeBytes,
+      gzipBytes = runtime.gzipBytes,
+      elapsed = Duration.zero;
 
   @override
   String toString() =>
@@ -65,7 +65,7 @@ class BuildResult {
 /// root), so an application can simply write `ClientRuntime()`.
 class ClientRuntime {
   ClientRuntime({Directory? packageRoot})
-      : packageRoot = packageRoot ?? findPackageRoot() {
+    : packageRoot = packageRoot ?? findPackageRoot() {
     if (!File('${this.packageRoot.path}/bin/runtime.dart').existsSync()) {
       throw LahgClientException(
         'not a lahg_render package: ${this.packageRoot.path}',
@@ -83,9 +83,10 @@ class ClientRuntime {
   static const String buildPath = 'build/$scriptName';
 
   /// Compiled artifact — the file `lahg_server` serves as `/_lahg/runtime.js`.
-  File get artifact =>
-      File('${packageRoot.path}${Platform.pathSeparator}'
-          '${buildPath.replaceAll('/', Platform.pathSeparator)}');
+  File get artifact => File(
+    '${packageRoot.path}${Platform.pathSeparator}'
+    '${buildPath.replaceAll('/', Platform.pathSeparator)}',
+  );
 
   /// Whether the artifact exists.
   bool get isBuilt => artifact.existsSync();
@@ -94,7 +95,8 @@ class ClientRuntime {
   int get sizeBytes => isBuilt ? artifact.lengthSync() : 0;
 
   /// Size of the artifact gzipped — what a browser actually downloads.
-  int get gzipBytes => isBuilt ? gzip.encode(artifact.readAsBytesSync()).length : 0;
+  int get gzipBytes =>
+      isBuilt ? gzip.encode(artifact.readAsBytesSync()).length : 0;
 
   /// Whether the artifact is missing or older than any of its sources.
   ///
@@ -127,11 +129,14 @@ class ClientRuntime {
     output.parent.createSync(recursive: true);
 
     final watch = Stopwatch()..start();
-    final process = await Process.run(
-      Platform.resolvedExecutable,
-      <String>['compile', 'js', '-O4', '-o', output.path, 'bin/runtime.dart'],
-      workingDirectory: packageRoot.path,
-    );
+    final process = await Process.run(Platform.resolvedExecutable, <String>[
+      'compile',
+      'js',
+      '-O4',
+      '-o',
+      output.path,
+      'bin/runtime.dart',
+    ], workingDirectory: packageRoot.path);
     watch.stop();
 
     if (process.exitCode != 0 || !output.existsSync()) {
@@ -166,9 +171,7 @@ class ClientRuntime {
       }
     }
     for (final name in <String>['pubspec.yaml', 'pubspec.lock']) {
-      final file = File(
-        '${packageRoot.path}${Platform.pathSeparator}$name',
-      );
+      final file = File('${packageRoot.path}${Platform.pathSeparator}$name');
       if (file.existsSync()) yield file;
     }
   }
@@ -183,15 +186,18 @@ class ClientRuntime {
   static Directory findPackageRoot() {
     var dir = Directory.current.absolute;
     while (true) {
-      if (_isThisPackage(File('${dir.path}${Platform.pathSeparator}pubspec.yaml'))) {
+      if (_isThisPackage(
+        File('${dir.path}${Platform.pathSeparator}pubspec.yaml'),
+      )) {
         return dir;
       }
       final nested = Directory(
         '${dir.path}${Platform.pathSeparator}packages'
         '${Platform.pathSeparator}lahg_render',
       );
-      final nestedPubspec =
-          File('${nested.path}${Platform.pathSeparator}pubspec.yaml');
+      final nestedPubspec = File(
+        '${nested.path}${Platform.pathSeparator}pubspec.yaml',
+      );
       if (_isThisPackage(nestedPubspec)) return nested;
 
       final parent = dir.parent;

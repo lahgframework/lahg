@@ -165,16 +165,12 @@ void _happyPath() {
     'background-color: navy; z-index: 10; opacity: 0.5; margin: 4px;',
   );
 
-  _expect(
-    'css registry deduplicates',
-    () {
-      final registry = CssRegistry();
-      registry.register('a { color: red; }');
-      registry.register('a { color: red; }');
-      return registry.render();
-    }(),
-    'a { color: red; }',
-  );
+  _expect('css registry deduplicates', () {
+    final registry = CssRegistry();
+    registry.register('a { color: red; }');
+    registry.register('a { color: red; }');
+    return registry.render();
+  }(), 'a { color: red; }');
 }
 
 // ---------------------------------------------------------------------------
@@ -435,7 +431,9 @@ export default Counter;
   );
   _expect(
     'a handler derives a declarative update',
-    counter.contains('data-lahg-update="{&quot;count&quot;:&quot;count + 1&quot;}"'),
+    counter.contains(
+      'data-lahg-update="{&quot;count&quot;:&quot;count + 1&quot;}"',
+    ),
     true,
   );
   _expect(
@@ -573,7 +571,11 @@ function App() {
 }
 export default App;
 ''', (runtime, path) => runtime.renderModule(path));
-  _expect('a Provider supplies the value to useContext', themed, '<b>gelap</b>');
+  _expect(
+    'a Provider supplies the value to useContext',
+    themed,
+    '<b>gelap</b>',
+  );
 
   final themeDefault = _withTempModule('theme_default.jsx', '''
 const Theme = createContext('terang');
@@ -604,24 +606,28 @@ export default Form;
   );
 
   final effects = <String>[];
-  _withTempModule('effect.jsx', '''
+  _withTempModule(
+    'effect.jsx',
+    '''
 function App() {
   const [n] = useState(0);
   useEffect(() => { record('run'); }, []);
   return <p>{n}</p>;
 }
 export default App;
-''', (runtime, path) {
-    runtime.renderModuleResult(
-      path,
-      globals: {
-        'record': (List<Object?> args) {
-          effects.add('${args.first}');
-          return null;
+''',
+    (runtime, path) {
+      runtime.renderModuleResult(
+        path,
+        globals: {
+          'record': (List<Object?> args) {
+            effects.add('${args.first}');
+            return null;
+          },
         },
-      },
-    );
-  });
+      );
+    },
+  );
   _expect('useEffect runs after the render', effects, <String>['run']);
 
   final warned = _withTempModule('warned.jsx', '''
@@ -687,9 +693,10 @@ Future<void> _asyncRender() async {
     'async globals are awaited before rendering',
     (await runtime.renderJsxResultAsync(
       '<p>{user.name}</p>',
-      globals: {'user': Future.value({'name': 'Ayu'})},
-    ))
-        .html,
+      globals: {
+        'user': Future.value({'name': 'Ayu'}),
+      },
+    )).html,
     '<p>Ayu</p>',
   );
 
@@ -708,8 +715,7 @@ Future<void> _asyncRender() async {
       '<p>{pending()}</p>',
       globals: {'pending': (List<Object?> args) => Future.value('nanti')},
     ),
-    (error) =>
-        error is LahgException && '$error'.contains('renderModuleAsync'),
+    (error) => error is LahgException && '$error'.contains('renderModuleAsync'),
   );
 
   final dir = _tempDir();
@@ -725,9 +731,7 @@ export default App;
       'a component may return a Future',
       await asyncRuntime.renderModuleAsync(
         'async.jsx',
-        globals: {
-          'loadName': (List<Object?> args) => Future.value('Budi'),
-        },
+        globals: {'loadName': (List<Object?> args) => Future.value('Budi')},
       ),
       'Budi',
     );
@@ -736,11 +740,8 @@ export default App;
       'renderModuleResultAsync isolates its CSS',
       (await asyncRuntime.renderModuleResultAsync(
         'async.jsx',
-        globals: {
-          'loadName': (List<Object?> args) => Future.value('Budi'),
-        },
-      ))
-          .css,
+        globals: {'loadName': (List<Object?> args) => Future.value('Budi')},
+      )).css,
       '',
     );
   } finally {
@@ -835,9 +836,7 @@ function Double(props, cycle) {
   return <span>{doubled}</span>;
 }
 export default Double;
-''', (runtime, path) => runtime.renderModule(
-    path, props: {'value': 21},
-  ));
+''', (runtime, path) => runtime.renderModule(path, props: {'value': 21}));
 
   _expect(
     'cycle.memo() computes and renders',
@@ -904,15 +903,13 @@ function Data(props, cycle) {
 export default Data;
 ''', (runtime, path) => runtime.renderModule(path));
 
-  _expect(
-    'cycle.query() catches errors',
-    queryError.contains('failed:'),
-    true,
-  );
+  _expect('cycle.query() catches errors', queryError.contains('failed:'), true);
 
   // --- cycle.effect() runs after render ---
   final effectLogs = <String>[];
-  final withEffect = _withTempModule('cycle_effect.jsx', '''
+  final withEffect = _withTempModule(
+    'cycle_effect.jsx',
+    '''
 function Tracked(props, cycle) {
   const count = cycle.state(0);
   cycle.effect(() => {
@@ -921,15 +918,17 @@ function Tracked(props, cycle) {
   return <span>{count.value}</span>;
 }
 export default Tracked;
-''', (runtime, path) => runtime.renderModule(
-    path,
-    globals: {
-      'logEffect': (List<Object?> args) {
-        effectLogs.add('${args.first}');
-        return null;
+''',
+    (runtime, path) => runtime.renderModule(
+      path,
+      globals: {
+        'logEffect': (List<Object?> args) {
+          effectLogs.add('${args.first}');
+          return null;
+        },
       },
-    },
-  ));
+    ),
+  );
 
   _expect(
     'cycle.effect() runs after render',
@@ -1109,7 +1108,9 @@ export default Text;
 
   _expect(
     'dangerouslySetInnerHTML injects raw markup',
-    runtime.renderJsx('<div dangerouslySetInnerHTML={{ __html: \'<b>ok</b>\' }} />'),
+    runtime.renderJsx(
+      '<div dangerouslySetInnerHTML={{ __html: \'<b>ok</b>\' }} />',
+    ),
     '<div><b>ok</b></div>',
   );
 
@@ -1186,30 +1187,21 @@ export default App;
   );
 
   // 4. Fragments close with `</>` (empty closing name).
-  _expect(
-    'fragment closing tag',
-    runtimeOf().renderJsx('<>only</>'),
-    'only',
-  );
+  _expect('fragment closing tag', runtimeOf().renderJsx('<>only</>'), 'only');
 
   // 5. Module paths must not be doubled when the root is relative, and named
   //    imports must resolve cross-module components.
-  _expect(
-    'relative module paths resolve exactly once',
-    () {
-      final dir = _tempDir();
-      File('${dir.path}/leaf.jsx').writeAsStringSync(
-        'function Leaf() {\n  return <b>leaf</b>;\n}\n',
-      );
-      File('${dir.path}/root.jsx').writeAsStringSync('''
+  _expect('relative module paths resolve exactly once', () {
+    final dir = _tempDir();
+    File('${dir.path}/leaf.jsx')
+        .writeAsStringSync('function Leaf() {\n  return <b>leaf</b>;\n}\n');
+    File('${dir.path}/root.jsx').writeAsStringSync('''
 import { Leaf } from './leaf.jsx';
 export default <div><Leaf /></div>;
 ''');
-      final runtime = LahgRuntime(root: dir.path);
-      return runtime.renderModule('root.jsx');
-    }(),
-    '<div><b>leaf</b></div>',
-  );
+    final runtime = LahgRuntime(root: dir.path);
+    return runtime.renderModule('root.jsx');
+  }(), '<div><b>leaf</b></div>');
 
   _expectThrows(
     'importing a non-existent named export raises LahgException',
@@ -1228,8 +1220,11 @@ export default <div>{Missing}</div>;
   // 6. `export default <jsx>;` (expression, not identifier) works.
   _expect(
     'default export can be a JSX expression',
-    _withTempModule('expr_default.jsx', 'export default <b>langsung</b>;', (runtime, path) =>
-        runtime.renderModule(path)),
+    _withTempModule(
+      'expr_default.jsx',
+      'export default <b>langsung</b>;',
+      (runtime, path) => runtime.renderModule(path),
+    ),
     '<b>langsung</b>',
   );
 
@@ -1254,7 +1249,11 @@ export default <div>{Missing}</div>;
       } catch (error) {
         firstError = error.runtimeType.toString();
       }
-      _expect('failed module raises on the first load', firstError, 'LahgException');
+      _expect(
+        'failed module raises on the first load',
+        firstError,
+        'LahgException',
+      );
 
       File(path).writeAsStringSync('export default <b>selesai</b>;');
       _expect(
@@ -1289,7 +1288,11 @@ void _cacheInvalidation() {
       runtime.renderModule(page),
       '<div><b>awal</b></div>',
     );
-    _expect('stylesheet is collected', runtime.css.render().contains('color: red'), true);
+    _expect(
+      'stylesheet is collected',
+      runtime.css.render().contains('color: red'),
+      true,
+    );
     _expect(
       'unchanged files are served from the cache',
       runtime.renderModule(page),
@@ -1407,9 +1410,8 @@ void _packageHappyPath() {
       'the package root resolves to its lib/ directory',
       realLib == null
           ? false
-          : File(
-              '${LahgRuntime.normalizePath('$realLib/')}/lahg_compiler.dart',
-            ).existsSync(),
+          : File('${LahgRuntime.normalizePath('$realLib/')}/lahg_compiler.dart')
+                .existsSync(),
       true,
     );
   } finally {
@@ -1434,25 +1436,36 @@ void _packageNegative() {
     _expectThrows(
       'a package that is not listed is refused',
       () => runtime.renderModule(
-        module('unknown.lah', "import X from 'package:ghost_ui/x.lah';\nexport default <p>x</p>;"),
+        module(
+          'unknown.lah',
+          "import X from 'package:ghost_ui/x.lah';\nexport default <p>x</p>;",
+        ),
       ),
       (error) => error is LahgException && error.message.contains('"ghost_ui"'),
     );
     _expectThrows(
       'a specifier without a path is refused',
       () => runtime.renderModule(
-        module('malformed.lah', "import X from 'package:demo_ui';\nexport default <p>x</p>;"),
+        module(
+          'malformed.lah',
+          "import X from 'package:demo_ui';\nexport default <p>x</p>;",
+        ),
       ),
       (error) =>
-          error is LahgException && error.message.contains('invalid package specifier'),
+          error is LahgException &&
+          error.message.contains('invalid package specifier'),
     );
     _expectThrows(
       'a specifier with an empty path is refused',
       () => runtime.renderModule(
-        module('empty.lah', "import X from 'package:demo_ui/';\nexport default <p>x</p>;"),
+        module(
+          'empty.lah',
+          "import X from 'package:demo_ui/';\nexport default <p>x</p>;",
+        ),
       ),
       (error) =>
-          error is LahgException && error.message.contains('invalid package specifier'),
+          error is LahgException &&
+          error.message.contains('invalid package specifier'),
     );
     _expectThrows(
       'a path that climbs out of the package is refused',
@@ -1462,23 +1475,33 @@ void _packageNegative() {
           "import X from 'package:demo_ui/../../app/local.lah';\nexport default <p>x</p>;",
         ),
       ),
-      (error) => error is LahgException && error.message.contains('escapes package'),
+      (error) =>
+          error is LahgException && error.message.contains('escapes package'),
     );
     _expectThrows(
       'a missing file inside a listed package is refused',
       () => runtime.renderModule(
-        module('absent.lah', "import X from 'package:demo_ui/absent.lah';\nexport default <p>x</p>;"),
+        module(
+          'absent.lah',
+          "import X from 'package:demo_ui/absent.lah';\nexport default <p>x</p>;",
+        ),
       ),
-      (error) => error is LahgException && error.message.contains('module not found'),
+      (error) =>
+          error is LahgException && error.message.contains('module not found'),
     );
     _expectThrows(
       'a missing package stylesheet names its package key',
       () => runtime.renderModule(
-        module('nocss.lah', "import 'package:demo_ui/absent.css';\nexport default <p>x</p>;"),
+        module(
+          'nocss.lah',
+          "import 'package:demo_ui/absent.css';\nexport default <p>x</p>;",
+        ),
       ),
       (error) =>
           error is LahgException &&
-          error.message.contains('stylesheet not found: package:demo_ui/absent.css'),
+          error.message.contains(
+            'stylesheet not found: package:demo_ui/absent.css',
+          ),
     );
     _expectThrows(
       'a missing named export in a package names its package key',
@@ -1490,7 +1513,9 @@ void _packageNegative() {
       ),
       (error) =>
           error is LahgException &&
-          error.message.contains('module package:demo_ui/tone.lah has no export "nada"'),
+          error.message.contains(
+            'module package:demo_ui/tone.lah has no export "nada"',
+          ),
     );
   } finally {
     f.cleanup();
@@ -1506,7 +1531,8 @@ void _packageNegative() {
       'a missing package_config.json is reported, not ignored',
       () => bareRuntime.renderModule(bare.page),
       (error) =>
-          error is LahgException && error.message.contains('package_config.json'),
+          error is LahgException &&
+          error.message.contains('package_config.json'),
     );
 
     _writePackageConfig(bare.app);
@@ -1529,7 +1555,8 @@ void _packageNegative() {
       'an unparsable package_config.json is a hard error',
       () => brokenRuntime.renderModule(broken.page),
       (error) =>
-          error is LahgException && error.message.contains('package_config.json'),
+          error is LahgException &&
+          error.message.contains('package_config.json'),
     );
   } finally {
     broken.cleanup();
@@ -1577,7 +1604,9 @@ void _packageEdgeCases() {
     final uncached = LahgRuntime(root: nested.app, cacheModules: false);
     _expect(
       'package resolution does not depend on the module cache',
-      uncached.renderModule('${nested.app}${Platform.pathSeparator}nocache.lah'),
+      uncached.renderModule(
+        '${nested.app}${Platform.pathSeparator}nocache.lah',
+      ),
       '<div><b>dari paket</b></div>',
     );
   } finally {
@@ -1590,7 +1619,8 @@ void _packageEdgeCases() {
   try {
     _writePackageConfig(
       uri.app,
-      packages: '[${_packageEntry('demo_ui', Uri.file('${uri.dir}${Platform.pathSeparator}pkg').toString())}]',
+      packages:
+          '[${_packageEntry('demo_ui', Uri.file('${uri.dir}${Platform.pathSeparator}pkg').toString())}]',
     );
     _expect(
       'a file: URI rootUri resolves',
@@ -1604,7 +1634,11 @@ void _packageEdgeCases() {
   // A package whose files do not live under lib/.
   final web = _packageFixture();
   try {
-    _writeFile(web.dir, 'pkg/web/panel.lah', 'export default () => <u>web</u>;');
+    _writeFile(
+      web.dir,
+      'pkg/web/panel.lah',
+      'export default () => <u>web</u>;',
+    );
     _writePackageConfig(
       web.app,
       packages: '[${_packageEntry('demo_ui', '../../pkg', 'web/')}]',
@@ -1616,7 +1650,8 @@ void _packageEdgeCases() {
     );
     _expect(
       'packageUri decides where specifiers resolve',
-      LahgRuntime(root: web.app).renderModule('${web.app}${Platform.pathSeparator}web.lah'),
+      LahgRuntime(root: web.app)
+          .renderModule('${web.app}${Platform.pathSeparator}web.lah'),
       '<div><u>web</u></div>',
     );
   } finally {
@@ -1647,7 +1682,7 @@ void _packageEdgeCases() {
       two.lib,
       'sum.lah',
       "import angka from 'package:demo_extra/angka.lah';\n"
-      'export default () => <b>{angka}</b>;',
+          'export default () => <b>{angka}</b>;',
     );
     _writePackageConfig(
       two.app,
@@ -1661,7 +1696,8 @@ void _packageEdgeCases() {
     );
     _expect(
       'a package may import another package',
-      LahgRuntime(root: two.app).renderModule('${two.app}${Platform.pathSeparator}sum.lah'),
+      LahgRuntime(root: two.app)
+          .renderModule('${two.app}${Platform.pathSeparator}sum.lah'),
       '<div><b>7</b></div>',
     );
   } finally {
@@ -1702,8 +1738,10 @@ void _packageRegression() {
       'bare.lah',
       "import X from 'demo_ui/badge.lah';\nexport default <p>x</p>;",
     );
-    final relativeTarget =
-        '${f.app}/demo_ui/badge.lah'.replaceAll(Platform.pathSeparator, '/');
+    final relativeTarget = '${f.app}/demo_ui/badge.lah'.replaceAll(
+      Platform.pathSeparator,
+      '/',
+    );
     _expectThrows(
       'a bare specifier stays relative, never a package',
       () => runtime.renderModule('${f.app}${Platform.pathSeparator}bare.lah'),
@@ -1715,7 +1753,11 @@ void _packageRegression() {
     // CSS keys for app files are unchanged, and no absolute server path
     // leaks into the stylesheet.
     final css = runtime.css.render();
-    _expect('an app stylesheet keeps its relative key', css.contains('/* local.css */'), true);
+    _expect(
+      'an app stylesheet keeps its relative key',
+      css.contains('/* local.css */'),
+      true,
+    );
     _expect(
       'no absolute app path lands in the CSS',
       css.contains(f.app.replaceAll(Platform.pathSeparator, '/')),
@@ -1725,10 +1767,16 @@ void _packageRegression() {
     // A file that is neither under the app nor inside a package keeps the
     // absolute key it has always had.
     _writeFile(f.dir, 'stray.css', '.stray { color: olive; }');
-    _writeFile(f.app, 'stray.lah', "import '../stray.css';\nexport default <p>s</p>;");
+    _writeFile(
+      f.app,
+      'stray.lah',
+      "import '../stray.css';\nexport default <p>s</p>;",
+    );
     runtime.renderModule('${f.app}${Platform.pathSeparator}stray.lah');
-    final strayKey =
-        '${f.dir}/stray.css'.replaceAll(Platform.pathSeparator, '/');
+    final strayKey = '${f.dir}/stray.css'.replaceAll(
+      Platform.pathSeparator,
+      '/',
+    );
     _expect(
       'a file outside the app and any package keeps its absolute key',
       runtime.css.render().contains('/* $strayKey */'),
@@ -1781,7 +1829,11 @@ const String _defaultPackages =
     '[{"name":"demo_ui","rootUri":"../../pkg","packageUri":"lib/","languageVersion":"3.14"}]';
 
 /// One `package_config.json` entry.
-String _packageEntry(String name, String rootUri, [String packageUri = 'lib/']) =>
+String _packageEntry(
+  String name,
+  String rootUri, [
+  String packageUri = 'lib/',
+]) =>
     '{"name":"$name","rootUri":"$rootUri","packageUri":"$packageUri","languageVersion":"3.14"}';
 
 /// Writes `<dir>/.dart_tool/package_config.json` — the file `pub get`
@@ -1797,10 +1849,10 @@ void _writePackageConfig(
     broken
         ? '{ this is not json'
         : '{\n'
-            '  "configVersion": 2,\n'
-            '  "packages": $packages,\n'
-            '  "generator": "lahg_test"\n'
-            '}\n',
+              '  "configVersion": 2,\n'
+              '  "packages": $packages,\n'
+              '  "generator": "lahg_test"\n'
+              '}\n',
   );
 }
 
@@ -1816,13 +1868,8 @@ void _writePackageConfig(
 ///
 /// No config is written: [_writePackageConfig] decides where it lives, so a
 /// test can put it in an ancestor directory or omit it entirely.
-({
-  String dir,
-  String app,
-  String lib,
-  String page,
-  void Function() cleanup,
-}) _packageFixture() {
+({String dir, String app, String lib, String page, void Function() cleanup})
+_packageFixture() {
   final dir = _tempDir();
   final base = dir.path;
   final app = '$base${Platform.pathSeparator}app';
@@ -1834,12 +1881,16 @@ void _writePackageConfig(
     base,
     'pkg/lib/badge.lah',
     "import './badge.css';\n"
-    "import tone from './tone.lah';\n"
-    'export default () => <b>{tone}</b>;',
+        "import tone from './tone.lah';\n"
+        'export default () => <b>{tone}</b>;',
   );
   _writeFile(base, 'pkg/lib/badge.css', '.badge { font-weight: bold; }');
   _writeFile(base, 'pkg/lib/theme.css', '.badge { color: teal; }');
-  _writeFile(base, 'pkg/lib/sub/panel.lah', 'export default () => <u>panel</u>;');
+  _writeFile(
+    base,
+    'pkg/lib/sub/panel.lah',
+    'export default () => <u>panel</u>;',
+  );
 
   _writeFile(base, 'app/local.lah', 'export default () => <i>lokal</i>;');
   _writeFile(base, 'app/local.css', '.app { color: red; }');

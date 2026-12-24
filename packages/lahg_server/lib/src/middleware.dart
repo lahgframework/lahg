@@ -102,18 +102,13 @@ LahgMiddleware cors({
         HttpHeaders.accessControlAllowHeadersHeader,
         requestHeaders.join(', '),
       );
-      response.headers.set(
-        HttpHeaders.accessControlMaxAgeHeader,
-        '$maxAge',
-      );
+      response.headers.set(HttpHeaders.accessControlMaxAgeHeader, '$maxAge');
     }
 
     // Preflight: a browser asking whether it may send the real request. It
     // carries `Access-Control-Request-Method` and never reaches routing.
     if (request.method == 'OPTIONS' &&
-        request.headers.value(
-              HttpHeaders.accessControlRequestMethodHeader,
-            ) !=
+        request.headers.value(HttpHeaders.accessControlRequestMethodHeader) !=
             null) {
       response.statusCode = HttpStatus.noContent;
       return;

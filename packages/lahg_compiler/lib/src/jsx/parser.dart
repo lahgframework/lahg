@@ -59,7 +59,11 @@ class Parser {
   Token _expectPunct(String value) {
     final token = _peek();
     if (!token.isPunct(value)) {
-      throw ParseException('expected "$value", found "${token.value}"', token.line, token.column);
+      throw ParseException(
+        'expected "$value", found "${token.value}"',
+        token.line,
+        token.column,
+      );
     }
     return _advance();
   }
@@ -67,7 +71,11 @@ class Parser {
   Token _expectIdentifier(String value) {
     final token = _peek();
     if (!token.isIdentifier(value)) {
-      throw ParseException('expected "$value", found "${token.value}"', token.line, token.column);
+      throw ParseException(
+        'expected "$value", found "${token.value}"',
+        token.line,
+        token.column,
+      );
     }
     return _advance();
   }
@@ -75,7 +83,11 @@ class Parser {
   Token _expect(TokenType type, String what) {
     final token = _peek();
     if (token.type != type) {
-      throw ParseException('expected $what, found "${token.value}"', token.line, token.column);
+      throw ParseException(
+        'expected $what, found "${token.value}"',
+        token.line,
+        token.column,
+      );
     }
     return _advance();
   }
@@ -105,7 +117,11 @@ class Parser {
     final expression = _parseExpression();
     if (!_atEof) {
       final token = _peek();
-      throw ParseException('unexpected "${token.value}"', token.line, token.column);
+      throw ParseException(
+        'unexpected "${token.value}"',
+        token.line,
+        token.column,
+      );
     }
     return expression;
   }
@@ -176,7 +192,8 @@ class Parser {
     // `for (const x of list)` / `for (const x in obj)` — decided before the
     // C-style form, because both start with a declaration.
     final ahead = _peek();
-    final isDeclaration = ahead.isIdentifier('const') ||
+    final isDeclaration =
+        ahead.isIdentifier('const') ||
         ahead.isIdentifier('let') ||
         ahead.isIdentifier('var');
     if (isDeclaration || ahead.type == TokenType.identifier) {
@@ -203,7 +220,12 @@ class Parser {
     if (!_atPunct(')')) update = _parseExpression();
     _expectPunct(')');
     final body = <Statement>[_parseStatement()];
-    return ForStatement(init: init, condition: condition, update: update, body: body);
+    return ForStatement(
+      init: init,
+      condition: condition,
+      update: update,
+      body: body,
+    );
   }
 
   /// Parses `const x of list` / `const x in obj` from the current position,
@@ -320,7 +342,11 @@ class Parser {
       source = _expect(TokenType.string, 'module specifier').value;
     }
     _eatSemicolon();
-    return ImportStatement(source: source, defaultName: defaultName, named: named);
+    return ImportStatement(
+      source: source,
+      defaultName: defaultName,
+      named: named,
+    );
   }
 
   void _parseNamedImports(Map<String, String> named) {
@@ -421,7 +447,11 @@ class Parser {
               );
             } else {
               params.add(
-                Param(binding.value, destructured: true, argIndex: patternIndex),
+                Param(
+                  binding.value,
+                  destructured: true,
+                  argIndex: patternIndex,
+                ),
               );
             }
           }
@@ -521,7 +551,9 @@ class Parser {
         _advance();
         defaultValue = _parseExpression();
       }
-      bindings.add(Binding(token.value, index: index, defaultValue: defaultValue));
+      bindings.add(
+        Binding(token.value, index: index, defaultValue: defaultValue),
+      );
       index++;
       if (_atPunct(',')) _advance();
     }
@@ -608,7 +640,15 @@ class Parser {
   Expression _parseExpression() => _parseAssignment();
 
   static const Set<String> _assignmentOperators = <String>{
-    '=', '+=', '-=', '*=', '/=', '%=', '&&=', '||=', '??=',
+    '=',
+    '+=',
+    '-=',
+    '*=',
+    '/=',
+    '%=',
+    '&&=',
+    '||=',
+    '??=',
   };
 
   Expression _parseAssignment() {
@@ -675,9 +715,7 @@ class Parser {
 
   Expression _parseUnary() {
     final token = _peek();
-    if (token.isPunct('!') ||
-        token.isPunct('-') ||
-        token.isPunct('+')) {
+    if (token.isPunct('!') || token.isPunct('-') || token.isPunct('+')) {
       _advance();
       return UnaryExpression(token.value, _parseUnary());
     }
@@ -775,10 +813,9 @@ class Parser {
       // Tagged template: css`color: red;`
       if (_peek().type == TokenType.template) {
         final template = _advance();
-        expression = CallExpression(
-          expression,
-          [_parseTemplate(template.value)],
-        );
+        expression = CallExpression(expression, [
+          _parseTemplate(template.value),
+        ]);
         continue;
       }
       break;
@@ -854,7 +891,11 @@ class Parser {
       return IdentifierExpression(token.value);
     }
 
-    throw ParseException('unexpected "${token.value}"', token.line, token.column);
+    throw ParseException(
+      'unexpected "${token.value}"',
+      token.line,
+      token.column,
+    );
   }
 
   /// True when the token stream ahead looks like `(a, b) =>`.
@@ -894,7 +935,12 @@ class Parser {
         defaultValue = _parseExpression();
       }
       params.add(
-        Param(token.value, argIndex: argIndex, rest: rest, defaultValue: defaultValue),
+        Param(
+          token.value,
+          argIndex: argIndex,
+          rest: rest,
+          defaultValue: defaultValue,
+        ),
       );
       argIndex++;
       if (_atPunct(',')) _advance();
@@ -983,7 +1029,11 @@ class Parser {
 
   String _computedKey(Expression expression) {
     if (expression is LiteralExpression) return '${expression.value}';
-    throw ParseException('computed key must be a literal', _peek().line, _peek().column);
+    throw ParseException(
+      'computed key must be a literal',
+      _peek().line,
+      _peek().column,
+    );
   }
 
   Expression _parseTemplate(String raw) {
@@ -991,7 +1041,9 @@ class Parser {
     final literal = StringBuffer();
     var index = 0;
     while (index < raw.length) {
-      if (raw[index] == r'$' && index + 1 < raw.length && raw[index + 1] == '{') {
+      if (raw[index] == r'$' &&
+          index + 1 < raw.length &&
+          raw[index + 1] == '{') {
         final end = _findTemplateEnd(raw, index + 2);
         if (end < 0) {
           literal.write(raw.substring(index));
@@ -1193,9 +1245,13 @@ class Parser {
 
     while (true) {
       // Raw text region: everything until the next `<` or `{`.
-      if (offset < source.length && source[offset] != '<' && source[offset] != '{') {
+      if (offset < source.length &&
+          source[offset] != '<' &&
+          source[offset] != '{') {
         var end = offset;
-        while (end < source.length && source[end] != '<' && source[end] != '{') {
+        while (end < source.length &&
+            source[end] != '<' &&
+            source[end] != '{') {
           end++;
         }
         final raw = source.substring(offset, end);
@@ -1302,8 +1358,12 @@ class Parser {
   bool _matchesClosing(List<String> parts) {
     for (var i = 0; i < parts.length; i++) {
       final token = _peek(i);
-      if (parts[i] == '<' || parts[i] == '>' || parts[i] == '/' ||
-          parts[i] == '-' || parts[i] == ':' || parts[i] == '.') {
+      if (parts[i] == '<' ||
+          parts[i] == '>' ||
+          parts[i] == '/' ||
+          parts[i] == '-' ||
+          parts[i] == ':' ||
+          parts[i] == '.') {
         if (!token.isPunct(parts[i])) return false;
       } else if (token.value != parts[i]) {
         return false;

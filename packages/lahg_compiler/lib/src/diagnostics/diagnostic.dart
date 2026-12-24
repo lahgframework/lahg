@@ -1,0 +1,147 @@
+/// Structured diagnostics for the LAHG compiler.
+///
+/// Each diagnostic carries an error code, message, source location and
+/// severity — the information a developer needs to fix the problem without
+/// reading a stack trace.
+library;
+
+/// Severity of a [Diagnostic].
+enum DiagnosticSeverity {
+  /// The compilation can continue; the output may be imperfect.
+  warning,
+
+  /// The compilation cannot produce valid output.
+  error,
+}
+
+/// A structured compiler diagnostic.
+///
+/// ```dart
+/// final diagnostic = Diagnostic(
+///   code: 'LAHG1001',
+///   message: 'Unexpected closing tag',
+///   severity: DiagnosticSeverity.error,
+///   line: 8,
+///   column: 5,
+///   file: 'example.lah',
+/// );
+///
+/// print(diagnostic);
+/// // ERROR LAHG1001: Unexpected closing tag
+/// //   at example.lah:8:5
+/// ```
+class Diagnostic {
+  const Diagnostic({
+    required this.code,
+    required this.message,
+    required this.severity,
+    this.line,
+    this.column,
+    this.file,
+    this.expected,
+    this.received,
+  });
+
+  /// Machine-readable error code (e.g. `'LAHG1001'`).
+  final String code;
+
+  /// Human-readable description of the problem.
+  final String message;
+
+  /// Whether this is a warning or an error.
+  final DiagnosticSeverity severity;
+
+  /// 1-based line number, or `null` when not applicable.
+  final int? line;
+
+  /// 1-based column number, or `null` when not applicable.
+  final int? column;
+
+  /// Source file path, or `null` when not applicable.
+  final String? file;
+
+  /// What the parser expected (for mismatch errors).
+  final String? expected;
+
+  /// What the parser actually found (for mismatch errors).
+  final String? received;
+
+  /// Whether this diagnostic blocks compilation.
+  bool get isError => severity == DiagnosticSeverity.error;
+
+  @override
+  String toString() {
+    final buffer = StringBuffer();
+    buffer.write(severity == DiagnosticSeverity.error ? 'ERROR' : 'WARNING');
+    buffer.write(' $code: $message');
+    if (file != null || line != null || column != null) {
+      buffer.write('\n  at ');
+      if (file != null) buffer.write(file);
+      if (line != null) {
+        buffer.write(':$line');
+        if (column != null) buffer.write(':$column');
+      }
+    }
+    if (expected != null) buffer.write('\n  Expected: $expected');
+    if (received != null) buffer.write('\n  Received: $received');
+    return buffer.toString();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Error codes
+// ---------------------------------------------------------------------------
+
+/// Well-known LAHG compiler error codes.
+///
+/// Codes follow the pattern `LAHGnnnn` where `nnnn` is a 4-digit number.
+/// Each code is stable across releases — messages may change, codes do not.
+abstract final class LahgErrorCodes {
+  /// Unexpected closing tag (`</section>` when `</div>` was expected).
+  static const String unexpectedClosingTag = 'LAHG1001';
+
+  /// Missing closing tag (EOF reached before `</div>`).
+  static const String missingClosingTag = 'LAHG1002';
+
+  /// Unexpected token in JSX children.
+  static const String unexpectedTokenInJsx = 'LAHG1003';
+
+  /// Unterminated string literal.
+  static const String unterminatedString = 'LAHG1004';
+
+  /// Unterminated template literal.
+  static const String unterminatedTemplate = 'LAHG1005';
+
+  /// Unexpected character during lexing.
+  static const String unexpectedCharacter = 'LAHG1006';
+
+  /// Unexpected token during parsing.
+  static const String unexpectedToken = 'LAHG1007';
+
+  /// Expected a specific token but found something else.
+  static const String expectedToken = 'LAHG1008';
+
+  /// Undefined variable at evaluation time.
+  static const String undefinedVariable = 'LAHG1009';
+
+  /// Calling a non-function value.
+  static const String notAFunction = 'LAHG1010';
+
+  /// Missing default export in a module.
+  static const String missingDefaultExport = 'LAHG1011';
+
+  /// Invalid assignment target.
+  static const String invalidAssignmentTarget = 'LAHG1012';
+
+  /// Unsupported language feature (await, async).
+  static const String unsupportedFeature = 'LAHG1013';
+
+  /// Missing imported file or package.
+  static const String importNotFound = 'LAHG1014';
+
+  /// Named export not found in imported module.
+  static const String exportNotFound = 'LAHG1015';
+
+  /// A warning: handler cannot be derived for the browser.
+  static const String nonAnalyzableHandler = 'LAHG2001';
+}

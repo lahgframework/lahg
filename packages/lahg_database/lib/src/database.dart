@@ -40,7 +40,8 @@ abstract class Database {
   // Driver registry
   // ---------------------------------------------------------------------------
 
-  static final Map<String, DatabaseFactory> _drivers = <String, DatabaseFactory>{};
+  static final Map<String, DatabaseFactory> _drivers =
+      <String, DatabaseFactory>{};
   static bool _builtinsRegistered = false;
 
   /// Registers [factory] for [scheme] (`postgres`, `mysql`, ...).
@@ -62,9 +63,7 @@ abstract class Database {
     final scheme = Uri.parse(url).scheme;
     final factory = _drivers[scheme];
     if (factory == null) {
-      final known = _drivers.keys.isEmpty
-          ? '(none)'
-          : _drivers.keys.join(', ');
+      final known = _drivers.keys.isEmpty ? '(none)' : _drivers.keys.join(', ');
       throw FormatException(
         'no database driver registered for scheme "$scheme" in "$url" '
         '(known: $known)',

@@ -73,17 +73,25 @@ class PackageConfig {
     try {
       decoded = jsonDecode(file.readAsStringSync());
     } on FormatException catch (error) {
-      throw FormatException('invalid package_config.json (${file.path}): ${error.message}');
+      throw FormatException(
+        'invalid package_config.json (${file.path}): ${error.message}',
+      );
     } on FileSystemException catch (error) {
-      throw FormatException('unreadable package_config.json (${file.path}): ${error.message}');
+      throw FormatException(
+        'unreadable package_config.json (${file.path}): ${error.message}',
+      );
     }
 
     if (decoded is! Map<String, Object?>) {
-      throw FormatException('invalid package_config.json (${file.path}): expected a JSON object');
+      throw FormatException(
+        'invalid package_config.json (${file.path}): expected a JSON object',
+      );
     }
     final entries = decoded['packages'];
     if (entries is! List) {
-      throw FormatException('invalid package_config.json (${file.path}): missing "packages"');
+      throw FormatException(
+        'invalid package_config.json (${file.path}): missing "packages"',
+      );
     }
 
     final configDir = file.parent;

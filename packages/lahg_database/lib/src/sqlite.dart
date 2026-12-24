@@ -57,9 +57,7 @@ class SqliteDatabase implements Database {
     List<Object?> params = const [],
   ]) {
     final result = _db.select(sql, params);
-    return <Map<String, Object?>>[
-      for (final row in result) _rowToMap(row),
-    ];
+    return <Map<String, Object?>>[for (final row in result) _rowToMap(row)];
   }
 
   /// Synchronous [execute] for statements that produce no rows.
@@ -93,8 +91,7 @@ class SqliteDatabase implements Database {
   Future<List<Map<String, Object?>>> select(
     String sql, [
     List<Object?> params = const [],
-  ]) async =>
-      selectSync(sql, params);
+  ]) async => selectSync(sql, params);
 
   @override
   Future<void> execute(String sql, [List<Object?> params = const []]) async {

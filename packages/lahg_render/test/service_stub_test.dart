@@ -7,7 +7,8 @@ import 'package:test/test.dart';
 void main() {
   group('ServiceStub', () {
     late List<(String, Map<String, Object>)> fetchCalls;
-    late Future<Map<String, Object>> Function(String, Map<String, Object>) fetchImpl;
+    late Future<Map<String, Object>> Function(String, Map<String, Object>)
+    fetchImpl;
 
     setUp(() {
       fetchCalls = <(String, Map<String, Object>)>[];
@@ -61,16 +62,16 @@ void main() {
 
     test('call() tracks busy state', () async {
       final stub = ServiceStub('todos');
-      
+
       // Start a call but don't await it yet.
       final future = stub.call('list');
-      
+
       // Should be busy immediately.
       expect(stub.isBusy, true);
       expect(stub.methodIsBusy('list'), true);
-      
+
       await future;
-      
+
       // Should not be busy after completion.
       expect(stub.isBusy, false);
       expect(stub.methodIsBusy('list'), false);
@@ -78,34 +79,31 @@ void main() {
 
     test('call() clears error on success', () async {
       final stub = ServiceStub('todos');
-      
+
       // First call fails.
       setFetchImpl((String url, Map<String, Object> init) async {
         return <String, Object>{'status': 500, 'body': 'error'};
       });
-      
+
       expect(() => stub.call('list'), throwsA(isA<ServiceStubException>()));
-      
+
       // Second call succeeds.
       setFetchImpl(fetchImpl);
       await stub.call('list');
-      
+
       expect(stub.methodError('list'), isNull);
       expect(stub.hasError, false);
     });
 
     test('call() records error on failure', () async {
       final stub = ServiceStub('todos');
-      
+
       setFetchImpl((String url, Map<String, Object> init) async {
         return <String, Object>{'status': 500, 'body': 'Internal error'};
       });
-      
-      expect(
-        () => stub.call('list'),
-        throwsA(isA<ServiceStubException>()),
-      );
-      
+
+      expect(() => stub.call('list'), throwsA(isA<ServiceStubException>()));
+
       // Error should be recorded (the error is thrown, but the state is set).
       // Note: Since the error is thrown synchronously in the test,
       // we need to check the state after the throw.
@@ -113,11 +111,11 @@ void main() {
 
     test('call() throws ServiceStubException on HTTP error', () async {
       final stub = ServiceStub('todos');
-      
+
       setFetchImpl((String url, Map<String, Object> init) async {
         return <String, Object>{'status': 404, 'body': 'Not found'};
       });
-      
+
       expect(
         () => stub.call('list'),
         throwsA(
@@ -130,27 +128,24 @@ void main() {
 
     test('call() throws on invalid JSON response', () async {
       final stub = ServiceStub('todos');
-      
+
       setFetchImpl((String url, Map<String, Object> init) async {
         return <String, Object>{'status': 200, 'body': 'not json'};
       });
-      
-      expect(
-        () => stub.call('list'),
-        throwsA(isA<ServiceStubException>()),
-      );
+
+      expect(() => stub.call('list'), throwsA(isA<ServiceStubException>()));
     });
 
     test('call() handles response without state wrapper', () async {
       final stub = ServiceStub('todos');
-      
+
       setFetchImpl((String url, Map<String, Object> init) async {
         return <String, Object>{
           'status': 200,
           'body': jsonEncode(<String, Object?>{'count': 42}),
         };
       });
-      
+
       final result = await stub.call('list');
       expect(result, {'count': 42});
     });
@@ -158,7 +153,7 @@ void main() {
     test('service() returns cached instance for same name', () {
       final stub1 = service('todos');
       final stub2 = service('todos');
-      
+
       expect(identical(stub1, stub2), true);
       expect(stub1.name, 'todos');
     });
@@ -166,32 +161,32 @@ void main() {
     test('service() returns different instances for different names', () {
       final stub1 = service('todos');
       final stub2 = service('users');
-      
+
       expect(identical(stub1, stub2), false);
     });
 
     test('listeners are notified on state change', () async {
       final stub = ServiceStub('todos');
       var notified = false;
-      
+
       stub.addListener(() => notified = true);
-      
+
       await stub.call('list');
-      
+
       expect(notified, true);
     });
 
     test('removed listeners are not notified', () async {
       final stub = ServiceStub('todos');
       var notified = false;
-      
+
       void listener() => notified = true;
-      
+
       stub.addListener(listener);
       stub.removeListener(listener);
-      
+
       await stub.call('list');
-      
+
       expect(notified, false);
     });
 
@@ -202,9 +197,9 @@ void main() {
           headers: <String, String>{'Authorization': 'Bearer token123'},
         ),
       );
-      
+
       await stub.call('list');
-      
+
       final headers = fetchCalls[0].$2['headers'] as Map<String, String>;
       expect(headers['Authorization'], 'Bearer token123');
     });
@@ -214,9 +209,9 @@ void main() {
         'todos',
         config: ServiceStubConfig(endpoint: '/api/rpc/'),
       );
-      
+
       await stub.call('list');
-      
+
       expect(fetchCalls[0].$1, '/api/rpc/todos.list');
     });
   });

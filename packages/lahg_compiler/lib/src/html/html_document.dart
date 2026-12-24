@@ -30,8 +30,20 @@ class HtmlDocument {
   final String source;
 
   static const _voidElements = <String>{
-    'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
-    'link', 'meta', 'param', 'source', 'track', 'wbr',
+    'area',
+    'base',
+    'br',
+    'col',
+    'embed',
+    'hr',
+    'img',
+    'input',
+    'link',
+    'meta',
+    'param',
+    'source',
+    'track',
+    'wbr',
   };
 
   static const _rawTextElements = {'script', 'style'};
@@ -133,7 +145,8 @@ class HtmlDocument {
       final tagText = html.substring(lt, gt + 1);
 
       if (closing) {
-        final name = _tagName(tagText.substring(2, tagText.length - 1)).toLowerCase();
+        final name = _tagName(tagText.substring(2, tagText.length - 1))
+            .toLowerCase();
         if (stack.isNotEmpty) {
           final top = stack.removeLast();
           if (top is _ModuleTarget && top.name.toLowerCase() == name) {
@@ -197,13 +210,18 @@ class HtmlDocument {
       index = gt + 1;
     }
 
-    return targets.where((target) => target.closeStart != null || target.selfClosing).toList();
+    return targets
+        .where((target) => target.closeStart != null || target.selfClosing)
+        .toList();
   }
 
   String _replaceTarget(String html, _ModuleTarget target, String rendered) {
     if (target.selfClosing) {
       // `<div module="app.jsx" />` -> `<div module="app.jsx">...</div>`
-      final trimmed = target.openTagText.replaceFirst(RegExp(r'\s*/\s*>$'), '>');
+      final trimmed = target.openTagText.replaceFirst(
+        RegExp(r'\s*/\s*>$'),
+        '>',
+      );
       final start = html.lastIndexOf(target.openTagText, target.contentStart);
       return html.replaceRange(
         start < 0 ? target.contentStart : start,
@@ -218,7 +236,9 @@ class HtmlDocument {
 
   static String _modulePathFromTag(String tagText) {
     final attributes = _parseAttributes(
-      tagText.substring(1, tagText.length - 1).replaceFirst(RegExp(r'/\s*$'), ''),
+      tagText
+          .substring(1, tagText.length - 1)
+          .replaceFirst(RegExp(r'/\s*$'), ''),
     );
     attributes.removeWhere((key, _) => key != 'module' && key != 'data-module');
     return attributes.values.isEmpty ? '' : attributes.values.first;
@@ -309,7 +329,9 @@ class HtmlDocument {
           if (index < raw.length) index++;
         } else {
           final valueStart = index;
-          while (index < raw.length && !_isWhitespace(raw[index]) && raw[index] != '>') {
+          while (index < raw.length &&
+              !_isWhitespace(raw[index]) &&
+              raw[index] != '>') {
             index++;
           }
           value = raw.substring(valueStart, index);
@@ -323,7 +345,11 @@ class HtmlDocument {
   static bool _isWhitespace(String char) =>
       char == ' ' || char == '\t' || char == '\n' || char == '\r';
 
-  static int _indexOfIgnoreCase(String haystack, String needle, [int start = 0]) {
+  static int _indexOfIgnoreCase(
+    String haystack,
+    String needle, [
+    int start = 0,
+  ]) {
     final lowerHaystack = haystack.toLowerCase();
     final lowerNeedle = needle.toLowerCase();
     return lowerHaystack.indexOf(lowerNeedle, start);

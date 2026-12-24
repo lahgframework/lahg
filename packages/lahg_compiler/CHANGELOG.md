@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **`LahgCompiler` facade** — a clean entry point for compiling `.lah` /
+  `.jsx` source into HTML: `LahgCompiler().compile(source)` returns a
+  `CompilationResult` with `html`, `diagnostics` and `success`. Wraps
+  `LahgRuntime` and converts exceptions into structured diagnostics.
+- **Structured diagnostics** — `Diagnostic` carries `code`, `message`,
+  `severity`, `line`, `column`, `file`, `expected` and `received`.
+  `LahgErrorCodes` defines stable error codes (`LAHG1001`–`LAHG1015`,
+  `LAHG2001`). `toString()` produces a formatted report.
+- **`CompilationResult`** — `html`, `diagnostics`, `success`, plus
+  `errors` and `warnings` convenience getters.
+- Engine tests: 150 checks. Compiler facade tests: 59 checks (`test/compiler_test.dart`).
+
 - **Package imports** — a `.lah` file that ships inside a package is
   importable by name: `import Badge from 'package:lahg_ui/badge.lah';`.
   Resolution reads the app's `.dart_tool/package_config.json` (`pub get`) and

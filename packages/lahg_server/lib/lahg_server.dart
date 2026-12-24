@@ -26,6 +26,7 @@
 library;
 
 export 'package:lahg_compiler/lahg_compiler.dart';
+export 'package:lahg_core/lahg_core.dart';
 
 export 'src/auth.dart';
 export 'src/errors.dart';

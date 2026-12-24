@@ -38,7 +38,9 @@ Future<void> main() async {
       ['Uji integration', 0, 'Hari ini, 16:45'],
     );
 
-    final rows = db.selectSync('SELECT judul, selesai, waktu FROM todos ORDER BY id');
+    final rows = db.selectSync(
+      'SELECT judul, selesai, waktu FROM todos ORDER BY id',
+    );
     _expect('selectSync returns one map per row', rows.length, 2);
     _expect(
       'rows are keyed by column name',
@@ -47,9 +49,16 @@ Future<void> main() async {
       detail: '${rows.first}',
     );
     _expect('int columns come back as int', rows.first['selesai'], 1);
-    _expect('text columns come back as String', rows.first['judul'], 'Tulis route');
+    _expect(
+      'text columns come back as String',
+      rows.first['judul'],
+      'Tulis route',
+    );
 
-    final filtered = db.selectSync('SELECT judul FROM todos WHERE selesai = ?', [0]);
+    final filtered = db.selectSync(
+      'SELECT judul FROM todos WHERE selesai = ?',
+      [0],
+    );
     _expect(
       'positional parameters filter rows',
       filtered.length == 1 && filtered.first['judul'] == 'Uji integration',
@@ -59,8 +68,10 @@ Future<void> main() async {
 
     // Sync transaction ------------------------------------------------------
     final committed = db.transactionSync((tx) {
-      tx.executeSync('INSERT INTO todos (judul, selesai, waktu) VALUES (?, 0, ?)',
-          ['Transaksi masuk', 'Hari ini, 10:00']);
+      tx.executeSync(
+        'INSERT INTO todos (judul, selesai, waktu) VALUES (?, 0, ?)',
+        ['Transaksi masuk', 'Hari ini, 10:00'],
+      );
       return tx.selectSync('SELECT COUNT(*) AS n FROM todos').first['n'];
     });
     _expect('transactionSync commits on success', committed, 3);
@@ -68,8 +79,10 @@ Future<void> main() async {
     var rolledBack = false;
     try {
       db.transactionSync((tx) {
-        tx.executeSync('INSERT INTO todos (judul, selesai, waktu) VALUES (?, 0, ?)',
-            ['Tidak jadi', 'Hari ini, 11:00']);
+        tx.executeSync(
+          'INSERT INTO todos (judul, selesai, waktu) VALUES (?, 0, ?)',
+          ['Tidak jadi', 'Hari ini, 11:00'],
+        );
         throw StateError('gagal');
       });
     } on StateError {
@@ -84,10 +97,16 @@ Future<void> main() async {
 
     // Async contract --------------------------------------------------------
     final asyncRows = await db.select('SELECT COUNT(*) AS n FROM todos');
-    _expect('async select answers through the Database contract', asyncRows.first['n'], 3);
+    _expect(
+      'async select answers through the Database contract',
+      asyncRows.first['n'],
+      3,
+    );
 
-    await db.execute('INSERT INTO todos (judul, selesai, waktu) VALUES (?, 0, ?)',
-        ['Async insert', 'Hari ini, 12:00']);
+    await db.execute(
+      'INSERT INTO todos (judul, selesai, waktu) VALUES (?, 0, ?)',
+      ['Async insert', 'Hari ini, 12:00'],
+    );
     _expect(
       'async execute writes rows',
       db.selectSync('SELECT COUNT(*) AS n FROM todos').first['n'],
@@ -141,7 +160,11 @@ Future<void> main() async {
     } on FormatException {
       unknownThrew = true;
     }
-    _expect('connect with an unknown scheme throws FormatException', unknownThrew, true);
+    _expect(
+      'connect with an unknown scheme throws FormatException',
+      unknownThrew,
+      true,
+    );
 
     Database.register('memory', (_) => SqliteDatabase.open(':memory:'));
     final custom = Database.connect('memory:demo') as SqliteDatabase;

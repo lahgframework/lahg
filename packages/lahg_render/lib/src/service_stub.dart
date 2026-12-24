@@ -26,6 +26,8 @@ library;
 
 import 'dart:convert';
 
+import 'package:lahg_core/lahg_core.dart';
+
 /// Configuration for a ServiceStub instance.
 class ServiceStubConfig {
   const ServiceStubConfig({
@@ -47,7 +49,7 @@ class ServiceStubConfig {
 /// Busy/error state is tracked per-method and exposed via [isBusy]/[error].
 class ServiceStub {
   ServiceStub(this._name, {ServiceStubConfig? config})
-      : _config = config ?? const ServiceStubConfig();
+    : _config = config ?? const ServiceStubConfig();
 
   final String _name;
   final ServiceStubConfig _config;
@@ -174,11 +176,16 @@ class ServiceStub {
 }
 
 /// Exception thrown on HTTP errors or malformed responses.
-class ServiceStubException implements Exception {
-  ServiceStubException(this.status, this.message);
+///
+/// Extends [FrameworkException] from `package:lahg_core` so browser-side
+/// failures share the framework error shape (stable `code`, `message`,
+/// optional `cause`) with server-side errors.
+class ServiceStubException extends FrameworkException {
+  ServiceStubException(this.status, String message)
+    : super(message, code: 'LAHG_RENDER2001');
 
+  /// HTTP status of the failed RPC call (0 when the response was malformed).
   final int status;
-  final String message;
 
   @override
   String toString() => 'ServiceStubException($status): $message';
@@ -187,7 +194,7 @@ class ServiceStubException implements Exception {
 /// Browser fetch implementation — injected via [setFetchImpl] for testability.
 /// Defaults to a no-op that throws (indicating no browser context).
 Future<Map<String, Object>> Function(String url, Map<String, Object> init)
-    _browserFetch = (String url, Map<String, Object> init) {
+_browserFetch = (String url, Map<String, Object> init) {
   throw StateError(
     'ServiceStub: no fetch implementation set. '
     'Call setFetchImpl() with a browser fetch function.',
@@ -197,7 +204,7 @@ Future<Map<String, Object>> Function(String url, Map<String, Object> init)
 /// Sets the underlying fetch implementation. Called by the runtime at startup.
 void setFetchImpl(
   Future<Map<String, Object>> Function(String url, Map<String, Object> init)
-      impl,
+  impl,
 ) {
   _browserFetch = impl;
 }
@@ -210,10 +217,7 @@ final Map<String, ServiceStub> _stubs = <String, ServiceStub>{};
 /// Multiple calls with the same name return the same instance, so
 /// busy/error state is shared across the app.
 ServiceStub service(String name, {ServiceStubConfig? config}) {
-  return _stubs.putIfAbsent(
-    name,
-    () => ServiceStub(name, config: config),
-  );
+  return _stubs.putIfAbsent(name, () => ServiceStub(name, config: config));
 }
 
 /// Clears all registered stubs (for testing).

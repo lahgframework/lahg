@@ -76,11 +76,27 @@ void _assembly() {
   _expect('exactly one doctype', '<!DOCTYPE html>'.allMatches(raw).length, 1);
   _expect('exactly one html element', '<html '.allMatches(raw).length, 1);
   _expect('doctype comes first', raw.startsWith('<!DOCTYPE html>'), true);
-  _expect('document closes with </html>', raw.trimRight().endsWith('</html>'), true);
+  _expect(
+    'document closes with </html>',
+    raw.trimRight().endsWith('</html>'),
+    true,
+  );
   _expect('style tag injected into head', raw.contains('<style>'), true);
-  _expect('imported stylesheet registered', raw.contains('.box {\n  color: red;\n}'), true);
-  _expect('style object rendered as inline css', raw.contains('style="padding: 8px; color: #111827;"'), true);
-  _expect('expression evaluated at render time', raw.contains('<h1>Halo 2</h1>'), true);
+  _expect(
+    'imported stylesheet registered',
+    raw.contains('.box {\n  color: red;\n}'),
+    true,
+  );
+  _expect(
+    'style object rendered as inline css',
+    raw.contains('style="padding: 8px; color: #111827;"'),
+    true,
+  );
+  _expect(
+    'expression evaluated at render time',
+    raw.contains('<h1>Halo 2</h1>'),
+    true,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -91,14 +107,32 @@ void _hoisting() {
   final compiler = _compiler();
   final html = compiler.render(File('$_fixtures/home.lah'));
 
-  _expect('component <title> hoisted into <head>', html.contains('<title>Halaman Uji</title>'), true);
-  _expect('title not left in the body', _bodyOf(html).contains('<title>'), false);
-  _expect('component <meta> hoisted into <head>', html.contains('<meta name="description" content="fixture uji">'), true);
+  _expect(
+    'component <title> hoisted into <head>',
+    html.contains('<title>Halaman Uji</title>'),
+    true,
+  );
+  _expect(
+    'title not left in the body',
+    _bodyOf(html).contains('<title>'),
+    false,
+  );
+  _expect(
+    'component <meta> hoisted into <head>',
+    html.contains('<meta name="description" content="fixture uji">'),
+    true,
+  );
   _expect('meta not left in the body', _bodyOf(html).contains('<meta'), false);
-  _expect('charset emitted when the page has none', html.contains('<meta charset="UTF-8">'), true);
+  _expect(
+    'charset emitted when the page has none',
+    html.contains('<meta charset="UTF-8">'),
+    true,
+  );
   _expect(
     'viewport emitted when the page has none',
-    html.contains('<meta name="viewport" content="width=device-width, initial-scale=1.0">'),
+    html.contains(
+      '<meta name="viewport" content="width=device-width, initial-scale=1.0">',
+    ),
     true,
   );
 
@@ -108,10 +142,18 @@ void _hoisting() {
     nested.contains('<title>Nested</title>'),
     true,
   );
-  _expect('fallback title hoisted into head', _headOf(nested).contains('<title>Nested</title>'), true);
+  _expect(
+    'fallback title hoisted into head',
+    _headOf(nested).contains('<title>Nested</title>'),
+    true,
+  );
 
   final detail = _compiler().render(File('$_fixtures/detail.lah'));
-  _expect('title taken from the component', detail.contains('<title>Detail</title>'), true);
+  _expect(
+    'title taken from the component',
+    detail.contains('<title>Detail</title>'),
+    true,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -121,15 +163,33 @@ void _hoisting() {
 void _composability() {
   final html = _compiler().render(File('$_fixtures/detail.lah'));
 
-  _expect('imported .lah renders as a plain component', html.contains('<section data-widget="yes">Widget isi</section>'), true);
+  _expect(
+    'imported .lah renders as a plain component',
+    html.contains('<section data-widget="yes">Widget isi</section>'),
+    true,
+  );
   _expect('no nested doctype', '<!DOCTYPE html>'.allMatches(html).length, 1);
   _expect('no nested <html> element', '<html '.allMatches(html).length, 1);
-  _expect('imported page renders without its own skeleton', _bodyOf(html).contains('<main><section'), true);
+  _expect(
+    'imported page renders without its own skeleton',
+    _bodyOf(html).contains('<main><section'),
+    true,
+  );
 
-  final widget = LahgRuntime(root: Directory(_fixtures), cacheModules: false)
-      .renderModule(File('$_fixtures/widget.lah').absolute.path);
-  _expect('widget is renderable on its own', widget, '<section data-widget="yes">Widget isi</section>');
-  _expect('widget output is bare markup (no skeleton)', widget.contains('<!DOCTYPE'), false);
+  final widget = LahgRuntime(
+    root: Directory(_fixtures),
+    cacheModules: false,
+  ).renderModule(File('$_fixtures/widget.lah').absolute.path);
+  _expect(
+    'widget is renderable on its own',
+    widget,
+    '<section data-widget="yes">Widget isi</section>',
+  );
+  _expect(
+    'widget output is bare markup (no skeleton)',
+    widget.contains('<!DOCTYPE'),
+    false,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -162,11 +222,17 @@ void _errors() {
   } on ParseException catch (error) {
     _expect(
       'parser error carries a position',
-      error.line >= 1 && error.column >= 1 && error.toString().contains('${error.line}:${error.column}'),
+      error.line >= 1 &&
+          error.column >= 1 &&
+          error.toString().contains('${error.line}:${error.column}'),
       true,
     );
   } catch (error) {
-    _expect('parser error carries a position (got ${error.runtimeType})', false, true);
+    _expect(
+      'parser error carries a position (got ${error.runtimeType})',
+      false,
+      true,
+    );
   }
 }
 
@@ -187,8 +253,16 @@ Future<void> _structured() async {
     isolated.html.startsWith('<!DOCTYPE html>'),
     true,
   );
-  _expect('structured render carries no island state', isolated.state, <String, Map<String, Object?>>{});
-  _expect('structured render carries no warnings', isolated.warnings, <String>[]);
+  _expect(
+    'structured render carries no island state',
+    isolated.state,
+    <String, Map<String, Object?>>{},
+  );
+  _expect(
+    'structured render carries no warnings',
+    isolated.warnings,
+    <String>[],
+  );
 
   final home = _compiler().renderResult(File('$_fixtures/home.lah'));
   _expect(
@@ -204,7 +278,8 @@ Future<void> _structured() async {
 
   final dir = Directory.systemTemp.createTempSync('lahg_compiler_');
   try {
-    File('${dir.path}${Platform.pathSeparator}stateful.lah').writeAsStringSync('''
+    File('${dir.path}${Platform.pathSeparator}stateful.lah')
+        .writeAsStringSync('''
 function Page({ name }) {
   const [count, setCount] = useState(0);
   return (
@@ -258,11 +333,7 @@ export default Page;
       page.css.contains('color: teal;'),
       true,
     );
-    _expect(
-      'warnings are reported to the host',
-      warnings.isNotEmpty,
-      true,
-    );
+    _expect('warnings are reported to the host', warnings.isNotEmpty, true);
     _expect(
       'warnings reach the result too',
       page.warnings.length,
@@ -289,13 +360,16 @@ export default Page;
 // ---------------------------------------------------------------------------
 
 PageCompiler _compiler() => PageCompiler(
-      runtime: LahgRuntime(root: Directory(_fixtures), cacheModules: false),
-      lang: 'id',
-    );
+  runtime: LahgRuntime(root: Directory(_fixtures), cacheModules: false),
+  lang: 'id',
+);
 
 String _headOf(String html) => html.substring(0, html.indexOf('</head>'));
 
-String _bodyOf(String html) => html.substring(html.indexOf('<body>') + '<body>'.length, html.indexOf('</body>'));
+String _bodyOf(String html) => html.substring(
+  html.indexOf('<body>') + '<body>'.length,
+  html.indexOf('</body>'),
+);
 
 void _section(String name) {
   stdout.writeln('');
@@ -333,7 +407,11 @@ bool _deepEquals(Object? a, Object? b) {
   return a == b;
 }
 
-void _expectThrows(String name, void Function() body, {required bool isLahgException}) {
+void _expectThrows(
+  String name,
+  void Function() body, {
+  required bool isLahgException,
+}) {
   _checks++;
   try {
     body();

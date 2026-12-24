@@ -124,9 +124,9 @@ class ChildrenValue {
   final List<JsxNode> children;
   final Scope scope;
   final String Function(JsxNode node, Scope scope, RenderContext? rc)
-      _renderNode;
+  _renderNode;
   final Future<String> Function(JsxNode node, Scope scope, RenderContext? rc)?
-      _renderNodeAsync;
+  _renderNodeAsync;
 
   String render([RenderContext? rc]) =>
       children.map((child) => _renderNode(child, scope, rc)).join();
@@ -216,10 +216,13 @@ class LahgModule {
 
 /// Loads, evaluates and renders JSX modules against an HTML skeleton.
 class LahgRuntime {
-  LahgRuntime({required Object root, CssRegistry? css, bool cacheModules = true})
-      : root = root is Directory ? root : Directory('$root'),
-        css = css ?? CssRegistry(),
-        cacheModules = cacheModules;
+  LahgRuntime({
+    required Object root,
+    CssRegistry? css,
+    bool cacheModules = true,
+  }) : root = root is Directory ? root : Directory('$root'),
+       css = css ?? CssRegistry(),
+       cacheModules = cacheModules;
 
   /// Root directory that module specifiers resolve against (usually the
   /// directory containing `index.html`).
@@ -268,7 +271,8 @@ class LahgRuntime {
 
   /// Parses and evaluates [path] (absolute or relative to [root]).
   LahgModule loadModule(String path) {
-    final candidate = path.startsWith('/') || RegExp(r'^[a-zA-Z]:').hasMatch(path)
+    final candidate =
+        path.startsWith('/') || RegExp(r'^[a-zA-Z]:').hasMatch(path)
         ? path
         : '${root.path}${Platform.pathSeparator}$path';
     final absolute = normalizePath(File(candidate).absolute.path);
@@ -322,14 +326,13 @@ class LahgRuntime {
     String? exportName,
     Map<Object?, Object?> props = const {},
     Map<Object?, Object?> globals = const {},
-  }) =>
-      _renderModuleSync(
-        path,
-        exportName: exportName,
-        props: props,
-        globals: globals,
-        isolated: false,
-      ).html;
+  }) => _renderModuleSync(
+    path,
+    exportName: exportName,
+    props: props,
+    globals: globals,
+    isolated: false,
+  ).html;
 
   /// Renders a raw JSX snippet (useful for tests and partials).
   String renderJsx(String source, {Map<Object?, Object?> globals = const {}}) =>
@@ -346,21 +349,19 @@ class LahgRuntime {
     String? exportName,
     Map<Object?, Object?> props = const {},
     Map<Object?, Object?> globals = const {},
-  }) =>
-      _renderModuleSync(
-        path,
-        exportName: exportName,
-        props: props,
-        globals: globals,
-        isolated: true,
-      );
+  }) => _renderModuleSync(
+    path,
+    exportName: exportName,
+    props: props,
+    globals: globals,
+    isolated: true,
+  );
 
   /// Renders a raw JSX snippet into a [RenderResult].
   RenderResult renderJsxResult(
     String source, {
     Map<Object?, Object?> globals = const {},
-  }) =>
-      _renderJsxSync(source, globals: globals, isolated: true);
+  }) => _renderJsxSync(source, globals: globals, isolated: true);
 
   // -------------------------------------------------------------------------
   // Asynchronous APIs: Futures are awaited at render boundaries (globals,
@@ -372,15 +373,13 @@ class LahgRuntime {
     String? exportName,
     Map<Object?, Object?> props = const {},
     Map<Object?, Object?> globals = const {},
-  }) async =>
-      (await _renderModuleAsync(
-        path,
-        exportName: exportName,
-        props: props,
-        globals: globals,
-        isolated: false,
-      ))
-          .html;
+  }) async => (await _renderModuleAsync(
+    path,
+    exportName: exportName,
+    props: props,
+    globals: globals,
+    isolated: false,
+  )).html;
 
   Future<String> renderJsxAsync(
     String source, {
@@ -393,20 +392,18 @@ class LahgRuntime {
     String? exportName,
     Map<Object?, Object?> props = const {},
     Map<Object?, Object?> globals = const {},
-  }) =>
-      _renderModuleAsync(
-        path,
-        exportName: exportName,
-        props: props,
-        globals: globals,
-        isolated: true,
-      );
+  }) => _renderModuleAsync(
+    path,
+    exportName: exportName,
+    props: props,
+    globals: globals,
+    isolated: true,
+  );
 
   Future<RenderResult> renderJsxResultAsync(
     String source, {
     Map<Object?, Object?> globals = const {},
-  }) =>
-      _renderJsxAsync(source, globals: globals, isolated: true);
+  }) => _renderJsxAsync(source, globals: globals, isolated: true);
 
   // -------------------------------------------------------------------------
   // Render plumbing
@@ -504,15 +501,14 @@ class LahgRuntime {
   RenderContext _begin({
     required Map<Object?, Object?> globals,
     required bool isolated,
-  }) =>
-      RenderContext(globals: globals, css: isolated ? CssRegistry() : css);
+  }) => RenderContext(globals: globals, css: isolated ? CssRegistry() : css);
 
   RenderResult _result(String html, RenderContext rc) => RenderResult(
-        html: html,
-        css: rc.css.render(),
-        state: rc.islandState,
-        warnings: List<String>.unmodifiable(rc.warnings),
-      );
+    html: html,
+    css: rc.css.render(),
+    state: rc.islandState,
+    warnings: List<String>.unmodifiable(rc.warnings),
+  );
 
   /// Scope for one render: a child of the module scope, so module-level
   /// declarations stay visible. The render's globals are *not* defined
@@ -553,8 +549,8 @@ class LahgRuntime {
         final absolute = display.startsWith('package:')
             ? _resolveSpecifier(root.path, display)
             : display.startsWith('/') || RegExp(r'^[a-zA-Z]:').hasMatch(display)
-                ? display
-                : '${root.path}${Platform.pathSeparator}$display';
+            ? display
+            : '${root.path}${Platform.pathSeparator}$display';
         final file = File(absolute);
         if (!file.existsSync()) {
           rc.warn('stylesheet missing during replay: $display');
@@ -584,7 +580,9 @@ class LahgRuntime {
       }
     }
     if (rc.hasEffects) {
-      rc.warn('useEffect kept queueing work; the remaining effects were dropped');
+      rc.warn(
+        'useEffect kept queueing work; the remaining effects were dropped',
+      );
       rc.takeEffects();
     }
   }
@@ -695,7 +693,9 @@ class LahgRuntime {
     }
     final directory = fromPath.replaceAll('\\', '/');
     final lastSlash = directory.lastIndexOf('/');
-    final parent = lastSlash <= 0 ? directory : directory.substring(0, lastSlash);
+    final parent = lastSlash <= 0
+        ? directory
+        : directory.substring(0, lastSlash);
     return normalizePath('$parent/$specifier');
   }
 
@@ -748,7 +748,9 @@ class LahgRuntime {
     final rootPath = root.path.replaceAll('\\', '/');
     final normalized = path.replaceAll('\\', '/');
     if (normalized.startsWith(rootPath)) {
-      return normalized.substring(rootPath.length).replaceFirst(RegExp(r'^/'), '');
+      return normalized
+          .substring(rootPath.length)
+          .replaceFirst(RegExp(r'^/'), '');
     }
     return normalized;
   }
@@ -824,7 +826,12 @@ class Evaluator {
     }
   }
 
-  void exec(Statement statement, Scope scope, LahgModule? module, RenderContext? rc) {
+  void exec(
+    Statement statement,
+    Scope scope,
+    LahgModule? module,
+    RenderContext? rc,
+  ) {
     switch (statement) {
       case ImportStatement():
         _execImport(statement, scope, module);
@@ -867,7 +874,12 @@ class Evaluator {
         }
       case ThrowStatement(:final expression):
         throw LahgException('${evalExpr(expression, scope, rc)}');
-      case ForStatement(:final init, :final condition, :final update, :final body):
+      case ForStatement(
+        :final init,
+        :final condition,
+        :final update,
+        :final body,
+      ):
         _execFor(init, condition, update, body, scope, module, rc);
       case ForInOfStatement():
         _execForInOf(statement, scope, module, rc);
@@ -926,7 +938,10 @@ class Evaluator {
     final value = evalExpr(initializer, scope, rc);
     final cell = frame?.lastCell;
 
-    if (cell != null && value is List && value.isNotEmpty && pattern.isNotEmpty) {
+    if (cell != null &&
+        value is List &&
+        value.isNotEmpty &&
+        pattern.isNotEmpty) {
       final oldName = cell.name;
       final newName = pattern.first.name;
       cell.name = newName;
@@ -1148,11 +1163,11 @@ class Evaluator {
       case IdentifierExpression(:final name):
         return _lookup(name, scope, rc);
       case MemberExpression(
-          :final object,
-          :final property,
-          :final computed,
-          :final optional,
-        ):
+        :final object,
+        :final property,
+        :final computed,
+        :final optional,
+      ):
         final target = evalExpr(object, scope, rc);
         // `a?.b` short-circuits: the property is not even read when `a` is
         // null/undefined.
@@ -1172,7 +1187,11 @@ class Evaluator {
         // evaluating it standalone yields the underlying value.
         return evalExpr(target, scope, rc);
       case BinaryExpression(:final operator, :final left, :final right):
-        return _binary(operator, evalExpr(left, scope, rc), evalExpr(right, scope, rc));
+        return _binary(
+          operator,
+          evalExpr(left, scope, rc),
+          evalExpr(right, scope, rc),
+        );
       case LogicalExpression(:final operator, :final left, :final right):
         final l = evalExpr(left, scope, rc);
         return switch (operator) {
@@ -1183,10 +1202,10 @@ class Evaluator {
       case UnaryExpression(:final operator, :final operand):
         return _unary(operator, evalExpr(operand, scope, rc));
       case ConditionalExpression(
-          :final condition,
-          :final consequent,
-          :final alternate,
-        ):
+        :final condition,
+        :final consequent,
+        :final alternate,
+      ):
         return evalTruthy(evalExpr(condition, scope, rc))
             ? evalExpr(consequent, scope, rc)
             : evalExpr(alternate, scope, rc);
@@ -1310,7 +1329,9 @@ class Evaluator {
         object[index] = next;
         return next;
       }
-      throw LahgException('cannot assign to a property of ${object.runtimeType}');
+      throw LahgException(
+        'cannot assign to a property of ${object.runtimeType}',
+      );
     }
     throw LahgException('invalid assignment target');
   }
@@ -1414,7 +1435,12 @@ class Evaluator {
 
     final fn = evalExpr(callee, scope, rc);
     if (expression.optional && fn == null) return null;
-    return callTarget(fn, _evalArguments(expression.arguments, scope, rc), scope, rc);
+    return callTarget(
+      fn,
+      _evalArguments(expression.arguments, scope, rc),
+      scope,
+      rc,
+    );
   }
 
   /// Evaluates an argument/element list, expanding `...spread` entries.
@@ -1510,8 +1536,7 @@ class Evaluator {
             _useState(args, rc);
         return useState;
       case 'useRef':
-        final LahgFunction useRef = (List<Object?> args) =>
-            _useRef(args, rc);
+        final LahgFunction useRef = (List<Object?> args) => _useRef(args, rc);
         return useRef;
       case 'useMemo':
         final LahgFunction useMemo = (List<Object?> args) =>
@@ -1600,7 +1625,9 @@ class Evaluator {
   Object? _useContext(List<Object?> args, RenderContext rc) {
     final context = args.isNotEmpty ? args.first : null;
     if (context is! Context) {
-      throw LahgException('useContext expects a context created by createContext');
+      throw LahgException(
+        'useContext expects a context created by createContext',
+      );
     }
     return rc.readProvider(context);
   }
@@ -1633,7 +1660,8 @@ class Evaluator {
         final fn = args.isNotEmpty ? args.first : null;
         return [
           for (var i = 0; i < target.length; i++)
-            if (evalTruthy(callTarget(fn, [target[i], i], scope, rc))) target[i],
+            if (evalTruthy(callTarget(fn, [target[i], i], scope, rc)))
+              target[i],
         ];
       case 'forEach':
         final fn = args.isNotEmpty ? args.first : null;
@@ -1649,19 +1677,31 @@ class Evaluator {
       case 'indexOf':
         return target.indexOf(args.isNotEmpty ? args.first : null);
       case 'slice':
-        final start = args.isNotEmpty && args.first is num ? (args.first as num).toInt() : 0;
-        final end = args.length > 1 && args[1] is num ? (args[1] as num).toInt() : target.length;
-        final s = _clamp(start < 0 ? target.length + start : start, 0, target.length);
+        final start = args.isNotEmpty && args.first is num
+            ? (args.first as num).toInt()
+            : 0;
+        final end = args.length > 1 && args[1] is num
+            ? (args[1] as num).toInt()
+            : target.length;
+        final s = _clamp(
+          start < 0 ? target.length + start : start,
+          0,
+          target.length,
+        );
         final e = _clamp(end < 0 ? target.length + end : end, 0, target.length);
         return s <= e ? target.sublist(s, e) : <Object?>[];
       case 'reverse':
         return target.reversed.toList();
       case 'some':
         final fn = args.isNotEmpty ? args.first : null;
-        return target.any((item) => evalTruthy(callTarget(fn, [item], scope, rc)));
+        return target.any(
+          (item) => evalTruthy(callTarget(fn, [item], scope, rc)),
+        );
       case 'every':
         final fn = args.isNotEmpty ? args.first : null;
-        return target.every((item) => evalTruthy(callTarget(fn, [item], scope, rc)));
+        return target.every(
+          (item) => evalTruthy(callTarget(fn, [item], scope, rc)),
+        );
       case 'reduce':
         final fn = args.isNotEmpty ? args.first : null;
         var acc = args.length > 1 ? args[1] : null;
@@ -1686,9 +1726,14 @@ class Evaluator {
         }
         return result;
       case 'fill':
-        return List<Object?>.filled(target.length, args.isNotEmpty ? args.first : null);
+        return List<Object?>.filled(
+          target.length,
+          args.isNotEmpty ? args.first : null,
+        );
       case 'at':
-        final index = args.isNotEmpty && args.first is num ? (args.first as num).toInt() : 0;
+        final index = args.isNotEmpty && args.first is num
+            ? (args.first as num).toInt()
+            : 0;
         final real = index < 0 ? target.length + index : index;
         return (real >= 0 && real < target.length) ? target[real] : null;
     }
@@ -1726,24 +1771,42 @@ class Evaluator {
       case 'indexOf':
         return target.indexOf(arg(0));
       case 'substring':
-        final start = args.isNotEmpty && args.first is num ? (args.first as num).toInt() : 0;
-        final end = args.length > 1 && args[1] is num ? (args[1] as num).toInt() : target.length;
+        final start = args.isNotEmpty && args.first is num
+            ? (args.first as num).toInt()
+            : 0;
+        final end = args.length > 1 && args[1] is num
+            ? (args[1] as num).toInt()
+            : target.length;
         final s = _clamp(start, 0, target.length);
         final e = _clamp(end, 0, target.length);
         return s <= e ? target.substring(s, e) : target.substring(s);
       case 'padStart':
-        return target.padLeft(args.isNotEmpty && args.first is num ? (args.first as num).toInt() : 0, arg(1, ' '));
+        return target.padLeft(
+          args.isNotEmpty && args.first is num
+              ? (args.first as num).toInt()
+              : 0,
+          arg(1, ' '),
+        );
       case 'padEnd':
-        return target.padRight(args.isNotEmpty && args.first is num ? (args.first as num).toInt() : 0, arg(1, ' '));
+        return target.padRight(
+          args.isNotEmpty && args.first is num
+              ? (args.first as num).toInt()
+              : 0,
+          arg(1, ' '),
+        );
       case 'repeat':
-        final count = args.isNotEmpty && args.first is num ? (args.first as num).toInt() : 0;
+        final count = args.isNotEmpty && args.first is num
+            ? (args.first as num).toInt()
+            : 0;
         final buffer = StringBuffer();
         for (var i = 0; i < count; i++) {
           buffer.write(target);
         }
         return buffer.toString();
       case 'charAt':
-        final index = args.isNotEmpty && args.first is num ? (args.first as num).toInt() : 0;
+        final index = args.isNotEmpty && args.first is num
+            ? (args.first as num).toInt()
+            : 0;
         return (index >= 0 && index < target.length) ? target[index] : '';
       case 'toString':
         return target;
@@ -1904,7 +1967,8 @@ class Evaluator {
     if (object is UICycle) return _cycleMember(object, '$key');
     if (object is CycleState) return _cycleStateMember(object, '$key');
     if (object is CycleQuery) return _cycleQueryMember(object, '$key');
-    if (object is CycleServiceStub) return _cycleServiceStubMember(object, '$key');
+    if (object is CycleServiceStub)
+      return _cycleServiceStubMember(object, '$key');
     return null;
   }
 
@@ -1913,38 +1977,37 @@ class Evaluator {
     switch (key) {
       case 'state':
         return (List<Object?> args) => cycle.state(
-              args.isNotEmpty ? args.first : null,
-              key: args.length > 1 && args[1] is Map
-                  ? (args[1] as Map)['key'] as String?
-                  : null,
-            );
+          args.isNotEmpty ? args.first : null,
+          key: args.length > 1 && args[1] is Map
+              ? (args[1] as Map)['key'] as String?
+              : null,
+        );
       case 'effect':
         return (List<Object?> args) => cycle.effect(
-              args.isNotEmpty ? args.first : null,
-              args.length > 1 && args[1] is List ? args[1] as List : null,
-            );
+          args.isNotEmpty ? args.first : null,
+          args.length > 1 && args[1] is List ? args[1] as List : null,
+        );
       case 'cleanup':
         return (List<Object?> args) =>
             cycle.cleanup(args.isNotEmpty ? args.first : null);
       case 'memo':
         return (List<Object?> args) => cycle.memo(
-              args.isNotEmpty ? args.first : null,
-              args.length > 1 && args[1] is List ? args[1] as List : null,
-            );
+          args.isNotEmpty ? args.first : null,
+          args.length > 1 && args[1] is List ? args[1] as List : null,
+        );
       case 'ref':
         return (List<Object?> args) =>
             cycle.ref(args.isNotEmpty ? args.first : null);
       case 'query':
         return (List<Object?> args) => cycle.query(
-              args.isNotEmpty ? args.first : null,
-              args.length > 1 && args[1] is List ? args[1] as List : null,
-            );
+          args.isNotEmpty ? args.first : null,
+          args.length > 1 && args[1] is List ? args[1] as List : null,
+        );
       case 'id':
         return (List<Object?> args) => cycle.id();
       case 'service':
-        return (List<Object?> args) => cycle.service(
-              args.isNotEmpty ? '${args[0]}' : '',
-            );
+        return (List<Object?> args) =>
+            cycle.service(args.isNotEmpty ? '${args[0]}' : '');
       default:
         return null;
     }
@@ -1957,11 +2020,11 @@ class Evaluator {
         return stub.name;
       case 'call':
         return (List<Object?> args) => stub.call(
-              args.isNotEmpty ? '${args[0]}' : '',
-              args.length > 1 && args[1] is Map
-                  ? (args[1] as Map).map((k, v) => MapEntry('$k', v))
-                  : <String, Object?>{},
-            );
+          args.isNotEmpty ? '${args[0]}' : '',
+          args.length > 1 && args[1] is Map
+              ? (args[1] as Map).map((k, v) => MapEntry('$k', v))
+              : <String, Object?>{},
+        );
       default:
         return null;
     }
@@ -2054,9 +2117,11 @@ class Evaluator {
     String name = 'App',
   }) {
     final frame = rc.enterInstance(name);
-    final cycle = UICycle(frame, rc,
-        invoke: (fn, args) => callTarget(fn, args, scope, rc))
-      ..setFrameScope(scope);
+    final cycle = UICycle(
+      frame,
+      rc,
+      invoke: (fn, args) => callTarget(fn, args, scope, rc),
+    )..setFrameScope(scope);
     Object? result;
     try {
       // Append cycle as the last argument for components that accept it.
@@ -2065,10 +2130,7 @@ class Evaluator {
       rc.exitInstance();
     }
     if (frame.cells.isEmpty) return renderValue(result, scope, rc);
-    final island = rc.openIsland(
-      frame,
-      decorateRoot: isSingleElement(result),
-    );
+    final island = rc.openIsland(frame, decorateRoot: isSingleElement(result));
     try {
       return _finishIsland(island, renderValue(result, scope, rc));
     } finally {
@@ -2082,7 +2144,8 @@ class Evaluator {
     if (value is BoundJsx) return value.node is JsxElementNode;
     if (value is JsxElementNode) return true;
     if (value is ChildrenValue) {
-      return value.children.length == 1 && value.children.first is JsxElementNode;
+      return value.children.length == 1 &&
+          value.children.first is JsxElementNode;
     }
     return false;
   }
@@ -2128,9 +2191,11 @@ class Evaluator {
         return renderValue(callTarget(target, [props], scope, rc), scope, rc);
       }
       final frame = rc.enterInstance(node.name);
-      final cycle = UICycle(frame, rc,
-          invoke: (fn, args) => callTarget(fn, args, scope, rc))
-        ..setFrameScope(scope);
+      final cycle = UICycle(
+        frame,
+        rc,
+        invoke: (fn, args) => callTarget(fn, args, scope, rc),
+      )..setFrameScope(scope);
       Object? result;
       try {
         // Pass cycle as second argument: `function Comp(props, cycle) { ... }`.
@@ -2186,8 +2251,20 @@ class Evaluator {
   }
 
   static const _voidElements = <String>{
-    'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
-    'link', 'meta', 'param', 'source', 'track', 'wbr',
+    'area',
+    'base',
+    'br',
+    'col',
+    'embed',
+    'hr',
+    'img',
+    'input',
+    'link',
+    'meta',
+    'param',
+    'source',
+    'track',
+    'wbr',
   };
 
   static const _attributeRenames = <String, String>{
@@ -2322,7 +2399,8 @@ class Evaluator {
     Set<String> keys,
     Set<String> explicit,
   ) {
-    final deriveUpdates = !explicit.contains('data-lahg-on') &&
+    final deriveUpdates =
+        !explicit.contains('data-lahg-on') &&
         !explicit.contains('data-lahg-update');
     final deriveRpc = !explicit.contains('data-lahg-rpc');
 
@@ -2409,8 +2487,14 @@ class Evaluator {
       if (child is JsxExpressionContainerNode &&
           child.expression != null &&
           !child.spread) {
-        final source = _bindingSource(child.expression!, island, keys, const {});
-        if (source != null) out.write(' data-lahg-bind="${escapeHtml(source)}"');
+        final source = _bindingSource(
+          child.expression!,
+          island,
+          keys,
+          const {},
+        );
+        if (source != null)
+          out.write(' data-lahg-bind="${escapeHtml(source)}"');
       }
     }
 
@@ -2448,9 +2532,10 @@ class Evaluator {
     if (classSource != null && !explicit.contains('data-lahg-class')) {
       out.write(' data-lahg-class="${escapeHtml(classSource)}"');
     }
-    if (attributeSources.isNotEmpty &&
-        !explicit.contains('data-lahg-attrs')) {
-      out.write(' data-lahg-attrs="${escapeHtml(jsonEncode(attributeSources))}"');
+    if (attributeSources.isNotEmpty && !explicit.contains('data-lahg-attrs')) {
+      out.write(
+        ' data-lahg-attrs="${escapeHtml(jsonEncode(attributeSources))}"',
+      );
     }
   }
 
@@ -2473,7 +2558,9 @@ class Evaluator {
     final identifiers = <String>{};
     _collectIdentifiers(expression, identifiers);
     if (requireState && !identifiers.any(keys.contains)) return null;
-    if (!identifiers.every((id) => keys.contains(id) || rename.containsKey(id))) {
+    if (!identifiers.every(
+      (id) => keys.contains(id) || rename.containsKey(id),
+    )) {
       return null;
     }
     return printExpression(expression, rename: rename);
@@ -2486,8 +2573,8 @@ class Evaluator {
 
   /// `onClick` → the DOM event name the browser runtime listens for.
   static String _eventName(String attribute) {
-    final event = attribute.substring(2, 3).toLowerCase() +
-        attribute.substring(3);
+    final event =
+        attribute.substring(2, 3).toLowerCase() + attribute.substring(3);
     return event == 'doubleclick' ? 'dblclick' : event;
   }
 
@@ -2648,10 +2735,7 @@ class Evaluator {
         );
         return null;
       }
-      return {
-        'action': '$serviceName.$methodName',
-        'args': args,
-      };
+      return {'action': '$serviceName.$methodName', 'args': args};
     }
 
     if (call.arguments.length != 2) {
@@ -2732,11 +2816,7 @@ class Evaluator {
     }
     if (propertyName == null) return null;
 
-    return (
-      serviceNameArg.value as String,
-      propertyName,
-      statement,
-    );
+    return (serviceNameArg.value as String, propertyName, statement);
   }
 
   void _analyzeUpdate(
@@ -2890,10 +2970,10 @@ class Evaluator {
       case UnaryExpression(:final operand):
         _collectIdentifiers(operand, out);
       case ConditionalExpression(
-          :final condition,
-          :final consequent,
-          :final alternate,
-        ):
+        :final condition,
+        :final consequent,
+        :final alternate,
+      ):
         _collectIdentifiers(condition, out);
         _collectIdentifiers(consequent, out);
         _collectIdentifiers(alternate, out);
@@ -3016,9 +3096,11 @@ class Evaluator {
     String name = 'App',
   }) async {
     final frame = rc.enterInstance(name);
-    final cycle = UICycle(frame, rc,
-        invoke: (fn, args) => callTarget(fn, args, scope, rc))
-      ..setFrameScope(scope);
+    final cycle = UICycle(
+      frame,
+      rc,
+      invoke: (fn, args) => callTarget(fn, args, scope, rc),
+    )..setFrameScope(scope);
     Object? result;
     try {
       result = callTarget(target, [...args, cycle], scope, rc);
@@ -3026,10 +3108,7 @@ class Evaluator {
       rc.exitInstance();
     }
     if (frame.cells.isEmpty) return renderValueAsync(result, scope, rc);
-    final island = rc.openIsland(
-      frame,
-      decorateRoot: isSingleElement(result),
-    );
+    final island = rc.openIsland(frame, decorateRoot: isSingleElement(result));
     try {
       return _finishIsland(island, await renderValueAsync(result, scope, rc));
     } finally {
@@ -3077,9 +3156,11 @@ class Evaluator {
         );
       }
       final frame = rc.enterInstance(node.name);
-      final cycle = UICycle(frame, rc,
-          invoke: (fn, args) => callTarget(fn, args, scope, rc))
-        ..setFrameScope(scope);
+      final cycle = UICycle(
+        frame,
+        rc,
+        invoke: (fn, args) => callTarget(fn, args, scope, rc),
+      )..setFrameScope(scope);
       Object? result;
       try {
         result = callTarget(target, [props, cycle], scope, rc);
@@ -3092,10 +3173,7 @@ class Evaluator {
         decorateRoot: isSingleElement(result),
       );
       try {
-        return _finishIsland(
-          island,
-          await renderValueAsync(result, scope, rc),
-        );
+        return _finishIsland(island, await renderValueAsync(result, scope, rc));
       } finally {
         rc.closeIsland();
       }
@@ -3132,4 +3210,3 @@ class _HandlerAnalysis {
   /// Set when a setter was used in a way that cannot be serialised.
   bool broken = false;
 }
-

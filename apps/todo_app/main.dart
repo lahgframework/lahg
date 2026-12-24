@@ -61,7 +61,11 @@ Future<void> main() async {
       // Hapus: menerima DELETE asli (runtime klien) maupun POST berisi
       // `_method=delete` (form HTML tanpa JavaScript — HTML hanya bisa
       // mengirim GET/POST).
-      lahg.post('/todos/:id', handler: hapus, methods: const {'POST', 'DELETE'});
+      lahg.post(
+        '/todos/:id',
+        handler: hapus,
+        methods: const {'POST', 'DELETE'},
+      );
 
       // Toggle selesai/belum: checkbox mengirim POST lalu di-swap.
       lahg.post('/todos/:id/toggle', handler: toggle);
@@ -73,10 +77,7 @@ Future<void> main() async {
       lahg.service('todos', (s) {
         s.method('list', (call) async {
           final todos = allTodos();
-          return <String, Object?>{
-            'items': todos,
-            'count': todos.length,
-          };
+          return <String, Object?>{'items': todos, 'count': todos.length};
         });
         s.method('refresh', (call) async {
           final todos = allTodos();
@@ -95,8 +96,7 @@ Future<void> main() async {
     ...app.lahg.routes.patterns,
     ...app.lahg.declaredRoutes.map((route) => route.pattern),
     ...app.lahg.pages,
-  }.toList()
-    ..sort();
+  }.toList()..sort();
 
   print('server listening at http://${server.address.address}:${server.port}');
   print('routes: ${routes.join(', ')}');

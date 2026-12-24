@@ -21,11 +21,7 @@ import 'render/render_result.dart';
 /// Nothing about the `.lah` syntax differs from `.jsx` — this class only
 /// performs page assembly, never syntax translation.
 class PageCompiler {
-  PageCompiler({
-    required this.runtime,
-    this.lang = 'en',
-    this.onWarning,
-  });
+  PageCompiler({required this.runtime, this.lang = 'en', this.onWarning});
 
   /// Module loader/runtime used to evaluate `.lah` files.
   final LahgRuntime runtime;
@@ -149,8 +145,7 @@ class PageCompiler {
     }
   }
 
-  String _path(File file) =>
-      LahgRuntime.normalizePath(file.absolute.path);
+  String _path(File file) => LahgRuntime.normalizePath(file.absolute.path);
 
   // -------------------------------------------------------------------------
   // Head hoisting
@@ -190,7 +185,8 @@ class PageCompiler {
   }) {
     final lowerHead = head.toLowerCase();
     final hasCharset = lowerHead.contains('charset');
-    final hasViewport = lowerHead.contains('name="viewport"') ||
+    final hasViewport =
+        lowerHead.contains('name="viewport"') ||
         lowerHead.contains("name='viewport'");
 
     final buffer = StringBuffer()

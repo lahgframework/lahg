@@ -87,7 +87,9 @@ void _document() {
 
   _expect(
     'component imported from another file',
-    html.contains('<section class="card"><h2>Kartu</h2><p>Isi kartu</p></section>'),
+    html.contains(
+      '<section class="card"><h2>Kartu</h2><p>Isi kartu</p></section>',
+    ),
     true,
   );
 
@@ -99,7 +101,8 @@ void _document() {
 
   _expect(
     'imported stylesheet is injected into head',
-    html.contains('<style>') && html.indexOf('<style>') < html.indexOf('</head>'),
+    html.contains('<style>') &&
+        html.indexOf('<style>') < html.indexOf('</head>'),
     true,
   );
 
@@ -120,7 +123,8 @@ void _document() {
 
   _expect(
     'skeleton structure is preserved',
-    html.contains('<title>Lahg Demo</title>') && html.trim().endsWith('</html>'),
+    html.contains('<title>Lahg Demo</title>') &&
+        html.trim().endsWith('</html>'),
     true,
   );
 
@@ -164,21 +168,13 @@ Future<void> _routing() async {
     lahg.resolvePage('/contact/')?.endsWith('contact/index.html'),
     true,
   );
-  _expect(
-    'unknown route resolves to null',
-    lahg.resolvePage('/missing'),
-    null,
-  );
+  _expect('unknown route resolves to null', lahg.resolvePage('/missing'), null);
   _expect(
     'path traversal cannot escape the root',
     lahg.resolvePage('/../../pubspec.yaml'),
     null,
   );
-  _expect(
-    '404.html is not a public route',
-    lahg.resolvePage('/404'),
-    null,
-  );
+  _expect('404.html is not a public route', lahg.resolvePage('/404'), null);
   _expect(
     'route /login resolves to login.lah (page module)',
     lahg.resolvePage('/login')?.split('/').last,
@@ -289,11 +285,7 @@ Future<void> _routing() async {
 
   final about = await _fetch(lahg, '/about');
   _expect('GET /about responds 200', about.status, HttpStatus.ok);
-  _expect(
-    'GET /about has Content-Type text/html',
-    about.type,
-    'text/html',
-  );
+  _expect('GET /about has Content-Type text/html', about.type, 'text/html');
   _expect(
     'GET /about renders its own JSX module',
     about.body.contains('<h1 class="title">Tentang</h1>'),
@@ -311,7 +303,8 @@ Future<void> _routing() async {
   _expect('GET /login responds 200 (.lah page)', login.status, HttpStatus.ok);
   _expect(
     'GET /login assembles a full document from the page module',
-    login.body.startsWith('<!DOCTYPE html>') && login.body.trim().endsWith('</html>'),
+    login.body.startsWith('<!DOCTYPE html>') &&
+        login.body.trim().endsWith('</html>'),
     true,
   );
   _expect(
@@ -341,7 +334,11 @@ Future<void> _routing() async {
   );
 
   final jsxSource = await _fetch(lahg, '/app.jsx');
-  _expect('GET /app.jsx responds 404 (source leak closed)', jsxSource.status, HttpStatus.notFound);
+  _expect(
+    'GET /app.jsx responds 404 (source leak closed)',
+    jsxSource.status,
+    HttpStatus.notFound,
+  );
   _expect(
     'GET /app.jsx does not leak jsx source',
     jsxSource.body.contains('export'),
@@ -365,11 +362,7 @@ Future<void> _routing() async {
 
   final asset = await _fetch(lahg, '/styles.css');
   _expect('GET /styles.css responds 200', asset.status, HttpStatus.ok);
-  _expect(
-    'GET /styles.css has Content-Type text/css',
-    asset.type,
-    'text/css',
-  );
+  _expect('GET /styles.css has Content-Type text/css', asset.type, 'text/css');
   _expect(
     'GET /styles.css serves the file body',
     asset.body.contains('.title'),
@@ -385,10 +378,15 @@ Future<void> _routing() async {
 
   // serve() turns render errors into 500 ---------------------------------------
   final broken = _tempDir();
-  File('${broken.path}/bad.jsx').writeAsStringSync('function B() { throw "gagal"; }\nexport default B;');
-  File('${broken.path}/index.html')
-      .writeAsStringSync('<html><body><div module="bad.jsx"></div></body></html>');
-  final brokenResponse = await _fetch(Lahg(root: broken.path, exposeErrors: true), '/');
+  File('${broken.path}/bad.jsx')
+      .writeAsStringSync('function B() { throw "gagal"; }\nexport default B;');
+  File(
+    '${broken.path}/index.html',
+  ).writeAsStringSync('<html><body><div module="bad.jsx"></div></body></html>');
+  final brokenResponse = await _fetch(
+    Lahg(root: broken.path, exposeErrors: true),
+    '/',
+  );
   _expect(
     'serve() answers 500 with the render error (exposeErrors: true)',
     (brokenResponse.status, brokenResponse.type, brokenResponse.body),
@@ -404,7 +402,8 @@ Future<void> _routing() async {
 }
 
 /// Starts an in-process server for [lahg] and performs one request.
-Future<({int status, String? type, String body, Map<String, String> headers})> _fetch(
+Future<({int status, String? type, String body, Map<String, String> headers})>
+_fetch(
   Lahg lahg,
   String path, {
   String method = 'GET',
@@ -444,12 +443,16 @@ Future<({int status, String? type, String body, Map<String, String> headers})> _
           'version': response.headers.value('X-Lahg-Version') ?? '',
           'allow': response.headers.value(HttpHeaders.allowHeader) ?? '',
           'location': response.headers.value(HttpHeaders.locationHeader) ?? '',
-          'acao': response.headers
-                  .value(HttpHeaders.accessControlAllowOriginHeader) ??
+          'acao':
+              response.headers.value(
+                HttpHeaders.accessControlAllowOriginHeader,
+              ) ??
               '',
           'vary': response.headers.value(HttpHeaders.varyHeader) ?? '',
-          'acam': response.headers
-                  .value(HttpHeaders.accessControlAllowMethodsHeader) ??
+          'acam':
+              response.headers.value(
+                HttpHeaders.accessControlAllowMethodsHeader,
+              ) ??
               '',
         },
       );
@@ -549,7 +552,10 @@ export const route = '/cari';
   // -- views/ layout --------------------------------------------------------
   _expect(
     'views: /tentang resolves inside views/',
-    lahg.resolvePage('/tentang')?.replaceAll('\\', '/').endsWith('views/tentang.lah'),
+    lahg
+        .resolvePage('/tentang')
+        ?.replaceAll('\\', '/')
+        .endsWith('views/tentang.lah'),
     true,
   );
   _expect(
@@ -590,10 +596,14 @@ export const route = '/cari';
 
   // -- code-first routes ----------------------------------------------------
   lahg.get('/halo', file: 'views/tentang.lah');
-  lahg.post('/api/sapa', handler: (request, params) =>
-      JsonResult({'halo': 'dunia'}));
-  lahg.get('/api/hello/:name',
-      handler: (request, params) => TextResult('Halo ${params['name']}'));
+  lahg.post(
+    '/api/sapa',
+    handler: (request, params) => JsonResult({'halo': 'dunia'}),
+  );
+  lahg.get(
+    '/api/hello/:name',
+    handler: (request, params) => TextResult('Halo ${params['name']}'),
+  );
   lahg.redirect('/lama', to: '/tentang');
   lahg.redirect('/pindah/:id', to: '/tulisan/:id');
   lahg.group('/admin', (admin) {
@@ -605,8 +615,10 @@ export const route = '/cari';
   });
   lahg.get('/produk/baru', file: 'views/tentang.lah');
   lahg.get('/produk/:slug', file: 'views/dashboard.lah');
-  lahg.any('/unduh/*sisa',
-      handler: (request, params) => TextResult('sisa=${params['sisa']}'));
+  lahg.any(
+    '/unduh/*sisa',
+    handler: (request, params) => TextResult('sisa=${params['sisa']}'),
+  );
   lahg.get('/sama', file: 'views/rahasia.lah'); // beats the declared route
 
   final halo = await _fetch(lahg, '/halo');
@@ -677,17 +689,15 @@ export const route = '/cari';
     (error) => error is LahgException,
   );
 
-  _expect(
-    'the same pattern with different methods is legal',
-    () {
-      final twoMethods = Lahg(root: _fixtures);
-      twoMethods.get('/dua-metode', file: 'views/login.lah');
-      twoMethods.post('/dua-metode',
-          handler: (request, params) => TextResult('ok'));
-      return twoMethods.routes.patterns.contains('/dua-metode');
-    }(),
-    true,
-  );
+  _expect('the same pattern with different methods is legal', () {
+    final twoMethods = Lahg(root: _fixtures);
+    twoMethods.get('/dua-metode', file: 'views/login.lah');
+    twoMethods.post(
+      '/dua-metode',
+      handler: (request, params) => TextResult('ok'),
+    );
+    return twoMethods.routes.patterns.contains('/dua-metode');
+  }(), true);
 
   final statis = await _fetch(lahg, '/produk/baru');
   _expect(
@@ -704,7 +714,11 @@ export const route = '/cari';
   );
 
   final wildcard = await _fetch(lahg, '/unduh/gambar/logo.png');
-  _expect('*rest captures the remainder', wildcard.body, 'sisa=gambar/logo.png');
+  _expect(
+    '*rest captures the remainder',
+    wildcard.body,
+    'sisa=gambar/logo.png',
+  );
 
   final headHalo = await _fetch(lahg, '/halo', method: 'HEAD');
   _expect(
@@ -757,7 +771,9 @@ export const route = '/cari';
   );
   _expect(
     'declared routes are visible via declaredRoutes',
-    lahg.declaredRoutes.map((route) => route.pattern).contains('/tulisan/:slug'),
+    lahg.declaredRoutes
+        .map((route) => route.pattern)
+        .contains('/tulisan/:slug'),
     true,
   );
 
@@ -948,7 +964,11 @@ export const route = '/tenggat-url';
   );
 
   final asset = await _fetch(lahg, '/styles.css');
-  _expect('a missing asset still answers 404', asset.status, HttpStatus.notFound);
+  _expect(
+    'a missing asset still answers 404',
+    asset.status,
+    HttpStatus.notFound,
+  );
 
   app.deleteSync(recursive: true);
 }
@@ -993,37 +1013,39 @@ export default Page;
   _expect(
     'data provider props reach the page',
     html.contains('<li>alpha</li>') && html.contains('<li>beta</li>'),
-    true
+    true,
   );
   _expect('provider receives the page path', seenPage, 'page.lah');
   _expect('provider receives the route params', seenParam, 'route-7');
   _expect(
     'route params win over provider values (reserved)',
     html.contains('<p id="route">route-7</p>'),
-    true
+    true,
   );
   _expect(
     'query wins over provider values (reserved)',
     html.contains('<p id="search">x</p>'),
-    true
+    true,
   );
 
   final app = LahgServer(
     root: dir.path,
-    data: (page, params, query) => {'items': <Object?>['gamma']},
+    data: (page, params, query) => {
+      'items': <Object?>['gamma'],
+    },
   );
   final serverHtml = app.lahg.renderPage('page.lah', {}, {});
   _expect(
     'LahgServer passes data: through to the Lahg instance',
     serverHtml.contains('<li>gamma</li>'),
-    true
+    true,
   );
 
   final plain = Lahg(root: dir.path).renderPage('page.lah', {}, {});
   _expect(
     'without a provider the page still renders (empty items)',
     plain.contains('<ul></ul>'),
-    true
+    true,
   );
 
   dir.deleteSync(recursive: true);
@@ -1068,8 +1090,7 @@ export default Page;
   _expectThrows(
     'the synchronous renderPage refuses a Future-returning provider',
     () => lahg.renderPage('page.lah', const {}, const {}),
-    (error) =>
-        error is LahgException && '$error'.contains('renderPageAsync'),
+    (error) => error is LahgException && '$error'.contains('renderPageAsync'),
   );
 
   final html = await lahg.renderPageAsync('page.lah', const {}, const {});
@@ -1096,7 +1117,11 @@ export default Page;
     ok.body.contains('<li>satu</li>'),
     true,
   );
-  _expect('200 carries X-Lahg-Version', ok.headers['version'], lahgServerVersion);
+  _expect(
+    '200 carries X-Lahg-Version',
+    ok.headers['version'],
+    lahgServerVersion,
+  );
 
   final routed = await _fetch(lahg, '/halo');
   _expect(
@@ -1104,10 +1129,18 @@ export default Page;
     routed.body.contains('<li>dua</li>'),
     true,
   );
-  _expect('the routed response is versioned too', routed.headers['version'], lahgServerVersion);
+  _expect(
+    'the routed response is versioned too',
+    routed.headers['version'],
+    lahgServerVersion,
+  );
 
   final missing = await _fetch(lahg, '/tidak-ada');
-  _expect('404 carries X-Lahg-Version', missing.headers['version'], lahgServerVersion);
+  _expect(
+    '404 carries X-Lahg-Version',
+    missing.headers['version'],
+    lahgServerVersion,
+  );
 
   try {
     dir.deleteSync(recursive: true);
@@ -1138,8 +1171,7 @@ Future<void> _clientRuntime() async {
   );
   _expect(
     'the tag lands before </head> (defer keeps it out of rendering)',
-    interactive.indexOf(clientRuntimeTag) <
-        interactive.indexOf('</head>') &&
+    interactive.indexOf(clientRuntimeTag) < interactive.indexOf('</head>') &&
         interactive.indexOf(clientRuntimeTag) >= 0,
     true,
   );
@@ -1177,10 +1209,16 @@ Future<void> _clientRuntime() async {
   final served = await _fetch(on, clientRuntimeUrl);
   _expect('the runtime script answers 200', served.status, 200);
   _expect('the runtime script is JavaScript', served.type, 'text/javascript');
-  _expect('the runtime script body is the artifact', served.body,
-      '/* lahg runtime */');
-  _expect('the runtime script carries nosniff', served.headers['nosniff'],
-      'nosniff');
+  _expect(
+    'the runtime script body is the artifact',
+    served.body,
+    '/* lahg runtime */',
+  );
+  _expect(
+    'the runtime script carries nosniff',
+    served.headers['nosniff'],
+    'nosniff',
+  );
 
   final head = await _fetch(on, clientRuntimeUrl, method: 'HEAD');
   _expect('HEAD on the runtime answers 200', head.status, 200);
@@ -1190,20 +1228,32 @@ Future<void> _clientRuntime() async {
     clientRuntimeUrl,
   );
   _expect('an unbuilt runtime answers 404', unbuilt.status, 404);
-  _expect('the 404 says it is not built', unbuilt.body.contains('not built'),
-      true);
-  _expect('the 404 names the build command',
-      unbuilt.body.contains('build.dart'), true);
+  _expect(
+    'the 404 says it is not built',
+    unbuilt.body.contains('not built'),
+    true,
+  );
+  _expect(
+    'the 404 names the build command',
+    unbuilt.body.contains('build.dart'),
+    true,
+  );
 
   final none = await _fetch(Lahg(root: fixtures), clientRuntimeUrl);
-  _expect('without a configured runtime the URL is a plain 404', none.status,
-      404);
+  _expect(
+    'without a configured runtime the URL is a plain 404',
+    none.status,
+    404,
+  );
 
   // The URL is infrastructure: a path bending through it must never resolve
   // as a page — `_`-prefixed segments stay private.
   final asPage = await _fetch(on, '/_lahg/runtime.js/../interactive');
-  _expect('the runtime path cannot be bent into a page route', asPage.status,
-      404);
+  _expect(
+    'the runtime path cannot be bent into a page route',
+    asPage.status,
+    404,
+  );
 
   temp.deleteSync(recursive: true);
 }
@@ -1232,8 +1282,10 @@ void _documentEdgeCases() {
 
   // Nested modules: outer wins ----------------------------------------------
   final nested = _tempDir();
-  File('${nested.path}/outer.jsx').writeAsStringSync('export default <section>OUTER</section>;');
-  File('${nested.path}/inner.jsx').writeAsStringSync('export default <section>INNER</section>;');
+  File('${nested.path}/outer.jsx')
+      .writeAsStringSync('export default <section>OUTER</section>;');
+  File('${nested.path}/inner.jsx')
+      .writeAsStringSync('export default <section>INNER</section>;');
   File('${nested.path}/nested.html').writeAsStringSync('''
 <html><body>
 <div module="outer.jsx"><div module="inner.jsx"></div></div>
@@ -1242,13 +1294,15 @@ void _documentEdgeCases() {
   final nestedHtml = Lahg(root: nested.path).render('nested.html');
   _expect(
     'nested module placeholders do not corrupt the document',
-    nestedHtml.contains('<section>OUTER</section>') && nestedHtml.contains('</html>'),
+    nestedHtml.contains('<section>OUTER</section>') &&
+        nestedHtml.contains('</html>'),
     true,
   );
 
   // Self-closing module placeholder ------------------------------------------
   final selfClose = _tempDir();
-  File('${selfClose.path}/one.jsx').writeAsStringSync('export default <b>ONE</b>;');
+  File('${selfClose.path}/one.jsx')
+      .writeAsStringSync('export default <b>ONE</b>;');
   File('${selfClose.path}/sc.html')
       .writeAsStringSync('<html><body><div module="one.jsx" /></body></html>');
   _expect(
@@ -1290,8 +1344,9 @@ import './n.css';
 export default <p>n</p>;
 ''');
   File('${noHead.path}/n.css').writeAsStringSync('p { color: red; }');
-  File('${noHead.path}/n.html')
-      .writeAsStringSync('<html><body><div module="n.jsx"></div></body></html>');
+  File(
+    '${noHead.path}/n.html',
+  ).writeAsStringSync('<html><body><div module="n.jsx"></div></body></html>');
   final noHeadHtml = Lahg(root: noHead.path).render('n.html');
   _expect(
     'style is injected when there is no <head>',
@@ -1322,7 +1377,8 @@ export default <p>u</p>;
 
   // No CSS at all: no <style> ----------------------------------------------------
   final bare = _tempDir();
-  File('${bare.path}/b.html').writeAsStringSync('<html><body><p>bare</p></body></html>');
+  File('${bare.path}/b.html')
+      .writeAsStringSync('<html><body><p>bare</p></body></html>');
   _expect(
     'no CSS means no <style> tag',
     Lahg(root: bare.path).render('b.html').contains('<style>'),
@@ -1342,7 +1398,8 @@ export default <p>u</p>;
   // Module placeholder left alone when the closing tag is missing ----------------
   final unclosed = _tempDir();
   File('${unclosed.path}/x.jsx').writeAsStringSync('export default <b>X</b>;');
-  File('${unclosed.path}/u2.html').writeAsStringSync('<html><body><div module="x.jsx">');
+  File('${unclosed.path}/u2.html')
+      .writeAsStringSync('<html><body><div module="x.jsx">');
   _expect(
     'unclosed module element is left untouched instead of crashing',
     Lahg(root: unclosed.path).render('u2.html').contains('<b>X</b>'),
@@ -1374,11 +1431,10 @@ Future<void> _serverErrors() async {
     '/',
     exposeErrors: true,
   );
-  _expect(
-    'error response is a 500 with the message',
-    errorResponse,
-    (status: 500, body: 'Lahg error: kaboom'),
-  );
+  _expect('error response is a 500 with the message', errorResponse, (
+    status: 500,
+    body: 'Lahg error: kaboom',
+  ));
 }
 
 // ---------------------------------------------------------------------------
@@ -1431,7 +1487,10 @@ Future<void> _middleware() async {
     }
     await next();
   });
-  guard.get('/api/rahasia', handler: (request, params) => TextResult('rahasia'));
+  guard.get(
+    '/api/rahasia',
+    handler: (request, params) => TextResult('rahasia'),
+  );
   guard.get('/publik', handler: (request, params) => TextResult('publik'));
 
   final blocked = await _fetch(guard, '/api/rahasia');
@@ -1441,8 +1500,11 @@ Future<void> _middleware() async {
     (401, 'go away'),
   );
   final open = await _fetch(guard, '/publik');
-  _expect('a middleware that calls next() lets routing answer', (open.status, open.body),
-      (200, 'publik'));
+  _expect(
+    'a middleware that calls next() lets routing answer',
+    (open.status, open.body),
+    (200, 'publik'),
+  );
 
   // -- exceptions inside the pipeline are mapped ---------------------------
   final failing = Lahg(root: app.path, views: 'views');
@@ -1458,17 +1520,23 @@ Future<void> _middleware() async {
 
   // -- ApiException: own status + JSON envelope ----------------------------
   final api = Lahg(root: app.path, views: 'views');
-  api.get('/api/bentrok', handler: (request, params) {
-    throw ApiException(
-      status: HttpStatus.conflict,
-      code: 'sudah_ada',
-      message: 'todo itu sudah ada',
-      details: {'judul': 'duplikat'},
-    );
-  });
-  api.get('/api/hilang', handler: (request, params) {
-    throw NotFoundException('todo tidak ditemukan');
-  });
+  api.get(
+    '/api/bentrok',
+    handler: (request, params) {
+      throw ApiException(
+        status: HttpStatus.conflict,
+        code: 'sudah_ada',
+        message: 'todo itu sudah ada',
+        details: {'judul': 'duplikat'},
+      );
+    },
+  );
+  api.get(
+    '/api/hilang',
+    handler: (request, params) {
+      throw NotFoundException('todo tidak ditemukan');
+    },
+  );
 
   final bentrok = await _fetch(api, '/api/bentrok');
   final envelope =
@@ -1604,13 +1672,18 @@ Future<void> _requestHelpers() async {
   final lahg = Lahg(root: app.path);
 
   // -- one read, shared ----------------------------------------------------
-  lahg.post('/echo', handler: (request, params) async {
-    final first = await request.text();
-    final second = await request.text();
-    final fields = await request.form();
-    return TextResult('same=${identical(first, second) || first == second} '
-        'judul=${fields['judul']}');
-  });
+  lahg.post(
+    '/echo',
+    handler: (request, params) async {
+      final first = await request.text();
+      final second = await request.text();
+      final fields = await request.form();
+      return TextResult(
+        'same=${identical(first, second) || first == second} '
+        'judul=${fields['judul']}',
+      );
+    },
+  );
 
   final echo = await _fetch(
     lahg,
@@ -1626,10 +1699,13 @@ Future<void> _requestHelpers() async {
   );
 
   // -- typed parsing -------------------------------------------------------
-  lahg.post('/json', handler: (request, params) async {
-    final body = await request.json() as Map<String, Object?>;
-    return TextResult('nama=${body['nama']}');
-  });
+  lahg.post(
+    '/json',
+    handler: (request, params) async {
+      final body = await request.json() as Map<String, Object?>;
+      return TextResult('nama=${body['nama']}');
+    },
+  );
 
   final jsonOk = await _fetch(
     lahg,
@@ -1638,8 +1714,11 @@ Future<void> _requestHelpers() async {
     headers: {'content-type': 'application/json'},
     payload: '{"nama": "lahg"}',
   );
-  _expect('json() decodes the body', (jsonOk.status, jsonOk.body),
-      (200, 'nama=lahg'));
+  _expect(
+    'json() decodes the body',
+    (jsonOk.status, jsonOk.body),
+    (200, 'nama=lahg'),
+  );
 
   final jsonBad = await _fetch(
     lahg,
@@ -1657,10 +1736,13 @@ Future<void> _requestHelpers() async {
     (400, 'application/json', 'invalid_json'),
   );
 
-  lahg.post('/form-json', handler: (request, params) async {
-    await request.form();
-    return TextResult('tidak tercapai');
-  });
+  lahg.post(
+    '/form-json',
+    handler: (request, params) async {
+      await request.form();
+      return TextResult('tidak tercapai');
+    },
+  );
   final wrongType = await _fetch(
     lahg,
     '/form-json',
@@ -1675,10 +1757,13 @@ Future<void> _requestHelpers() async {
   );
 
   // -- size cap ------------------------------------------------------------
-  lahg.post('/besar', handler: (request, params) async {
-    final body = await request.text(maxBytes: 16);
-    return TextResult('panjang=${body.length}');
-  });
+  lahg.post(
+    '/besar',
+    handler: (request, params) async {
+      final body = await request.text(maxBytes: 16);
+      return TextResult('panjang=${body.length}');
+    },
+  );
   final tooBig = await _fetch(
     lahg,
     '/besar',
@@ -1696,22 +1781,33 @@ Future<void> _requestHelpers() async {
   );
 
   // -- effective method & runtime marker -----------------------------------
-  lahg.get('/metode', handler: (request, params) =>
-      TextResult('${request.effectiveMethod}|${request.isRuntimeRequest}'));
+  lahg.get(
+    '/metode',
+    handler: (request, params) =>
+        TextResult('${request.effectiveMethod}|${request.isRuntimeRequest}'),
+  );
 
   final plain = await _fetch(lahg, '/metode');
-  _expect('effectiveMethod defaults to the real method', plain.body,
-      'GET|false');
+  _expect(
+    'effectiveMethod defaults to the real method',
+    plain.body,
+    'GET|false',
+  );
   final marked = await _fetch(lahg, '/metode', headers: {'X-Lahg': '1'});
   _expect('isRuntimeRequest sees the X-Lahg header', marked.body, 'GET|true');
 
   // -- method override -----------------------------------------------------
   final over = Lahg(root: app.path, methodOverride: true);
-  over.post('/todos/:id',
-      handler: (request, params) => TextResult(request.effectiveMethod),
-      methods: const {'POST', 'DELETE', 'PUT'});
-  over.post('/hanya-post',
-      handler: (request, params) => TextResult('post'), methods: const {'POST'});
+  over.post(
+    '/todos/:id',
+    handler: (request, params) => TextResult(request.effectiveMethod),
+    methods: const {'POST', 'DELETE', 'PUT'},
+  );
+  over.post(
+    '/hanya-post',
+    handler: (request, params) => TextResult('post'),
+    methods: const {'POST'},
+  );
 
   final spoofed = await _fetch(
     over,
@@ -1753,8 +1849,11 @@ Future<void> _requestHelpers() async {
   );
 
   final realDelete = await _fetch(over, '/todos/7', method: 'DELETE');
-  _expect('a real DELETE still works', (realDelete.status, realDelete.body),
-      (200, 'DELETE'));
+  _expect(
+    'a real DELETE still works',
+    (realDelete.status, realDelete.body),
+    (200, 'DELETE'),
+  );
 
   final noOverride = await _fetch(
     over,
@@ -1780,9 +1879,11 @@ Future<void> _requestHelpers() async {
 
   // Off by default: the same request routes as POST.
   final off = Lahg(root: app.path);
-  off.post('/todos/:id',
-      handler: (request, params) => TextResult(request.effectiveMethod),
-      methods: const {'POST', 'DELETE'});
+  off.post(
+    '/todos/:id',
+    handler: (request, params) => TextResult(request.effectiveMethod),
+    methods: const {'POST', 'DELETE'},
+  );
   final untouched = await _fetch(
     off,
     '/todos/7',
@@ -1799,12 +1900,14 @@ Future<void> _requestHelpers() async {
   // The override reads through the body cache: a handler still sees the
   // fields after routing has already looked at them.
   final cached = Lahg(root: app.path, methodOverride: true);
-  cached.post('/cached',
-      handler: (request, params) async {
-        final fields = await request.form();
-        return TextResult('${request.effectiveMethod}:${fields['_method']}');
-      },
-      methods: const {'POST', 'DELETE'});
+  cached.post(
+    '/cached',
+    handler: (request, params) async {
+      final fields = await request.form();
+      return TextResult('${request.effectiveMethod}:${fields['_method']}');
+    },
+    methods: const {'POST', 'DELETE'},
+  );
   final afterOverride = await _fetch(
     cached,
     '/cached',
@@ -1829,12 +1932,15 @@ Future<void> _rpc() async {
   final app = _tempDir();
   final lahg = Lahg(root: app.path);
 
-  lahg.rpc('todos.toggle', (call) async => <String, Object?>{
-        'id': call.args['id'],
-        'selesai': true,
-        'path': call.request.uri.path,
-        'argCount': call.args.length,
-      });
+  lahg.rpc(
+    'todos.toggle',
+    (call) async => <String, Object?>{
+      'id': call.args['id'],
+      'selesai': true,
+      'path': call.request.uri.path,
+      'argCount': call.args.length,
+    },
+  );
   lahg.rpc('kosong', (call) => <String, Object?>{});
   lahg.rpc(
     'gagal',
@@ -1996,7 +2102,8 @@ Future<void> _rpc() async {
 }
 
 /// `error.code` of a JSON error envelope.
-String? _errorCode(String body) => (jsonDecode(body)['error'] as Map)['code'] as String?;
+String? _errorCode(String body) =>
+    (jsonDecode(body)['error'] as Map)['code'] as String?;
 
 /// `error.message` of a JSON error envelope.
 String? _errorMessage(String body) =>
@@ -2010,8 +2117,16 @@ Future<void> _hardening() async {
   final lahg = Lahg(root: _fixtures);
 
   final ok = await _fetch(lahg, '/');
-  _expect('200 carries X-Content-Type-Options: nosniff', ok.headers['nosniff'], 'nosniff');
-  _expect('200 carries X-Frame-Options: SAMEORIGIN', ok.headers['frame'], 'SAMEORIGIN');
+  _expect(
+    '200 carries X-Content-Type-Options: nosniff',
+    ok.headers['nosniff'],
+    'nosniff',
+  );
+  _expect(
+    '200 carries X-Frame-Options: SAMEORIGIN',
+    ok.headers['frame'],
+    'SAMEORIGIN',
+  );
   _expect(
     '200 carries Referrer-Policy',
     ok.headers['referrer'],
@@ -2019,13 +2134,25 @@ Future<void> _hardening() async {
   );
 
   final missing = await _fetch(lahg, '/missing');
-  _expect('404 carries the security headers', missing.headers['nosniff'], 'nosniff');
+  _expect(
+    '404 carries the security headers',
+    missing.headers['nosniff'],
+    'nosniff',
+  );
 
   final asset = await _fetch(lahg, '/styles.css');
-  _expect('asset responses carry the security headers', asset.headers['frame'], 'SAMEORIGIN');
+  _expect(
+    'asset responses carry the security headers',
+    asset.headers['frame'],
+    'SAMEORIGIN',
+  );
 
   final post = await _fetch(lahg, '/', method: 'POST');
-  _expect('405 carries the security headers', post.headers['nosniff'], 'nosniff');
+  _expect(
+    '405 carries the security headers',
+    post.headers['nosniff'],
+    'nosniff',
+  );
 }
 
 /// Serves a tiny app with a broken module and returns the HTTP result.
@@ -2036,7 +2163,8 @@ Future<({int status, String body})> _serveAndFetch(
   bool exposeErrors = false,
 }) async {
   final dir = _tempDir();
-  File('${dir.path}${Platform.pathSeparator}$moduleName').writeAsStringSync(source);
+  File('${dir.path}${Platform.pathSeparator}$moduleName')
+      .writeAsStringSync(source);
   File('${dir.path}${Platform.pathSeparator}index.html').writeAsStringSync(
     '<html><body><div module="$moduleName"></div></body></html>',
   );
@@ -2079,9 +2207,9 @@ void _regression() {
   // CSS collected while rendering must be injected (lazy css callback).
   _expect(
     'CSS-in-JS used inside a module appears in the same render',
-    Lahg(root: _fixtures)
-        .render()
-        .contains('.lahg${contentHash('color: blue; font-weight: bold;')} {color: blue;'),
+    Lahg(root: _fixtures).render().contains(
+      '.lahg${contentHash('color: blue; font-weight: bold;')} {color: blue;',
+    ),
     true,
   );
 }
@@ -2101,7 +2229,10 @@ Future<void> _packageImports() async {
 
   // The package sits *outside* the app root — `pub get` would put it in the
   // pub cache; here it is a sibling directory of the app.
-  write('pkg/lib/tanda.lah', 'export default () => <b class="tanda">dari paket</b>;');
+  write(
+    'pkg/lib/tanda.lah',
+    'export default () => <b class="tanda">dari paket</b>;',
+  );
   write('pkg/lib/tanda.css', '.tanda { color: teal; }');
   write('app/.dart_tool/package_config.json', '''
 {
@@ -2132,7 +2263,11 @@ export default Index;
   final lahg = Lahg(root: '${dir.path}${sep}app', views: 'views');
 
   final home = await _fetch(lahg, '/');
-  _expect('a page that imports a package answers 200', home.status, HttpStatus.ok);
+  _expect(
+    'a page that imports a package answers 200',
+    home.status,
+    HttpStatus.ok,
+  );
   _expect(
     'the served body carries the package component',
     home.body.contains('<b class="tanda">dari paket</b>'),
@@ -2150,18 +2285,29 @@ export default Index;
   );
   _expect(
     'the page is still assembled into a full document',
-    home.body.contains('<title>Paket</title>') && home.body.trim().endsWith('</html>'),
+    home.body.contains('<title>Paket</title>') &&
+        home.body.trim().endsWith('</html>'),
     true,
   );
 
   // The package lives outside the root, so nothing about it is reachable:
   // its source is not an asset, not a route, and neither is the file that
   // maps package names to directories.
-  _expect('a package file outside the root never resolves as an asset',
-      lahg.resolveAsset('/../pkg/lib/tanda.lah'), null);
-  _expect('a package source is never a page', lahg.resolvePage('/tanda.lah'), null);
-  _expect('the package config is not served as an asset',
-      lahg.resolveAsset('/.dart_tool/package_config.json'), null);
+  _expect(
+    'a package file outside the root never resolves as an asset',
+    lahg.resolveAsset('/../pkg/lib/tanda.lah'),
+    null,
+  );
+  _expect(
+    'a package source is never a page',
+    lahg.resolvePage('/tanda.lah'),
+    null,
+  );
+  _expect(
+    'the package config is not served as an asset',
+    lahg.resolveAsset('/.dart_tool/package_config.json'),
+    null,
+  );
   _expect('only the app page becomes a route', lahg.pages.join(', '), '/');
 
   dir.deleteSync(recursive: true);

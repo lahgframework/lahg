@@ -1,0 +1,20 @@
+name: lahg_integration_test
+description: Cross-package integration tests for the LAHG framework foundation.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  lahg_core:
+    path: ../packages/lahg_core
+  lahg_compiler:
+    path: ../packages/lahg_compiler
+  lahg_render:
+    path: ../packages/lahg_render
+  lahg_server:
+    path: ../packages/lahg_server
+
+dev_dependencies:
+  test: ^1.25.0

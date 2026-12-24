@@ -1,0 +1,380 @@
+# LAHG Framework Architecture
+
+> **Milestone:** v0.1.0 Foundation
+> **Status legend:** ✅ Implemented · 🟡 Partially implemented · 📋 Planned
+
+---
+
+## 1. Framework overview
+
+LAHG is an independent fullstack web framework. A `.lah` file is a JSX
+module that can act as a page entry point; the compiler turns it into
+HTML + CSS + serialised island state + declarative `data-lahg-*`
+instructions; the server routes HTTP traffic to rendered pages; the
+browser runtime executes the instructions to make pages interactive.
+
+```text
+ .lah / .jsx source
+        │
+        ▼
+ ┌────────────────┐   ┌─────────────────┐   ┌──────────────────┐
+ │ lahg_compiler  │──▶│  lahg_server    │──▶│  HTTP client     │
+ │ lexer→parser→  │   │  routing, RPC,  │   │  + lahg_render   │
+ │ AST→HTML+CSS   │   │  lifecycle      │   │  (browser JS)    │
+ └────────────────┘   └─────────────────┘   └──────────────────┘
+        │                     │
+        └──────────┬──────────┘
+                   ▼
+            ┌────────────┐
+            │ lahg_core  │  errors · lifecycle · config · contracts
+            └────────────┘
+```
+
+---
+
+## 2. Monorepo structure
+
+```text
+lahg/
+├── packages/
+│   ├── lahg_core/         ✅ shared contracts
+│   ├── lahg_compiler/     ✅ compilation pipeline
+│   ├── lahg_render/       ✅ browser runtime
+│   ├── lahg_server/       ✅ HTTP server
+│   └── lahg_database/     ✅ persistence
+├── apps/todo_app/         ✅ example app (used by e2e tests)
+├── integration_test/      ✅ cross-package Foundation tests
+├── docs/                  ✅ this document
+├── tools/                 ✅ VS Code extension
+└── .github/workflows/     ✅ CI pipeline
+```
+
+There is **no root pubspec/workspace**: each package resolves its own
+dependencies (`dart pub get` per package). This keeps package boundaries
+explicit and avoids accidental coupling through a shared resolution scope.
+
+---
+
+## 3. Package responsibilities
+
+### lahg_core ✅
+
+Zero LAHG dependencies (Dart SDK only). Contains:
+
+| Module | Contents |
+| --- | --- |
+| `src/errors.dart` | `FrameworkException` + categories |
+| `src/lifecycle.dart` | `ApplicationLifecycle`, `ComponentLifecycle` |
+| `src/config.dart` | typed config domains + `FrameworkConfiguration` |
+| `src/contracts.dart` | `Disposable`, `FrameworkModule`, `FrameworkDiagnostic` |
+
+### lahg_compiler ✅
+
+| Stage | File | Role |
+| --- | --- | --- |
+| Front-end | `src/jsx/{lexer,parser,ast}.dart` | source → tokens → AST |
+| Middle-end | `src/jsx/interpreter.dart` | evaluate module (scope, hooks, islands) |
+| Codegen | same emitter | HTML (escaped) + `data-lahg-*` + CSS |
+| Assembly | `src/page.dart` | document skeleton, head hoisting |
+| Facade | `src/compiler.dart` | `LahgCompiler` + `CompilationResult` |
+| Diagnostics | `src/diagnostics/diagnostic.dart` | `Diagnostic`, `LahgErrorCodes` |
+
+### lahg_render ✅
+
+| Module | Role |
+| --- | --- |
+| `lib/src/island.dart` | pure island engine (attribute contract, expression evaluator) |
+| `lib/src/service_stub.dart` | browser `ServiceStub` (RPC proxy, busy/error state) |
+| `bin/runtime.dart` | DOM glue → compiled to `build/lahg.js` by `dart compile js` |
+| `lib/src/build.dart` | artifact location / staleness / build |
+
+### lahg_server ✅
+
+| Module | Role |
+| --- | --- |
+| `src/lahg.dart` | `Lahg` (render + routing) and `LahgServer` (HTTP + lifecycle) |
+| `src/routing/` | route patterns, file-based + declared + code-first routes |
+| `src/rpc.dart`, `src/service.dart` | RPC registry, `service()` groups |
+| `src/auth.dart` | `AuthService`, middleware, PBKDF2 tokens |
+| `src/middleware.dart`, `src/request.dart` | pipeline, request helpers |
+| `src/errors.dart` | `NotFoundException`, `ApiException` (HTTP-mapped) |
+
+### lahg_database ✅
+
+Async `Database` interface + registry (`Database.connect('sqlite:…')`)
+with a bundled SQLite driver that also exposes a synchronous API for the
+render path.
+
+### lahg_cli 📋
+
+Planned: project scaffolding, `lahg dev`, `lahg build`. Not part of
+v0.1.0.
+
+---
+
+## 4. Dependency architecture ✅
+
+```text
+lahg_core
+   ↑
+   ├── lahg_compiler
+   ├── lahg_render
+   ├── lahg_server ──► lahg_compiler, lahg_database, lahg_core
+   └── (lahg_cli — planned)
+
+apps/todo_app ──► lahg_server, lahg_core, lahg_database, lahg_render
+integration_test ──► all of the above
+```
+
+Enforced rules:
+
+1. `lahg_core` has **no** `lahg_*` dependencies (verified by
+   `integration_test` structural canary).
+2. The compiler does not import the server.
+3. The browser runtime does not import server implementation (it imports
+   only `lahg_core`, which is pure Dart — safe under `dart compile js`).
+4. No cycles exist; the graph is a DAG by construction.
+
+`lahg_server` re-exports `lahg_core` and `lahg_compiler`, so an
+application needs a single import for the whole server-side surface.
+
+---
+
+## 5. Public API contracts ✅
+
+### Disposable / FrameworkModule / FrameworkDiagnostic
+
+```dart
+abstract interface class Disposable {
+  Future<void> dispose();
+}
+
+abstract interface class FrameworkModule {
+  bool get isInitialized;
+  Future<void> initialize();
+  Future<void> dispose(); // idempotent
+}
+
+abstract interface class FrameworkDiagnostic {
+  String get code;
+  String get message;
+  bool get isError;
+  int? get line;
+  int? get column;
+  String? get file;
+}
+```
+
+**Consumers (implemented):**
+
+* `LahgCompiler implements FrameworkModule` — `initialize()` /
+  `dispose()` are idempotent; `dispose()` then `initialize()` throws
+  `LifecycleError`.
+* `ServiceStubException extends FrameworkException` — browser RPC
+  failures share the framework error shape.
+
+**Ownership:** callers own what they construct. `LahgServer` owns its
+`HttpServer`; `LahgCompiler` owns its module cache; configuration objects
+are immutable values (no global mutable state).
+
+---
+
+## 6. Application lifecycle ✅
+
+States (`LifecycleState`):
+
+```text
+created → initialized → starting → running → stopping → stopped
+   │          │            │          │          │
+   └──────────┴────────────┴──────────┴──────────┴──→ failed → (reset) → created
+```
+
+Rules enforced by `ApplicationLifecycle`:
+
+* Illegal transitions throw `LifecycleError` and **leave state unchanged**.
+* Same-state transition is a no-op (idempotent).
+* `fail()` works from any non-terminal state; `fail` from `stopped`/`failed`
+  throws; only `failed` can `reset()` to `created`.
+* `onStateChange(from, to)` notifies every successful move.
+
+**`LahgServer` integration (implemented):**
+
+| Operation | Lifecycle effect |
+| --- | --- |
+| first `start()` | `created → initialized → starting → running` |
+| `start()` while running | returns the live `HttpServer` (no rebind) |
+| `start()` after `stop()` | `stopped → initialized → starting → running` |
+| bind failure | `fail(cause, stackTrace)` — cause preserved |
+| `stop()` | `running → stopping → stopped` |
+| `stop()` when never started | no-op, state unchanged |
+| `stop()` twice | second call no-op |
+
+---
+
+## 7. Component lifecycle ✅ (contracts only)
+
+States (`ComponentState`):
+
+```text
+created → initialized → mounted ⇄ updated
+              │           │
+              │           ▼
+              │       unmounted → disposed (terminal)
+              │           │  (may re-mount: unmounted → mounted)
+              └───────────┴──→ disposed
+```
+
+`ComponentLifecycle` enforces the same "invalid transition throws,
+state unchanged" rule as the application lifecycle.
+
+**Scope note (v0.1.0):** this establishes *contracts only*. DOM
+reconciliation, hooks scheduling, hydration and partial hydration are
+**planned** for later milestones and will map onto these states.
+
+---
+
+## 8. Error handling ✅
+
+### Hierarchy
+
+```text
+FrameworkException (Exception)
+ ├── ConfigurationError   LAHG_CORE1001
+ ├── CompilerError        LAHG_CORE1002
+ ├── RuntimeError         LAHG_CORE1003
+ ├── RenderingError       LAHG_CORE1004
+ ├── ServerError          LAHG_CORE1005
+ └── LifecycleError       LAHG_CORE1006
+```
+
+Every error carries:
+
+* `code` — stable `LAHG_*` identifier (immutable across releases),
+* `message` — actionable human text,
+* `cause?` / `stackTrace?` — original failure preserved, never dropped,
+* `toString()` — `Type(code): message` + `caused by:` block.
+
+### Conventions
+
+* **Expected operational failures → `Exception`** (the hierarchy above,
+  plus existing `ApiException` / `NotFoundException` / `ParseException` /
+  `LexerException` / `LahgException`).
+* **Programming defects → Dart `Error`** (e.g. `StateError` for internal
+  misuse) — not part of the framework hierarchy.
+* Compiler diagnostics use `Diagnostic` + `LahgErrorCodes`
+  (`LAHG1001`–`LAHG1015`, `LAHG2001`) with line/column — a separate
+  namespace from the `LAHG_CORE*` runtime codes.
+
+### Cross-package propagation (tested)
+
+* `ServiceStubException` (render) **is a** `FrameworkException` (core).
+* Lifecycle misuse in `LahgCompiler` throws `LifecycleError` (core).
+* `LahgServer` bind failures wrap cause + stack in `fail(...)`.
+* `lahg_server` re-exports the whole `lahg_core` surface.
+
+---
+
+## 9. Configuration system ✅
+
+### Domains
+
+| Type | Key fields | Env prefix examples |
+| --- | --- | --- |
+| `ApplicationConfig` | `name`, `environment`, `debug` | `LAHG_APP_NAME`, `LAHG_ENV`, `LAHG_DEBUG` |
+| `CompilerConfig` | `cacheModules`, `warningsAsErrors` | `LAHG_COMPILER_CACHE`, `LAHG_COMPILER_STRICT` |
+| `RenderConfig` | `clientRuntime`, `islands` | `LAHG_RENDER_RUNTIME`, `LAHG_RENDER_ISLANDS` |
+| `ServerConfig` | `host`, `port`, `exposeErrors`, `serveStatic` | `LAHG_HOST`, `LAHG_PORT`, … |
+| `DevConfig` | `watch`, `openBrowser` | `LAHG_WATCH`, `LAHG_OPEN_BROWSER` |
+| `FrameworkConfiguration` | aggregate of all five | `fromEnv()` builds + validates all |
+
+### Precedence (documented contract)
+
+```text
+explicit runtime configuration   >   environment variables   >   framework defaults
+```
+
+Callers construct explicit objects (highest precedence); `fromEnv` is
+the middle layer; plain constructors carry defaults (lowest). There is
+**no mutable global configuration**.
+
+### Validation
+
+* Runs eagerly in constructors / `fromEnv` / `copyWith` — invalid values
+  throw `ConfigurationError` **before** any resource is acquired.
+* `LahgServer(config: …)` validates before binding a port.
+* `LahgCompiler(config: …)` validates at construction.
+* Port `0` is legal (ephemeral); negative / >65535 is rejected.
+* `debug: true` + `environment: 'production'` is rejected.
+
+---
+
+## 10. Testing strategy ✅
+
+| Layer | Location | Runner | Coverage |
+| --- | --- | --- | --- |
+| Unit (core) | `packages/lahg_core/test` | `dart test` | errors, both lifecycles, all config domains, helpers (43 tests) |
+| Unit (compiler) | `packages/lahg_compiler/test` | harness executables | engine 150, facade 59, PageCompiler 42 |
+| Unit (render) | `packages/lahg_render/test` | harness + `dart test` | island/runtime 81, ServiceStub 16 |
+| Unit (server) | `packages/lahg_server/test` | harness executables | server 214, auth 32 |
+| Unit (database) | `packages/lahg_database/test` | harness | 18 |
+| Integration (server e2e) | `packages/lahg_server/test/integration.dart` | harness | boots `apps/todo_app` over HTTP (51 checks) |
+| Integration (cross-package) | `integration_test/test` | `dart test` | config→server, compiler↔server, lifecycle, error propagation, API surface, acyclic canary (13 tests) |
+
+Principles applied: deterministic (no network beyond loopback), no
+execution-order dependence, real package interaction in integration
+tests (no excessive mocking).
+
+---
+
+## 11. Development workflow ✅
+
+```bash
+# per-package validation (no root workspace)
+cd packages/<pkg>
+dart pub get
+dart analyze
+dart test            # or: dart run test/<harness>.dart
+
+# formatting gate (repo-wide)
+dart format --output=none --set-exit-if-changed \
+  packages/lahg_core packages/lahg_compiler packages/lahg_render \
+  packages/lahg_server packages/lahg_database integration_test apps/todo_app
+
+# end-to-end
+cd packages/lahg_server && dart run test/integration.dart
+```
+
+CI (`.github/workflows/ci.yml`): matrix over all six packages
+(`pub get` → `analyze` → tests), a format job, and an e2e job that runs
+the server integration suite. Dart SDK pinned to `3.14.0`.
+
+---
+
+## 12. Milestone status summary
+
+| Foundation item | Status |
+| --- | --- |
+| Monorepo structure | ✅ |
+| Inter-package contracts | ✅ (`Disposable`, `FrameworkModule`, `FrameworkDiagnostic`) |
+| Standardized error handling | ✅ (`FrameworkException` hierarchy + codes) |
+| Application lifecycle | ✅ (state machine + `LahgServer` integration) |
+| Component lifecycle | ✅ contracts (rendering engine later) |
+| Configuration system | ✅ typed domains, validation, precedence |
+| Unit testing | ✅ all packages |
+| Integration testing | ✅ `integration_test/` + server e2e |
+| CI/CD | ✅ GitHub Actions (no deployment — per scope) |
+| Architecture documentation | ✅ this file + root README |
+| `lahg_cli` package | 📋 planned (not required for Foundation) |
+| Deployment automation | 📋 out of scope for Foundation |
+
+---
+
+## 13. What is deliberately NOT in v0.1.0
+
+* DOM reconciliation / reactive rendering engine (component lifecycle
+  *contracts* exist; the engine is a later milestone).
+* Dependency injection container (composition is enough today).
+* CLI (`lahg_cli`) scaffolding and dev server commands.
+* Deployment pipelines.
+* Browser end-to-end tests (Playwright-style); the e2e coverage is
+  server-side over real HTTP.

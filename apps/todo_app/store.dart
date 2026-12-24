@@ -49,7 +49,9 @@ void _seed() {
 
 /// Semua tugas (urut id) untuk prop halaman — `selesai` berupa bool.
 List<Map<String, Object?>> allTodos() {
-  final rows = _db.selectSync('SELECT id, judul, selesai, waktu FROM todos ORDER BY id');
+  final rows = _db.selectSync(
+    'SELECT id, judul, selesai, waktu FROM todos ORDER BY id',
+  );
   return <Map<String, Object?>>[
     for (final row in rows)
       {
@@ -64,7 +66,8 @@ List<Map<String, Object?>> allTodos() {
 /// Menyimpan tugas baru (belum selesai) dengan waktu sekarang.
 void addTodo(String judul) {
   final now = DateTime.now();
-  final jam = '${now.hour.toString().padLeft(2, '0')}'
+  final jam =
+      '${now.hour.toString().padLeft(2, '0')}'
       ':${now.minute.toString().padLeft(2, '0')}';
   _db.executeSync(
     'INSERT INTO todos (judul, selesai, waktu) VALUES (?, 0, ?)',

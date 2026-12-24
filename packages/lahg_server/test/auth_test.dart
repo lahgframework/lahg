@@ -30,37 +30,41 @@ Future<void> _authServiceTests() async {
 
   // --- register ---
   final reg = await _catch(() async {
-    final result = await _callAuthMethod(
-      auth,
-      'register',
-      {'email': 'alice@example.com', 'password': 'secret123', 'name': 'Alice'},
-    );
+    final result = await _callAuthMethod(auth, 'register', {
+      'email': 'alice@example.com',
+      'password': 'secret123',
+      'name': 'Alice',
+    });
     _expect('register returns a token', result.containsKey('token'), true);
-    _expect('register returns user', (result['user'] as Map)['email'],
-        'alice@example.com');
+    _expect(
+      'register returns user',
+      (result['user'] as Map)['email'],
+      'alice@example.com',
+    );
   });
   if (reg != null) _fail('register', reg);
 
   // --- login ---
   final login = await _catch(() async {
-    final result = await _callAuthMethod(
-      auth,
-      'login',
-      {'email': 'alice@example.com', 'password': 'secret123'},
-    );
+    final result = await _callAuthMethod(auth, 'login', {
+      'email': 'alice@example.com',
+      'password': 'secret123',
+    });
     _expect('login returns a token', result.containsKey('token'), true);
     _expect(
-        'login returns user name', (result['user'] as Map)['name'], 'Alice');
+      'login returns user name',
+      (result['user'] as Map)['name'],
+      'Alice',
+    );
   });
   if (login != null) _fail('login', login);
 
   // --- bad password ---
   final badPw = await _catch(() async {
-    await _callAuthMethod(
-      auth,
-      'login',
-      {'email': 'alice@example.com', 'password': 'wrong'},
-    );
+    await _callAuthMethod(auth, 'login', {
+      'email': 'alice@example.com',
+      'password': 'wrong',
+    });
     _fail('login with bad password', 'should have thrown');
   });
   _expect('login with bad password throws', badPw != null, true);
@@ -70,15 +74,17 @@ Future<void> _authServiceTests() async {
 
   // --- verify ---
   final verify = await _catch(() async {
-    final loginResult = await _callAuthMethod(
-      auth,
-      'login',
-      {'email': 'alice@example.com', 'password': 'secret123'},
-    );
+    final loginResult = await _callAuthMethod(auth, 'login', {
+      'email': 'alice@example.com',
+      'password': 'secret123',
+    });
     final token = loginResult['token'] as String;
     final result = await _callAuthMethod(auth, 'verify', {'token': token});
-    _expect('verify returns user', (result['user'] as Map)['email'],
-        'alice@example.com');
+    _expect(
+      'verify returns user',
+      (result['user'] as Map)['email'],
+      'alice@example.com',
+    );
   });
   if (verify != null) _fail('verify', verify);
 
@@ -91,11 +97,10 @@ Future<void> _authServiceTests() async {
 
   // --- logout ---
   final logout = await _catch(() async {
-    final loginResult = await _callAuthMethod(
-      auth,
-      'login',
-      {'email': 'alice@example.com', 'password': 'secret123'},
-    );
+    final loginResult = await _callAuthMethod(auth, 'login', {
+      'email': 'alice@example.com',
+      'password': 'secret123',
+    });
     final token = loginResult['token'] as String;
     await _callAuthMethod(auth, 'logout', {'token': token});
     await _callAuthMethod(auth, 'verify', {'token': token});
@@ -105,11 +110,11 @@ Future<void> _authServiceTests() async {
 
   // --- duplicate email ---
   final dup = await _catch(() async {
-    await _callAuthMethod(
-      auth,
-      'register',
-      {'email': 'alice@example.com', 'password': 'secret123', 'name': 'A'},
-    );
+    await _callAuthMethod(auth, 'register', {
+      'email': 'alice@example.com',
+      'password': 'secret123',
+      'name': 'A',
+    });
     _fail('duplicate register', 'should have thrown');
   });
   _expect('duplicate register throws', dup != null, true);
@@ -119,11 +124,11 @@ Future<void> _authServiceTests() async {
 
   // --- weak password ---
   final weak = await _catch(() async {
-    await _callAuthMethod(
-      auth,
-      'register',
-      {'email': 'bob@example.com', 'password': 'short', 'name': 'Bob'},
-    );
+    await _callAuthMethod(auth, 'register', {
+      'email': 'bob@example.com',
+      'password': 'short',
+      'name': 'Bob',
+    });
     _fail('weak password', 'should have thrown');
   });
   _expect('weak password throws', weak != null, true);
@@ -142,11 +147,7 @@ Future<void> _authServiceTests() async {
     AuthService.tokenFromHeader('abc123'),
     'abc123',
   );
-  _expect(
-    'tokenFromHeader null',
-    AuthService.tokenFromHeader(null),
-    '',
-  );
+  _expect('tokenFromHeader null', AuthService.tokenFromHeader(null), '');
 }
 
 Future<void> _interServiceTests() async {
@@ -161,37 +162,36 @@ Future<void> _interServiceTests() async {
 
   // A service that calls auth internally.
   services.register(
-    Service('app')
-      ..method('whoami', (call) async {
-        final token = call.args['token'] as String? ?? '';
-        final result =
-            await call.callService('auth', 'verify', {'token': token});
-        return {'email': (result['user'] as Map)['email']};
-      }),
+    Service('app')..method('whoami', (call) async {
+      final token = call.args['token'] as String? ?? '';
+      final result = await call.callService('auth', 'verify', {'token': token});
+      return {'email': (result['user'] as Map)['email']};
+    }),
   );
 
   // Register + login to get a valid token.
-  await _callAuthMethod(
-    auth,
-    'register',
-    {'email': 'x@y.z', 'password': 'password1', 'name': 'X'},
-  );
-  final loginResult = await _callAuthMethod(
-    auth,
-    'login',
-    {'email': 'x@y.z', 'password': 'password1'},
-  );
+  await _callAuthMethod(auth, 'register', {
+    'email': 'x@y.z',
+    'password': 'password1',
+    'name': 'X',
+  });
+  final loginResult = await _callAuthMethod(auth, 'login', {
+    'email': 'x@y.z',
+    'password': 'password1',
+  });
   final token = loginResult['token'] as String;
 
   // --- callService works ---
   final inter = await _catch(() async {
     final handler = rpc.handlers['app.whoami']!;
-    final result = await handler(RpcRequest(
-      name: 'app.whoami',
-      args: {'token': token},
-      request: _dummyRequest(),
-      services: services,
-    ));
+    final result = await handler(
+      RpcRequest(
+        name: 'app.whoami',
+        args: {'token': token},
+        request: _dummyRequest(),
+        services: services,
+      ),
+    );
     _expect('inter-service call returns result', result['email'], 'x@y.z');
   });
   if (inter != null) _fail('inter-service call', inter);
@@ -199,12 +199,14 @@ Future<void> _interServiceTests() async {
   // --- null registry throws ---
   final nullReg = await _catch(() async {
     final handler = rpc.handlers['app.whoami']!;
-    await handler(RpcRequest(
-      name: 'app.whoami',
-      args: {'token': token},
-      request: _dummyRequest(),
-      services: null,
-    ));
+    await handler(
+      RpcRequest(
+        name: 'app.whoami',
+        args: {'token': token},
+        request: _dummyRequest(),
+        services: null,
+      ),
+    );
     _fail('null registry', 'should have thrown');
   });
   _expect('null registry throws', nullReg != null, true);
@@ -259,19 +261,28 @@ Future<void> _middlewareTests() async {
     final lahg = Lahg(root: tmp.path, exposeErrors: true);
     lahg.service('auth', auth.build);
     lahg.use(optionalAuth(auth));
-    lahg.get('/open', handler: (request, params) async {
-      return JsonResult({'ok': true});
-    });
-    lahg.get('/maybe', handler: (request, params) async {
-      return JsonResult({'email': request.user?['email']});
-    });
+    lahg.get(
+      '/open',
+      handler: (request, params) async {
+        return JsonResult({'ok': true});
+      },
+    );
+    lahg.get(
+      '/maybe',
+      handler: (request, params) async {
+        return JsonResult({'email': request.user?['email']});
+      },
+    );
 
     // Server 2: requireAuth + protected route (for testing enforcement)
     final guarded = Lahg(root: tmp.path, exposeErrors: true);
     guarded.use(requireAuth(auth));
-    guarded.get('/secret', handler: (request, params) async {
-      return JsonResult({'email': request.user?['email']});
-    });
+    guarded.get(
+      '/secret',
+      handler: (request, params) async {
+        return JsonResult({'email': request.user?['email']});
+      },
+    );
 
     // Start both servers on ephemeral ports.
     final srv1 = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -303,28 +314,43 @@ Future<void> _middlewareTests() async {
       _expect('no token → 401', noTok.statusCode, 401);
 
       // --- requireAuth (srv2): bad token → 401 ---
-      final badTok = await _get('$base2/secret',
-          headers: {'authorization': 'Bearer bogus'});
+      final badTok = await _get(
+        '$base2/secret',
+        headers: {'authorization': 'Bearer bogus'},
+      );
       _expect('bad token → 401', badTok.statusCode, 401);
 
       // --- requireAuth (srv2): valid token → 200 ---
-      final good = await _get('$base2/secret',
-          headers: {'authorization': 'Bearer $token'});
+      final good = await _get(
+        '$base2/secret',
+        headers: {'authorization': 'Bearer $token'},
+      );
       _expect('valid token → 200', good.statusCode, 200);
-      _expect('user email is attached',
-          (jsonDecode(good.body) as Map)['email'], 'mw@x.y');
+      _expect(
+        'user email is attached',
+        (jsonDecode(good.body) as Map)['email'],
+        'mw@x.y',
+      );
 
       // --- optionalAuth (srv1): no token → 200 anonymous ---
       final anon = await _get('$base1/maybe');
       _expect('optional: no token → 200', anon.statusCode, 200);
-      _expect('optional: user is null',
-          (jsonDecode(anon.body) as Map)['email'], null);
+      _expect(
+        'optional: user is null',
+        (jsonDecode(anon.body) as Map)['email'],
+        null,
+      );
 
-      final withTok = await _get('$base1/maybe',
-          headers: {'authorization': 'Bearer $token'});
+      final withTok = await _get(
+        '$base1/maybe',
+        headers: {'authorization': 'Bearer $token'},
+      );
       _expect('optional: with token → 200', withTok.statusCode, 200);
-      _expect('optional: user is attached',
-          (jsonDecode(withTok.body) as Map)['email'], 'mw@x.y');
+      _expect(
+        'optional: user is attached',
+        (jsonDecode(withTok.body) as Map)['email'],
+        'mw@x.y',
+      );
     } finally {
       await srv1.close(force: true);
       await srv2.close(force: true);
@@ -373,11 +399,9 @@ Future<Map<String, Object?>> _callAuthMethod(
   final service = Service('auth');
   auth.build(service);
   final handler = service.methods[method]!;
-  return handler(RpcRequest(
-    name: 'auth.$method',
-    args: args,
-    request: _dummyRequest(),
-  ));
+  return handler(
+    RpcRequest(name: 'auth.$method', args: args, request: _dummyRequest()),
+  );
 }
 
 /// A minimal HttpRequest stand-in for tests that never read the request.
@@ -390,13 +414,18 @@ class _DummyHttpRequest implements HttpRequest {
 }
 
 Future<Map<String, dynamic>> _post(
-    String url, Map<String, Object?> body) async {
+  String url,
+  Map<String, Object?> body,
+) async {
   final client = HttpClient();
   try {
     final uri = Uri.parse(url);
     final req = await client.postUrl(uri);
-    req.headers.contentType =
-        ContentType('application', 'json', charset: 'utf-8');
+    req.headers.contentType = ContentType(
+      'application',
+      'json',
+      charset: 'utf-8',
+    );
     req.write(jsonEncode(body));
     final res = await req.close();
     final text = await res.transform(utf8.decoder).join();
@@ -406,8 +435,10 @@ Future<Map<String, dynamic>> _post(
   }
 }
 
-Future<({int statusCode, String body})> _get(String url,
-    {Map<String, String> headers = const {}}) async {
+Future<({int statusCode, String body})> _get(
+  String url, {
+  Map<String, String> headers = const {},
+}) async {
   final client = HttpClient();
   try {
     final uri = Uri.parse(url);

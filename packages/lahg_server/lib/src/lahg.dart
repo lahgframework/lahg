@@ -27,6 +27,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
+import 'package:lahg_core/lahg_core.dart';
 
 import 'errors.dart';
 import 'middleware.dart';
@@ -95,12 +96,8 @@ class Lahg implements RouteHost, AsyncRouteHost {
     this.methodOverride = false,
     CssRegistry? css,
     bool cacheModules = true,
-  })  : root = root is Directory ? root : Directory('$root'),
-        runtime = LahgRuntime(
-          root: root,
-          css: css,
-          cacheModules: cacheModules,
-        );
+  }) : root = root is Directory ? root : Directory('$root'),
+       runtime = LahgRuntime(root: root, css: css, cacheModules: cacheModules);
 
   /// Directory the HTML pages, JSX modules and assets live in.
   final Directory root;
@@ -212,8 +209,9 @@ class Lahg implements RouteHost, AsyncRouteHost {
   String? get _viewsPath {
     final value = views;
     if (value == null) return null;
-    final trimmed =
-        value.replaceAll('\\', '/').replaceAll(RegExp(r'^/+|/+$'), '');
+    final trimmed = value
+        .replaceAll('\\', '/')
+        .replaceAll(RegExp(r'^/+|/+$'), '');
     return trimmed.isEmpty ? null : trimmed;
   }
 
@@ -280,8 +278,9 @@ class Lahg implements RouteHost, AsyncRouteHost {
     final base = _pageBasePrefix;
     final files = <String>{};
     final pagePaths = <String>{};
-    final entities =
-        root.existsSync() ? root.listSync(recursive: true) : <FileSystemEntity>[];
+    final entities = root.existsSync()
+        ? root.listSync(recursive: true)
+        : <FileSystemEntity>[];
     for (final entity in entities) {
       if (entity is! File) continue;
       final normalized = LahgRuntime.normalizePath(entity.path);
@@ -292,9 +291,11 @@ class Lahg implements RouteHost, AsyncRouteHost {
       if (!lower.endsWith('.lah') && !lower.endsWith('.html')) continue;
 
       final relative = normalized.substring(base.length);
-      if (relative.split('/').any(
-        (segment) => segment.startsWith('_') || segment == '.dart_tool',
-      )) {
+      if (relative
+          .split('/')
+          .any(
+            (segment) => segment.startsWith('_') || segment == '.dart_tool',
+          )) {
         continue;
       }
       final name = relative.split('/').last.toLowerCase();
@@ -399,14 +400,14 @@ class Lahg implements RouteHost, AsyncRouteHost {
       target = (urlPath.isEmpty || urlPath == '/')
           ? '$prefix/'
           : (lower == base || lower.startsWith('$base/'))
-              ? urlPath
-              : '$prefix$urlPath';
+          ? urlPath
+          : '$prefix$urlPath';
     }
     final clean = _cleanPath(target);
     if (clean == null) return null;
-    if (clean.split('/').any(
-      (segment) => segment.startsWith('_') || segment == '.dart_tool',
-    )) {
+    if (clean
+        .split('/')
+        .any((segment) => segment.startsWith('_') || segment == '.dart_tool')) {
       return null; // private segments are never routes
     }
 
@@ -414,13 +415,13 @@ class Lahg implements RouteHost, AsyncRouteHost {
     final candidates = clean == '/'
         ? const <String>['index.lah', 'index.html']
         : lower.endsWith('.html') || lower.endsWith('.lah')
-            ? <String>[clean]
-            : <String>[
-                '$clean.lah',
-                '$clean.html',
-                '$clean/index.lah',
-                '$clean/index.html',
-              ];
+        ? <String>[clean]
+        : <String>[
+            '$clean.lah',
+            '$clean.html',
+            '$clean/index.lah',
+            '$clean/index.html',
+          ];
 
     for (final candidate in candidates) {
       final file = _fileUnderRoot(candidate);
@@ -608,8 +609,10 @@ class Lahg implements RouteHost, AsyncRouteHost {
       final allowed = <String>{...resolution.allowed};
       if (allowed.contains('GET')) allowed.add('HEAD');
       response.statusCode = HttpStatus.methodNotAllowed;
-      response.headers
-          .set(HttpHeaders.allowHeader, (allowed.toList()..sort()).join(', '));
+      response.headers.set(
+        HttpHeaders.allowHeader,
+        (allowed.toList()..sort()).join(', '),
+      );
       response.headers.contentType = ContentType.text;
       if (!isHead) response.write('Method Not Allowed');
       return;
@@ -637,11 +640,13 @@ class Lahg implements RouteHost, AsyncRouteHost {
       response.statusCode = HttpStatus.ok;
       response.headers.contentType = ContentType.html;
       if (!isHead) {
-        response.write(await renderPageAsync(
-          _relativeToRoot(LahgRuntime.normalizePath(page)),
-          const {},
-          request.uri.queryParameters,
-        ));
+        response.write(
+          await renderPageAsync(
+            _relativeToRoot(LahgRuntime.normalizePath(page)),
+            const {},
+            request.uri.queryParameters,
+          ),
+        );
       }
       return;
     }
@@ -792,7 +797,9 @@ class Lahg implements RouteHost, AsyncRouteHost {
         'params': params,
         'query': query,
       };
-      return _withClientRuntime(compiler.renderResult(target, props: props).html);
+      return _withClientRuntime(
+        compiler.renderResult(target, props: props).html,
+      );
     }
     return _renderDocument(target);
   }
@@ -831,8 +838,11 @@ class Lahg implements RouteHost, AsyncRouteHost {
 
   /// Registers a POST route with a hand-written [handler]:
   /// `lahg.post('/masuk', handler: (request, params) => ...)`.
-  RouteTable post(String pattern, {RouteHandler? handler, Set<String>? methods}) =>
-      routes.post(pattern, handler: handler, methods: methods);
+  RouteTable post(
+    String pattern, {
+    RouteHandler? handler,
+    Set<String>? methods,
+  }) => routes.post(pattern, handler: handler, methods: methods);
 
   /// Registers a server-side action an island may call from
   /// `rpc('name', args)` in a JSX event handler (or a client posting to the
@@ -854,10 +864,13 @@ class Lahg implements RouteHost, AsyncRouteHost {
   /// name throws a [LahgException] at registration, like a duplicate route.
   void rpc(String name, RpcHandler handler) {
     _rpc.register(name, handler);
-    post('$rpcPrefix$name', handler: (request, params) async {
-      await _rpc.serveNamed(request, name);
-      return const WrittenResult();
-    });
+    post(
+      '$rpcPrefix$name',
+      handler: (request, params) async {
+        await _rpc.serveNamed(request, name);
+        return const WrittenResult();
+      },
+    );
   }
 
   /// Registered RPC actions (`lahg.rpc`), exposed for introspection.
@@ -907,10 +920,13 @@ class Lahg implements RouteHost, AsyncRouteHost {
     // browser runtime can reach it, same as lahg.rpc() does.
     for (final entry in service.methods.entries) {
       final action = '${service.name}.${entry.key}';
-      post('$rpcPrefix$action', handler: (request, params) async {
-        await _rpc.serveNamed(request, action);
-        return const WrittenResult();
-      });
+      post(
+        '$rpcPrefix$action',
+        handler: (request, params) async {
+          await _rpc.serveNamed(request, action);
+          return const WrittenResult();
+        },
+      );
     }
   }
 
@@ -932,8 +948,7 @@ class Lahg implements RouteHost, AsyncRouteHost {
     String pattern, {
     required String to,
     int status = HttpStatus.found,
-  }) =>
-      routes.redirect(pattern, to: to, status: status);
+  }) => routes.redirect(pattern, to: to, status: status);
 
   /// Registers a group of routes sharing a [prefix]:
   /// `lahg.group('/admin', (a) => a..get('/dashboard', file: 'views/admin/home.lah'))`.
@@ -969,7 +984,9 @@ class Lahg implements RouteHost, AsyncRouteHost {
       if (stamp != null) stamps[file] = stamp;
     }
     if (stamps.length == _declaredStamps.length &&
-        stamps.entries.every((entry) => _declaredStamps[entry.key] == entry.value)) {
+        stamps.entries.every(
+          (entry) => _declaredStamps[entry.key] == entry.value,
+        )) {
       return;
     }
 
@@ -981,7 +998,8 @@ class Lahg implements RouteHost, AsyncRouteHost {
         final previous = seen[route.pattern];
         if (previous != null) {
           throw LahgException(
-              'duplicate route "${route.pattern}" declared in $previous and $file');
+            'duplicate route "${route.pattern}" declared in $previous and $file',
+          );
         }
         seen[route.pattern] = file;
         found.add(route);
@@ -1017,25 +1035,32 @@ class Lahg implements RouteHost, AsyncRouteHost {
     final result = <Route>[];
 
     // export const route = '/tentang';
-    final single =
-        RegExp(r'''export\s+const\s+route\s*=\s*['"]([^'"]+)['"]''')
-            .firstMatch(source);
+    final single = RegExp(r'''export\s+const\s+route\s*=\s*['"]([^'"]+)['"]''')
+        .firstMatch(source);
     if (single != null) {
-      result.add(PageRoute(_normalizePattern(single.group(1)!),
-          file: file, host: this));
+      result.add(
+        PageRoute(_normalizePattern(single.group(1)!), file: file, host: this),
+      );
     }
 
     // export const routes = [{route: '/a'}, {route: '/b', file: 'views/b.lah'}];
-    final list =
-        RegExp(r'''export\s+const\s+routes\s*=\s*\[(.*?)\]''', dotAll: true)
-            .firstMatch(source);
+    final list = RegExp(
+      r'''export\s+const\s+routes\s*=\s*\[(.*?)\]''',
+      dotAll: true,
+    ).firstMatch(source);
     if (list != null) {
       final entry = RegExp(
-          r'''\{\s*route\s*:\s*['"]([^'"]+)['"]\s*(?:,\s*file\s*:\s*['"]([^'"]+)['"])?\s*\}''');
+        r'''\{\s*route\s*:\s*['"]([^'"]+)['"]\s*(?:,\s*file\s*:\s*['"]([^'"]+)['"])?\s*\}''',
+      );
       for (final match in entry.allMatches(list.group(1)!)) {
         final target = match.group(2) ?? file;
-        result.add(PageRoute(_normalizePattern(match.group(1)!),
-            file: target, host: this));
+        result.add(
+          PageRoute(
+            _normalizePattern(match.group(1)!),
+            file: target,
+            host: this,
+          ),
+        );
       }
     }
     return result;
@@ -1056,14 +1081,20 @@ class Lahg implements RouteHost, AsyncRouteHost {
   // -------------------------------------------------------------------------
 
   /// Writes a 500 response for [error], always logging it server-side.
-  void _writeError(HttpResponse response, Object error, {bool writeBody = true}) {
+  void _writeError(
+    HttpResponse response,
+    Object error, {
+    bool writeBody = true,
+  }) {
     stderr.writeln('Lahg error: ${_describe(error)}');
     try {
       response.statusCode = HttpStatus.internalServerError;
       response.headers.contentType = ContentType.text;
       if (writeBody) {
         response.write(
-          exposeErrors ? 'Lahg error: ${_describe(error)}' : 'Internal Server Error',
+          exposeErrors
+              ? 'Lahg error: ${_describe(error)}'
+              : 'Internal Server Error',
         );
       }
     } catch (_) {
@@ -1092,9 +1123,8 @@ class Lahg implements RouteHost, AsyncRouteHost {
 
     return _withClientRuntime(
       document.render(
-        renderModule: (modulePath) => runtime.renderModule(
-          _resolveFrom(htmlDirectory, modulePath),
-        ),
+        renderModule: (modulePath) =>
+            runtime.renderModule(_resolveFrom(htmlDirectory, modulePath)),
         css: () => runtime.css.render(),
       ),
     );
@@ -1114,9 +1144,8 @@ class Lahg implements RouteHost, AsyncRouteHost {
 
     return _withClientRuntime(
       await document.renderAsync(
-        renderModule: (modulePath) => runtime.renderModuleAsync(
-          _resolveFrom(htmlDirectory, modulePath),
-        ),
+        renderModule: (modulePath) =>
+            runtime.renderModuleAsync(_resolveFrom(htmlDirectory, modulePath)),
         css: () async => runtime.css.render(),
       ),
     );
@@ -1213,13 +1242,16 @@ class Lahg implements RouteHost, AsyncRouteHost {
     final separator = Platform.pathSeparator;
     final base = directory.replaceAll('/', separator);
     return LahgRuntime.normalizePath(
-        '$base$separator${path.replaceAll('/', separator)}');
+      '$base$separator${path.replaceAll('/', separator)}',
+    );
   }
 
   String _parentOf(String path) {
     final normalized = path.replaceAll('\\', '/');
     final index = normalized.lastIndexOf('/');
-    return index <= 0 ? path : path.substring(0, path.length - (normalized.length - index));
+    return index <= 0
+        ? path
+        : path.substring(0, path.length - (normalized.length - index));
   }
 }
 
@@ -1289,21 +1321,28 @@ class LahgServer {
     bool methodOverride = false,
     this.idleTimeout,
     this.log = false,
+    ServerConfig? config,
   }) : lahg = Lahg(
-          root: root,
-          entry: entry,
-          serveStatic: serveStatic,
-          exposeErrors: exposeErrors,
-          views: views,
-          data: data,
-          clientRuntime: clientRuntime,
-          methodOverride: methodOverride,
-        ) {
+         root: root,
+         entry: entry,
+         serveStatic: serveStatic,
+         exposeErrors: exposeErrors,
+         views: views,
+         data: data,
+         clientRuntime: clientRuntime,
+         methodOverride: methodOverride,
+       ) {
+    config?.validate();
     routes?.call(lahg);
   }
 
   final Lahg lahg;
   final int port;
+
+  /// Explicit application lifecycle: `created → initialized → starting →
+  /// running → stopping → stopped`. [start] and [stop] drive it; invalid
+  /// moves throw [LifecycleError] from `package:lahg_core`.
+  final ApplicationLifecycle lifecycle = ApplicationLifecycle();
 
   /// How long an idle keep-alive connection may stay open, or `null` for the
   /// `HttpServer` default (2 minutes).
@@ -1321,18 +1360,52 @@ class LahgServer {
   bool get isRunning => _server != null;
 
   /// Binds the port and serves every page under the root automatically.
+  ///
+  /// Drives [lifecycle]: first call moves `created → initialized →
+  /// starting → running`; a call while already running returns the live
+  /// server without rebinding; a bind failure moves to `failed`.
   Future<HttpServer> start({InternetAddress? address}) async {
-    final server = await HttpServer.bind(
-      address ?? InternetAddress.loopbackIPv4,
-      port,
-    );
-    if (idleTimeout != null) server.idleTimeout = idleTimeout!;
-    _server = server;
-    server.listen(lahg.serve);
-    if (log) {
-      stdout.writeln('lahg: serving http://${server.address.host}:$port');
+    if (_server != null) return _server!; // already running: idempotent
+
+    switch (lifecycle.state) {
+      case LifecycleState.created:
+        lifecycle.transition(LifecycleState.initialized);
+      case LifecycleState.stopped:
+        lifecycle.transition(LifecycleState.initialized);
+      case LifecycleState.initialized:
+        break; // ready to start
+      case LifecycleState.failed:
+        lifecycle.reset();
+        lifecycle.transition(LifecycleState.initialized);
+      case LifecycleState.starting:
+      case LifecycleState.running:
+      case LifecycleState.stopping:
+        // A concurrent start is in flight or the state machine disagrees
+        // with _server; surface it instead of double-binding.
+        throw ServerError(
+          'cannot start: lifecycle is ${lifecycle.state.name}',
+          code: 'LAHG_CORE1201',
+        );
     }
-    return server;
+
+    lifecycle.transition(LifecycleState.starting);
+    try {
+      final server = await HttpServer.bind(
+        address ?? InternetAddress.loopbackIPv4,
+        port,
+      );
+      if (idleTimeout != null) server.idleTimeout = idleTimeout!;
+      _server = server;
+      server.listen(lahg.serve);
+      lifecycle.transition(LifecycleState.running);
+      if (log) {
+        stdout.writeln('lahg: serving http://${server.address.host}:$port');
+      }
+      return server;
+    } catch (error, stackTrace) {
+      lifecycle.fail(cause: error, stackTrace: stackTrace);
+      rethrow;
+    }
   }
 
   /// Closes the server started by [start]: stops accepting connections and
@@ -1341,9 +1414,20 @@ class LahgServer {
   Future<void> stop({bool force = false}) async {
     final server = _server;
     if (server == null) return;
+    if (lifecycle.state == LifecycleState.running) {
+      lifecycle.transition(LifecycleState.stopping);
+    }
     _server = null;
     if (log) stdout.writeln('lahg: stopping');
-    await server.close(force: force);
+    try {
+      await server.close(force: force);
+      if (lifecycle.state == LifecycleState.stopping) {
+        lifecycle.transition(LifecycleState.stopped);
+      }
+    } catch (error, stackTrace) {
+      lifecycle.fail(cause: error, stackTrace: stackTrace);
+      rethrow;
+    }
     if (log) stdout.writeln('lahg: stopped');
   }
 }

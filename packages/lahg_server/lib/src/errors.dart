@@ -61,10 +61,10 @@ class ApiException implements Exception {
 
   /// The `error` object of the envelope.
   Map<String, Object?> toJson() => <String, Object?>{
-        'code': code,
-        'message': message,
-        if (details != null) 'details': details,
-      };
+    'code': code,
+    'message': message,
+    if (details != null) 'details': details,
+  };
 
   @override
   String toString() => 'ApiException($status $code): $message';

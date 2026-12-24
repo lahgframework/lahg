@@ -127,7 +127,7 @@ Map<String, ({String action, String args})> islandRpc(String source) {
 /// islandQueries('[{"service":"todos","method":"list","args":"{}","key":"query_todos_list","slot":"h0"}]');
 /// ```
 List<({String service, String method, String args, String key, String slot})>
-    islandQueries(String source) {
+islandQueries(String source) {
   if (source.trim().isEmpty) return [];
   final decoded = _json(source, 'query');
   if (decoded is! List) {
@@ -286,8 +286,13 @@ List<_Token> _tokenize(String source) {
     }
     if (char == '"' || char == "'") {
       final end = _stringEnd(source, i);
-      out.add(_Token(_Kind.string, source.substring(i, end),
-          _unescape(source.substring(i + 1, end - 1))));
+      out.add(
+        _Token(
+          _Kind.string,
+          source.substring(i, end),
+          _unescape(source.substring(i + 1, end - 1)),
+        ),
+      );
       i = end;
       continue;
     }
@@ -321,8 +326,7 @@ List<_Token> _tokenize(String source) {
       continue;
     }
 
-    final three =
-        i + 3 <= source.length ? source.substring(i, i + 3) : '';
+    final three = i + 3 <= source.length ? source.substring(i, i + 3) : '';
     final two = i + 2 <= source.length ? source.substring(i, i + 2) : '';
     if (_punctuation.contains(three)) {
       out.add(_Token(_Kind.punct, three));
@@ -541,8 +545,7 @@ class _Parser {
 
   _Token get current => tokens[pos];
 
-  bool at(String text) =>
-      current.kind == _Kind.punct && current.text == text;
+  bool at(String text) => current.kind == _Kind.punct && current.text == text;
 
   void next() => pos++;
 
@@ -597,10 +600,7 @@ class _Parser {
 
   _Node _equality() {
     var left = _relational();
-    while (at('==') ||
-        at('!=') ||
-        at('===') ||
-        at('!==')) {
+    while (at('==') || at('!=') || at('===') || at('!==')) {
       final operator = tokens[pos++].text;
       left = _Binary(left, operator, _relational());
     }
@@ -914,9 +914,11 @@ class _Evaluator {
       case _Template(:final parts):
         final buffer = StringBuffer();
         for (final part in parts) {
-          buffer.write(part is String
-              ? _unescapeTemplate(part)
-              : _stringify(eval(part as _Node)));
+          buffer.write(
+            part is String
+                ? _unescapeTemplate(part)
+                : _stringify(eval(part as _Node)),
+          );
         }
         return buffer.toString();
       case _Spread():
@@ -999,8 +1001,11 @@ class _Evaluator {
         return _slice(target, arg(0), arg(1));
       case 'substring':
         final start = _clamp(_int(arg(0), 0), 0, target.length);
-        final end = _clamp(_int(arg(1, target.length), target.length), 0,
-            target.length);
+        final end = _clamp(
+          _int(arg(1, target.length), target.length),
+          0,
+          target.length,
+        );
         return start <= end
             ? target.substring(start, end)
             : target.substring(end, start);
@@ -1053,8 +1058,9 @@ class _Evaluator {
       case 'slice':
         return _slice(target, arg(0), arg(1));
       case 'join':
-        return target.map((item) => item == null ? '' : _stringify(item)).join(
-            _str(arg(0, ',')));
+        return target
+            .map((item) => item == null ? '' : _stringify(item))
+            .join(_str(arg(0, ',')));
       case 'concat':
         final out = List<Object?>.from(target);
         for (final value in args) {
@@ -1072,7 +1078,9 @@ class _Evaluator {
         if (index < 0) index += target.length;
         return index >= 0 && index < target.length ? target[index] : null;
       case 'toString':
-        return target.map((item) => item == null ? 'null' : _stringify(item)).join(', ');
+        return target
+            .map((item) => item == null ? 'null' : _stringify(item))
+            .join(', ');
     }
     _fail('Array.$name is not available in the browser runtime');
   }
@@ -1211,8 +1219,7 @@ class _Evaluator {
     if (left is Map && right is Map) {
       if (left.length != right.length) return false;
       for (final key in left.keys) {
-        if (!right.containsKey(key) ||
-            !_looseEquals(left[key], right[key])) {
+        if (!right.containsKey(key) || !_looseEquals(left[key], right[key])) {
           return false;
         }
       }
@@ -1297,14 +1304,14 @@ const Set<String> _blockedProperties = <String>{
 };
 
 String _typeName(Object? value) => switch (value) {
-      null => 'undefined',
-      bool => 'boolean',
-      num => 'number',
-      String => 'string',
-      List => 'Array',
-      Map => 'object',
-      _ => 'object',
-    };
+  null => 'undefined',
+  bool => 'boolean',
+  num => 'number',
+  String => 'string',
+  List => 'Array',
+  Map => 'object',
+  _ => 'object',
+};
 
 double _num(Object? value) {
   if (value is num) return value.toDouble();
@@ -1340,12 +1347,16 @@ String _stringify(Object? value) {
     return '$value';
   }
   if (value is List) {
-    return value.map((item) => item == null ? 'null' : _stringify(item)).join(',');
+    return value
+        .map((item) => item == null ? 'null' : _stringify(item))
+        .join(',');
   }
   if (value is Map) {
     final parts = <String>[];
     value.forEach((key, entry) {
-      parts.add('${_stringify(key)}: ${entry == null ? 'null' : _stringify(entry)}');
+      parts.add(
+        '${_stringify(key)}: ${entry == null ? 'null' : _stringify(entry)}',
+      );
     });
     return '{${parts.join(', ')}}';
   }

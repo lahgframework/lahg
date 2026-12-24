@@ -72,6 +72,13 @@ packages:
       relative: true
     source: path
     version: "0.4.0"
+  lahg_core:
+    dependency: "direct main"
+    description:
+      path: "../../packages/lahg_core"
+      relative: true
+    source: path
+    version: "0.1.0"
   lahg_database:
     dependency: "direct main"
     description:

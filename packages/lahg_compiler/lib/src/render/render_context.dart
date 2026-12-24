@@ -30,8 +30,7 @@ class Context {
 
 /// One `useState` slot of one component instance.
 class StateCell {
-  StateCell({required this.slot, required this.initial})
-      : value = initial;
+  StateCell({required this.slot, required this.initial}) : value = initial;
 
   /// Hook slot the state was declared in (`h0`, `h1`, ...). Replaced by the
   /// destructured binding name (`count`) when the declaration names it.
@@ -212,10 +211,12 @@ class UICycle {
       _frame.slots[slot] = HookSlot(
         existing.deps,
         existing.value,
-        cleanup: oldCleanup == null ? fn : () {
-          _call(fn, const <Object?>[]);
-          _call(oldCleanup, const <Object?>[]);
-        },
+        cleanup: oldCleanup == null
+            ? fn
+            : () {
+                _call(fn, const <Object?>[]);
+                _call(oldCleanup, const <Object?>[]);
+              },
       );
     } else {
       _frame.slots[slot] = HookSlot(null, null, cleanup: fn);
@@ -310,11 +311,13 @@ class UICycle {
         // Server render: mark busy, resolve on client.
         result = CycleQuery.busy();
         // Attach continuation for client-side resolution.
-        value.then((resolved) {
-          result._resolve(resolved);
-        }).catchError((error) {
-          result._reject(error);
-        });
+        value
+            .then((resolved) {
+              result._resolve(resolved);
+            })
+            .catchError((error) {
+              result._reject(error);
+            });
       } else {
         result = CycleQuery.success(value);
       }
@@ -345,7 +348,8 @@ class UICycle {
 
   /// Serializes a [CycleQuery] into island state so the browser can read
   /// and update it.
-  static Map<String, Object?> _queryToState(CycleQuery query) => <String, Object?>{
+  static Map<String, Object?> _queryToState(CycleQuery query) =>
+      <String, Object?>{
         'status': query.status,
         'data': _jsonSafe(query.data),
         'error': query.error != null ? '${query.error}' : null,
@@ -431,14 +435,16 @@ class CycleServiceStub {
       final frame = rc.currentFrame;
       if (frame != null) {
         final argsJson = args.isEmpty ? '{}' : jsonEncode(args);
-        frame.pendingQueries.add(PendingQuery(
-          service: _name,
-          method: method,
-          argsSource: argsJson,
-          islandId: '', // filled in when island opens
-          stateKey: 'query_${_name}_$method',
-          slot: 'pending',
-        ));
+        frame.pendingQueries.add(
+          PendingQuery(
+            service: _name,
+            method: method,
+            argsSource: argsJson,
+            islandId: '', // filled in when island opens
+            stateKey: 'query_${_name}_$method',
+            slot: 'pending',
+          ),
+        );
       }
     }
     // Return a Future resolving to null — cycle.query() sees it, marks
@@ -484,12 +490,12 @@ class PendingQuery {
 
   /// JSON-ready map for `data-lahg-query`.
   Map<String, Object?> toJson() => <String, Object?>{
-        'service': service,
-        'method': method,
-        'args': argsSource,
-        'key': stateKey,
-        'slot': slot,
-      };
+    'service': service,
+    'method': method,
+    'args': argsSource,
+    'key': stateKey,
+    'slot': slot,
+  };
 }
 
 /// A mutable reference container created by `UICycle.ref()`.
@@ -587,8 +593,7 @@ class _SyncedCycleState implements CycleState {
   }
 
   @override
-  Object? applyUpdate(Object? fn, Object? prev) =>
-      _inner.applyUpdate(fn, prev);
+  Object? applyUpdate(Object? fn, Object? prev) => _inner.applyUpdate(fn, prev);
 }
 
 /// `useMemo` / `useRef` / `cycle.memo()` storage of one component instance.
@@ -691,8 +696,8 @@ class Island {
 
   /// Current state as a JSON-ready map (island id → state).
   Map<String, Object?> get state => <String, Object?>{
-        for (final cell in frame.cells) cell.key: _jsonSafe(cell.value),
-      };
+    for (final cell in frame.cells) cell.key: _jsonSafe(cell.value),
+  };
 }
 
 /// A value as JSON can represent it — anything else degrades to its string
@@ -713,8 +718,8 @@ Object? _jsonSafe(Object? value) {
 /// Everything one render needs: globals, CSS, contexts, hooks, islands.
 class RenderContext {
   RenderContext({Map<Object?, Object?> globals = const {}, CssRegistry? css})
-      : globals = Map<Object?, Object?>.unmodifiable(globals),
-        css = css ?? CssRegistry();
+    : globals = Map<Object?, Object?>.unmodifiable(globals),
+      css = css ?? CssRegistry();
 
   /// Values injected for this render (`renderModule(globals: ...)`) — the
   /// bridge between Dart-side state and JSX, resolved before rendering.
@@ -806,7 +811,8 @@ class RenderContext {
   final Map<String, Island> islands = <String, Island>{};
 
   /// The serialised state of every island (`island id → state`).
-  Map<String, Map<String, Object?>> get islandState => <String, Map<String, Object?>>{
+  Map<String, Map<String, Object?>> get islandState =>
+      <String, Map<String, Object?>>{
         for (final entry in islands.entries) entry.key: entry.value.state,
       };
 
@@ -814,18 +820,23 @@ class RenderContext {
 
   /// Opens an island around the output of a stateful component.
   Island openIsland(InstanceFrame frame, {required bool decorateRoot}) {
-    final created = Island('island-${++_islandSeq}', frame,
-        decorateRoot: decorateRoot);
+    final created = Island(
+      'island-${++_islandSeq}',
+      frame,
+      decorateRoot: decorateRoot,
+    );
     // Transfer pending queries from the frame, filling in the island id.
     for (final query in frame.pendingQueries) {
-      created.pendingQueries.add(PendingQuery(
-        service: query.service,
-        method: query.method,
-        argsSource: query.argsSource,
-        islandId: created.id,
-        stateKey: query.stateKey,
-        slot: query.slot,
-      ));
+      created.pendingQueries.add(
+        PendingQuery(
+          service: query.service,
+          method: query.method,
+          argsSource: query.argsSource,
+          islandId: created.id,
+          stateKey: query.stateKey,
+          slot: query.slot,
+        ),
+      );
     }
     frame.pendingQueries.clear();
     _islandStack.add(created);
@@ -841,8 +852,9 @@ class RenderContext {
 
   /// State keys of [island], for deciding whether an expression can be
   /// evaluated by the browser-side runtime.
-  static Set<String> stateKeys(Island island) =>
-      <String>{for (final cell in island.frame.cells) cell.key};
+  static Set<String> stateKeys(Island island) => <String>{
+    for (final cell in island.frame.cells) cell.key,
+  };
 
   /// The setter paired with [name] inside [island], or `null`.
   static StateCell? cellOfSetter(Island island, Object setter) {

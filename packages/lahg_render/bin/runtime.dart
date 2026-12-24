@@ -92,7 +92,7 @@ Future<void> _pending = Future<void>.value();
 void main() {
   // Initialize the ServiceStub fetch implementation for imperative calls.
   setFetchImpl(_browserFetch);
-  
+
   document.addEventListener('click', _onClick.toJS);
   document.addEventListener('submit', _onSubmit.toJS);
   document.addEventListener('change', _onChange.toJS);
@@ -118,10 +118,7 @@ Future<Map<String, Object>> _browserFetch(
 
   final response = await window.fetch(url.toJS, requestInit).toDart;
   final text = (await response.text().toDart).toDart;
-  return <String, Object>{
-    'status': response.status,
-    'body': text,
-  };
+  return <String, Object>{'status': response.status, 'body': text};
 }
 
 void _onClick(Event event) => _route(event, 'click');
@@ -256,8 +253,7 @@ void _resolveQueries() {
 Future<void> _resolveQuery(
   Element root,
   String islandId,
-  ({String service, String method, String args, String key, String slot})
-      query,
+  ({String service, String method, String args, String key, String slot}) query,
 ) async {
   final state = _stateOf(root);
   if (state == null) return;
@@ -270,9 +266,7 @@ Future<void> _resolveQuery(
     final stub = service(query.service);
     final result = await stub.call(
       query.method,
-      args is Map
-          ? args.map((k, v) => MapEntry('$k', v))
-          : <String, Object?>{},
+      args is Map ? args.map((k, v) => MapEntry('$k', v)) : <String, Object?>{},
     );
 
     // Update island state with the resolved query result (CycleQuery shape).
@@ -332,8 +326,7 @@ void _islandEvent(Element target, String type, Event event) {
 
   // Following a link or submitting a form is the browser's default action;
   // the island handled it, so it must not happen a second time.
-  final followsDefault =
-      type == 'submit' || element.closest('a[href]') != null;
+  final followsDefault = type == 'submit' || element.closest('a[href]') != null;
 
   // Layer 3: `rpc('action', args)` — the server answers with the island's
   // full new state. Args are evaluated now, against the state this event
@@ -419,7 +412,9 @@ Future<void> _callRpc(
       'args': args is Map ? args : <String, Object?>{},
     }).toJS;
 
-    final response = await window.fetch('${rpcPrefix}$action'.toJS, init).toDart;
+    final response = await window
+        .fetch('${rpcPrefix}$action'.toJS, init)
+        .toDart;
     final text = (await response.text().toDart).toDart;
     if (!response.ok) {
       console.error('lahg: rpc $action → ${response.status}'.toJS);
@@ -502,8 +497,7 @@ void _applyBindings(Element element, Map<String, Object?> state) {
   final bind = element.getAttribute('${_prefix}bind');
   if (bind != null) {
     try {
-      element.textContent =
-          islandText(evaluateIsland(bind, state: state));
+      element.textContent = islandText(evaluateIsland(bind, state: state));
     } catch (error) {
       console.warn('lahg: bind failed: $error'.toJS);
     }
@@ -577,9 +571,7 @@ Map<String, Object?> _eventOf(Event event) {
 }
 
 Map<String, Object?> _elementState(Element element) {
-  final map = <String, Object?>{
-    'tagName': element.tagName.toLowerCase(),
-  };
+  final map = <String, Object?>{'tagName': element.tagName.toLowerCase()};
   final name = element.getAttribute('name');
   if (name != null) map['name'] = name;
   final href = element.getAttribute('href');
@@ -661,10 +653,12 @@ Future<void> _act(Element element) async {
 }
 
 /// Headers of every runtime request; [json] declares a JSON body.
-JSObject _headers({bool json = false}) => <String, String>{
-      runtimeHeader: '1',
-      if (json) 'content-type': 'application/json',
-    }.jsify() as JSObject;
+JSObject _headers({bool json = false}) =>
+    <String, String>{
+          runtimeHeader: '1',
+          if (json) 'content-type': 'application/json',
+        }.jsify()
+        as JSObject;
 
 /// Request body: the containing form (urlencoded), or the element itself.
 String? _bodyOf(Element element) {

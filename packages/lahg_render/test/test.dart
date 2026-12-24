@@ -169,13 +169,7 @@ void _islands() {
     islandQueries(
       '[{"service":"todos","method":"list","args":"{page: 1}","key":"q","slot":"h0"}]',
     ).first,
-    (
-      service: 'todos',
-      method: 'list',
-      args: '{page: 1}',
-      key: 'q',
-      slot: 'h0',
-    ),
+    (service: 'todos', method: 'list', args: '{page: 1}', key: 'q', slot: 'h0'),
   );
   _expect(
     'an empty data-lahg-query parses to no queries',
@@ -217,24 +211,30 @@ void _islands() {
   );
   _expect(
     'member access reaches nested state',
-    evaluateIsland('user.name', state: <String, Object?>{
-      'user': <String, Object?>{'name': 'Ayu'},
-    }),
+    evaluateIsland(
+      'user.name',
+      state: <String, Object?>{
+        'user': <String, Object?>{'name': 'Ayu'},
+      },
+    ),
     'Ayu',
   );
   _expect(
     'computed access reads arrays and maps',
-    evaluateIsland('items[1]', state: <String, Object?>{
-      'items': <Object?>['a', 'b'],
-    }),
+    evaluateIsland(
+      'items[1]',
+      state: <String, Object?>{
+        'items': <Object?>['a', 'b'],
+      },
+    ),
     'b',
   );
   _expect(
     'optional chaining short-circuits on null',
-    evaluateIsland('missing?.deep ?? "kosong"', state: <String, Object?>{
-      ...state,
-      'missing': null,
-    }),
+    evaluateIsland(
+      'missing?.deep ?? "kosong"',
+      state: <String, Object?>{...state, 'missing': null},
+    ),
     'kosong',
   );
   _expect(
@@ -260,9 +260,12 @@ void _islands() {
   );
   _expect(
     'object literals with spreads evaluate',
-    evaluateIsland('{...base, b: 2}', state: <String, Object?>{
-      'base': <String, Object?>{'a': 1},
-    }),
+    evaluateIsland(
+      '{...base, b: 2}',
+      state: <String, Object?>{
+        'base': <String, Object?>{'a': 1},
+      },
+    ),
     <String, Object?>{'a': 1, 'b': 2},
   );
 
@@ -288,10 +291,10 @@ void _islands() {
   );
 
   final target = <String, Object?>{'count': 4, 'query': 'x'};
-  final changed = applyIslandUpdates(
-    <String, String>{'count': 'count + 1', 'query': '"y"'},
-    target,
-  );
+  final changed = applyIslandUpdates(<String, String>{
+    'count': 'count + 1',
+    'query': '"y"',
+  }, target);
   _expect(
     'applyIslandUpdates writes every updated key',
     target,
@@ -362,7 +365,11 @@ Future<void> _build() async {
   _expect('ensureBuilt compiles the runtime', first.built, true);
   _expect('the artifact exists after building', runtime.isBuilt, true);
   _expect('the artifact has content', first.bytes > 0, true);
-  _expect('the artifact gzips smaller than it reads', first.gzipBytes > 0, true);
+  _expect(
+    'the artifact gzips smaller than it reads',
+    first.gzipBytes > 0,
+    true,
+  );
   _expect(
     'gzip size stays inside the budget ($_gzipBudget bytes)',
     first.gzipBytes < _gzipBudget,
@@ -377,7 +384,11 @@ Future<void> _build() async {
 
   final second = await runtime.build();
   _expect('a fresh artifact is not rebuilt', second.built, false);
-  _expect('a skipped build reports no elapsed time', second.elapsed, Duration.zero);
+  _expect(
+    'a skipped build reports no elapsed time',
+    second.elapsed,
+    Duration.zero,
+  );
 
   final third = await runtime.ensureBuilt();
   _expect('ensureBuilt is a no-op when fresh', third.built, false);

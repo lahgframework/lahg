@@ -33,11 +33,10 @@ Future<void> main() async {
   );
   if (dataDir.existsSync()) dataDir.deleteSync(recursive: true);
 
-  final server = await Process.start(
-    'dart',
-    ['run', 'apps/todo_app/main.dart'],
-    workingDirectory: repoRoot,
-  );
+  final server = await Process.start('dart', [
+    'run',
+    'apps/todo_app/main.dart',
+  ], workingDirectory: repoRoot);
   server.stdout.transform(utf8.decoder).listen(stdout.write);
   server.stderr.transform(utf8.decoder).listen(stderr.write);
 
@@ -62,7 +61,8 @@ Future<void> main() async {
     );
     _expect(
       'GET / keeps the HTML skeleton intact',
-      page.body.startsWith('<!DOCTYPE html>') && page.body.trim().endsWith('</html>'),
+      page.body.startsWith('<!DOCTYPE html>') &&
+          page.body.trim().endsWith('</html>'),
       true,
       detail: page.body,
     );
@@ -170,7 +170,11 @@ Future<void> main() async {
 
     // Static asset -----------------------------------------------------------
     final icon = await _get(client, '/favicon.svg');
-    _expect('GET /favicon.svg responds 200 (static asset)', icon.status, HttpStatus.ok);
+    _expect(
+      'GET /favicon.svg responds 200 (static asset)',
+      icon.status,
+      HttpStatus.ok,
+    );
     _expect(
       'GET /favicon.svg is served as image/svg+xml',
       icon.contentType?.startsWith('image/svg+xml') ?? false,
@@ -471,8 +475,7 @@ Future<_RawResponse> _postForm(
   HttpClient client,
   String path,
   Map<String, String> fields,
-) =>
-    _send(client, 'POST', path, fields: fields);
+) => _send(client, 'POST', path, fields: fields);
 
 /// Sends a JSON [body] to [path] as `POST`, without following redirects —
 /// returns status + content-type + body (RPC and other JSON endpoints).
@@ -515,8 +518,10 @@ Future<_RawResponse> _send(
     request.headers.set(HttpHeaders.refererHeader, referer);
   }
   if (fields != null) {
-    request.headers.contentType =
-        ContentType('application', 'x-www-form-urlencoded');
+    request.headers.contentType = ContentType(
+      'application',
+      'x-www-form-urlencoded',
+    );
     request.write(Uri(queryParameters: fields).query);
   }
   final response = await request.close();

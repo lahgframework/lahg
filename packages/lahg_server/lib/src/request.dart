@@ -50,10 +50,12 @@ class _Body {
 /// `Expando` attaches state to an object without touching its interface —
 /// and all slots live as long as the request does, never longer.
 final Expando<Object> _bodies = Expando<Object>('lahg.body');
-final Expando<String> _effectiveMethods =
-    Expando<String>('lahg.effectiveMethod');
-final Expando<Map<String, Object?>> _users =
-    Expando<Map<String, Object?>>('lahg.user');
+final Expando<String> _effectiveMethods = Expando<String>(
+  'lahg.effectiveMethod',
+);
+final Expando<Map<String, Object?>> _users = Expando<Map<String, Object?>>(
+  'lahg.user',
+);
 
 /// Convenience reading of an [HttpRequest]: a cached body, typed parsing and
 /// the method routing should honour.
@@ -119,9 +121,7 @@ extension LahgRequest on HttpRequest {
   /// Throws `415 unsupported_media_type` for a body that is clearly not a
   /// form (JSON, multipart) so the mistake surfaces here rather than as an
   /// empty field map.
-  Future<Map<String, String>> form({
-    int maxBytes = defaultMaxBodyBytes,
-  }) async {
+  Future<Map<String, String>> form({int maxBytes = defaultMaxBodyBytes}) async {
     final type = headers.contentType?.mimeType;
     if (type == 'application/json') {
       throw ApiException(
@@ -209,7 +209,7 @@ Future<_Body> _readBody(HttpRequest request, int maxBytes) async {
 }
 
 ApiException _tooLarge(int maxBytes) => ApiException(
-      status: HttpStatus.requestEntityTooLarge,
-      code: 'payload_too_large',
-      message: 'body exceeds $maxBytes bytes',
-    );
+  status: HttpStatus.requestEntityTooLarge,
+  code: 'payload_too_large',
+  message: 'body exceeds $maxBytes bytes',
+);

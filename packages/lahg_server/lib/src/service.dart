@@ -69,9 +69,7 @@ class Service {
       );
     }
     if (methods.containsKey(name)) {
-      throw LahgException(
-        'duplicate method "$name" in service "${this.name}"',
-      );
+      throw LahgException('duplicate method "$name" in service "${this.name}"');
     }
     methods[name] = handler;
     return this;
@@ -81,10 +79,12 @@ class Service {
   Iterable<String> get actionNames =>
       methods.keys.map((method) => '$name.$method');
 
-  static final RegExp _serviceNamePattern =
-      RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$');
-  static final RegExp _methodNamePattern =
-      RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$');
+  static final RegExp _serviceNamePattern = RegExp(
+    r'^[A-Za-z0-9][A-Za-z0-9._-]*$',
+  );
+  static final RegExp _methodNamePattern = RegExp(
+    r'^[A-Za-z0-9][A-Za-z0-9._-]*$',
+  );
 }
 
 /// All registered services, keyed by name, plus the RPC registry they

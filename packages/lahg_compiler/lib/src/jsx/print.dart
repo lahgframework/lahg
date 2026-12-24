@@ -47,11 +47,11 @@ class _Printer {
       case IdentifierExpression(:final name):
         out.write(rename[name] ?? name);
       case MemberExpression(
-          :final object,
-          :final property,
-          :final computed,
-          :final optional,
-        ):
+        :final object,
+        :final property,
+        :final computed,
+        :final optional,
+      ):
         write(object);
         if (optional) out.write('?.');
         if (computed) {
@@ -96,10 +96,10 @@ class _Printer {
         if (operator == 'typeof') out.write(' ');
         write(operand);
       case ConditionalExpression(
-          :final condition,
-          :final consequent,
-          :final alternate,
-        ):
+        :final condition,
+        :final consequent,
+        :final alternate,
+      ):
         write(condition);
         out.write(' ? ');
         write(consequent);
@@ -254,8 +254,7 @@ bool _isIdentifier(String name) {
       (char >= 65 && char <= 90) ||
       char == 95 ||
       char == 36;
-  bool identPart(int char) =>
-      identStart(char) || (char >= 48 && char <= 57);
+  bool identPart(int char) => identStart(char) || (char >= 48 && char <= 57);
   if (!identStart(name.codeUnitAt(0))) return false;
   for (var i = 1; i < name.length; i++) {
     if (!identPart(name.codeUnitAt(i))) return false;

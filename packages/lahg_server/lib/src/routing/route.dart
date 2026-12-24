@@ -60,7 +60,11 @@ class HtmlResult extends RouteResult {
 
 /// Plain text (or any [mime] type) — used for health checks, feeds, APIs.
 class TextResult extends RouteResult {
-  const TextResult(this.body, {this.status = HttpStatus.ok, this.mime = 'text/plain; charset=utf-8'});
+  const TextResult(
+    this.body, {
+    this.status = HttpStatus.ok,
+    this.mime = 'text/plain; charset=utf-8',
+  });
 
   final String body;
   final int status;
@@ -154,7 +158,11 @@ class RouteResolution {
 abstract class RouteHost {
   /// Renders the page file at [file] (relative to the root) with the route
   /// [params] and the request's [query] as props of the default export.
-  String renderPage(String file, Map<String, String> params, Map<String, String> query);
+  String renderPage(
+    String file,
+    Map<String, String> params,
+    Map<String, String> query,
+  );
 }
 
 /// A [RouteHost] that can render asynchronously.
@@ -179,9 +187,7 @@ abstract class AsyncRouteHost implements RouteHost {
 
 /// One entry of the route table: a URL pattern plus how to answer it.
 abstract class Route {
-  Route(this.pattern)
-      : segments = _split(pattern),
-        score = _score(pattern);
+  Route(this.pattern) : segments = _split(pattern), score = _score(pattern);
 
   /// URL pattern, e.g. `/tulisan/:slug` or `/admin/*rest`.
   final String pattern;
@@ -255,10 +261,10 @@ class HandlerRoute extends Route {
 
   @override
   Route withPrefix(String prefix) => HandlerRoute(
-        joinPattern(prefix, pattern),
-        handler: handler,
-        routeMethods: routeMethods,
-      );
+    joinPattern(prefix, pattern),
+    handler: handler,
+    routeMethods: routeMethods,
+  );
 
   @override
   bool matchPath(String path, Map<String, String> params) =>
@@ -348,33 +354,55 @@ class RouteTable {
   /// Give it a [handler] instead for a hand-written GET endpoint.
   RouteTable get(String pattern, {String? file, RouteHandler? handler}) =>
       _registerPattern(
-          pattern,
-          file: file,
-          handler: handler,
-          methods: handler == null ? null : const {'GET', 'HEAD'});
+        pattern,
+        file: file,
+        handler: handler,
+        methods: handler == null ? null : const {'GET', 'HEAD'},
+      );
 
   /// A hand-written handler; give it `methods` other than GET/HEAD when it
   /// answers POST/PUT/DELETE.
-  RouteTable post(String pattern, {RouteHandler? handler, Set<String>? methods}) =>
-      _registerPattern(pattern, file: null, handler: handler, methods: methods ?? const {'POST'});
+  RouteTable post(
+    String pattern, {
+    RouteHandler? handler,
+    Set<String>? methods,
+  }) => _registerPattern(
+    pattern,
+    file: null,
+    handler: handler,
+    methods: methods ?? const {'POST'},
+  );
 
-  RouteTable put(String pattern, {RouteHandler? handler}) =>
-      _registerPattern(pattern, file: null, handler: handler, methods: const {'PUT'});
+  RouteTable put(String pattern, {RouteHandler? handler}) => _registerPattern(
+    pattern,
+    file: null,
+    handler: handler,
+    methods: const {'PUT'},
+  );
 
   RouteTable delete(String pattern, {RouteHandler? handler}) =>
-      _registerPattern(pattern, file: null, handler: handler, methods: const {'DELETE'});
-
-  /// A handler for every method.
-  RouteTable any(String pattern, {RouteHandler? handler}) => _registerPattern(
+      _registerPattern(
         pattern,
         file: null,
         handler: handler,
-        methods: const {'GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH'},
+        methods: const {'DELETE'},
       );
+
+  /// A handler for every method.
+  RouteTable any(String pattern, {RouteHandler? handler}) => _registerPattern(
+    pattern,
+    file: null,
+    handler: handler,
+    methods: const {'GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH'},
+  );
 
   /// Registers a redirect; `:param` placeholders in [to] are filled at match
   /// time.
-  RouteTable redirect(String pattern, {required String to, int status = HttpStatus.found}) {
+  RouteTable redirect(
+    String pattern, {
+    required String to,
+    int status = HttpStatus.found,
+  }) {
     _register(RedirectRoute(pattern, to: to, status: status));
     return this;
   }
@@ -464,7 +492,8 @@ class RouteTable {
       allowed.addAll(route.methods);
       if (!route.methods.contains(method)) return;
       final current = best;
-      if (current == null || compareScore(route.score, current.route.score) > 0) {
+      if (current == null ||
+          compareScore(route.score, current.route.score) > 0) {
         best = RouteMatch(route, params);
       }
     }
@@ -516,7 +545,9 @@ List<String> _split(String value) {
 
 /// Joins a group [prefix] with a child [pattern].
 String joinPattern(String prefix, String pattern) {
-  final left = prefix.endsWith('/') ? prefix.substring(0, prefix.length - 1) : prefix;
+  final left = prefix.endsWith('/')
+      ? prefix.substring(0, prefix.length - 1)
+      : prefix;
   final right = pattern == '/' ? '' : pattern;
   final joined = '$left$right';
   return joined.isEmpty ? '/' : joined;
@@ -524,13 +555,13 @@ String joinPattern(String prefix, String pattern) {
 
 /// Scores every segment: static = 3, `:param` = 2, `*rest` = 1.
 List<int> _score(String pattern) => [
-      for (final segment in _split(pattern))
-        segment.startsWith('*')
-            ? 1
-            : segment.startsWith(':')
-                ? 2
-                : 3,
-    ];
+  for (final segment in _split(pattern))
+    segment.startsWith('*')
+        ? 1
+        : segment.startsWith(':')
+        ? 2
+        : 3,
+];
 
 /// Ranks two scores: higher wins, ties resolved by declaration order.
 int compareScore(List<int> a, List<int> b) {
@@ -542,13 +573,18 @@ int compareScore(List<int> a, List<int> b) {
 }
 
 /// Matches [path] against [pattern] segments, filling [params].
-bool matchSegments(String path, List<String> pattern, Map<String, String> params) {
+bool matchSegments(
+  String path,
+  List<String> pattern,
+  Map<String, String> params,
+) {
   final parts = _split(path);
   for (var i = 0; i < pattern.length; i++) {
     final segment = pattern[i];
     if (segment.startsWith('*')) {
-      params[segment.substring(1)] =
-          i < parts.length ? parts.sublist(i).join('/') : '';
+      params[segment.substring(1)] = i < parts.length
+          ? parts.sublist(i).join('/')
+          : '';
       return true;
     }
     if (i >= parts.length) return false;

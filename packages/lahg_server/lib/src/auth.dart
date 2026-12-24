@@ -69,12 +69,12 @@ class AuthService {
   /// * `verify({token})` → `{user}` (throws 401 when invalid),
   /// * `register({email, password, name})` → `{token, user}`.
   AuthServiceBuilder get build => (service) {
-        service
-          ..method('login', _login)
-          ..method('logout', _logout)
-          ..method('verify', _verify)
-          ..method('register', _register);
-      };
+    service
+      ..method('login', _login)
+      ..method('logout', _logout)
+      ..method('verify', _verify)
+      ..method('register', _register);
+  };
 
   // -------------------------------------------------------------------------
   // Methods
@@ -99,7 +99,8 @@ class AuthService {
       'SELECT id, email, password_hash, name FROM users WHERE email = ?',
       [email],
     );
-    if (rows.isEmpty || !_verifyPassword(password, rows.first['password_hash'] as String)) {
+    if (rows.isEmpty ||
+        !_verifyPassword(password, rows.first['password_hash'] as String)) {
       throw ApiException(
         status: 401,
         code: 'invalid_credentials',
@@ -134,10 +135,9 @@ class AuthService {
       );
     }
 
-    final existing = await db.select(
-      'SELECT id FROM users WHERE email = ?',
-      [email],
-    );
+    final existing = await db.select('SELECT id FROM users WHERE email = ?', [
+      email,
+    ]);
     if (existing.isNotEmpty) {
       throw ApiException(
         status: 409,
@@ -301,7 +301,12 @@ class AuthService {
   }
 
   /// PBKDF2-HMAC-SHA256 key derivation (RFC 8018).
-  List<int> _pbkdf2(String password, List<int> salt, int iterations, int length) {
+  List<int> _pbkdf2(
+    String password,
+    List<int> salt,
+    int iterations,
+    int length,
+  ) {
     final hmac = _HmacSha256(utf8.encode(password));
     final blockCount = (length / 32).ceil();
     final output = <int>[];
@@ -320,11 +325,11 @@ class AuthService {
   }
 
   List<int> _intToBytes(int value) => [
-        (value >> 24) & 0xFF,
-        (value >> 16) & 0xFF,
-        (value >> 8) & 0xFF,
-        value & 0xFF,
-      ];
+    (value >> 24) & 0xFF,
+    (value >> 16) & 0xFF,
+    (value >> 8) & 0xFF,
+    value & 0xFF,
+  ];
 
   // -------------------------------------------------------------------------
   // Token generation
@@ -337,7 +342,8 @@ class AuthService {
     return base64Url.encode(bytes).replaceAll('=', '');
   }
 
-  Map<String, Object?> _publicUser(Map<String, Object?> row) => <String, Object?>{
+  Map<String, Object?> _publicUser(Map<String, Object?> row) =>
+      <String, Object?>{
         'id': row['id'],
         'email': row['email'],
         'name': row['name'] ?? '',
@@ -368,17 +374,70 @@ class _HmacSha256 {
   }
 
   static const _k = <int>[
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
-    0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
-    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
-    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
-    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
-    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
-    0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
-    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
-    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    0x428a2f98,
+    0x71374491,
+    0xb5c0fbcf,
+    0xe9b5dba5,
+    0x3956c25b,
+    0x59f111f1,
+    0x923f82a4,
+    0xab1c5ed5,
+    0xd807aa98,
+    0x12835b01,
+    0x243185be,
+    0x550c7dc3,
+    0x72be5d74,
+    0x80deb1fe,
+    0x9bdc06a7,
+    0xc19bf174,
+    0xe49b69c1,
+    0xefbe4786,
+    0x0fc19dc6,
+    0x240ca1cc,
+    0x2de92c6f,
+    0x4a7484aa,
+    0x5cb0a9dc,
+    0x76f988da,
+    0x983e5152,
+    0xa831c66d,
+    0xb00327c8,
+    0xbf597fc7,
+    0xc6e00bf3,
+    0xd5a79147,
+    0x06ca6351,
+    0x14292967,
+    0x27b70a85,
+    0x2e1b2138,
+    0x4d2c6dfc,
+    0x53380d13,
+    0x650a7354,
+    0x766a0abb,
+    0x81c2c92e,
+    0x92722c85,
+    0xa2bfe8a1,
+    0xa81a664b,
+    0xc24b8b70,
+    0xc76c51a3,
+    0xd192e819,
+    0xd6990624,
+    0xf40e3585,
+    0x106aa070,
+    0x19a4c116,
+    0x1e376c08,
+    0x2748774c,
+    0x34b0bcb5,
+    0x391c0cb3,
+    0x4ed8aa4a,
+    0x5b9cca4f,
+    0x682e6ff3,
+    0x748f82ee,
+    0x78a5636f,
+    0x84c87814,
+    0x8cc70208,
+    0x90befffa,
+    0xa4506ceb,
+    0xbef9a3f7,
+    0xc67178f2,
   ];
 
   static List<int> _sha256(List<int> message) {
@@ -398,14 +457,16 @@ class _HmacSha256 {
     final w = List<int>.filled(64, 0);
     for (var offset = 0; offset < padded.length; offset += 64) {
       for (var i = 0; i < 16; i++) {
-        w[i] = ((padded[offset + i * 4] << 24) |
+        w[i] =
+            ((padded[offset + i * 4] << 24) |
                 (padded[offset + i * 4 + 1] << 16) |
                 (padded[offset + i * 4 + 2] << 8) |
                 padded[offset + i * 4 + 3]) &
             0xFFFFFFFF;
       }
       for (var i = 16; i < 64; i++) {
-        final s0 = _rotr(w[i - 15], 7) ^ _rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+        final s0 =
+            _rotr(w[i - 15], 7) ^ _rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
         final s1 = _rotr(w[i - 2], 17) ^ _rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
         w[i] = (w[i - 16] + s0 + w[i - 7] + s1) & 0xFFFFFFFF;
       }
@@ -418,15 +479,23 @@ class _HmacSha256 {
         final S0 = _rotr(a, 2) ^ _rotr(a, 13) ^ _rotr(a, 22);
         final maj = (a & b) ^ (a & c) ^ (b & c);
         final temp2 = (S0 + maj) & 0xFFFFFFFF;
-        h = g; g = f; f = e;
+        h = g;
+        g = f;
+        f = e;
         e = (d + temp1) & 0xFFFFFFFF;
-        d = c; c = b; b = a;
+        d = c;
+        c = b;
+        b = a;
         a = (temp1 + temp2) & 0xFFFFFFFF;
       }
-      h0 = (h0 + a) & 0xFFFFFFFF; h1 = (h1 + b) & 0xFFFFFFFF;
-      h2 = (h2 + c) & 0xFFFFFFFF; h3 = (h3 + d) & 0xFFFFFFFF;
-      h4 = (h4 + e) & 0xFFFFFFFF; h5 = (h5 + f) & 0xFFFFFFFF;
-      h6 = (h6 + g) & 0xFFFFFFFF; h7 = (h7 + h) & 0xFFFFFFFF;
+      h0 = (h0 + a) & 0xFFFFFFFF;
+      h1 = (h1 + b) & 0xFFFFFFFF;
+      h2 = (h2 + c) & 0xFFFFFFFF;
+      h3 = (h3 + d) & 0xFFFFFFFF;
+      h4 = (h4 + e) & 0xFFFFFFFF;
+      h5 = (h5 + f) & 0xFFFFFFFF;
+      h6 = (h6 + g) & 0xFFFFFFFF;
+      h7 = (h7 + h) & 0xFFFFFFFF;
     }
 
     final out = <int>[];

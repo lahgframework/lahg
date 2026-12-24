@@ -347,7 +347,11 @@ class ArrayExpression extends Expression {
 }
 
 class ArrowFunctionExpression extends Expression {
-  const ArrowFunctionExpression(this.params, this.body, {this.isExpressionBody = true});
+  const ArrowFunctionExpression(
+    this.params,
+    this.body, {
+    this.isExpressionBody = true,
+  });
 
   final List<Param> params;
 

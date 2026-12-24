@@ -114,12 +114,14 @@ class RpcRequest {
         message: 'service "$serviceName" has no method "$method"',
       );
     }
-    return handler(RpcRequest(
-      name: '$serviceName.$method',
-      args: args,
-      request: request,
-      services: registry,
-    ));
+    return handler(
+      RpcRequest(
+        name: '$serviceName.$method',
+        args: args,
+        request: request,
+        services: registry,
+      ),
+    );
   }
 }
 
@@ -223,12 +225,9 @@ class RpcRegistry {
       );
     }
     args ??= _argsOf(await request.json());
-    return handler(RpcRequest(
-      name: name,
-      args: args,
-      request: request,
-      services: services,
-    ));
+    return handler(
+      RpcRequest(name: name, args: args, request: request, services: services),
+    );
   }
 
   /// `{"args": {...}}` (or the whole dispatcher body) → a string-keyed map.

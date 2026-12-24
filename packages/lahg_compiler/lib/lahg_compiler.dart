@@ -34,12 +34,24 @@
 /// executes the `data-lahg-*` contract this package emits.
 library;
 
+export 'src/compiler.dart';
 export 'src/css/css_rules.dart';
+export 'src/diagnostics/diagnostic.dart';
 export 'src/html/html_document.dart';
 export 'src/jsx/ast.dart';
 export 'src/jsx/interpreter.dart'
-    show BoundJsx, ChildrenValue, CssTag, Evaluator, FunctionClosure,
-        LahgException, LahgFunction, LahgModule, LahgRuntime, Scope, escapeHtml;
+    show
+        BoundJsx,
+        ChildrenValue,
+        CssTag,
+        Evaluator,
+        FunctionClosure,
+        LahgException,
+        LahgFunction,
+        LahgModule,
+        LahgRuntime,
+        Scope,
+        escapeHtml;
 export 'src/jsx/lexer.dart' show LexerException;
 export 'src/jsx/parser.dart' show ParseException;
 export 'src/jsx/print.dart' show printExpression;

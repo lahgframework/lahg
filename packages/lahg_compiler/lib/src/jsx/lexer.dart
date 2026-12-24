@@ -100,17 +100,41 @@ class Lexer {
     final char = source[start];
 
     if (char == '"' || char == "'") {
-      return _finish(TokenType.string, _readString(char), start, startLine, startColumn);
+      return _finish(
+        TokenType.string,
+        _readString(char),
+        start,
+        startLine,
+        startColumn,
+      );
     }
     if (char == '`') {
-      return _finish(TokenType.template, _readTemplate(), start, startLine, startColumn);
+      return _finish(
+        TokenType.template,
+        _readTemplate(),
+        start,
+        startLine,
+        startColumn,
+      );
     }
     if (_isDigit(char) ||
         (char == '.' && _peek(1) != null && _isDigit(_peek(1)!))) {
-      return _finish(TokenType.number, _readNumber(), start, startLine, startColumn);
+      return _finish(
+        TokenType.number,
+        _readNumber(),
+        start,
+        startLine,
+        startColumn,
+      );
     }
     if (_isIdentifierStart(char)) {
-      return _finish(TokenType.identifier, _readIdentifier(), start, startLine, startColumn);
+      return _finish(
+        TokenType.identifier,
+        _readIdentifier(),
+        start,
+        startLine,
+        startColumn,
+      );
     }
 
     final operator = _readPunct();
@@ -230,8 +254,21 @@ class Lexer {
       }
     }
     const twoChar = [
-      '==', '!=', '<=', '>=', '&&', '||', '=>', '??',
-      '+=', '-=', '*=', '/=', '%=', '++', '--',
+      '==',
+      '!=',
+      '<=',
+      '>=',
+      '&&',
+      '||',
+      '=>',
+      '??',
+      '+=',
+      '-=',
+      '*=',
+      '/=',
+      '%=',
+      '++',
+      '--',
     ];
     for (final op in twoChar) {
       if (_startsWith(op)) {
@@ -244,8 +281,7 @@ class Lexer {
     // `?.` is optional chaining, but `a ? .5 : b` is a conditional with a
     // leading-dot number — only treat `?.` as one token when the dot is not
     // the start of a number.
-    if (_startsWith('?.') &&
-        (_peek(2) == null || !_isDigit(_peek(2)!))) {
+    if (_startsWith('?.') && (_peek(2) == null || !_isDigit(_peek(2)!))) {
       _advance();
       _advance();
       return '?.';

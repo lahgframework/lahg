@@ -1,0 +1,10 @@
+name: lahg_core
+description: Shared contracts for the LAHG framework — errors, lifecycle, configuration and cross-package interfaces.
+version: 0.1.0
+repository: https://github.com/fajarbesari/lahg
+
+environment:
+  sdk: ^3.14.0
+
+dev_dependencies:
+  test: ^1.25.0
