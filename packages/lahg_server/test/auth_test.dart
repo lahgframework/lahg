@@ -1,6 +1,7 @@
 // Auth service and inter-service RPC tests.
 //
 // Run with: dart run test/auth_test.dart
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -14,6 +15,7 @@ void main() async {
   await _authServiceTests();
   await _interServiceTests();
   await _middlewareTests();
+  await _hardeningTests();
 
   print('\n$_passed passed, $_failed failed');
   if (_failed > 0) {
@@ -358,6 +360,127 @@ Future<void> _middlewareTests() async {
   } finally {
     tmp.deleteSync(recursive: true);
   }
+}
+
+Future<void> _hardeningTests() async {
+  _section('Auth hardening');
+
+  final db = SqliteDatabase.open(':memory:');
+  await AuthSchema.create(db);
+  final auth = AuthService(db, secret: 'a', maxLoginAttempts: 3);
+  const alice = {'email': 'a@b.c', 'password': 'password1'};
+
+  // Hashing must leave the event loop free: a timer keeps ticking.
+  var ticks = 0;
+  final timer = Timer.periodic(const Duration(milliseconds: 5), (_) => ticks++);
+  final token =
+      (await _callAuthMethod(auth, 'register', alice))['token'] as String;
+  timer.cancel();
+  _expect('hashing does not block the event loop', ticks >= 3, true);
+
+  final stored = db.selectSync('SELECT token FROM sessions').single['token'];
+  _expect('the raw token is not stored', stored == token, false);
+  _expect(
+    'a stored value is not a usable token',
+    await _status(() => auth.verifyToken('$stored')),
+    401,
+  );
+  _expect(
+    'a token is bound to the secret',
+    await _status(() => AuthService(db, secret: 'b').verifyToken(token)),
+    401,
+  );
+  _expect(
+    'the token itself verifies',
+    (await auth.verifyToken(token))['email'],
+    'a@b.c',
+  );
+
+  _expect(
+    'a non-string argument is a 400',
+    await _status(() => _callAuthMethod(auth, 'login', {'email': 5})),
+    400,
+  );
+  final twins = await Future.wait([
+    for (var i = 0; i < 2; i++)
+      _status(
+        () => _callAuthMethod(auth, 'register', {
+          'email': 'twin@b.c',
+          'password': 'password1',
+        }),
+      ),
+  ]);
+  twins.sort();
+  _expect('parallel registration: one wins, one 409', '$twins', '[200, 409]');
+
+  // An unknown email must cost a full hash as well.
+  final clock = Stopwatch()..start();
+  final wrong = {'email': 'a@b.c', 'password': 'wrong-one'};
+  await _status(() => _callAuthMethod(auth, 'login', wrong));
+  final known = clock.elapsedMilliseconds;
+  clock.reset();
+  await _status(
+    () => _callAuthMethod(auth, 'login', {...wrong, 'email': 'no@b.c'}),
+  );
+  final unknown = clock.elapsedMilliseconds;
+  _expect('unknown emails take comparable time', unknown > known ~/ 4, true);
+
+  await _callAuthMethod(auth, 'login', alice); // success clears the count
+  final guesses = await Future.wait([
+    for (var i = 0; i < 4; i++)
+      _status(() => _callAuthMethod(auth, 'login', wrong)),
+  ]);
+  _expect('the 4th attempt is a 429', '$guesses', '[401, 401, 401, 429]');
+
+  // Globally registered requireAuth.
+  final tmp = Directory.systemTemp.createTempSync('lahg_auth_test');
+  File('${tmp.path}/login.html').writeAsStringSync('<p>login</p>');
+  File('${tmp.path}/secret.html').writeAsStringSync('<p>secret</p>');
+  final lahg = Lahg(root: tmp.path)
+    ..use(requireAuth(auth, public: ['/login', '/open/*']))
+    ..service('auth', auth.build)
+    ..rpc('private', (call) => {'ok': true});
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen(lahg.serve);
+  final base = 'http://127.0.0.1:${server.port}';
+  try {
+    final named = await _post('$base/_lahg/rpc/auth.login', {'args': alice});
+    _expect('login passes global requireAuth', named['state'] != null, true);
+    final dispatched = await _post('$base/_lahg/rpc', {
+      'name': 'auth.login',
+      'args': alice,
+    });
+    _expect('...through the dispatcher too', dispatched['state'] != null, true);
+    for (final (url, body) in [
+      ('$base/_lahg/rpc/private', {'args': <String, Object?>{}}),
+      ('$base/_lahg/rpc', {'name': 'private'}),
+    ]) {
+      final refused = await _post(url, body);
+      _expect(
+        'other actions stay protected ($body)',
+        (refused['error'] as Map?)?['code'],
+        'missing_token',
+      );
+    }
+    _expect('public page', (await _get('$base/login')).statusCode, 200);
+    _expect('private page', (await _get('$base/secret')).statusCode, 401);
+    _expect(
+      'an encoded ../ cannot leave a public prefix',
+      (await _get('$base/open/..%2fsecret')).statusCode,
+      401,
+    );
+  } finally {
+    await server.close(force: true);
+    tmp.deleteSync(recursive: true);
+    await db.close();
+  }
+}
+
+/// Status [body] fails with, or 200.
+Future<int> _status(Future<Object?> Function() body) async {
+  final error = await _catch(body);
+  if (error == null) return 200;
+  return error is ApiException ? error.status : 500;
 }
 
 // ---------------------------------------------------------------------------
