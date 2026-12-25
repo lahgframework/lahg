@@ -105,6 +105,10 @@ jobs:
         run: dart run test/auth_test.dart
         if: matrix.package == 'packages/lahg_server'
 
+      - name: HTTP server and routing tests
+        run: dart test test/http_routing_test.dart test/http_server_test.dart
+        if: matrix.package == 'packages/lahg_server'
+
   # ---------------------------------------------------------------------------
   # Windows resolves paths differently (case, trailing dots, `::$DATA`), and
   # checkouts there may convert line endings: run the affected suites on it.
@@ -136,6 +140,10 @@ jobs:
 
       - name: Package tests
         run: dart run test/test.dart
+
+      - name: HTTP server and routing tests
+        run: dart test test/http_routing_test.dart test/http_server_test.dart
+        if: matrix.package == 'packages/lahg_server'
 
   # ---------------------------------------------------------------------------
   # Repo-wide formatting gate (runs once; only the first job would duplicate it).

@@ -23,23 +23,19 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
-import 'package:lahg_core/lahg_core.dart';
 
+import 'context.dart';
 import 'errors.dart';
 import 'middleware.dart';
 import 'request.dart';
 import 'routing/route.dart';
 import 'rpc.dart';
+import 'security.dart';
 import 'service.dart';
-
-/// Version of this package, mirrored in `pubspec.yaml` and the CHANGELOG and
-/// sent as the `X-Lahg-Version` response header, so a deployed page can be
-/// traced to the exact release that rendered it.
-const String lahgServerVersion = '0.4.0';
+import 'static_files.dart';
 
 /// Supplies extra props for a rendered page — the bridge between Dart-side
 /// state (a database, configuration, sessions) and `.lah` pages, which are
@@ -76,6 +72,14 @@ const String clientRuntimeMarker = 'data-lahg-';
 const String clientRuntimeTag =
     '<script defer src="$clientRuntimeUrl"></script>';
 
+/// Answers a failed request in place of the default error mapping (see
+/// [Lahg.onError]); returns `null` to leave [error] to the next handler.
+typedef LahgErrorHandler = FutureOr<RouteResult?> Function(
+  HttpRequest request,
+  Object error,
+  StackTrace stackTrace,
+);
+
 /// Renders HTML documents whose elements reference JSX modules, and resolves
 /// URL paths to those documents automatically.
 ///
@@ -95,6 +99,8 @@ class Lahg implements RouteHost, AsyncRouteHost {
     this.data,
     this.clientRuntime,
     this.methodOverride = false,
+    this.maxBodyBytes = defaultMaxBodyBytes,
+    this.assetCacheControl = 'no-cache',
     CssRegistry? css,
     bool cacheModules = true,
   }) : root = root is Directory ? root : Directory('$root'),
@@ -167,6 +173,18 @@ class Lahg implements RouteHost, AsyncRouteHost {
   /// POST body (shared with `request.form()` through the body cache).
   final bool methodOverride;
 
+  /// Largest request body the body helpers accept, in bytes, unless a call
+  /// names its own `maxBytes`. Larger bodies answer `413`.
+  final int maxBodyBytes;
+
+  /// `Cache-Control` sent with static assets.
+  ///
+  /// The default, `no-cache`, lets browsers keep a copy but makes them ask
+  /// whether it is still current (a `304` when it is) — always correct. Use
+  /// something like `public, max-age=31536000, immutable` only when file
+  /// names change with their content.
+  final String assetCacheControl;
+
   /// The underlying module loader/renderer (exposed for advanced use).
   final LahgRuntime runtime;
 
@@ -236,7 +254,7 @@ class Lahg implements RouteHost, AsyncRouteHost {
 
   /// Renders [path] and writes it to [request] with `Content-Type: text/html`.
   ///
-  /// Rendering failures produce a 500 response with the error message.
+  /// Rendering failures are mapped like in [serve] (see [onError]).
   Future<void> respond(
     HttpRequest request, {
     String? path,
@@ -245,12 +263,9 @@ class Lahg implements RouteHost, AsyncRouteHost {
     final response = request.response;
     applySecurityHeaders(response);
     try {
-      final html = render(path);
-      response.statusCode = statusCode;
-      response.headers.contentType = ContentType.html;
-      response.write(html);
-    } catch (error) {
-      _writeError(response, error);
+      await HtmlResult(render(path), status: statusCode).write(request);
+    } catch (error, stackTrace) {
+      await _writeFailure(request, error, stackTrace);
     } finally {
       await response.close();
     }
@@ -291,28 +306,16 @@ class Lahg implements RouteHost, AsyncRouteHost {
     final base = _pageBasePrefix;
     final files = <String>{};
     final pagePaths = <String>{};
-    final entities = root.existsSync()
-        ? root.listSync(recursive: true)
-        : <FileSystemEntity>[];
-    for (final entity in entities) {
-      if (entity is! File) continue;
-      final normalized = LahgRuntime.normalizePath(entity.path);
-      files.add(normalized);
+    _walk(root, files, <String>{});
+    for (final normalized in files) {
       if (!normalized.startsWith(base)) continue;
 
       final lower = normalized.toLowerCase();
       if (!lower.endsWith('.lah') && !lower.endsWith('.html')) continue;
 
       final relative = normalized.substring(base.length);
-      if (relative
-          .split('/')
-          .any(
-            (segment) => segment.startsWith('_') || segment == '.dart_tool',
-          )) {
-        continue;
-      }
-      final name = relative.split('/').last.toLowerCase();
-      if (name == '404.html' || name == '404.lah') continue;
+      if (isPrivatePath(relative, isFile: true)) continue;
+      if (_isErrorPage(relative)) continue;
 
       pagePaths.add(normalized);
     }
@@ -321,6 +324,50 @@ class Lahg implements RouteHost, AsyncRouteHost {
     _scannedAt = DateTime.now();
     _scanDirty = false;
   }
+
+  /// Collects the files below [directory] into [files].
+  ///
+  /// Links are followed only while they stay inside [root], and every real
+  /// directory is entered once, so a link cycle ends. Tool directories
+  /// (`.git`, `.dart_tool`) are skipped, and a directory that cannot be read
+  /// hides its own files instead of failing every request.
+  void _walk(Directory directory, Set<String> files, Set<String> visited) {
+    final List<FileSystemEntity> entries;
+    try {
+      if (!visited.add(directory.resolveSymbolicLinksSync())) return;
+      entries = directory.listSync(followLinks: false);
+    } on FileSystemException {
+      return;
+    }
+    for (final entry in entries) {
+      final path = LahgRuntime.normalizePath(entry.path);
+      final name = path.split('/').last;
+      var type = FileSystemEntityType.notFound;
+      if (entry is File) {
+        type = FileSystemEntityType.file;
+      } else if (entry is Directory) {
+        type = FileSystemEntityType.directory;
+      } else if (realRelativePath(entry.path, root.path) != null) {
+        type = FileSystemEntity.typeSync(entry.path);
+      }
+      if (type == FileSystemEntityType.file) {
+        files.add(path);
+      } else if (type == FileSystemEntityType.directory &&
+          name != '.git' &&
+          name != '.dart_tool') {
+        _walk(Directory(entry.path), files, visited);
+      }
+    }
+  }
+
+  /// Whether [path] is `404.*` or `500.*` at any level: pages that describe an
+  /// error, never routes of their own.
+  static bool _isErrorPage(String path) => const {
+    '404.html',
+    '404.lah',
+    '500.html',
+    '500.lah',
+  }.contains(path.split('/').last.toLowerCase());
 
   /// Forgets the cached scan of [root]: the next [pageFiles] or file
   /// resolution walks the tree again.
@@ -345,9 +392,9 @@ class Lahg implements RouteHost, AsyncRouteHost {
   /// Every page file under [views] (or [root]) as a normalized path,
   /// sorted — the raw material of [pages] and of the declared-route scan.
   ///
-  /// * `404.html`/`404.lah` are excluded (error page only),
-  /// * any file with a `_`-prefixed segment or under `.dart_tool` is private
-  ///   and excluded (`views/_partials/head.html` can never become a route).
+  /// * `404.*` and `500.*` are excluded (error pages only),
+  /// * private files are excluded: a segment starting with `_` or `.`, or a
+  ///   `data` directory (`views/_partials/head.html` never becomes a route).
   List<String> get pageFiles {
     _rescanIfNeeded();
     return List<String>.of(_scannedPages!);
@@ -364,6 +411,32 @@ class Lahg implements RouteHost, AsyncRouteHost {
   /// produced (`.lah` wins at resolution time).
   List<String> get pages =>
       (pageFiles.map(_routeOfFile).toSet().toList()..sort());
+
+  /// Page files that compete for one URL, as messages naming the file that is
+  /// served and the ones that are not; empty when there is no doubt.
+  ///
+  /// `x.lah` next to `x.html` is not reported: `.lah` winning is a documented
+  /// rule. `about.lah` next to `about/index.lah` is, because one of the two
+  /// can never be reached. `LahgServer.start` prints these.
+  List<String> get pageConflicts {
+    final byRoute = <String, List<String>>{};
+    for (final file in pageFiles) {
+      byRoute.putIfAbsent(_routeOfFile(file), () => <String>[]).add(file);
+    }
+    String stem(String file) => file.substring(0, file.lastIndexOf('.'));
+    final conflicts = <String>[];
+    for (final MapEntry(key: route, value: files) in byRoute.entries) {
+      if (files.map(stem).toSet().length < 2) continue;
+      final winner = resolvePage(route);
+      final hidden = files.where((file) => file != winner);
+      conflicts.add(
+        'several page files answer $route: serving '
+        '${winner == null ? 'none' : _relativeToRoot(winner)}, ignoring '
+        '${hidden.map(_relativeToRoot).join(', ')}',
+      );
+    }
+    return conflicts..sort();
+  }
 
   /// URL route a page file maps to: `index.html` → `/`, `blog/post.lah` →
   /// `/blog/post`, `blog/index.html` → `/blog`.
@@ -400,7 +473,8 @@ class Lahg implements RouteHost, AsyncRouteHost {
   /// `about.lah`, then `about.html`, then `about/index.lah`,
   /// then `about/index.html`. `/` maps to `index.lah`/`index.html` and
   /// `/page.html` maps to itself. Paths that escape [root] never resolve.
-  /// `404.*` is not a public route; pass [errorPage] to resolve it.
+  /// `404.*` and `500.*` are not public routes; pass [errorPage] to resolve
+  /// them. Private paths (see [isPrivatePath]) never resolve.
   ///
   /// When [views] is configured the URL is resolved inside it: `/about` →
   /// `views/about.lah`.
@@ -417,12 +491,6 @@ class Lahg implements RouteHost, AsyncRouteHost {
           : '$prefix$urlPath';
     }
     final clean = cleanUrlPath(target);
-    if (clean
-        .split('/')
-        .any((segment) => segment.startsWith('_') || segment == '.dart_tool')) {
-      return null; // private segments are never routes
-    }
-
     final lower = clean.toLowerCase();
     final candidates = clean == '/'
         ? const <String>['index.lah', 'index.html']
@@ -438,10 +506,18 @@ class Lahg implements RouteHost, AsyncRouteHost {
     for (final candidate in candidates) {
       final file = _fileUnderRoot(candidate);
       if (file == null) continue;
-      final name = file.split('/').last.toLowerCase();
-      if (!errorPage && (name == '404.html' || name == '404.lah')) {
-        continue; // error page only, not a public route
+      // The rules apply to the file itself, not only to its URL: links are
+      // resolved first, so a link cannot give a private page a public name.
+      if (!file.startsWith(_pageBasePrefix)) continue;
+      final relative = file.substring(_pageBasePrefix.length);
+      final real = realRelativePath(file, _pageBasePrefix);
+      if (real == null) {
+        if (!File(file).existsSync()) invalidate(); // deleted since the scan
+        continue;
       }
+      if (isPrivatePath(relative, isFile: true)) continue;
+      if (isPrivatePath(real, isFile: true)) continue;
+      if (!errorPage && _isErrorPage(file)) continue;
       return file;
     }
     return null;
@@ -461,69 +537,63 @@ class Lahg implements RouteHost, AsyncRouteHost {
     if (!serveStatic) return null;
     final clean = cleanUrlPath(urlPath);
     if (clean == '/') return null;
-    if (_isPrivatePath(clean)) return null;
+    if (isPrivatePath(clean)) return null;
     final public = _publicPath;
     // Without a public directory the whole app tree is in reach, so only
     // known web asset types leave it: never Dart sources, databases, keys.
-    if (public == null && !_isWebAsset(clean)) return null;
+    if (public == null && !isWebAsset(clean)) return null;
     final file = _fileUnderRoot(public == null ? clean : '/$public$clean');
     if (file == null) return null;
-    // The scan may still name a file that has since been deleted; serving it
-    // would fail halfway through the response, so verify before committing.
-    if (!File(file).existsSync()) {
-      invalidate();
+    // Links resolved, the file must still be inside the directory it was asked
+    // from, and still be neither private nor a source file.
+    final real = realRelativePath(
+      file,
+      public == null ? root.path : '$_rootPrefix$public',
+    );
+    if (real == null) {
+      if (!File(file).existsSync()) invalidate(); // deleted since the scan
       return null;
     }
-    final lower = file.toLowerCase();
-    if (lower.endsWith('.html') ||
-        lower.endsWith('.htm') ||
-        lower.endsWith('.lah') ||
-        lower.endsWith('.jsx')) {
+    if (isPrivatePath(real) || isSourceFile(real) || isSourceFile(file)) {
       return null;
     }
+    if (public == null && !isWebAsset(real)) return null;
     return file;
   }
 
   /// Serves [request] through the middleware pipeline (see [use]) and then
-  /// the three routing layers:
+  /// the routing layers, each only for the methods it answers:
   ///
-  /// 1. **code-first + declared** routes from [routes] — `params` and
-  ///    `query` are passed to the page as props; a path that matches but not
-  ///    the method answers `405` with an `Allow` header,
+  /// 1. **code-first** routes, then routes **declared** in page files —
+  ///    `params` and `query` are passed to the page as props,
   /// 2. **file-based fallback** — any remaining HTML/LAH page under [views],
-  /// 3. **static assets**, then a rendered `404.html` if present, else
-  ///    `Not Found`.
+  /// 3. **static assets**.
   ///
-  /// Accepts `GET` and `HEAD`; other methods answer `405`. Rendering
-  /// failures answer `500` (the message only when [exposeErrors]).
+  /// When none of them answers:
+  ///
+  /// * the path exists for other methods → `405` with `Allow`, or `204` with
+  ///   `Allow` for `OPTIONS`,
+  /// * a method neither HTTP's common set nor any route knows → `501`,
+  /// * otherwise → the app's `404.html`/`404.lah`, else `Not Found`.
+  ///
+  /// `HEAD` is answered like `GET`, without the body. Failures are mapped as
+  /// described at [onError]. The response is always closed here, and this
+  /// method never throws.
   Future<void> serve(HttpRequest request) async {
-    final response = request.response;
-    applySecurityHeaders(response);
-    var isHead = request.method == 'HEAD';
-
     try {
-      if (methodOverride) {
-        await _applyMethodOverride(request);
-        isHead = request.effectiveMethod == 'HEAD';
-      }
-
-      var index = 0;
-      Future<void> dispatch() async {
-        if (index < _middleware.length) {
-          final middleware = _middleware[index++];
-          await middleware(request, dispatch);
-        } else {
-          await _route(request, isHead);
-        }
-      }
-
-      await dispatch();
+      applySecurityHeaders(request.response);
+      request.maxBodyBytes = maxBodyBytes;
+      if (methodOverride) await _applyMethodOverride(request);
+      await runMiddleware(_middleware, request, () => _route(request));
+    } catch (error, stackTrace) {
+      await _writeFailure(request, error, stackTrace);
+    }
+    try {
+      await request.response.close();
     } catch (error) {
-      // Any failure — middleware bug, missing module, parse error — answers
-      // a mapped status instead of leaving the connection without one.
-      await _writeFailure(response, error, writeBody: !isHead);
-    } finally {
-      await response.close();
+      // The client left, or a body did not match its Content-Length: there is
+      // nobody to answer any more.
+      stderr.writeln('Lahg connection error: $error');
     }
   }
 
@@ -585,55 +655,96 @@ class Lahg implements RouteHost, AsyncRouteHost {
   /// wraps routing, not individual routes.
   void use(LahgMiddleware middleware) => _middleware.add(middleware);
 
-  /// The routing body itself — layers 1 to 3 — reached once every middleware
-  /// has called `next`.
-  Future<void> _route(HttpRequest request, bool isHead) async {
-    final response = request.response;
-    final method = request.effectiveMethod;
+  final List<LahgErrorHandler> _errorHandlers = <LahgErrorHandler>[];
 
-    // Layer 1: code-first routes and routes declared in page files.
+  /// Registers a handler for failures no middleware caught: handlers, page
+  /// rendering, middleware itself.
+  ///
+  /// ```dart
+  /// lahg.onError((request, error, stackTrace) =>
+  ///     error is QuotaExceeded ? const JsonResult({'error': 'quota'}, status: 429) : null);
+  /// ```
+  ///
+  /// Handlers are asked in registration order; the first non-null result is
+  /// the answer. Without one — or if a handler itself fails — the default
+  /// mapping applies: [ApiException] to its status with a JSON envelope,
+  /// [NotFoundException] to the app's 404 page, anything else to its
+  /// `500.html`/`500.lah`, or plain `Internal Server Error`.
+  void onError(LahgErrorHandler handler) => _errorHandlers.add(handler);
+
+  /// The routing body itself, reached once every middleware has called `next`.
+  Future<void> _route(HttpRequest request) async {
+    final method = request.effectiveMethod;
+    if (method == 'OPTIONS' && request.uri.path == '*') {
+      // "OPTIONS *" asks about the server, not about a resource.
+      return _writeOptions(request, _knownMethods);
+    }
+    final path = request.normalizedPath;
     _refreshDeclared();
-    final path = cleanUrlPath(request.uri.path);
 
     // The lahg client runtime itself, ahead of routing: it is infrastructure,
     // not a page, and must answer even when it has not been built yet.
-    if (path == clientRuntimeUrl) {
-      await _serveClientRuntime(response, isHead);
-      return;
+    if (path == clientRuntimeUrl && (method == 'GET' || method == 'HEAD')) {
+      return _serveClientRuntime(request);
     }
 
     // The RPC dispatcher door, also ahead of routing: one URL for every
     // action (`{"name": ..., "args": {...}}`). The per-name door
     // (/_lahg/rpc/<name>) is an ordinary registered route and resolves below.
-    if (path == rpcDispatcherUrl) {
-      if (method != 'POST') {
-        response.statusCode = HttpStatus.methodNotAllowed;
-        response.headers.set(HttpHeaders.allowHeader, 'POST');
-        response.headers.contentType = ContentType.text;
-        if (!isHead) response.write('Method Not Allowed');
-        return;
-      }
-      await _rpc.serveDispatch(request);
-      return;
+    if (path == rpcDispatcherUrl && method == 'POST') {
+      return _rpc.serveDispatch(request);
     }
 
     final resolution = routes.resolve(path, method);
-    final match = resolution.match;
-    if (match != null) {
-      await match.route.handle(request, match.params);
-      return;
-    }
-    if (resolution.allowed.isNotEmpty) {
-      final allowed = <String>{...resolution.allowed};
-      if (allowed.contains('GET')) allowed.add('HEAD');
-      response.statusCode = HttpStatus.methodNotAllowed;
-      response.headers.set(
-        HttpHeaders.allowHeader,
-        (allowed.toList()..sort()).join(', '),
+    if (resolution.match case final match?) {
+      request.context.matched(match);
+      return runMiddleware(
+        match.route.middleware,
+        request,
+        () => match.route.handle(request, match.params),
       );
-      response.headers.contentType = ContentType.text;
-      if (!isHead) response.write('Method Not Allowed');
-      return;
+    }
+
+    final page = resolvePage(request.uri.path);
+    final asset = page == null ? resolveAsset(request.uri.path) : null;
+    if (method == 'GET' || method == 'HEAD') {
+      if (page != null) {
+        final html = await renderPageAsync(
+          _relativeToRoot(LahgRuntime.normalizePath(page)),
+          const {},
+          request.query,
+        );
+        return HtmlResult(html).write(request);
+      }
+      if (asset != null) {
+        return sendFile(request, asset, cacheControl: assetCacheControl);
+      }
+    }
+
+    // Nobody answers this method: what would the path have accepted?
+    final allowed = <String>{
+      ...resolution.allowed,
+      if (page != null || asset != null || path == clientRuntimeUrl) 'GET',
+      if (path == rpcDispatcherUrl) 'POST',
+    };
+    if (allowed.contains('GET')) allowed.add('HEAD');
+    if (method == 'OPTIONS' && allowed.isNotEmpty) {
+      return _writeOptions(request, allowed);
+    }
+    if (!_knownMethods.contains(method)) {
+      return const TextResult(
+        'Not Implemented',
+        status: HttpStatus.notImplemented,
+      ).write(request);
+    }
+    if (allowed.isNotEmpty) {
+      return TextResult(
+        'Method Not Allowed',
+        status: HttpStatus.methodNotAllowed,
+        headers: {
+          HttpHeaders.allowHeader: (allowed.toList()..sort()).join(', '),
+        },
+      ).write(request);
     }
     // Anything else under the RPC prefix is an action nobody registered —
     // answered as JSON (the caller is a machine), never as an HTML page.
@@ -641,143 +752,46 @@ class Lahg implements RouteHost, AsyncRouteHost {
       throw ApiException(
         status: HttpStatus.notFound,
         code: 'unknown_action',
-        message: 'no RPC action registered for $path',
+        message: 'no RPC action is registered under this name',
       );
     }
-    if (method != 'GET' && !isHead) {
-      response.statusCode = HttpStatus.methodNotAllowed;
-      response.headers.set(HttpHeaders.allowHeader, 'GET, HEAD');
-      response.headers.contentType = ContentType.text;
-      response.write('Method Not Allowed');
-      return;
-    }
-
-    // Layer 2: file-based fallback — pages under views/ (or root).
-    final page = resolvePage(request.uri.path);
-    if (page != null) {
-      response.statusCode = HttpStatus.ok;
-      response.headers.contentType = ContentType.html;
-      if (!isHead) {
-        response.write(
-          await renderPageAsync(
-            _relativeToRoot(LahgRuntime.normalizePath(page)),
-            const {},
-            request.uri.queryParameters,
-          ),
-        );
-      }
-      return;
-    }
-
-    // Layer 3: static assets, then 404.
-    final asset = resolveAsset(request.uri.path);
-    if (asset != null) {
-      final file = File(asset);
-      response.statusCode = HttpStatus.ok;
-      response.headers.contentType = contentTypeFor(asset);
-      response.headers.contentLength = await file.length();
-      if (!isHead) await response.addStream(file.openRead());
-      return;
-    }
-
-    await _writeNotFound(response, writeBody: !isHead);
+    throw NotFoundException();
   }
 
-  /// Writes the response for a failed request: an [ApiException] as its own
-  /// status with a JSON error envelope, a [NotFoundException] as the app's
-  /// 404, anything else as the generic 500 (the message only when
-  /// [exposeErrors]). Never throws — the connection always gets an answer.
-  Future<void> _writeFailure(
-    HttpResponse response,
-    Object error, {
-    required bool writeBody,
-  }) async {
-    if (error is ApiException) {
-      _writeApiError(response, error, writeBody: writeBody);
-      return;
-    }
-    if (error is NotFoundException) {
-      await _writeNotFound(response, writeBody: writeBody);
-      return;
-    }
-    _writeError(response, error, writeBody: writeBody);
-  }
+  /// Methods the server knows how to refuse; anything else is `501` unless a
+  /// route answers it.
+  static const Set<String> _knownMethods = {
+    'DELETE',
+    'GET',
+    'HEAD',
+    'OPTIONS',
+    'PATCH',
+    'POST',
+    'PUT',
+  };
 
-  /// Writes [error]'s status and its `{"error": {...}}` envelope as JSON.
-  /// Server-side it is logged like any other failure; never throws.
-  void _writeApiError(
-    HttpResponse response,
-    ApiException error, {
-    required bool writeBody,
-  }) {
-    stderr.writeln('Lahg API error: $error');
-    try {
-      response.statusCode = error.status;
-      response.headers.contentType = ContentType.json;
-      if (writeBody) {
-        response.write(jsonEncode(<String, Object?>{'error': error.toJson()}));
-      }
-    } catch (_) {
-      // Headers already sent — nothing left to map.
-    }
-  }
-
-  /// Writes `404 Not Found`: the rendered `404.html`/`404.lah` when the app
-  /// has one, plain text otherwise.
-  ///
-  /// Never throws — a missing or broken error page degrades to the plain
-  /// response instead of turning the 404 into a 500.
-  Future<void> _writeNotFound(
-    HttpResponse response, {
-    required bool writeBody,
-  }) async {
-    try {
-      response.statusCode = HttpStatus.notFound;
-      final notFoundPage = resolvePage('/404', errorPage: true);
-      if (notFoundPage != null && File(notFoundPage).existsSync()) {
-        response.headers.contentType = ContentType.html;
-        if (writeBody) {
-          response.write(await _renderDocumentAsync(File(notFoundPage)));
-        }
-      } else {
-        if (notFoundPage != null) invalidate(); // deleted since the scan
-        response.headers.contentType = ContentType.text;
-        if (writeBody) response.write('Not Found');
-      }
-    } catch (error) {
-      _writeError(response, error, writeBody: writeBody);
-    }
+  static Future<void> _writeOptions(HttpRequest request, Set<String> methods) {
+    final allow = {...methods, 'OPTIONS'}.toList()..sort();
+    return EmptyResult(headers: {HttpHeaders.allowHeader: allow.join(', ')})
+        .write(request);
   }
 
   /// Answers [clientRuntimeUrl]: the compiled runtime when it exists, or a
   /// 404 that names the build command when it does not — never a silent
   /// failure that leaves the page wondering why nothing responds.
-  Future<void> _serveClientRuntime(HttpResponse response, bool isHead) async {
+  Future<void> _serveClientRuntime(HttpRequest request) async {
     final path = clientRuntime;
-    if (path == null) {
-      response.statusCode = HttpStatus.notFound;
-      response.headers.contentType = ContentType.text;
-      if (!isHead) response.write('Not Found');
-      return;
+    if (path != null && File(path).existsSync()) {
+      return sendFile(request, path, cacheControl: 'no-cache');
     }
-
-    final file = File(path);
-    if (!file.existsSync()) {
-      response.statusCode = HttpStatus.notFound;
-      response.headers.contentType = ContentType.text;
-      if (!isHead) {
-        response.write(
-          'lahg client runtime is not built: $path\n'
-          'run "dart run build.dart" in packages/lahg_render\n',
-        );
-      }
-      return;
-    }
-
-    response.statusCode = HttpStatus.ok;
-    response.headers.contentType = contentTypeFor(path);
-    response.headers.contentLength = file.lengthSync();
-    if (!isHead) await response.addStream(file.openRead());
+    if (path != null) stderr.writeln('Lahg: client runtime missing at $path');
+    return TextResult(
+      path == null
+          ? 'Not Found'
+          : 'lahg client runtime is not built\n'
+                'run "dart run build.dart" in packages/lahg_render\n',
+      status: HttpStatus.notFound,
+    ).write(request);
   }
 
   // -------------------------------------------------------------------------
@@ -851,8 +865,37 @@ class Lahg implements RouteHost, AsyncRouteHost {
   /// Registers a page route in code (highest precedence):
   /// `lahg.get('/tentang', file: 'views/tentang.lah')` — or a hand-written
   /// GET endpoint with `handler:`.
-  RouteTable get(String pattern, {String? file, RouteHandler? handler}) =>
-      routes.get(pattern, file: file, handler: handler);
+  ///
+  /// `middleware` runs around this route only; `metadata` is readable through
+  /// `request.context.route`. Every registration method takes both.
+  RouteTable get(
+    String pattern, {
+    String? file,
+    RouteHandler? handler,
+    List<LahgMiddleware> middleware = const [],
+    Map<String, Object?> metadata = const {},
+  }) => routes.get(
+    pattern,
+    file: file,
+    handler: handler,
+    middleware: middleware,
+    metadata: metadata,
+  );
+
+  /// Registers [handler] for exactly [methods].
+  RouteTable route(
+    String pattern, {
+    required Set<String> methods,
+    required RouteHandler? handler,
+    List<LahgMiddleware> middleware = const [],
+    Map<String, Object?> metadata = const {},
+  }) => routes.route(
+    pattern,
+    methods: methods,
+    handler: handler,
+    middleware: middleware,
+    metadata: metadata,
+  );
 
   /// Registers a POST route with a hand-written [handler]:
   /// `lahg.post('/masuk', handler: (request, params) => ...)`.
@@ -860,7 +903,15 @@ class Lahg implements RouteHost, AsyncRouteHost {
     String pattern, {
     RouteHandler? handler,
     Set<String>? methods,
-  }) => routes.post(pattern, handler: handler, methods: methods);
+    List<LahgMiddleware> middleware = const [],
+    Map<String, Object?> metadata = const {},
+  }) => routes.post(
+    pattern,
+    handler: handler,
+    methods: methods,
+    middleware: middleware,
+    metadata: metadata,
+  );
 
   /// Registers a server-side action an island may call from
   /// `rpc('name', args)` in a JSX event handler (or a client posting to the
@@ -949,29 +1000,94 @@ class Lahg implements RouteHost, AsyncRouteHost {
   }
 
   /// Registers a PUT route with a hand-written [handler].
-  RouteTable put(String pattern, {RouteHandler? handler}) =>
-      routes.put(pattern, handler: handler);
+  RouteTable put(
+    String pattern, {
+    RouteHandler? handler,
+    List<LahgMiddleware> middleware = const [],
+    Map<String, Object?> metadata = const {},
+  }) => routes.put(
+    pattern,
+    handler: handler,
+    middleware: middleware,
+    metadata: metadata,
+  );
+
+  /// Registers a PATCH route with a hand-written [handler].
+  RouteTable patch(
+    String pattern, {
+    RouteHandler? handler,
+    List<LahgMiddleware> middleware = const [],
+    Map<String, Object?> metadata = const {},
+  }) => routes.patch(
+    pattern,
+    handler: handler,
+    middleware: middleware,
+    metadata: metadata,
+  );
 
   /// Registers a DELETE route with a hand-written [handler].
-  RouteTable delete(String pattern, {RouteHandler? handler}) =>
-      routes.delete(pattern, handler: handler);
+  RouteTable delete(
+    String pattern, {
+    RouteHandler? handler,
+    List<LahgMiddleware> middleware = const [],
+    Map<String, Object?> metadata = const {},
+  }) => routes.delete(
+    pattern,
+    handler: handler,
+    middleware: middleware,
+    metadata: metadata,
+  );
 
-  /// Registers a route that answers every HTTP method.
-  RouteTable any(String pattern, {RouteHandler? handler}) =>
-      routes.any(pattern, handler: handler);
+  /// Replaces the automatic `OPTIONS` answer of a path.
+  RouteTable options(
+    String pattern, {
+    RouteHandler? handler,
+    List<LahgMiddleware> middleware = const [],
+    Map<String, Object?> metadata = const {},
+  }) => routes.options(
+    pattern,
+    handler: handler,
+    middleware: middleware,
+    metadata: metadata,
+  );
+
+  /// Registers a route for every method (`OPTIONS` stays automatic).
+  RouteTable any(
+    String pattern, {
+    RouteHandler? handler,
+    List<LahgMiddleware> middleware = const [],
+    Map<String, Object?> metadata = const {},
+  }) => routes.any(
+    pattern,
+    handler: handler,
+    middleware: middleware,
+    metadata: metadata,
+  );
 
   /// Registers a redirect; `:param` placeholders in [to] are filled from the
-  /// matched route.
+  /// matched route. [to] must stay on this site unless [allowExternal] is set.
   RouteTable redirect(
     String pattern, {
     required String to,
     int status = HttpStatus.found,
-  }) => routes.redirect(pattern, to: to, status: status);
+    bool allowExternal = false,
+  }) => routes.redirect(
+    pattern,
+    to: to,
+    status: status,
+    allowExternal: allowExternal,
+  );
 
-  /// Registers a group of routes sharing a [prefix]:
+  /// Registers a group of routes sharing a [prefix] and [middleware]:
   /// `lahg.group('/admin', (a) => a..get('/dashboard', file: 'views/admin/home.lah'))`.
-  RouteTable group(String prefix, void Function(RouteTable routes) build) =>
-      routes.group(prefix, build);
+  ///
+  /// The middleware covers routes registered in the group, not page files
+  /// under the same URL (see [RouteTable.group]).
+  RouteTable group(
+    String prefix,
+    void Function(RouteGroup routes) build, {
+    List<LahgMiddleware> middleware = const [],
+  }) => routes.group(prefix, build, middleware: middleware);
 
   // -------------------------------------------------------------------------
   // Declared routes (`export const route = '/x'` inside a page file)
@@ -984,52 +1100,74 @@ class Lahg implements RouteHost, AsyncRouteHost {
     return List.unmodifiable(_declaredCache);
   }
 
-  final Map<String, int> _declaredStamps = <String, int>{};
+  /// Per page file: the modification time it was read at and what it declared.
+  final Map<String, ({int stamp, List<DeclaredRoute> routes})> _declarations =
+      {};
   List<Route> _declaredCache = const <Route>[];
+  bool _declaredStale = true;
 
-  /// Re-scans `.lah` pages for `export const route = '...'` /
-  /// `export const routes = [{route: '...'}]` when their mtime changed, and
-  /// pushes the result into [routes].
+  /// Re-reads the declarations (see [ModuleMetadata]) of every `.lah` page
+  /// whose mtime changed and pushes the result into [routes].
+  ///
+  /// Throws a [LahgException] for an invalid or conflicting declaration, and
+  /// keeps throwing until it is fixed.
   void _refreshDeclared() {
     // Content edits are picked up per request: a file's modification time
     // decides whether the declarations are re-read. A file that vanished
     // under the scan is dropped — and refreshes the scan — instead of
     // throwing.
-    final stamps = <String, int>{};
+    final present = <String>{};
     for (final file in pageFiles) {
       if (!file.toLowerCase().endsWith('.lah')) continue;
       final stamp = _mtimeOrNull(file);
-      if (stamp != null) stamps[file] = stamp;
+      if (stamp == null) continue;
+      present.add(file);
+      final known = _declarations[file];
+      if (known != null && known.stamp == stamp) continue;
+      _declarations[file] = (
+        stamp: stamp,
+        routes: _readDeclarations(file, known?.routes ?? const []),
+      );
+      _declaredStale = true;
     }
-    if (stamps.length == _declaredStamps.length &&
-        stamps.entries.every(
-          (entry) => _declaredStamps[entry.key] == entry.value,
-        )) {
-      return;
-    }
+    final before = _declarations.length;
+    _declarations.removeWhere((file, _) => !present.contains(file));
+    if (_declarations.length != before) _declaredStale = true;
+    if (!_declaredStale) return;
 
-    final found = <Route>[];
-    final seen = <String, String>{};
-    for (final file in stamps.keys) {
-      final source = File(file).readAsStringSync();
-      for (final route in _declaredIn(source, file)) {
-        final previous = seen[route.pattern];
-        if (previous != null) {
-          throw LahgException(
-            'duplicate route "${route.pattern}" declared in $previous and $file',
-          );
-        }
-        seen[route.pattern] = file;
-        found.add(route);
-      }
-    }
-    // Only remember the stamps after a successful scan, so a broken
-    // declaration is retried (and re-reported) on the next request.
-    _declaredStamps
-      ..clear()
-      ..addAll(stamps);
-    _declaredCache = found;
+    final found = <Route>[
+      for (final file in _declarations.keys.toList()..sort())
+        for (final declared in _declarations[file]!.routes)
+          PageRoute(
+            declared.pattern,
+            file: declared.file ?? _relativeToRoot(file),
+            host: this,
+          )..declaredIn = _relativeToRoot(file),
+    ];
     routes.replaceDeclared(found);
+    _declaredCache = found;
+    _declaredStale = false;
+  }
+
+  /// Declarations of one page [file].
+  ///
+  /// A file that does not even parse keeps its [previous] routes: one broken
+  /// page must not take the rest of the site down, and requesting it reports
+  /// the syntax error.
+  List<DeclaredRoute> _readDeclarations(
+    String file,
+    List<DeclaredRoute> previous,
+  ) {
+    try {
+      return ModuleMetadata.parse(File(file).readAsStringSync()).routes;
+    } on LahgException catch (error) {
+      throw LahgException('${_relativeToRoot(file)}: ${error.message}');
+    } on FileSystemException {
+      return previous; // vanished or unreadable; its page says so
+    } catch (error) {
+      stderr.writeln('Lahg: ${_relativeToRoot(file)} does not parse: $error');
+      return previous;
+    }
   }
 
   /// Modification time of one `.lah` file in milliseconds, or `null` when
@@ -1047,77 +1185,116 @@ class Lahg implements RouteHost, AsyncRouteHost {
     }
   }
 
-  /// `export const route` / `export const routes` declarations of one file.
-  List<Route> _declaredIn(String source, String absolutePath) {
-    final file = _relativeToRoot(LahgRuntime.normalizePath(absolutePath));
-    final result = <Route>[];
-
-    // export const route = '/tentang';
-    final single = RegExp(r'''export\s+const\s+route\s*=\s*['"]([^'"]+)['"]''')
-        .firstMatch(source);
-    if (single != null) {
-      result.add(
-        PageRoute(_normalizePattern(single.group(1)!), file: file, host: this),
-      );
-    }
-
-    // export const routes = [{route: '/a'}, {route: '/b', file: 'views/b.lah'}];
-    final list = RegExp(
-      r'''export\s+const\s+routes\s*=\s*\[(.*?)\]''',
-      dotAll: true,
-    ).firstMatch(source);
-    if (list != null) {
-      final entry = RegExp(
-        r'''\{\s*route\s*:\s*['"]([^'"]+)['"]\s*(?:,\s*file\s*:\s*['"]([^'"]+)['"])?\s*\}''',
-      );
-      for (final match in entry.allMatches(list.group(1)!)) {
-        final target = match.group(2) ?? file;
-        result.add(
-          PageRoute(
-            _normalizePattern(match.group(1)!),
-            file: target,
-            host: this,
-          ),
-        );
-      }
-    }
-    return result;
-  }
-
-  /// Ensures a declared pattern starts with `/` and has no trailing slash.
-  static String _normalizePattern(String value) {
-    var pattern = value.trim();
-    if (!pattern.startsWith('/')) pattern = '/$pattern';
-    if (pattern.length > 1 && pattern.endsWith('/')) {
-      pattern = pattern.substring(0, pattern.length - 1);
-    }
-    return pattern;
-  }
-
   // -------------------------------------------------------------------------
   // Errors
   // -------------------------------------------------------------------------
 
-  /// Writes a 500 response for [error], always logging it server-side.
-  void _writeError(
-    HttpResponse response,
-    Object error, {
-    bool writeBody = true,
-  }) {
-    stderr.writeln('Lahg error: ${_describe(error)}');
-    try {
-      response.statusCode = HttpStatus.internalServerError;
-      response.headers.contentType = ContentType.text;
-      if (writeBody) {
-        response.write(
-          exposeErrors
-              ? 'Lahg error: ${_describe(error)}'
-              : 'Internal Server Error',
-        );
+  /// Writes the response for a failed request (see [onError]). Never throws —
+  /// the connection always gets an answer.
+  Future<void> _writeFailure(
+    HttpRequest request,
+    Object error,
+    StackTrace stackTrace,
+  ) async {
+    for (final handler in _errorHandlers) {
+      try {
+        final result = await handler(request, error, stackTrace);
+        if (result == null) continue;
+        _discardPartial(request.response);
+        await result.write(request);
+        return;
+      } catch (failure, trace) {
+        // Report it and fall back: a failing handler must not loop into
+        // itself.
+        _log('error handler failed', failure, trace);
+        break;
       }
-    } catch (_) {
-      // Headers already sent (e.g. a stream failed halfway) — nothing to do.
     }
+
+    try {
+      _discardPartial(request.response);
+      final RouteResult result;
+      if (error is ApiException) {
+        stderr.writeln('Lahg API error: $error');
+        result = JsonResult({'error': error.toJson()}, status: error.status);
+      } else if (error is NotFoundException) {
+        result =
+            await _errorPage(HttpStatus.notFound) ??
+            const TextResult('Not Found', status: HttpStatus.notFound);
+      } else {
+        _log('error', error, stackTrace);
+        result = exposeErrors
+            ? TextResult(
+                'Lahg error: ${_describe(error)}',
+                status: HttpStatus.internalServerError,
+              )
+            : await _errorPage(HttpStatus.internalServerError) ??
+                  _plainServerError;
+      }
+      await result.write(request);
+    } catch (_) {
+      // Part of the body is already on its way. Ending it normally would
+      // present a truncated answer as complete, so break the transfer.
+      await _abort(request.response, error);
+    }
+  }
+
+  static const TextResult _plainServerError = TextResult(
+    'Internal Server Error',
+    status: HttpStatus.internalServerError,
+  );
+
+  /// The app's own page for [status] (`404.lah`, `500.html`, ...), or `null`
+  /// when it has none or the page itself fails — which is logged, and answered
+  /// with plain text rather than another error page.
+  Future<HtmlResult?> _errorPage(int status) async {
+    try {
+      final page = resolvePage('/$status', errorPage: true);
+      if (page == null) return null;
+      return HtmlResult(await _renderDocumentAsync(File(page)), status: status);
+    } catch (error, stackTrace) {
+      _log('error page $status failed', error, stackTrace);
+      return null;
+    }
+  }
+
+  /// Drops headers describing the body that will not be sent after all.
+  /// Throws when the response has already started.
+  static void _discardPartial(HttpResponse response) {
+    response.statusCode = HttpStatus.internalServerError;
+    response.headers.contentLength = -1;
+    for (final name in const [
+      HttpHeaders.cacheControlHeader,
+      HttpHeaders.contentEncodingHeader,
+      HttpHeaders.etagHeader,
+      HttpHeaders.expiresHeader,
+      HttpHeaders.lastModifiedHeader,
+      HttpHeaders.locationHeader,
+      'content-disposition',
+    ]) {
+      response.headers.removeAll(name);
+    }
+  }
+
+  static Future<void> _abort(HttpResponse response, Object error) async {
+    // With a Content-Length the client can tell a short body by itself — and
+    // a complete one (a middleware failed after it) must still arrive.
+    if (response.headers.contentLength >= 0) return;
+    stderr.writeln('Lahg: response aborted after ${error.runtimeType}');
+    try {
+      // dart:io drops the connection when a body stream fails.
+      await response.addStream(Stream<List<int>>.error(error));
+    } catch (_) {
+      // Expected: that is the failure reported back.
+    }
+  }
+
+  /// Full detail for the server log; clients never see it unless
+  /// [exposeErrors]. A [LahgException] describes itself, anything else is a
+  /// defect whose stack trace is needed.
+  static void _log(String what, Object error, StackTrace stackTrace) {
+    stderr.writeln('Lahg $what: ${_describe(error)}');
+    if (error is! LahgException) stderr.writeln(stackTrace);
   }
 
   static String _describe(Object error) =>
@@ -1186,41 +1363,6 @@ class Lahg implements RouteHost, AsyncRouteHost {
     return '${html.substring(0, index)}$clientRuntimeTag\n${html.substring(index)}';
   }
 
-  /// Whether [urlPath] points into a private area of the app: a segment
-  /// starting with `_` (the rule routes already follow) or `.` (`.env`,
-  /// `.git`, `.dart_tool`), or a directory named `data` — databases and other
-  /// app-internal files live there. Compared case-insensitively, because
-  /// `/Data/x.db` opens the same file on Windows and macOS.
-  static bool _isPrivatePath(String urlPath) => urlPath
-      .split('/')
-      .where((segment) => segment.isNotEmpty)
-      .any(
-        (segment) =>
-            segment.startsWith('_') ||
-            segment.startsWith('.') ||
-            segment.toLowerCase() == 'data',
-      );
-
-  /// Whether a segment of [urlPath] is a spelling the filesystem may map onto
-  /// a *different* name, which would slip past every name-based rule.
-  ///
-  /// Windows drops trailing dots and spaces (`page.lah.`), reads `:` as a
-  /// stream separator (`page.lah::$DATA`) and accepts 8.3 short names
-  /// (`DART_T~1`). The first two are refused on every platform so an app
-  /// behaves the same wherever it runs.
-  static bool _isAliasedPath(String urlPath) => urlPath
-      .split('/')
-      .any(
-        (segment) =>
-            segment.endsWith('.') ||
-            segment.endsWith(' ') ||
-            segment.contains(':') ||
-            segment.codeUnits.any((unit) => unit < 0x20) ||
-            (Platform.isWindows && _shortName.hasMatch(segment)),
-      );
-
-  static final RegExp _shortName = RegExp(r'~\d');
-
   /// Absolute path of [urlPath] joined under [root]; `null` if it does not
   /// exist or escapes the root directory.
   ///
@@ -1228,7 +1370,7 @@ class Lahg implements RouteHost, AsyncRouteHost {
   /// path the scan has not seen yet (created after it) falls through to a
   /// stat, so a brand-new page is servable on its very first request.
   String? _fileUnderRoot(String urlPath) {
-    if (_isAliasedPath(urlPath)) return null;
+    if (isAliasedPath(urlPath)) return null;
     final rootPath = LahgRuntime.normalizePath(root.path);
     final joined = LahgRuntime.normalizePath('$rootPath/$urlPath');
     final prefix = rootPath.endsWith('/') ? rootPath : '$rootPath/';
@@ -1275,203 +1417,5 @@ class Lahg implements RouteHost, AsyncRouteHost {
     return index <= 0
         ? path
         : path.substring(0, path.length - (normalized.length - index));
-  }
-}
-
-/// Security headers attached to every response served by [Lahg.serve] and
-/// [Lahg.respond].
-///
-/// * `nosniff` — a response with a declared content type is never re-guessed
-///   by the browser (stops `text/plain` sniffing into HTML/JS).
-/// * `SAMEORIGIN` — the page cannot be embedded in a frame of another origin
-///   (clickjacking).
-/// * `strict-origin-when-cross-origin` — the full URL is only sent when
-///   navigating to the same origin.
-void applySecurityHeaders(HttpResponse response) {
-  response.headers.set('X-Content-Type-Options', 'nosniff');
-  response.headers.set('X-Frame-Options', 'SAMEORIGIN');
-  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  // Which release produced this response — the traceability half of the
-  // version constraint between the packages.
-  response.headers.set('X-Lahg-Version', lahgServerVersion);
-}
-
-/// Whether [path] has the extension of a known web asset — the only files
-/// served from an app without a `publicDir`.
-bool _isWebAsset(String path) =>
-    contentTypeFor(path).mimeType != 'application/octet-stream';
-
-/// Content type for common static asset extensions.
-ContentType contentTypeFor(String path) {
-  final dot = path.lastIndexOf('.');
-  final ext = dot < 0 ? '' : path.substring(dot + 1).toLowerCase();
-  return switch (ext) {
-    'html' || 'htm' => ContentType.html,
-    'css' => ContentType('text', 'css', charset: 'utf-8'),
-    'js' || 'mjs' => ContentType('text', 'javascript', charset: 'utf-8'),
-    'json' => ContentType('application', 'json', charset: 'utf-8'),
-    'txt' || 'text' => ContentType('text', 'plain', charset: 'utf-8'),
-    'xml' => ContentType('text', 'xml', charset: 'utf-8'),
-    'svg' => ContentType('image', 'svg+xml'),
-    'png' => ContentType('image', 'png'),
-    'jpg' || 'jpeg' => ContentType('image', 'jpeg'),
-    'gif' => ContentType('image', 'gif'),
-    'webp' => ContentType('image', 'webp'),
-    'avif' => ContentType('image', 'avif'),
-    'ico' => ContentType('image', 'x-icon'),
-    'woff' => ContentType('font', 'woff'),
-    'woff2' => ContentType('font', 'woff2'),
-    'ttf' => ContentType('font', 'ttf'),
-    'otf' => ContentType('font', 'otf'),
-    'wasm' => ContentType('application', 'wasm'),
-    'webmanifest' => ContentType('application', 'manifest+json'),
-    'pdf' => ContentType('application', 'pdf'),
-    'mp4' => ContentType('video', 'mp4'),
-    'webm' => ContentType('video', 'webm'),
-    'mp3' => ContentType('audio', 'mpeg'),
-    'wav' => ContentType('audio', 'wav'),
-    _ => ContentType('application', 'octet-stream'),
-  };
-}
-
-/// One-liner HTTP server with automatic routing:
-///
-/// ```dart
-/// await LahgServer(root: 'app', port: 1234).start();
-/// ```
-///
-/// An explicit argument wins over the same setting in `config`, which wins
-/// over the default.
-class LahgServer {
-  LahgServer({
-    required Object root,
-    int? port,
-    String entry = 'index.html',
-    bool? serveStatic,
-    bool? exposeErrors,
-    String? views,
-    String? publicDir,
-    PageDataProvider? data,
-    String? clientRuntime,
-    void Function(Lahg routes)? routes,
-    bool methodOverride = false,
-    this.idleTimeout,
-    this.log = false,
-    ServerConfig? config,
-  }) : port = port ?? config?.port ?? 8080,
-       host = config?.host ?? '127.0.0.1',
-       lahg = Lahg(
-         root: root,
-         entry: entry,
-         serveStatic: serveStatic ?? config?.serveStatic ?? true,
-         exposeErrors: exposeErrors ?? config?.exposeErrors ?? false,
-         views: views,
-         publicDir: publicDir,
-         data: data,
-         clientRuntime: clientRuntime,
-         methodOverride: methodOverride,
-       ) {
-    config?.validate();
-    routes?.call(lahg);
-  }
-
-  final Lahg lahg;
-
-  /// TCP port to bind: the `port` argument, else `config.port`, else 8080.
-  final int port;
-
-  /// Address to bind when [start] is given none: `config.host`, else
-  /// loopback.
-  final String host;
-
-  /// Explicit application lifecycle: `created → initialized → starting →
-  /// running → stopping → stopped`. [start] and [stop] drive it; invalid
-  /// moves throw [LifecycleError] from `package:lahg_core`.
-  final ApplicationLifecycle lifecycle = ApplicationLifecycle();
-
-  /// How long an idle keep-alive connection may stay open, or `null` for the
-  /// `HttpServer` default (2 minutes).
-  final Duration? idleTimeout;
-
-  /// When true, [start] and [stop] report what they are doing on stdout.
-  final bool log;
-
-  HttpServer? _server;
-
-  /// The server started by [start], or `null` while stopped.
-  HttpServer? get server => _server;
-
-  /// Whether [start] has been called and [stop] has not.
-  bool get isRunning => _server != null;
-
-  /// Binds the port and serves every page under the root automatically.
-  ///
-  /// Drives [lifecycle]: first call moves `created → initialized →
-  /// starting → running`; a call while already running returns the live
-  /// server without rebinding; a bind failure moves to `failed`.
-  Future<HttpServer> start({InternetAddress? address}) async {
-    if (_server != null) return _server!; // already running: idempotent
-
-    switch (lifecycle.state) {
-      case LifecycleState.created:
-        lifecycle.transition(LifecycleState.initialized);
-      case LifecycleState.stopped:
-        lifecycle.transition(LifecycleState.initialized);
-      case LifecycleState.initialized:
-        break; // ready to start
-      case LifecycleState.failed:
-        lifecycle.reset();
-        lifecycle.transition(LifecycleState.initialized);
-      case LifecycleState.starting:
-      case LifecycleState.running:
-      case LifecycleState.stopping:
-        // A concurrent start is in flight or the state machine disagrees
-        // with _server; surface it instead of double-binding.
-        throw ServerError(
-          'cannot start: lifecycle is ${lifecycle.state.name}',
-          code: 'LAHG_CORE1201',
-        );
-    }
-
-    lifecycle.transition(LifecycleState.starting);
-    try {
-      final server = await HttpServer.bind(address ?? host, port);
-      if (idleTimeout != null) server.idleTimeout = idleTimeout!;
-      _server = server;
-      server.listen(lahg.serve);
-      lifecycle.transition(LifecycleState.running);
-      if (log) {
-        stdout.writeln(
-          'lahg: serving http://${server.address.host}:${server.port}',
-        );
-      }
-      return server;
-    } catch (error, stackTrace) {
-      lifecycle.fail(cause: error, stackTrace: stackTrace);
-      rethrow;
-    }
-  }
-
-  /// Closes the server started by [start]: stops accepting connections and
-  /// waits for in-flight requests to finish ([force] cuts them off instead).
-  /// Safe to call when already stopped.
-  Future<void> stop({bool force = false}) async {
-    final server = _server;
-    if (server == null) return;
-    if (lifecycle.state == LifecycleState.running) {
-      lifecycle.transition(LifecycleState.stopping);
-    }
-    _server = null;
-    if (log) stdout.writeln('lahg: stopping');
-    try {
-      await server.close(force: force);
-      if (lifecycle.state == LifecycleState.stopping) {
-        lifecycle.transition(LifecycleState.stopped);
-      }
-    } catch (error, stackTrace) {
-      lifecycle.fail(cause: error, stackTrace: stackTrace);
-      rethrow;
-    }
-    if (log) stdout.writeln('lahg: stopped');
   }
 }

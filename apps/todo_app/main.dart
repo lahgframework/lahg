@@ -159,8 +159,10 @@ String _kembali(HttpRequest request) {
   final referer = request.headers.value(HttpHeaders.refererHeader);
   if (referer == null) return '/';
   final uri = Uri.tryParse(referer);
-  if (uri == null || !uri.path.startsWith('/')) return '/';
-  return uri.query.isEmpty ? uri.path : '${uri.path}?${uri.query}';
+  if (uri == null) return '/';
+  final tujuan = uri.query.isEmpty ? uri.path : '${uri.path}?${uri.query}';
+  // Path seperti `//host` dibaca peramban sebagai situs lain.
+  return isLocalRedirect(tujuan) ? tujuan : '/';
 }
 
 /// Membangun runtime klien bila sumbernya lebih baru dari artefaknya, lalu

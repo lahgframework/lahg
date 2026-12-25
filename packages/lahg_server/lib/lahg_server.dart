@@ -29,10 +29,14 @@ export 'package:lahg_compiler/lahg_compiler.dart';
 export 'package:lahg_core/lahg_core.dart';
 
 export 'src/auth.dart';
-export 'src/errors.dart';
+export 'src/context.dart' show LahgContext, LahgRequestContext;
+export 'src/errors.dart' show ApiException, NotFoundException;
 export 'src/lahg.dart';
-export 'src/middleware.dart';
+export 'src/middleware.dart' hide runMiddleware;
 export 'src/request.dart';
 export 'src/routing/route.dart';
 export 'src/rpc.dart';
+export 'src/security.dart';
+export 'src/server.dart';
 export 'src/service.dart';
+export 'src/static_files.dart' show contentTypeFor;

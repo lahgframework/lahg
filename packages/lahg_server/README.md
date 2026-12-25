@@ -124,17 +124,18 @@ lahg.get('/tentang', file: 'views/tentang.lah');   // page route
 lahg.get('/cari', handler: (request, params) =>    // hand-written GET
     TextResult('hasil'));
 lahg.post('/masuk', handler: masuk);               // form action / API
-lahg.redirect('/lama', to: '/tulisan/:slug');      // 302, :param reuse
+lahg.redirect('/post/:slug', to: '/tulisan/:slug'); // 302, :param reuse
 lahg.group('/admin', (a) {                         // shared prefix
   a.get('/dashboard', file: 'views/admin/home.lah');
 });
 ```
 
 Pattern segments: static (`/tentang`), `:param` (`/tulisan/:slug`) and
-`*rest` (`/unduh/*sisa`). When several routes match, the most specific wins
-(static > `:param` > `*rest`), ties broken by declaration order — and
-code-first always beats a declared or file-based route with the same
-specificity.
+`*rest` (`/unduh/*sisa`). For a method it answers, a higher layer always wins:
+code-first over declared over file-based, however specific the lower one is.
+Within a layer the most specific pattern wins (static > `:param` > `*rest`).
+Paths are matched after percent-decoding, so an encoded `/` still separates
+segments.
 
 `params` (dynamic segments) and `query` (the query string) are passed to the
 page as props:
@@ -149,16 +150,53 @@ export const route = '/tulisan/:slug';   // URL no longer depends on the path
 
 `export const routes = [{route: '/a'}, {route: '/b', file: 'views/x.lah'}];`
 declares several patterns from one file. Declared routes are re-scanned
-automatically whenever a page file changes (mtime), and two files declaring
-the same pattern raise a `LahgException`.
+automatically whenever a page file changes (mtime). Declarations are read from
+the module's syntax tree and must be exported string literals.
 
-Method mismatches answer `405` with an `Allow` header (`GET`/`HEAD` for
-page routes); `HEAD` never carries a body.
+| Request | Answer |
+| --- | --- |
+| `HEAD` | the headers of `GET`, `Content-Length` included, no body |
+| `OPTIONS` | `204` with `Allow`, unless `lahg.options(...)` handles it |
+| path exists, method does not | `405` with `Allow` |
+| method unknown to HTTP and to every route | `501` |
+| nothing at this path | `404`, whatever the method |
+
+Registration methods: `get`, `post`, `put`, `patch`, `delete`, `options`,
+`any`, `redirect`, `group` and `route(pattern, methods: {...})`.
 
 Groups nest: `admin.group('/api', ...)` registers `/admin/api/x` — the
-outer prefix is never dropped. Registering the same pattern with an
-overlapping method set twice throws a `LahgException` at registration;
-`GET /x` plus `POST /x` stays legal.
+outer prefix is never dropped.
+
+### Conflicts
+
+Overriding a lower layer is a feature; two routes of the **same** layer that
+answer the same requests are a mistake. These throw a `LahgException` naming
+both sides — at registration for code-first routes, at `start()` for declared
+ones (and on the next request after an edit):
+
+- the same pattern and method twice (`GET /x` plus `POST /x` is fine),
+- patterns differing only in parameter names (`/users/:id`, `/users/:name`),
+- patterns that cannot work (`/a//b`, `/*rest/x`, `/:id/:id`, `/a?b`).
+
+`about.lah` next to `about/index.lah` is printed as a warning at `start()`
+(`lahg.pageConflicts`), naming the file that is served.
+
+### Redirects
+
+`lahg.redirect` and `RedirectResult` only accept addresses on the same site.
+`//evil.example`, `/\evil.example`, `javascript:` and full URLs are refused —
+at registration, or with `400 unsafe_redirect` when a handler returns one — so
+`RedirectResult(request.query['next'] ?? '/')` is safe. For a fixed address
+elsewhere pass `allowExternal: true`; check a stored "return to" value with
+`isLocalRedirect(value)`.
+
+### Results
+
+`HtmlResult`, `TextResult`, `JsonResult`, `BytesResult`, `EmptyResult` (204),
+`StreamResult` and `RedirectResult`. All but the redirect take `headers:`, and
+all but the stream send an exact `Content-Length`; a stream is chunked unless
+`contentLength:` is given. A handler that writes to `request.response` itself
+returns `null`.
 
 ### Forms, JSON and method override
 
@@ -171,9 +209,19 @@ final body   = await request.json();   // JSON → value, null when empty
 final raw    = await request.text();   // raw text
 ```
 
-Failures are typed, not silent: `413 payload_too_large` past `maxBytes`
-(default 1 MiB), `400 invalid_json` on a malformed body, `415
-unsupported_media_type` when `form()` is pointed at JSON.
+`request.bytes()` is the same for binary data, and `request.body()` picks the
+decoder from `Content-Type` (JSON, urlencoded, `text/*`, octet-stream; `null`
+for an empty body, `415` for anything else).
+
+Failures are typed, not silent: `413 payload_too_large` past the limit,
+`400 invalid_json` / `invalid_form` on a malformed body, `415
+unsupported_media_type` when `form()` is pointed at JSON. The limit is 1 MiB;
+change it with `LahgServer(maxBodyBytes: ...)`, per call with `maxBytes:`, or
+for one route with a middleware setting `request.maxBodyBytes`.
+
+Uploads too large to buffer are read with `request.readStream(maxBytes: ...)`.
+It takes the body over: the buffered helpers throw afterwards. Multipart
+bodies are not parsed.
 
 HTML forms can only send `GET` and `POST`, so a no-JavaScript delete posts
 `_method=delete`. Enable `methodOverride: true` and routing matches it as
@@ -211,10 +259,58 @@ lahg.use((request, next) async {
 });
 ```
 
-Middleware run in registration order (the first added is outermost), and an
-exception thrown anywhere — middleware or handler — is mapped like any other
-failure: `ApiException` to its status with a JSON envelope,
-`NotFoundException` to the app's `404.html`, anything else to `500`.
+Attach it to one route or to a group as well:
+
+```dart
+lahg.get('/laporan', handler: laporan, middleware: [adminOnly]);
+lahg.group('/api', (api) {
+  api.use(apiKey);                             // same as middleware: [apiKey]
+  api.get('/users', handler: users, metadata: {'role': 'admin'});
+});
+```
+
+Order is global, group (outer to inner), route, then the handler; it unwinds
+in reverse. Calling `next()` twice throws a `StateError`. **Group middleware
+covers the routes registered in the group, not the URL prefix**: a page file at
+`views/admin/x.lah` is only covered by `lahg.use`.
+
+### Request context
+
+`request.context` is one object per request, shared by everything that handles
+it: `params`, `query`, `path`, `method`, `route` (with its `metadata`), `user`,
+the body helpers, a `state` map for your own values, and
+`send(result)` to answer from a middleware:
+
+```dart
+lahg.use((request, next) async {
+  if (request.context.query['key'] != secret) {
+    return request.context.send(const JsonResult({'ok': false}, status: 403));
+  }
+  request.context.state['startedAt'] = DateTime.now();
+  await next();
+});
+```
+
+### Errors
+
+An exception thrown anywhere — middleware or handler — that no middleware
+catches is offered to `lahg.onError((request, error, stackTrace) => result)`
+handlers, then mapped: `ApiException` to its status with a JSON envelope,
+`NotFoundException` to `404.html`/`404.lah`, anything else to
+`500.html`/`500.lah` or plain text. An error page that fails itself is replaced
+by plain text. A failure after part of a chunked body was sent drops the
+connection, so it never looks like a complete answer.
+
+### CORS and security headers
+
+`cors()` allows any origin, which suits public data only. For cookies or
+`Authorization` name the origins: `cors(origins: [...], credentials: true)`
+(together with `'*'` it throws). `exposedHeaders:` lists what scripts may read.
+
+`securityHeaders(...)` replaces the default headers globally, per group or per
+route. No Content-Security-Policy is sent by default, because a wrong one
+breaks pages; `hydrationSafeCsp` is one lahg pages work under. It allows inline
+*styles* (collected CSS and `style={...}` need them) but no inline scripts.
 
 ## Data: database → pages
 
@@ -444,7 +540,9 @@ lahgServerVersion;                      // '0.4.0' — sent as X-Lahg-Version
 final server = LahgServer(root: 'app', port: 1234, log: true);
 await server.start();                   // -> HttpServer (also server.server)
 server.isRunning;                       // true until stop()
-await server.stop();                    // drains in-flight requests (force:)
+await server.stop();                    // waits for active requests, 10 s at most
+await server.stop(timeout: Duration(seconds: 30)); // or force: true
+LahgServer(root: 'app', shutdownTimeout: ..., onStop: () => database.close());
 
 // Low-level (from lahg_compiler):
 lahg.runtime.renderModule('app.jsx');   // just the JSX output
@@ -470,13 +568,13 @@ result.html; result.css; result.warnings; result.state;   // island states
 | `/about.html` | `about.html` (direct file) |
 | `/blog/` | `views/blog/index.lah`, fallback `blog/index.html` |
 | `/_draft` | never — `_` segments are private (404) |
-| `/data/todos.db` | never — `data/` directories are private (404) |
+| `/data/todos.db`, `/data/x` | never — `data/` directories are private, for pages too (404) |
 | `/styles.css` | static asset: `public/styles.css` with `publicDir: 'public'`, else a known web asset type under root |
 | anything else | rendered `404.html` (or plain `Not Found`) |
 
 Paths are percent-decoded and normalized so `../` can never escape `root`,
-and render failures answer `500` with the error message. `404.html`/`404.lah`
-are excluded from public routes — they are only used for error responses.
+and render failures answer `500`. `404.*` and `500.*` are excluded from public
+routes — they are only used for error responses.
 
 ## Hardening
 
@@ -484,6 +582,11 @@ are excluded from public routes — they are only used for error responses.
   that directory can be downloaded. Without it, assets are looked up under the
   whole root, limited to known web types (css, js, images, fonts, media, json,
   txt, ...): keep secrets out of `.json` and `.txt` files there.
+- **Links are resolved first** — a symbolic link that leads outside the
+  directory, or to a private or source file, answers `404`.
+- **Assets are revalidated** — `ETag`, `Last-Modified` and
+  `Cache-Control: no-cache`, so a changed file is never stale. With hashed file
+  names set `assetCacheControl: 'public, max-age=31536000, immutable'`.
 - **Dotfiles and aliased names never resolve** — `/.env`, `/.git/config`,
   `/Data/x.db`, `/page.lah.` and `/page.lah::$DATA` all answer `404`.
 - **RPC requires `Content-Type: application/json`** — anything else answers
