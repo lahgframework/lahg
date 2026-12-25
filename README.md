@@ -33,8 +33,13 @@ database packages at **0.1.0**. Framework milestones reached so far:
 * **v0.2.0 — Compiler & server-side rendering.**
 * **v0.3.0 — Reactive rendering & hydration.**
 * **v0.4.0 — HTTP server & routing.**
-* **v0.5.0 — Fullstack integration (current, unreleased):** server functions,
-  validation, sessions, authorization, CSRF, migrations, PostgreSQL.
+* **v0.5.0 — Fullstack integration:** server functions, validation, sessions,
+  authorization, CSRF, migrations, PostgreSQL.
+* **v0.6.0 — CLI & developer experience:** the `lahg` command, live reload,
+  editor support.
+* **v0.7.0 — Production optimization (current, unreleased):** optimizing and
+  incremental compilation, hashed and minified assets, compression, caching,
+  streaming, health checks, structured logs, benchmarks.
 
 See
 [docs/architecture.md](docs/architecture.md) for what is *implemented* vs
@@ -56,6 +61,7 @@ lahg/
 ├── apps/todo_app/        example application
 ├── apps/fullstack_app/   example with accounts, server functions, REST
 ├── integration_test/     cross-package and browser tests
+├── benchmarks/           measurements, compared with stored baselines
 ├── docs/                 architecture documentation
 ├── tools/                developer tooling (VS Code extension)
 └── .github/workflows/    CI pipeline
@@ -145,6 +151,7 @@ dart run test/compiler_test.dart
 dart run test/test.dart        # per-package harness
 dart run test/auth_test.dart   # lahg_server auth
 dart run test/integration.dart # lahg_server end-to-end (todo_app over HTTP)
+dart run test/optimizer_test.dart  # lahg_compiler; also assets_test, streaming_test
 
 # cross-package Foundation tests
 cd integration_test && dart test
@@ -154,10 +161,13 @@ cd integration_test && dart test
 `LAHG_TEST_POSTGRES_URL` to include PostgreSQL there and in
 `lahg_database_postgres`; without it those tests are skipped.
 
+How fast it is, and whether that got worse, is measured by
+[benchmarks](benchmarks/README.md).
+
 ## CI
 
 GitHub Actions (`.github/workflows/ci.yml`) runs, per package: `dart
-pub get` → `dart analyze` → tests, plus a repo-wide `dart format` gate
+pub get` → `dart analyze` → tests, plus a repo-wide `dart format` gate,
 a job with a PostgreSQL server and Chrome, and an end-to-end job that boots
 `apps/todo_app` over HTTP. The Dart SDK is pinned to `3.14.0`.
 

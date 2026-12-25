@@ -3,7 +3,6 @@
 /// process, everything they start is the real thing.
 library;
 
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,72 +10,14 @@ import 'package:lahg_cli/lahg_cli.dart';
 import 'package:test/test.dart';
 
 import 'chrome.dart';
-
-final RegExp _address = RegExp(r'http://[\w.\-\[\]:]+:\d+');
-
-/// One command with its output.
-class _Command {
-  _Command(Directory directory, List<String> arguments) {
-    exitCode = runLahg(
-      arguments,
-      context: CliContext(
-        logger: Logger(out: _onLine, err: _onLine, color: false),
-        directory: directory.path,
-        environment: {...Platform.environment}
-          ..removeWhere((key, _) => key.startsWith('LAHG_')),
-        interrupts: _interrupts.stream,
-      ),
-    );
-  }
-
-  final StreamController<void> _interrupts = StreamController();
-  final List<String> output = [];
-  final StreamController<void> _written = StreamController.broadcast();
-  late final Future<int> exitCode;
-
-  void _onLine(String line) {
-    output.add(line);
-    _written.add(null);
-  }
-
-  /// Waits for a line from [start] on that contains [text].
-  Future<String> says(String text, {int start = 0}) async {
-    final deadline = DateTime.now().add(const Duration(seconds: 90));
-    while (true) {
-      final line = output
-          .skip(start)
-          .where((line) => line.contains(text))
-          .firstOrNull;
-      if (line != null) return line;
-      final left = deadline.difference(DateTime.now());
-      if (left.isNegative) fail('never said "$text":\n${output.join('\n')}');
-      await _written.stream.first.timeout(left, onTimeout: () {});
-    }
-  }
-
-  /// What Ctrl+C does.
-  Future<int> interrupt() {
-    _interrupts.add(null);
-    return exitCode;
-  }
-}
+import 'command.dart';
 
 void main() {
   final chromePath = findChrome();
   late Directory folder;
 
   setUpAll(() => folder = Directory.systemTemp.createTempSync('lahg_life_'));
-  tearDownAll(() async {
-    // Windows releases programs a moment after they ended.
-    for (var i = 0; folder.existsSync(); i++) {
-      try {
-        folder.deleteSync(recursive: true);
-      } on FileSystemException {
-        if (i == 20) rethrow;
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-      }
-    }
-  });
+  tearDownAll(() => deleteFolder(folder));
 
   Future<(int, String, HttpHeaders)> get(String url) async {
     final client = HttpClient();
@@ -95,7 +36,7 @@ void main() {
     'from "lahg create" to production',
     () async {
       // 1, 2: create a project and install its dependencies.
-      final create = _Command(folder, [
+      final create = Command(folder, [
         'create',
         'shop',
         '--template',
@@ -121,9 +62,9 @@ void main() {
       }
 
       // 3, 4: develop it.
-      final dev = _Command(project, ['dev', '--port', '0']);
+      final dev = Command(project, ['dev', '--port', '0']);
       addTearDown(dev.interrupt);
-      final url = _address.stringMatch(await dev.says('serving shop at'))!;
+      final url = addressIn(await dev.says('serving shop at'));
       final (status, body, _) = await get(url);
       expect(status, 200);
       expect(body, contains('<h1>Tasks</h1>'));
@@ -191,7 +132,7 @@ void main() {
       expect(chrome.errors, isEmpty);
 
       // Production is never entered by accident, nor development.
-      final early = _Command(project, ['start']);
+      final early = Command(project, ['start']);
       expect(await early.exitCode, ExitCode.failure);
       expect(early.output.join('\n'), contains('run "lahg build" first'));
 
@@ -199,7 +140,7 @@ void main() {
       await expectLater(get(url), throwsA(isA<SocketException>()));
 
       // 12: build it.
-      final build = _Command(project, ['build']);
+      final build = Command(project, ['build']);
       expect(
         await build.exitCode,
         ExitCode.success,
@@ -219,9 +160,9 @@ void main() {
 
       // 13, 14: run what was built, and only that.
       final hidden = list.renameSync('${list.path}.away');
-      final start = _Command(project, ['start', '--port', '0']);
+      final start = Command(project, ['start', '--port', '0']);
       addTearDown(start.interrupt);
-      final production = _address.stringMatch(await start.says('http://'))!;
+      final production = addressIn(await start.says('http://'));
       final (served, page, headers) = await get(production);
       expect(served, 200);
       expect(page, contains('Buy milk'));
@@ -249,7 +190,7 @@ void main() {
       hidden.renameSync(list.path);
 
       // 15: run the project's own tests.
-      final tests = _Command(project, ['test']);
+      final tests = Command(project, ['test']);
       expect(
         await tests.exitCode,
         ExitCode.success,

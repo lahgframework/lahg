@@ -1,6 +1,6 @@
 # LAHG Framework Architecture
 
-> **Milestone:** v0.5.0 fullstack integration (sections below
+> **Milestone:** v0.7.0 production optimization (sections below
 > describe the v0.1.0 Foundation unless they say otherwise)
 > **Status legend:** ✅ Implemented · 🟡 Partially implemented · 📋 Planned
 
@@ -48,7 +48,8 @@ lahg/
 │   └── lahg_cli/                ✅ the lahg command
 ├── apps/todo_app/         ✅ example app (used by e2e tests)
 ├── apps/fullstack_app/    ✅ example app (used by browser tests)
-├── integration_test/      ✅ cross-package Foundation tests
+├── integration_test/      ✅ cross-package and browser tests
+├── benchmarks/            ✅ measurements and their baselines
 ├── docs/                  ✅ this document
 ├── tools/                 ✅ VS Code extension
 └── .github/workflows/     ✅ CI pipeline
@@ -79,9 +80,13 @@ Zero LAHG dependencies (Dart SDK only). Contains:
 | Stage | File | Role |
 | --- | --- | --- |
 | Front-end | `src/jsx/{lexer,parser,ast}.dart` | source → tokens → AST |
+| Optimizer | `src/optimizer/` | constant folding, dead code, static markup; `shakeModules` for whole applications |
 | Middle-end | `src/jsx/interpreter.dart` | evaluate module (scope, hooks, islands) |
 | Codegen | same emitter | HTML (escaped) + `data-lahg-*` + CSS |
 | Assembly | `src/page.dart` | document skeleton, head hoisting |
+| Module graph | `src/module_graph.dart` | who imports whom; what an edited file concerns |
+| Streaming | `src/render/deferred.dart` | `Deferred` values, shown with `<Await>` |
+| Assets | `src/css/css_minifier.dart`, `src/html/html_assets.dart`, `src/assets/` | CSS minifier, addresses of static files in CSS and HTML |
 | Facade | `src/compiler.dart` | `LahgCompiler` + `CompilationResult` |
 | Diagnostics | `src/diagnostics/diagnostic.dart` | `Diagnostic`, `LahgErrorCodes` |
 
@@ -91,7 +96,10 @@ Zero LAHG dependencies (Dart SDK only). Contains:
 | --- | --- |
 | `lib/src/island.dart` | pure island engine (attribute contract, expression evaluator) |
 | `lib/src/service_stub.dart` | browser `ServiceStub` (RPC proxy, busy/error state) |
-| `bin/runtime.dart` | DOM glue → compiled to `build/lahg.js` by `dart compile js` |
+| `lib/src/browser/page.dart` | navigation, swaps, forms |
+| `lib/src/browser/islands.dart` | binding islands to their elements |
+| `lib/src/browser/island_loader.dart` | loads the island layer on demand and keeps events until then |
+| `bin/runtime.dart`, `bin/runtime_split.dart` | entry points → `build/lahg.js`, in one script or two |
 | `lib/src/build.dart` | artifact location / staleness / build |
 
 ### lahg_server ✅
@@ -106,6 +114,9 @@ Zero LAHG dependencies (Dart SDK only). Contains:
 | `src/auth.dart` | `AuthService`: accounts, passwords, bearer tokens |
 | `src/middleware.dart`, `src/request.dart` | pipeline, request helpers |
 | `src/errors.dart` | `NotFoundException`, `ApiException` (HTTP-mapped) |
+| `src/delivery.dart`, `src/cache_policy.dart` | compression, `ETag`, `Cache-Control` |
+| `src/build_assets.dart`, `src/bundle.dart` | the output of `lahg build`: addresses of static files, running it |
+| `src/log.dart`, `src/health.dart` | text and JSON log, health checks |
 
 ### lahg_database ✅
 
@@ -316,6 +327,61 @@ request.
 
 ---
 
+### Production build (v0.7.0)
+
+```text
+lahg build (packages/lahg_cli/lib/src/production)
+ ├─ ProjectConfig       pubspec.yaml + flags
+ ├─ ModuleCheck         every page compiles, imports resolve
+ ├─ AppModules          shakeModules; split the browser runtime or not
+ ├─ BuildCache          server and browser runtime, compiled or taken from
+ │                      .dart_tool/lahg/cache by a digest of what goes in
+ ├─ StaticAssets        minifyCss, digests, addresses → assets.json
+ ├─ _verify             every file there, digests right, modules compile again
+ └─ _putInPlace         rename; the previous build stays until then
+```
+
+**What is optimized where.** There is no application JavaScript: browsers get
+HTML, one shared runtime and static files. So "tree shaking" and "dead code"
+concern `.lah` modules, which the server evaluates, and dart2js does the same
+for the runtime. The passes over a module run whenever it is loaded, in
+development too, so both behave alike; only `shakeModules`, which needs to see
+the whole application, belongs to the build.
+
+**Correctness.** Each pass has to give the same document as no pass at all;
+the compiler tests render every sample both ways. A pass leaves alone what it
+cannot decide. Constant folding calls the operators of the interpreter
+(`src/jsx/operators.dart`) instead of having its own.
+
+**Incremental compilation.** `ModuleGraph` knows the importers of each module. A
+changed file drops itself and them from the cache. In production files are not
+looked at again (`watchFiles: false`).
+
+**Static files** keep their names in the output. The address with a digest exists
+in `assets.json` only; the server resolves it and serves the file with
+`immutable`. The address of an earlier build answers `404`: its content is gone,
+and other content under that address would stay in caches. A page that was open
+during an update therefore misses files it has not loaded yet until it is
+reloaded.
+
+### Delivery (v0.7.0)
+
+```text
+RouteResult ─► sendBody ─► CachePolicy.apply ─► ETag / 304 ─► gzip ─► client
+page with a Deferred ─► renderStreamed ─► GzipPieces, flushed per piece ─► client
+static file ─► sendFile ─► ETag / 304 / Range ─► CompressedFiles (LRU, 32 MB)
+```
+
+Streaming keeps the order of the document: content is sent up to the first value
+that is not there yet. Out-of-order streaming would need inline scripts, which
+the recommended Content-Security-Policy forbids.
+
+Overload is answered, not queued: beyond `maxConcurrentRequests` a request gets
+`503` at once. Stopping goes `/health/ready` → 503, `drainDelay`, close the port,
+wait for open requests, dispose services.
+
+---
+
 ## 7. Component lifecycle ✅ (contracts only)
 
 States (`ComponentState`):
@@ -386,9 +452,9 @@ Every error carries:
 | Type | Key fields | Env prefix examples |
 | --- | --- | --- |
 | `ApplicationConfig` | `name`, `environment`, `debug` | `LAHG_APP_NAME`, `LAHG_ENV`, `LAHG_DEBUG` |
-| `CompilerConfig` | `cacheModules`, `warningsAsErrors` | `LAHG_COMPILER_CACHE`, `LAHG_COMPILER_STRICT` |
+| `CompilerConfig` | `cacheModules`, `warningsAsErrors`, `optimize` | `LAHG_COMPILER_CACHE`, `LAHG_COMPILER_STRICT`, `LAHG_COMPILER_OPTIMIZE` |
 | `RenderConfig` | `clientRuntime`, `islands` | `LAHG_RENDER_RUNTIME`, `LAHG_RENDER_ISLANDS` |
-| `ServerConfig` | `host`, `port`, `exposeErrors`, `serveStatic` | `LAHG_HOST`, `LAHG_PORT`, … |
+| `ServerConfig` | `host`, `port`, `exposeErrors`, `serveStatic`, compression, log, limits | `LAHG_HOST`, `LAHG_PORT`, … ([all](../packages/lahg_server/README.md#production)) |
 | `DevConfig` | `watch`, `openBrowser` | `LAHG_WATCH`, `LAHG_OPEN_BROWSER` |
 | `FrameworkConfiguration` | aggregate of all five | `fromEnv()` builds + validates all |
 
@@ -431,6 +497,10 @@ the middle layer; plain constructors carry defaults (lowest). There is
 | Unit (language server) | `packages/lahg_language_server/test` | `dart test` | analysis, completion, formatting, the protocol |
 | Unit (CLI) | `packages/lahg_cli/test` | `dart test` | exit codes, configuration, watcher, browser channel, `dev`, `build`, `start`, every template |
 | Browser (CLI) | `integration_test/test/cli_test.dart` | `dart test` | from `lahg create` through `dev`, `build` and `start` to `test`, in Chrome |
+| Unit (optimizer, assets, streaming) | `packages/lahg_compiler/test/{optimizer,assets,streaming}_test.dart` | harness executables | each pass, output with and without, invalidation, CSS minifier, deferred content |
+| Delivery (server) | `packages/lahg_server/test/{delivery,build_assets}_test.dart` | `dart test` | gzip, `ETag`, `Cache-Control`, streaming, limits, health, JSON log |
+| Browser (production) | `integration_test/test/production_test.dart` | `dart test` | the output of `lahg build` in Chrome: split runtime, islands, streaming, caching, graceful stop |
+| Performance | `benchmarks/` | `bin/benchmark.dart` | compared with a stored baseline by hand; CI only tests the arithmetic |
 | Editor | `tools/lahg_vs_code_extension/test` | `node test/run.js` | the extension in VS Code; not part of CI |
 | Integration (cross-package) | `integration_test/test` | `dart test` | config→server, compiler↔server, lifecycle, error propagation, API surface, acyclic canary (13 tests) |
 
@@ -454,7 +524,7 @@ dart format --output=none --set-exit-if-changed \
   packages/lahg_core packages/lahg_compiler packages/lahg_render \
   packages/lahg_server packages/lahg_database packages/lahg_database_postgres \
   packages/lahg_language_server packages/lahg_cli \
-  integration_test apps/todo_app apps/fullstack_app
+  integration_test benchmarks apps/todo_app apps/fullstack_app
 
 # end-to-end
 cd packages/lahg_server && dart run test/integration.dart

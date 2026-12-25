@@ -183,7 +183,7 @@ packages:
       path: "../packages/lahg_cli"
       relative: true
     source: path
-    version: "0.6.0"
+    version: "0.7.0"
   lahg_compiler:
     dependency: "direct main"
     description:
@@ -225,7 +225,7 @@ packages:
       path: "../packages/lahg_language_server"
       relative: true
     source: path
-    version: "0.6.0"
+    version: "0.7.0"
   lahg_render:
     dependency: "direct main"
     description:
