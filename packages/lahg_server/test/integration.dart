@@ -3,6 +3,7 @@
 //
 // Run with: dart run test/integration.dart   (from packages/lahg_server)
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -41,7 +42,7 @@ Future<void> main() async {
   server.stderr.transform(utf8.decoder).listen(stderr.write);
 
   try {
-    final reachable = await _waitForServer(1234);
+    final reachable = await _waitForServer(1234, server);
     _expect('server starts and listens on 127.0.0.1:1234', reachable, true);
     if (!reachable) {
       exitCode = 1;
@@ -532,9 +533,14 @@ Future<_RawResponse> _send(
   );
 }
 
-/// Polls the server until it accepts a connection (max ~5 seconds).
-Future<bool> _waitForServer(int port) async {
-  for (var attempt = 0; attempt < 50; attempt++) {
+/// Polls until [server] accepts a connection on [port].
+Future<bool> _waitForServer(int port, Process server) async {
+  // Generous, because a busy machine compiles the app first; a server that
+  // exits instead of listening ends the wait at once.
+  var exited = false;
+  unawaited(server.exitCode.then((_) => exited = true));
+  final watch = Stopwatch()..start();
+  while (!exited && watch.elapsed < const Duration(seconds: 60)) {
     try {
       final socket = await Socket.connect(
         InternetAddress.loopbackIPv4,
