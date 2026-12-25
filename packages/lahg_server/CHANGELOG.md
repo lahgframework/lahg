@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **Security: static files** — new `publicDir`; without it only known web
+  asset types are served. Dotfiles, `data/` in any letter case and names
+  Windows maps onto another file (`x.lah.`, `x.lah::$DATA`) answer 404.
+- **Breaking: RPC requires `Content-Type: application/json`** (else 415).
+- **Breaking: sessions are stored as an HMAC under `secret`** — sessions from
+  earlier versions stop working, users sign in again once. An empty `secret`
+  is refused.
+- Passwords are hashed in a separate isolate; login takes the same time for
+  unknown emails and is rate limited (`429 too_many_attempts`).
+- `requireAuth` lets `login`, `register`, the client runtime and `public:`
+  paths through.
+- `LahgServer(config: ...)` is applied instead of only validated.
+- Non-string auth arguments answer 400 instead of 500.
+
 ## 0.4.0
 
 - **Package restructure** — the rendering engine (JSX/CSS/HTML,

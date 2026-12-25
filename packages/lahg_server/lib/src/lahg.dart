@@ -11,8 +11,8 @@
 ///    [views] (or [root] when [views] is null) becomes a route named after its
 ///    path; segments starting with `_` are private and never become routes.
 ///
-/// Static assets follow the same privacy rule: paths with a `_` segment or a
-/// `data` directory (databases, app-internal files) are never served.
+/// Static assets come from `publicDir` when one is set. Paths with a segment
+/// starting with `_` or `.`, or a `data` directory, are never served.
 ///
 /// ```dart
 /// final lahg = Lahg(root: 'app', views: 'views')
@@ -91,6 +91,7 @@ class Lahg implements RouteHost, AsyncRouteHost {
     this.serveStatic = true,
     this.exposeErrors = false,
     this.views,
+    this.publicDir,
     this.data,
     this.clientRuntime,
     this.methodOverride = false,
@@ -123,6 +124,14 @@ class Lahg implements RouteHost, AsyncRouteHost {
   /// file outside `views/` can ever become a route — the rest of the tree
   /// (`components/`, `partials/`, ...) is free to be organized by meaning.
   final String? views;
+
+  /// Sub-directory of [root] that holds the static assets (e.g. `'public'`),
+  /// or `null` to look for them anywhere under [root].
+  ///
+  /// Recommended for every deployed app: URLs drop the prefix
+  /// (`public/logo.svg` → `/logo.svg`) and nothing outside the directory can
+  /// ever be downloaded. When `null`, only known web asset types are served.
+  final String? publicDir;
 
   /// Extra props merged into every rendered page (see [PageDataProvider]) —
   /// how database rows reach JSX pages, which cannot import Dart.
@@ -206,8 +215,12 @@ class Lahg implements RouteHost, AsyncRouteHost {
 
   /// [views] as a normalized relative POSIX path (`views`), or `null` when
   /// pages live directly under [root].
-  String? get _viewsPath {
-    final value = views;
+  String? get _viewsPath => _relativeDirectory(views);
+
+  /// [publicDir] normalized the same way, or `null` when not configured.
+  String? get _publicPath => _relativeDirectory(publicDir);
+
+  static String? _relativeDirectory(String? value) {
     if (value == null) return null;
     final trimmed = value
         .replaceAll('\\', '/')
@@ -403,8 +416,7 @@ class Lahg implements RouteHost, AsyncRouteHost {
           ? urlPath
           : '$prefix$urlPath';
     }
-    final clean = _cleanPath(target);
-    if (clean == null) return null;
+    final clean = cleanUrlPath(target);
     if (clean
         .split('/')
         .any((segment) => segment.startsWith('_') || segment == '.dart_tool')) {
@@ -437,18 +449,24 @@ class Lahg implements RouteHost, AsyncRouteHost {
 
   /// Resolves a URL path to a non-page asset under [root], or `null`.
   ///
+  /// With [publicDir] set, only files inside it resolve. Without it, only
+  /// known web asset types (css, js, images, fonts, media, ...) do.
+  ///
   /// Source files (`.html`, `.lah`, `.jsx`) are never served raw — they are
   /// either rendered as pages or must not leak to clients. Private paths
-  /// never resolve either: segments starting with `_`, directories named
-  /// `data` (databases, uploads) and `.dart_tool` (the package config, which
-  /// maps package names onto absolute server paths) hold app-internal files
+  /// never resolve either: segments starting with `_` or `.` (`.env`, `.git`,
+  /// `.dart_tool`) and directories named `data` hold app-internal files
   /// that must never be downloadable even though they live under [root].
   String? resolveAsset(String urlPath) {
     if (!serveStatic) return null;
-    final clean = _cleanPath(urlPath);
-    if (clean == null || clean == '/') return null;
+    final clean = cleanUrlPath(urlPath);
+    if (clean == '/') return null;
     if (_isPrivatePath(clean)) return null;
-    final file = _fileUnderRoot(clean);
+    final public = _publicPath;
+    // Without a public directory the whole app tree is in reach, so only
+    // known web asset types leave it: never Dart sources, databases, keys.
+    if (public == null && !_isWebAsset(clean)) return null;
+    final file = _fileUnderRoot(public == null ? clean : '/$public$clean');
     if (file == null) return null;
     // The scan may still name a file that has since been deleted; serving it
     // would fail halfway through the response, so verify before committing.
@@ -575,7 +593,7 @@ class Lahg implements RouteHost, AsyncRouteHost {
 
     // Layer 1: code-first routes and routes declared in page files.
     _refreshDeclared();
-    final path = _cleanPath(request.uri.path) ?? '/';
+    final path = cleanUrlPath(request.uri.path);
 
     // The lahg client runtime itself, ahead of routing: it is infrastructure,
     // not a page, and must answer even when it has not been built yet.
@@ -1168,36 +1186,40 @@ class Lahg implements RouteHost, AsyncRouteHost {
     return '${html.substring(0, index)}$clientRuntimeTag\n${html.substring(index)}';
   }
 
-  /// Percent-decoded, normalized URL path (`/a/../b` → `/b`), or `null` when
-  /// it cannot be interpreted.
-  String? _cleanPath(String urlPath) {
-    var path = urlPath;
-    try {
-      path = Uri.decodeComponent(urlPath);
-    } catch (_) {
-      // Already decoded (or malformed): keep as-is.
-    }
-    path = path.replaceAll('\\', '/');
-    if (path.isEmpty) return '/';
-    if (!path.startsWith('/')) path = '/$path';
-    return LahgRuntime.normalizePath(path);
-  }
-
   /// Whether [urlPath] points into a private area of the app: a segment
-  /// starting with `_` (the rule routes already follow), a directory named
-  /// `data` — databases and other app-internal files live there — or
-  /// `.dart_tool`, whose `package_config.json` maps package names onto
-  /// absolute server paths. All of them must never be downloadable, even
-  /// though they sit under [root].
+  /// starting with `_` (the rule routes already follow) or `.` (`.env`,
+  /// `.git`, `.dart_tool`), or a directory named `data` — databases and other
+  /// app-internal files live there. Compared case-insensitively, because
+  /// `/Data/x.db` opens the same file on Windows and macOS.
   static bool _isPrivatePath(String urlPath) => urlPath
       .split('/')
       .where((segment) => segment.isNotEmpty)
       .any(
         (segment) =>
             segment.startsWith('_') ||
-            segment == 'data' ||
-            segment == '.dart_tool',
+            segment.startsWith('.') ||
+            segment.toLowerCase() == 'data',
       );
+
+  /// Whether a segment of [urlPath] is a spelling the filesystem may map onto
+  /// a *different* name, which would slip past every name-based rule.
+  ///
+  /// Windows drops trailing dots and spaces (`page.lah.`), reads `:` as a
+  /// stream separator (`page.lah::$DATA`) and accepts 8.3 short names
+  /// (`DART_T~1`). The first two are refused on every platform so an app
+  /// behaves the same wherever it runs.
+  static bool _isAliasedPath(String urlPath) => urlPath
+      .split('/')
+      .any(
+        (segment) =>
+            segment.endsWith('.') ||
+            segment.endsWith(' ') ||
+            segment.contains(':') ||
+            segment.codeUnits.any((unit) => unit < 0x20) ||
+            (Platform.isWindows && _shortName.hasMatch(segment)),
+      );
+
+  static final RegExp _shortName = RegExp(r'~\d');
 
   /// Absolute path of [urlPath] joined under [root]; `null` if it does not
   /// exist or escapes the root directory.
@@ -1206,6 +1228,7 @@ class Lahg implements RouteHost, AsyncRouteHost {
   /// path the scan has not seen yet (created after it) falls through to a
   /// stat, so a brand-new page is servable on its very first request.
   String? _fileUnderRoot(String urlPath) {
+    if (_isAliasedPath(urlPath)) return null;
     final rootPath = LahgRuntime.normalizePath(root.path);
     final joined = LahgRuntime.normalizePath('$rootPath/$urlPath');
     final prefix = rootPath.endsWith('/') ? rootPath : '$rootPath/';
@@ -1273,6 +1296,11 @@ void applySecurityHeaders(HttpResponse response) {
   response.headers.set('X-Lahg-Version', lahgServerVersion);
 }
 
+/// Whether [path] has the extension of a known web asset — the only files
+/// served from an app without a `publicDir`.
+bool _isWebAsset(String path) =>
+    contentTypeFor(path).mimeType != 'application/octet-stream';
+
 /// Content type for common static asset extensions.
 ContentType contentTypeFor(String path) {
   final dot = path.lastIndexOf('.');
@@ -1289,10 +1317,14 @@ ContentType contentTypeFor(String path) {
     'jpg' || 'jpeg' => ContentType('image', 'jpeg'),
     'gif' => ContentType('image', 'gif'),
     'webp' => ContentType('image', 'webp'),
+    'avif' => ContentType('image', 'avif'),
     'ico' => ContentType('image', 'x-icon'),
     'woff' => ContentType('font', 'woff'),
     'woff2' => ContentType('font', 'woff2'),
     'ttf' => ContentType('font', 'ttf'),
+    'otf' => ContentType('font', 'otf'),
+    'wasm' => ContentType('application', 'wasm'),
+    'webmanifest' => ContentType('application', 'manifest+json'),
     'pdf' => ContentType('application', 'pdf'),
     'mp4' => ContentType('video', 'mp4'),
     'webm' => ContentType('video', 'webm'),
@@ -1307,14 +1339,18 @@ ContentType contentTypeFor(String path) {
 /// ```dart
 /// await LahgServer(root: 'app', port: 1234).start();
 /// ```
+///
+/// An explicit argument wins over the same setting in `config`, which wins
+/// over the default.
 class LahgServer {
   LahgServer({
     required Object root,
-    this.port = 8080,
+    int? port,
     String entry = 'index.html',
-    bool serveStatic = true,
-    bool exposeErrors = false,
+    bool? serveStatic,
+    bool? exposeErrors,
     String? views,
+    String? publicDir,
     PageDataProvider? data,
     String? clientRuntime,
     void Function(Lahg routes)? routes,
@@ -1322,12 +1358,15 @@ class LahgServer {
     this.idleTimeout,
     this.log = false,
     ServerConfig? config,
-  }) : lahg = Lahg(
+  }) : port = port ?? config?.port ?? 8080,
+       host = config?.host ?? '127.0.0.1',
+       lahg = Lahg(
          root: root,
          entry: entry,
-         serveStatic: serveStatic,
-         exposeErrors: exposeErrors,
+         serveStatic: serveStatic ?? config?.serveStatic ?? true,
+         exposeErrors: exposeErrors ?? config?.exposeErrors ?? false,
          views: views,
+         publicDir: publicDir,
          data: data,
          clientRuntime: clientRuntime,
          methodOverride: methodOverride,
@@ -1337,7 +1376,13 @@ class LahgServer {
   }
 
   final Lahg lahg;
+
+  /// TCP port to bind: the `port` argument, else `config.port`, else 8080.
   final int port;
+
+  /// Address to bind when [start] is given none: `config.host`, else
+  /// loopback.
+  final String host;
 
   /// Explicit application lifecycle: `created → initialized → starting →
   /// running → stopping → stopped`. [start] and [stop] drive it; invalid
@@ -1390,16 +1435,15 @@ class LahgServer {
 
     lifecycle.transition(LifecycleState.starting);
     try {
-      final server = await HttpServer.bind(
-        address ?? InternetAddress.loopbackIPv4,
-        port,
-      );
+      final server = await HttpServer.bind(address ?? host, port);
       if (idleTimeout != null) server.idleTimeout = idleTimeout!;
       _server = server;
       server.listen(lahg.serve);
       lifecycle.transition(LifecycleState.running);
       if (log) {
-        stdout.writeln('lahg: serving http://${server.address.host}:$port');
+        stdout.writeln(
+          'lahg: serving http://${server.address.host}:${server.port}',
+        );
       }
       return server;
     } catch (error, stackTrace) {

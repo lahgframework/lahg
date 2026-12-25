@@ -6,25 +6,29 @@
 ///
 /// Sessions are token-based: a successful login returns a bearer token that
 /// travels in the `Authorization` header (or a cookie) of subsequent
-/// requests. The token maps to a row in the `sessions` table, which also
-/// stores the expiry and the user it belongs to.
+/// requests. The `sessions` table stores only an HMAC of the token, next to
+/// the expiry and the user it belongs to.
 ///
 /// ```dart
 /// final auth = AuthService(db, secret: 'my-secret');
 /// lahg.service('auth', auth.build);
 ///
-/// // Protect a route with middleware:
-/// lahg.use(requireAuth(auth));
+/// // Protect everything except signing in and the login page:
+/// lahg.use(requireAuth(auth, public: ['/login']));
 /// ```
 library;
 
+import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 
 import 'package:lahg_database/lahg_database.dart';
 
 import 'errors.dart';
+import 'lahg.dart' show clientRuntimeUrl;
 import 'middleware.dart' show LahgMiddleware;
 import 'request.dart';
 import 'rpc.dart';
@@ -38,19 +42,40 @@ typedef AuthServiceBuilder = void Function(Service service);
 /// Two tables are expected (see [AuthSchema.create]):
 ///
 /// * `users` — `id`, `email`, `password_hash`, `name`, `created_at`,
-/// * `sessions` — `token`, `user_id`, `expires_at`, `created_at`.
+/// * `sessions` — `token` (its HMAC, never the token itself), `user_id`, `expires_at`, `created_at`.
 class AuthService {
-  AuthService(this.db, {required this.secret, this.tokenTtlHours = 24});
+  AuthService(
+    this.db, {
+    required this.secret,
+    this.tokenTtlHours = 24,
+    this.maxLoginAttempts = 10,
+    this.loginWindow = const Duration(minutes: 15),
+  }) {
+    if (secret.isEmpty) {
+      throw ArgumentError.value(secret, 'secret', 'must not be empty');
+    }
+  }
 
   /// The database backing users and sessions.
   final Database db;
 
-  /// Secret used to derive the HMAC of each token — a token is only valid
-  /// if its signature matches, so a database leak alone cannot forge one.
+  /// Key of the HMAC under which tokens are stored, so a leaked database
+  /// holds no usable session. Changing it signs every user out.
   final String secret;
 
   /// How long a session token stays valid.
   final int tokenTtlHours;
+
+  /// Failed logins allowed per email and client address within
+  /// [loginWindow]; further ones answer `429 too_many_attempts`.
+  final int maxLoginAttempts;
+
+  /// How long failed logins count against [maxLoginAttempts].
+  final Duration loginWindow;
+
+  /// RPC actions that work without a session — [requireAuth] lets them
+  /// through, otherwise nobody could ever sign in.
+  final Set<String> _publicActions = <String>{};
 
   // -------------------------------------------------------------------------
   // Service registration
@@ -69,6 +94,9 @@ class AuthService {
   /// * `verify({token})` → `{user}` (throws 401 when invalid),
   /// * `register({email, password, name})` → `{token, user}`.
   AuthServiceBuilder get build => (service) {
+    _publicActions
+      ..add('${service.name}.login')
+      ..add('${service.name}.register');
     service
       ..method('login', _login)
       ..method('logout', _logout)
@@ -83,10 +111,11 @@ class AuthService {
   /// `login({email, password})` → `{token, user}`.
   ///
   /// Answers `401 invalid_credentials` when the email is unknown or the
-  /// password does not match — never reveals which one was wrong.
+  /// password does not match — never reveals which one was wrong, neither in
+  /// the answer nor in how long it takes.
   Future<Map<String, Object?>> _login(RpcRequest call) async {
-    final email = (call.args['email'] as String? ?? '').trim().toLowerCase();
-    final password = call.args['password'] as String? ?? '';
+    final email = _textArg(call, 'email').trim().toLowerCase();
+    final password = _textArg(call, 'password');
     if (email.isEmpty || password.isEmpty) {
       throw ApiException(
         status: 400,
@@ -95,18 +124,27 @@ class AuthService {
       );
     }
 
+    // Counted before the check, so parallel guesses cannot outrun the limit.
+    final address = call.request.connectionInfo?.remoteAddress.address ?? '';
+    final attemptKey = '$address $email';
+    _countAttempt(attemptKey);
+
     final rows = await db.select(
       'SELECT id, email, password_hash, name FROM users WHERE email = ?',
       [email],
     );
-    if (rows.isEmpty ||
-        !_verifyPassword(password, rows.first['password_hash'] as String)) {
+    final matches = await _verifyPassword(
+      password,
+      rows.isEmpty ? _decoyHash : rows.first['password_hash'] as String,
+    );
+    if (rows.isEmpty || !matches) {
       throw ApiException(
         status: 401,
         code: 'invalid_credentials',
         message: 'Invalid email or password',
       );
     }
+    _attempts.remove(attemptKey);
 
     final user = _publicUser(rows.first);
     final token = await _createSession(user['id'] as int);
@@ -117,9 +155,9 @@ class AuthService {
   ///
   /// Answers `409 email_taken` when the email already exists.
   Future<Map<String, Object?>> _register(RpcRequest call) async {
-    final email = (call.args['email'] as String? ?? '').trim().toLowerCase();
-    final password = call.args['password'] as String? ?? '';
-    final name = (call.args['name'] as String? ?? '').trim();
+    final email = _textArg(call, 'email').trim().toLowerCase();
+    final password = _textArg(call, 'password');
+    final name = _textArg(call, 'name').trim();
     if (email.isEmpty || password.isEmpty) {
       throw ApiException(
         status: 400,
@@ -135,22 +173,20 @@ class AuthService {
       );
     }
 
-    final existing = await db.select('SELECT id FROM users WHERE email = ?', [
-      email,
-    ]);
-    if (existing.isNotEmpty) {
-      throw ApiException(
-        status: 409,
-        code: 'email_taken',
-        message: 'An account with this email already exists',
-      );
-    }
+    if (await _emailTaken(email)) throw _emailTakenError();
 
-    final hash = _hashPassword(password);
-    await db.execute(
-      'INSERT INTO users (email, password_hash, name, created_at) VALUES (?, ?, ?, ?)',
-      [email, hash, name, DateTime.now().millisecondsSinceEpoch],
-    );
+    final hash = await _hashPassword(password);
+    try {
+      await db.execute(
+        'INSERT INTO users (email, password_hash, name, created_at) VALUES (?, ?, ?, ?)',
+        [email, hash, name, DateTime.now().millisecondsSinceEpoch],
+      );
+    } catch (_) {
+      // Hashing takes a while: the same email may have registered meanwhile
+      // and the UNIQUE constraint refused this one.
+      if (await _emailTaken(email)) throw _emailTakenError();
+      rethrow;
+    }
 
     final rows = await db.select(
       'SELECT id, email, name FROM users WHERE email = ?',
@@ -161,14 +197,72 @@ class AuthService {
     return {'token': token, 'user': user};
   }
 
+  Future<bool> _emailTaken(String email) async => (await db.select(
+    'SELECT id FROM users WHERE email = ?',
+    [email],
+  )).isNotEmpty;
+
+  static ApiException _emailTakenError() => ApiException(
+    status: 409,
+    code: 'email_taken',
+    message: 'An account with this email already exists',
+  );
+
+  /// The text argument [name] of [call]: `''` when absent, `400` when it is
+  /// anything but a string.
+  static String _textArg(RpcRequest call, String name) {
+    final value = call.args[name];
+    if (value == null) return '';
+    if (value is String) return value;
+    throw ApiException(
+      status: 400,
+      code: 'invalid_field',
+      message: '"$name" must be a string',
+    );
+  }
+
+  /// Recent login attempts per address and email, oldest key first.
+  final Map<String, ({int count, DateTime since})> _attempts = {};
+
+  /// Counts one login attempt for [key], or throws `429` when it is over
+  /// [maxLoginAttempts].
+  void _countAttempt(String key) {
+    final now = DateTime.now();
+    bool expired(DateTime since) => now.difference(since) >= loginWindow;
+
+    // Bounded memory: a client inventing emails must not grow this forever.
+    if (_attempts.length >= 10000) {
+      _attempts.removeWhere((_, attempt) => expired(attempt.since));
+      while (_attempts.length >= 10000) {
+        _attempts.remove(_attempts.keys.first);
+      }
+    }
+
+    final previous = _attempts[key];
+    if (previous == null || expired(previous.since)) {
+      _attempts[key] = (count: 1, since: now);
+      return;
+    }
+    if (previous.count >= maxLoginAttempts) {
+      throw ApiException(
+        status: HttpStatus.tooManyRequests,
+        code: 'too_many_attempts',
+        message: 'Too many login attempts, try again later',
+      );
+    }
+    _attempts[key] = (count: previous.count + 1, since: previous.since);
+  }
+
   /// `logout({token})` → `{ok: true}`.
   ///
   /// Deletes the session row; an unknown token is not an error (the client
   /// is already logged out from its perspective).
   Future<Map<String, Object?>> _logout(RpcRequest call) async {
-    final token = call.args['token'] as String? ?? '';
+    final token = _textArg(call, 'token');
     if (token.isNotEmpty) {
-      await db.execute('DELETE FROM sessions WHERE token = ?', [token]);
+      await db.execute('DELETE FROM sessions WHERE token = ?', [
+        _storedToken(token),
+      ]);
     }
     return {'ok': true};
   }
@@ -179,7 +273,7 @@ class AuthService {
   /// unknown. This is the method middleware and other services call to
   /// resolve the current user.
   Future<Map<String, Object?>> _verify(RpcRequest call) async {
-    final token = call.args['token'] as String? ?? '';
+    final token = _textArg(call, 'token');
     final user = await verifyToken(token);
     return {'user': user};
   }
@@ -203,9 +297,10 @@ class AuthService {
         message: 'Authentication required',
       );
     }
+    final stored = _storedToken(token);
     final sessions = await db.select(
       'SELECT user_id, expires_at FROM sessions WHERE token = ?',
-      [token],
+      [stored],
     );
     if (sessions.isEmpty) {
       throw ApiException(
@@ -217,7 +312,7 @@ class AuthService {
     final session = sessions.first;
     final expiresAt = session['expires_at'] as int;
     if (expiresAt < DateTime.now().millisecondsSinceEpoch) {
-      await db.execute('DELETE FROM sessions WHERE token = ?', [token]);
+      await db.execute('DELETE FROM sessions WHERE token = ?', [stored]);
       throw ApiException(
         status: 401,
         code: 'expired_token',
@@ -261,7 +356,12 @@ class AuthService {
         .millisecondsSinceEpoch;
     await db.execute(
       'INSERT INTO sessions (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)',
-      [token, userId, expiresAt, DateTime.now().millisecondsSinceEpoch],
+      [
+        _storedToken(token),
+        userId,
+        expiresAt,
+        DateTime.now().millisecondsSinceEpoch,
+      ],
     );
     return token;
   }
@@ -270,66 +370,6 @@ class AuthService {
   Future<void> invalidateAllSessions(int userId) async {
     await db.execute('DELETE FROM sessions WHERE user_id = ?', [userId]);
   }
-
-  // -------------------------------------------------------------------------
-  // Password hashing (PBKDF2-HMAC-SHA256, no external dependency)
-  // -------------------------------------------------------------------------
-
-  /// Hashes [password] with a random salt: `pbkdf2$<iterations>$<salt>$<hash>`.
-  String _hashPassword(String password) {
-    final rng = Random.secure();
-    final salt = List<int>.generate(16, (_) => rng.nextInt(256));
-    final hash = _pbkdf2(password, salt, 100000, 32);
-    return 'pbkdf2\$100000\$'
-        '${base64Encode(salt)}\$'
-        '${base64Encode(hash)}';
-  }
-
-  bool _verifyPassword(String password, String stored) {
-    final parts = stored.split('\$');
-    if (parts.length != 4 || parts[0] != 'pbkdf2') return false;
-    final iterations = int.tryParse(parts[1]) ?? 0;
-    final salt = base64Decode(parts[2]);
-    final expected = base64Decode(parts[3]);
-    final actual = _pbkdf2(password, salt, iterations, expected.length);
-    if (actual.length != expected.length) return false;
-    var diff = 0;
-    for (var i = 0; i < actual.length; i++) {
-      diff |= actual[i] ^ expected[i];
-    }
-    return diff == 0;
-  }
-
-  /// PBKDF2-HMAC-SHA256 key derivation (RFC 8018).
-  List<int> _pbkdf2(
-    String password,
-    List<int> salt,
-    int iterations,
-    int length,
-  ) {
-    final hmac = _HmacSha256(utf8.encode(password));
-    final blockCount = (length / 32).ceil();
-    final output = <int>[];
-    for (var block = 1; block <= blockCount; block++) {
-      var u = hmac.process([...salt, ..._intToBytes(block)]);
-      var t = List<int>.from(u);
-      for (var i = 1; i < iterations; i++) {
-        u = hmac.process(u);
-        for (var j = 0; j < t.length; j++) {
-          t[j] ^= u[j];
-        }
-      }
-      output.addAll(t);
-    }
-    return output.sublist(0, length);
-  }
-
-  List<int> _intToBytes(int value) => [
-    (value >> 24) & 0xFF,
-    (value >> 16) & 0xFF,
-    (value >> 8) & 0xFF,
-    value & 0xFF,
-  ];
 
   // -------------------------------------------------------------------------
   // Token generation
@@ -342,6 +382,11 @@ class AuthService {
     return base64Url.encode(bytes).replaceAll('=', '');
   }
 
+  /// What the `sessions` table holds for [token]: its HMAC under [secret].
+  String _storedToken(String token) => base64Url.encode(
+    _HmacSha256(utf8.encode(secret)).process(utf8.encode(token)),
+  );
+
   Map<String, Object?> _publicUser(Map<String, Object?> row) =>
       <String, Object?>{
         'id': row['id'],
@@ -349,6 +394,113 @@ class AuthService {
         'name': row['name'] ?? '',
       };
 }
+
+// ---------------------------------------------------------------------------
+// Password hashing (PBKDF2-HMAC-SHA256, no external dependency)
+// ---------------------------------------------------------------------------
+
+const int _iterations = 100000;
+
+/// Stands in for the stored hash of an unknown email, so a login costs the
+/// same whether or not the account exists. It matches no password that
+/// matters: the login is refused regardless of the outcome.
+final String _decoyHash =
+    'pbkdf2\$$_iterations\$'
+    '${base64Encode(List<int>.filled(16, 0))}\$'
+    '${base64Encode(List<int>.filled(32, 0))}';
+
+/// Hashes [password] with a random salt: `pbkdf2$<iterations>$<salt>$<hash>`.
+Future<String> _hashPassword(String password) async {
+  final rng = Random.secure();
+  final salt = List<int>.generate(16, (_) => rng.nextInt(256));
+  final hash = await _derive(password, salt, _iterations, 32);
+  return 'pbkdf2\$$_iterations\$'
+      '${base64Encode(salt)}\$'
+      '${base64Encode(hash)}';
+}
+
+Future<bool> _verifyPassword(String password, String stored) async {
+  final parts = stored.split('\$');
+  if (parts.length != 4 || parts[0] != 'pbkdf2') return false;
+  final iterations = int.tryParse(parts[1]) ?? 0;
+  final salt = base64Decode(parts[2]);
+  final expected = base64Decode(parts[3]);
+  final actual = await _derive(password, salt, iterations, expected.length);
+  if (actual.length != expected.length) return false;
+  var diff = 0;
+  for (var i = 0; i < actual.length; i++) {
+    diff |= actual[i] ^ expected[i];
+  }
+  return diff == 0;
+}
+
+/// Derivations allowed to run at once, and to wait for a turn. Each one
+/// occupies a CPU core for a noticeable time; without the caps a burst of
+/// logins would take every core and queue without end.
+const int _maxDerivations = 2;
+const int _maxWaiting = 32;
+
+int _derivations = 0;
+final Queue<Completer<void>> _waiting = Queue<Completer<void>>();
+
+/// Runs [_pbkdf2] in its own isolate, so requests keep being answered while
+/// a password is hashed. Answers `503 busy` when too many are waiting.
+Future<List<int>> _derive(
+  String password,
+  List<int> salt,
+  int iterations,
+  int length,
+) async {
+  if (_derivations >= _maxDerivations) {
+    if (_waiting.length >= _maxWaiting) {
+      throw ApiException(
+        status: HttpStatus.serviceUnavailable,
+        code: 'busy',
+        message: 'Too many sign-ins in progress, try again shortly',
+      );
+    }
+    final turn = Completer<void>();
+    _waiting.add(turn);
+    await turn.future; // the finishing derivation hands over its slot
+  } else {
+    _derivations++;
+  }
+  try {
+    return await Isolate.run(() => _pbkdf2(password, salt, iterations, length));
+  } finally {
+    if (_waiting.isEmpty) {
+      _derivations--;
+    } else {
+      _waiting.removeFirst().complete();
+    }
+  }
+}
+
+/// PBKDF2-HMAC-SHA256 key derivation (RFC 8018).
+List<int> _pbkdf2(String password, List<int> salt, int iterations, int length) {
+  final hmac = _HmacSha256(utf8.encode(password));
+  final blockCount = (length / 32).ceil();
+  final output = <int>[];
+  for (var block = 1; block <= blockCount; block++) {
+    var u = hmac.process([...salt, ..._intToBytes(block)]);
+    final t = List<int>.from(u);
+    for (var i = 1; i < iterations; i++) {
+      u = hmac.process(u);
+      for (var j = 0; j < t.length; j++) {
+        t[j] ^= u[j];
+      }
+    }
+    output.addAll(t);
+  }
+  return output.sublist(0, length);
+}
+
+List<int> _intToBytes(int value) => [
+  (value >> 24) & 0xFF,
+  (value >> 16) & 0xFF,
+  (value >> 8) & 0xFF,
+  value & 0xFF,
+];
 
 // ---------------------------------------------------------------------------
 // HMAC-SHA256 (pure Dart, no crypto package dependency)
@@ -562,8 +714,19 @@ class AuthSchema {
 typedef AuthMiddleware = LahgMiddleware;
 
 /// Requires a valid session token; answers 401 when absent or invalid.
-AuthMiddleware requireAuth(AuthService auth) {
+///
+/// Three things stay reachable without one, with the user still attached
+/// when a valid token is sent: the auth service's own `login` and `register`,
+/// the lahg client runtime, and every path in [public] — an exact path
+/// (`'/login'`) or everything below one (`'/assets/*'`).
+AuthMiddleware requireAuth(
+  AuthService auth, {
+  Iterable<String> public = const [],
+}) {
+  final open = List<String>.of(public);
+  final optional = optionalAuth(auth);
   return (request, next) async {
+    if (await _isPublic(auth, request, open)) return optional(request, next);
     final token = _extractToken(request);
     final user = await auth.verifyToken(token);
     _attachUser(request, user);
@@ -586,6 +749,36 @@ AuthMiddleware optionalAuth(AuthService auth) {
     }
     await next();
   };
+}
+
+/// Whether [request] may pass [requireAuth] without a session. Compares the
+/// path routing will use, so an encoded `../` cannot leave a public prefix.
+Future<bool> _isPublic(
+  AuthService auth,
+  HttpRequest request,
+  List<String> public,
+) async {
+  final path = cleanUrlPath(request.uri.path);
+  if (path == clientRuntimeUrl) return true;
+  for (final pattern in public) {
+    if (pattern.endsWith('/*')
+        ? path.startsWith(pattern.substring(0, pattern.length - 1))
+        : path == pattern) {
+      return true;
+    }
+  }
+  if (path.startsWith(rpcPrefix)) {
+    return auth._publicActions.contains(path.substring(rpcPrefix.length));
+  }
+  if (path == rpcDispatcherUrl && request.method == 'POST') {
+    try {
+      final body = await request.json(); // cached: the dispatcher reuses it
+      return body is Map && auth._publicActions.contains(body['name']);
+    } on ApiException {
+      return false;
+    }
+  }
+  return false;
 }
 
 String _extractToken(HttpRequest request) {

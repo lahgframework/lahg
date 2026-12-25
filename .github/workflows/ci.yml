@@ -53,7 +53,7 @@ jobs:
       # `dart test -p chrome` would drag the dart:io harnesses onto Chrome,
       # so the browser files are named explicitly.)
       - name: Browser tests
-        run: dart test -p chrome test/browser_smoke_test.dart test/runtime_reactive_test.dart test/hydration_dom_test.dart test/hydration_fallback_test.dart test/runtime_blocks_test.dart test/runtime_each_test.dart test/runtime_each_dup_test.dart test/runtime_hydration_strategy_test.dart test/runtime_lifecycle_test.dart
+        run: dart test -p chrome test/browser_smoke_test.dart test/runtime_reactive_test.dart test/hydration_dom_test.dart test/hydration_fallback_test.dart test/runtime_blocks_test.dart test/runtime_each_test.dart test/runtime_each_dup_test.dart test/runtime_hydration_strategy_test.dart test/runtime_lifecycle_test.dart test/runtime_swap_test.dart
         if: matrix.package == 'packages/lahg_render'
 
       # The remaining packages ship custom harness executables (no package:test).
@@ -106,6 +106,38 @@ jobs:
         if: matrix.package == 'packages/lahg_server'
 
   # ---------------------------------------------------------------------------
+  # Windows resolves paths differently (case, trailing dots, `::$DATA`), and
+  # checkouts there may convert line endings: run the affected suites on it.
+  # ---------------------------------------------------------------------------
+  windows:
+    name: windows (${{ matrix.package }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - packages/lahg_compiler
+          - packages/lahg_server
+          - packages/lahg_database
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Dart SDK
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.14.0
+
+      - name: Resolve dependencies
+        run: dart pub get
+
+      - name: Package tests
+        run: dart run test/test.dart
+
+  # ---------------------------------------------------------------------------
   # Repo-wide formatting gate (runs once; only the first job would duplicate it).
   # ---------------------------------------------------------------------------
   format:
@@ -137,7 +169,7 @@ jobs:
   e2e:
     name: e2e (todo_app over HTTP)
     runs-on: ubuntu-latest
-    needs: [validate, format]
+    needs: [validate, windows, format]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

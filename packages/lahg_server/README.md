@@ -471,7 +471,7 @@ result.html; result.css; result.warnings; result.state;   // island states
 | `/blog/` | `views/blog/index.lah`, fallback `blog/index.html` |
 | `/_draft` | never — `_` segments are private (404) |
 | `/data/todos.db` | never — `data/` directories are private (404) |
-| `/styles.css` | static asset (any non-page file under root) |
+| `/styles.css` | static asset: `public/styles.css` with `publicDir: 'public'`, else a known web asset type under root |
 | anything else | rendered `404.html` (or plain `Not Found`) |
 
 Paths are percent-decoded and normalized so `../` can never escape `root`,
@@ -480,6 +480,20 @@ are excluded from public routes — they are only used for error responses.
 
 ## Hardening
 
+- **Set `publicDir`** — with `LahgServer(publicDir: 'public')` only files in
+  that directory can be downloaded. Without it, assets are looked up under the
+  whole root, limited to known web types (css, js, images, fonts, media, json,
+  txt, ...): keep secrets out of `.json` and `.txt` files there.
+- **Dotfiles and aliased names never resolve** — `/.env`, `/.git/config`,
+  `/Data/x.db`, `/page.lah.` and `/page.lah::$DATA` all answer `404`.
+- **RPC requires `Content-Type: application/json`** — anything else answers
+  `415`, which keeps other sites from calling actions with a user's cookies.
+  Plain form routes have no such guard: use `SameSite` cookies.
+- **Auth** — `lahg.use(requireAuth(auth, public: ['/login', '/assets/*']))`
+  protects everything except those paths, the auth service's own `login` and
+  `register`, and the client runtime. Logins are limited per email and client
+  address (`maxLoginAttempts`, `loginWindow`); the count lives in memory, per
+  process, and behind a proxy every client shares the proxy's address.
 - **Source files are never served raw** — `.html`, `.lah` and `.jsx` resolve as
   pages (rendered) or not at all; `GET /app.jsx` answers `404`.
 - **Private paths are never served** — any segment starting with `_` and any

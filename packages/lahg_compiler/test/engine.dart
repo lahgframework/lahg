@@ -93,6 +93,11 @@ void _happyPath() {
   );
 
   _expect(
+    '% keeps the sign of its left side',
+    runtime.renderJsx('<p>{-1 % 3}</p>'),
+    '<p>-1</p>',
+  );
+  _expect(
     'attributes and boolean values',
     runtime.renderJsx('<input disabled type="text" />'),
     '<input disabled="" type="text">',

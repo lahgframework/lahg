@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Islands outside a swapped fragment stay interactive and keep their state;
+  swapped-in islands start from the state the response carries instead of the
+  original page's payload.
+- `&&`, `||` and `??` short-circuit, and `%` keeps the sign of its left side.
+
 ## 0.4.0
 
 - **Renamed from `lahg_client`** — this package is now `lahg_render`, the

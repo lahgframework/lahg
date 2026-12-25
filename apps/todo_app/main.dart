@@ -17,6 +17,7 @@ Future<void> main() async {
   //   apps/todo_app/views/        halaman: beranda.lah -> /, selesai.lah -> /selesai
   //   apps/todo_app/components/   komponen: navbar, stats (island + RPC), todo-list,
   //                               todo-item, tambah-form
+  //   apps/todo_app/public/      aset statis: public/favicon.svg -> /favicon.svg
   //   apps/todo_app/partials/     potongan UI bersama: footer.lah
   //   apps/todo_app/store.dart    persistensi (SQLite lewat paket lahg_database)
   //   apps/todo_app/data/todos.db file database — direktori data/ privat, tak bisa
@@ -41,6 +42,9 @@ Future<void> main() async {
     port: 1234,
     exposeErrors: true,
     views: 'views',
+    // Hanya isi folder ini yang bisa diunduh; sumber Dart, database, dan
+    // berkas lain di root tidak pernah tersaji.
+    publicDir: 'public',
     clientRuntime: runtimeJs,
     // Form HTML tanpa JavaScript hanya bisa POST; `_method=delete` di dalam
     // body diterjemahkan jadi DELETE sebelum routing (lihat hapus()).

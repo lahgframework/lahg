@@ -26,7 +26,28 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:lahg_compiler/lahg_compiler.dart' show LahgRuntime;
+
 import 'errors.dart';
+
+/// [urlPath] exactly as routing sees it: percent-decoded once, `\` read as
+/// `/`, dot segments resolved (`/a/../b` → `/b`).
+///
+/// Anything that decides by path before routing (auth exemptions, say) must
+/// compare this form — comparing the raw path would let an encoded `../`
+/// mean one thing to the check and another to the router.
+String cleanUrlPath(String urlPath) {
+  var path = urlPath;
+  try {
+    path = Uri.decodeComponent(urlPath);
+  } catch (_) {
+    // Already decoded (or malformed): keep as-is.
+  }
+  path = path.replaceAll('\\', '/');
+  if (path.isEmpty) return '/';
+  if (!path.startsWith('/')) path = '/$path';
+  return LahgRuntime.normalizePath(path);
+}
 
 /// Default cap on a buffered request body: 1 MiB.
 ///

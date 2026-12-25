@@ -178,6 +178,7 @@ class RpcRegistry {
   /// The per-name door: reads `{"args": {...}}`, runs [name]'s handler and
   /// writes `{"state": ...}`.
   Future<void> serveNamed(HttpRequest request, String name) async {
+    _requireJson(request);
     final state = await run(request, name);
     _writeState(request, state);
   }
@@ -185,6 +186,7 @@ class RpcRegistry {
   /// The dispatcher door: reads `{"name": ..., "args": {...}}`, runs that
   /// action and writes `{"state": ...}`.
   Future<void> serveDispatch(HttpRequest request) async {
+    _requireJson(request);
     final body = await request.json();
     if (body is! Map) {
       throw ApiException(
@@ -203,6 +205,20 @@ class RpcRegistry {
     }
     final state = await run(request, name, args: _argsOf(body));
     _writeState(request, state);
+  }
+
+  /// Refuses a call that is not declared `application/json`.
+  ///
+  /// This is the CSRF guard: another site can make a browser send
+  /// `text/plain`, a form or an undeclared body with the user's cookies, but
+  /// JSON forces a CORS preflight, which only an allowed origin passes.
+  static void _requireJson(HttpRequest request) {
+    if (request.headers.contentType?.mimeType == 'application/json') return;
+    throw ApiException(
+      status: HttpStatus.unsupportedMediaType,
+      code: 'unsupported_media_type',
+      message: 'RPC calls must send Content-Type: application/json',
+    );
   }
 
   /// Resolves [name] and runs its handler.

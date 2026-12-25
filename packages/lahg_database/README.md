@@ -58,8 +58,13 @@ drivers is a one-line change, never a breaking one.
   installation, no build configuration, Windows/macOS/Linux/web supported.
 * `SqliteDatabase.open(path)` creates the parent directory and the file.
 * Positional `?` parameters are supported by both `select` and `execute`.
-* The async `transaction` serializes on the connection, so concurrent
-  requests can never interleave statements inside an open transaction.
+* The async `transaction` serializes on the connection, and async `select` /
+  `execute` calls from other requests wait until it has ended — nobody else's
+  write can be lost in its rollback.
+* `transaction` inside a transaction nests as a savepoint.
+* `executeSync` cannot wait, so it throws a `StateError` while another
+  caller's async transaction is open. `selectSync` stays available, and may
+  see that transaction's uncommitted rows.
 * Transactions roll back automatically when the callback throws.
 
 ## Testing

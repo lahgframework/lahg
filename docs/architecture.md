@@ -1,6 +1,7 @@
 # LAHG Framework Architecture
 
-> **Milestone:** v0.1.0 Foundation
+> **Milestone:** v0.3.0 Reactive rendering & hydration (sections below
+> describe the v0.1.0 Foundation unless they say otherwise)
 > **Status legend:** ✅ Implemented · 🟡 Partially implemented · 📋 Planned
 
 ---
@@ -301,7 +302,9 @@ the middle layer; plain constructors carry defaults (lowest). There is
 
 * Runs eagerly in constructors / `fromEnv` / `copyWith` — invalid values
   throw `ConfigurationError` **before** any resource is acquired.
-* `LahgServer(config: …)` validates before binding a port.
+* `LahgServer(config: …)` validates before binding a port, then applies
+  `host`, `port`, `exposeErrors` and `serveStatic`; an explicit constructor
+  argument wins over the same setting in `config`.
 * `LahgCompiler(config: …)` validates at construction.
 * Port `0` is legal (ephemeral); negative / >65535 is rejected.
 * `debug: true` + `environment: 'production'` is rejected.

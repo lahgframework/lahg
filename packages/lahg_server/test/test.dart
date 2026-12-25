@@ -260,6 +260,52 @@ Future<void> _routing() async {
     privateLeak.status,
     HttpStatus.notFound,
   );
+  // Files the static server must never hand out, whatever the spelling.
+  File('${priv.path}/main.dart').writeAsStringSync('rahasia');
+  File('${priv.path}/.env').writeAsStringSync('rahasia');
+  File('${priv.path}/sumber.lah').writeAsStringSync('rahasia');
+  for (final path in [
+    '/main.dart',
+    '/.env',
+    '/Data/rahasia.db',
+    '/data./rahasia.db',
+    '/sumber.lah.',
+    '/sumber.lah ',
+    '/sumber.lah::\$DATA',
+  ]) {
+    _expect(
+      'resolveAsset("$path") is null',
+      privateLahg.resolveAsset(path),
+      null,
+    );
+  }
+  Directory('${priv.path}/public').createSync();
+  File('${priv.path}/public/logo.svg').writeAsStringSync('<svg/>');
+  final publicLahg = Lahg(root: priv.path, publicDir: 'public');
+  _expect(
+    'publicDir serves its own files without the prefix',
+    publicLahg.resolveAsset('/logo.svg')?.endsWith('public/logo.svg'),
+    true,
+  );
+  for (final path in ['/publik.txt', '/../publik.txt', '/%2e%2e/publik.txt']) {
+    _expect(
+      'publicDir hides "$path" outside it',
+      publicLahg.resolveAsset(path),
+      null,
+    );
+  }
+
+  final configured = LahgServer(
+    root: priv.path,
+    port: 4321,
+    config: const ServerConfig(host: '0.0.0.0', port: 9, exposeErrors: true),
+  );
+  _expect(
+    'LahgServer applies config; explicit arguments win',
+    (configured.host, configured.port, configured.lahg.exposeErrors),
+    ('0.0.0.0', 4321, true),
+  );
+
   final underscoreLeak = await _fetch(privateLahg, '/_internal/rahasia.txt');
   _expect(
     'GET /_internal/rahasia.txt answers 404 over HTTP',
@@ -2024,6 +2070,23 @@ Future<void> _rpc() async {
     (badArgs.status, _errorCode(badArgs.body)),
     (400, 'invalid_args'),
   );
+
+  for (final type in [
+    'text/plain',
+    'application/x-www-form-urlencoded',
+    null,
+  ]) {
+    for (final door in ['/_lahg/rpc/kosong', '/_lahg/rpc']) {
+      final crossSite = await _fetch(
+        lahg,
+        door,
+        method: 'POST',
+        headers: {'content-type': ?type},
+        payload: '{"name":"kosong","args":{}}',
+      );
+      _expect('$door refuses content type $type', crossSite.status, 415);
+    }
+  }
 
   final badJson = await _fetch(
     lahg,

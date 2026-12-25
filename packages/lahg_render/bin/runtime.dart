@@ -212,11 +212,13 @@ final List<Effect> _effects = <Effect>[];
 /// writes wake exactly the effects that read the key.
 final Map<String, ReactiveState> _islandStates = <String, ReactiveState>{};
 
+/// Root element each live island was bound to — how a rebind after a swap
+/// tells an island that stayed in the page from one the response brought.
+final Map<String, Element> _islandRoots = <String, Element>{};
+
 /// Binds every island on the page: state in, effects out.
 ///
-/// Runs at start-up and after every hypermedia swap (the response carries
-/// fresh islands). Disposes the previous generation of effects first, so
-/// a swap never leaks listeners or subscriptions.
+/// Runs once at start-up; swaps go through [_rebindAfterSwap].
 ///
 /// Two sources of state, in order of authority:
 ///
@@ -254,15 +256,19 @@ void _addIslandCancel(String islandId, void Function() cancel) {
   (_islandCancels[islandId] ??= <void Function()>[]).add(cancel);
 }
 
+/// Binds blocks and effects of island [root] right away.
+void _bindIslandNow(Element root, String id, ReactiveState state) {
+  root.setAttribute('${_prefix}hydrate-status', 'hydrated');
+  _bindIslandBlocks(root, id, state);
+  _bindIslandEffects(root, id, state);
+}
+
 void _scheduleIslandBind(Element root, String id, ReactiveState state) {
   final strategy = _hydrateStrategy(root);
   void bindNow() {
     // If a rebind/dispose happened, skip stale scheduled work.
     if (_islandStates[id] != state) return;
-    if (root.getAttribute('${_prefix}hydrate-status') == 'hydrated') return;
-    root.setAttribute('${_prefix}hydrate-status', 'hydrated');
-    _bindIslandBlocks(root, id, state);
-    _bindIslandEffects(root, id, state);
+    _bindIslandNow(root, id, state);
   }
 
   if (strategy == 'immediate') {
@@ -350,6 +356,65 @@ void _scheduleIslandBind(Element root, String id, ReactiveState state) {
   });
 }
 
+/// Rebinds the page after a swap replaced part of it.
+///
+/// The hydration payload describes the page as first loaded, so it has no say
+/// here. Two kinds of island remain:
+///
+/// * one whose root element is still in the page keeps its live state and is
+///   bound again at once (its content may have been swapped);
+/// * one the response brought starts from its own `data-lahg-state` marker.
+void _rebindAfterSwap() {
+  _ctx.flushNow(); // queued writes reach the DOM before effects are replaced
+
+  final kept = <String, ({Element root, ReactiveState state})>{};
+  _islandRoots.forEach((id, root) {
+    final state = _islandStates[id];
+    if (root.isConnected && state != null)
+      kept[id] = (root: root, state: state);
+  });
+  _disposeIslands();
+
+  kept.forEach((id, island) {
+    _islandRoots[id] = island.root;
+    _islandStates[id] = island.state;
+  });
+
+  final fresh = <String, Element>{};
+  final roots = document.querySelectorAll('[data-lahg-island]');
+  for (var i = 0; i < roots.length; i++) {
+    final node = roots.item(i);
+    if (node is! Element) continue;
+    if (node.hasAttribute('${_prefix}disposed')) continue;
+    var id = node.getAttribute('${_prefix}island');
+    if (id == null || id.isEmpty) continue;
+    if (kept[id]?.root == node) continue;
+    // Ids are unique per render, not across two: rename a newcomer whose id
+    // is taken instead of letting two islands share one state.
+    if (kept.containsKey(id) || fresh.containsKey(id)) {
+      final base = id;
+      var n = 2;
+      while (kept.containsKey(id) || fresh.containsKey(id)) {
+        id = '$base~${n++}';
+      }
+      node.setAttribute('${_prefix}island', id!);
+    }
+    fresh[id] = node;
+  }
+
+  kept.forEach((id, island) {
+    final status = island.root.getAttribute('${_prefix}hydrate-status');
+    if (status == 'hydrated') {
+      _bindIslandNow(island.root, id, island.state);
+    } else {
+      _scheduleIslandBind(island.root, id, island.state);
+    }
+  });
+  _bindFromMarkers(fresh);
+  // Kept islands already resolved theirs, or still have it in flight.
+  _resolveQueries(fresh.values);
+}
+
 void _bindIslands() {
   _disposeIslands();
 
@@ -375,7 +440,7 @@ void _bindIslands() {
 
   // Resolve pending service queries via ServiceStub â€” their writes go
   // through ReactiveState and wake only the effects that read the key.
-  _resolveQueries();
+  _resolveQueries(rootsById.values);
 }
 
 /// The page's hydration payload, or `null` when there is none (a page
@@ -439,6 +504,7 @@ void _hydrateFromPayload(
     // the payload record.
     final state = ReactiveState(_ctx, island.state);
     _islandStates[island.id] = state;
+    _islandRoots[island.id] = root;
     _scheduleIslandBind(root, island.id, state);
   }
 }
@@ -453,6 +519,7 @@ void _bindFromMarkers(Map<String, Element> rootsById) {
         islandState(root.getAttribute('${_prefix}state') ?? '{}'),
       );
       _islandStates[id] = state;
+      _islandRoots[id] = root;
     } catch (error) {
       console.warn('lahg: $error'.toJS);
       return;
@@ -823,6 +890,8 @@ void disposeIsland(String islandId) {
   }
 
   _islandStates.remove(islandId);
+  // Marks the element, so a later swap elsewhere does not revive the island.
+  _islandRoots.remove(islandId)?.setAttribute('${_prefix}disposed', '');
   _boundBlocks.removeWhere((k) => k.startsWith('$islandId::'));
 }
 
@@ -845,6 +914,7 @@ void _disposeIslands() {
   _effects.clear();
   _islandEffects.clear();
   _islandStates.clear();
+  _islandRoots.clear();
   _boundBlocks.clear();
   _blockMountedEffects.clear();
 }
@@ -1263,13 +1333,10 @@ bool _ownsNode(Element node, String islandId) {
   return owner == null || ownerId == islandId;
 }
 
-/// Reads `data-lahg-query` from every island root and resolves each query
+/// Reads `data-lahg-query` from the island [roots] and resolves each query
 /// using the browser-side ServiceStub, updating island state with results.
-void _resolveQueries() {
-  final roots = document.querySelectorAll('[data-lahg-island]');
-  for (var i = 0; i < roots.length; i++) {
-    final node = roots.item(i);
-    if (node is! Element) continue;
+void _resolveQueries(Iterable<Element> roots) {
+  for (final node in roots) {
     final id = node.getAttribute('${_prefix}island');
     if (id == null || id.isEmpty) continue;
     final querySource = node.getAttribute('${_prefix}query');
@@ -1790,6 +1857,13 @@ void _swap(Element element, String html) {
   switch (element.getAttribute('${_prefix}swap') ?? 'outerHTML') {
     case 'innerHTML':
       current.innerHTML = next.innerHTML;
+      // Swapping the inside of an island root: the new content was rendered
+      // from the response's state, so that state replaces the live one.
+      final state = next.getAttribute('${_prefix}state');
+      if (state != null && current.hasAttribute('${_prefix}island')) {
+        current.setAttribute('${_prefix}state', state);
+        _islandRoots.remove(current.getAttribute('${_prefix}island'));
+      }
     case 'beforeend':
       current.insertAdjacentHTML('beforeend', next.innerHTML);
     default:
@@ -1798,7 +1872,7 @@ void _swap(Element element, String html) {
 
   // The response carries its own islands: parse their state and apply their
   // bindings so the swapped-in markup is live immediately.
-  _bindIslands();
+  _rebindAfterSwap();
 }
 
 /// Busy state while a request is in flight: a `lahg-loading` class plus a

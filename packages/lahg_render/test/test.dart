@@ -306,6 +306,14 @@ void _islands() {
     <String>['count', 'query'],
   );
 
+  Object? guarded(String source) =>
+      evaluateIsland(source, state: <String, Object?>{'name': null, 'n': -1});
+  _expect('&& skips its right side', guarded('name && name.trim()'), null);
+  _expect('|| skips its right side', guarded('n || name.trim()'), -1);
+  _expect('?? skips its right side', guarded('n ?? name.trim()'), -1);
+  _expect('% keeps the sign of the left side', guarded('n % 3'), -1);
+  _expect('division by zero keeps the sign', guarded('n / 0'), -1 / 0);
+
   _expect('null renders as empty text', islandText(null), '');
   _expect('booleans render as empty text', islandText(false), '');
   _expect('integral numbers drop the .0', islandText(5.0), '5');
