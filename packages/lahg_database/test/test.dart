@@ -1,5 +1,6 @@
 // Tests for lahg_database — run with: dart run test/test.dart
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:lahg_database/lahg_database.dart';
@@ -134,6 +135,46 @@ Future<void> main() async {
           db.selectSync('SELECT COUNT(*) AS n FROM todos').first['n'] == 3,
       true,
     );
+
+    // Isolation between callers --------------------------------------------
+    await db.execute('CREATE TABLE iso (x INTEGER)');
+    Future<int> isoCount() async =>
+        (await db.select('SELECT COUNT(*) AS n FROM iso')).first['n']! as int;
+
+    final gate = Completer<void>();
+    final doomed = db
+        .transaction<void>((tx) async {
+          await tx.execute('INSERT INTO iso VALUES (1)');
+          await gate.future;
+          throw StateError('gagal');
+        })
+        .then((_) => false, onError: (_) => true);
+    await Future<void>.delayed(Duration.zero);
+    final outsider = db.execute('INSERT INTO iso VALUES (2)');
+    var syncRefused = false;
+    try {
+      db.executeSync('INSERT INTO iso VALUES (3)');
+    } on StateError {
+      syncRefused = true;
+    }
+    gate.complete();
+    _expect('the transaction rolled back', await doomed, true);
+    await outsider;
+    _expect('another caller keeps its write', await isoCount(), 1);
+    _expect('executeSync refuses to join a transaction', syncRefused, true);
+
+    await db.transaction((tx) async {
+      await db.execute('INSERT INTO iso VALUES (4)'); // db, not tx: no deadlock
+      try {
+        await db.transaction((inner) async {
+          await inner.execute('INSERT INTO iso VALUES (5)');
+          throw StateError('gagal');
+        });
+      } on StateError {
+        // only the savepoint is undone
+      }
+    });
+    _expect('a nested transaction rolls back alone', await isoCount(), 2);
 
     // Persistence -----------------------------------------------------------
     await db.close();
