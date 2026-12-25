@@ -229,6 +229,122 @@ final Map<String, ReactiveState> _islandStates = <String, ReactiveState>{};
 /// 2. **The `data-lahg-state` markers** alone: no payload, or one this
 ///    runtime refused. Markers are authoritative and no mismatch is
 ///    reported â€” there is no second opinion to compare against.
+String _hydrateStrategy(Element root) {
+  final raw = root.getAttribute('${_prefix}hydrate')?.trim().toLowerCase();
+  switch (raw) {
+    case 'idle':
+    case 'visibility':
+    case 'interaction':
+      return raw!;
+    case 'immediate':
+    case null:
+    case '':
+      return 'immediate';
+    default:
+      console.warn(
+        'lahg: unknown data-lahg-hydrate="$raw", falling back to immediate'
+            .toJS,
+      );
+      return 'immediate';
+  }
+}
+
+void _scheduleIslandBind(Element root, String id, ReactiveState state) {
+  final strategy = _hydrateStrategy(root);
+  void bindNow() {
+    // If a rebind/dispose happened, skip stale scheduled work.
+    if (_islandStates[id] != state) return;
+    if (root.getAttribute('${_prefix}hydrate-status') == 'hydrated') return;
+    root.setAttribute('${_prefix}hydrate-status', 'hydrated');
+    _bindIslandBlocks(root, id, state);
+    _bindIslandEffects(root, id, state);
+  }
+
+  if (strategy == 'immediate') {
+    bindNow();
+    return;
+  }
+
+  root.setAttribute('${_prefix}hydrate-status', 'pending:$strategy');
+
+  if (strategy == 'idle') {
+    var done = false;
+    void run() {
+      if (done) return;
+      done = true;
+      bindNow();
+    }
+
+    // Use timer as portable fallback (requestIdleCallback not in package:web types).
+    Future<void>.delayed(Duration.zero).then((_) => run());
+    _pendingCancels.add(() {
+      done = true;
+    });
+    return;
+  }
+
+  if (strategy == 'visibility') {
+    var done = false;
+    late final IntersectionObserver observer;
+    void run() {
+      if (done) return;
+      done = true;
+      try {
+        observer.disconnect();
+      } catch (_) {}
+      bindNow();
+    }
+
+    observer = IntersectionObserver(
+      ((JSArray entries, IntersectionObserver obs) {
+        for (final entry in entries.toDart) {
+          final e = entry as IntersectionObserverEntry;
+          if (e.isIntersecting) {
+            run();
+            return;
+          }
+        }
+      }).toJS,
+    );
+    observer.observe(root);
+    _pendingCancels.add(() {
+      if (done) return;
+      done = true;
+      try {
+        observer.disconnect();
+      } catch (_) {}
+    });
+    return;
+  }
+
+  // interaction
+  var done = false;
+  final listeners = <String>['pointerdown', 'focusin', 'keydown', 'click'];
+  late final JSFunction jsHandler;
+  void handler(Event _) {
+    if (done) return;
+    done = true;
+    for (final type in listeners) {
+      root.removeEventListener(type, jsHandler);
+    }
+    bindNow();
+  }
+
+  jsHandler = ((Event e) {
+    handler(e);
+  }).toJS;
+  for (final type in listeners) {
+    root.addEventListener(type, jsHandler);
+  }
+  _pendingCancels.add(() {
+    if (done) return;
+    done = true;
+    for (final type in listeners) {
+      root.removeEventListener(type, jsHandler);
+    }
+  });
+}
+
 void _bindIslands() {
   _disposeIslands();
 
@@ -318,8 +434,7 @@ void _hydrateFromPayload(
     // the payload record.
     final state = ReactiveState(_ctx, island.state);
     _islandStates[island.id] = state;
-    _bindIslandBlocks(root, island.id, state);
-    _bindIslandEffects(root, island.id, state);
+    _scheduleIslandBind(root, island.id, state);
   }
 }
 
@@ -337,8 +452,7 @@ void _bindFromMarkers(Map<String, Element> rootsById) {
       console.warn('lahg: $error'.toJS);
       return;
     }
-    _bindIslandBlocks(root, id, _islandStates[id]!);
-    _bindIslandEffects(root, id, _islandStates[id]!);
+    _scheduleIslandBind(root, id, _islandStates[id]!);
   });
 }
 
@@ -631,6 +745,12 @@ void _bindEachItemNode({
 /// Disposes every live effect and clears island state â€” called before a
 /// rebind so swapped-out islands release their subscriptions.
 void _disposeIslands() {
+  for (final cancel in _pendingCancels) {
+    try {
+      cancel();
+    } catch (_) {}
+  }
+  _pendingCancels.clear();
   for (final effect in _effects) {
     effect.dispose();
   }
@@ -710,6 +830,7 @@ final Set<String> _boundBlocks = <String>{};
 final Map<String, List<Effect>> _blockMountedEffects = <String, List<Effect>>{};
 final Map<String, List<void Function()>> _eachRefreshers =
     <String, List<void Function()>>{};
+final List<void Function()> _pendingCancels = <void Function()>[];
 
 void _bindIslandBlocks(Element root, String id, ReactiveState state) {
   final ifTemplates = root.querySelectorAll(
