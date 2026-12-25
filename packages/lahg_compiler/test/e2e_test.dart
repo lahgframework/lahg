@@ -86,7 +86,11 @@ void _content(CompilationResult page) {
     true,
   );
   _expect('app shell rendered', page.html.contains('class="app-shell"'), true);
-  _expect('button label rendered', page.html.contains('count: 0'), true);
+  _expect(
+    'button label rendered',
+    page.html.contains('count: <span data-lahg-bind="count">0</span>'),
+    true,
+  );
   _expect('no unexpanded expressions', page.html.contains('{name}'), false);
   _expect(
     'no nested skeleton',

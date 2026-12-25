@@ -452,6 +452,49 @@ export default Counter;
     true,
   );
 
+  final mixed = _withTempModule('mixed.jsx', '''
+function Mixed() {
+  const [q, setQ] = useState(0);
+  return (
+    <div>
+      <p>count: {q} items</p>
+      <p>{1 + 1} static</p>
+      <p>{q > 0 && <b>yes</b>} tail</p>
+      <p>{q}</p>
+      <textarea>pre{q}post</textarea>
+    </div>
+  );
+}
+export default Mixed;
+''', (runtime, path) => runtime.renderModule(path));
+
+  _expect(
+    'a reactive child among static text gets its own span binding',
+    mixed.contains('count: <span data-lahg-bind="q">0</span> items'),
+    true,
+  );
+  _expect(
+    'a static expression among children is not wrapped',
+    mixed.contains('>2 static</p>'),
+    true,
+  );
+  _expect(
+    'a JSX-containing expression stays unwrapped (no binding source)',
+    !mixed.contains('<span data-lahg-bind="q > 0'),
+    true,
+  );
+  _expect(
+    'a lone expression child still binds on the host element',
+    mixed.contains('<p data-lahg-bind="q">0</p>'),
+    true,
+  );
+  _expect(
+    'raw-text elements never get a span wrapper',
+    mixed.contains('<textarea>pre0post</textarea>') &&
+        !mixed.contains('<textarea>pre<span'),
+    true,
+  );
+
   final remote = _withTempModule('remote.jsx', '''
 function Remote() {
   const [count, setCount] = useState(0);
@@ -743,6 +786,21 @@ export default App;
         globals: {'loadName': (List<Object?> args) => Future.value('Budi')},
       )).css,
       '',
+    );
+
+    File('${dir.path}${Platform.pathSeparator}async_mixed.jsx')
+        .writeAsStringSync('''
+function Counter() {
+  const [count, setCount] = useState(0);
+  return <p>total: {count} left</p>;
+}
+export default Counter;
+''');
+    _expect(
+      'the async renderer wraps reactive children too',
+      (await asyncRuntime.renderModuleAsync('async_mixed.jsx'))
+          .contains('total: <span data-lahg-bind="count">0</span> left'),
+      true,
     );
   } finally {
     try {

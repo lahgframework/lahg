@@ -2350,6 +2350,19 @@ class Evaluator {
     'wbr',
   };
 
+  /// Elements whose content the parser treats as raw text: markup inside
+  /// them is literal characters, so a reactive `<span>` wrapper would
+  /// render as visible source instead of an element. Their expression
+  /// children stay unwrapped (the single-expression child still binds
+  /// through the element's own `data-lahg-bind`, which replaces
+  /// textContent wholesale).
+  static const _rawTextElements = <String>{
+    'textarea',
+    'title',
+    'script',
+    'style',
+  };
+
   static const _attributeRenames = <String, String>{
     'className': 'class',
     'htmlFor': 'for',
@@ -2367,11 +2380,81 @@ class Evaluator {
       buffer.write(parts.rawInnerHtml);
     } else {
       for (final child in node.children) {
-        buffer.write(renderNode(child, scope, rc));
+        buffer.write(_renderIslandChild(node, child, scope, rc));
       }
     }
     buffer.write(parts.close);
     return buffer.toString();
+  }
+
+  /// Renders [child] of host [parent], wrapping a reactive expression in
+  /// `<span data-lahg-bind="…">` so the browser runtime can follow it
+  /// after SSR.
+  ///
+  /// The element-level `data-lahg-bind` only exists for the
+  /// single-expression-child case ([_writeIslandBindings]), so any other
+  /// state-reading child — `count: {q.length}`, a sibling among static
+  /// text — would stay static forever without this span. Anything the
+  /// island subset cannot re-evaluate (no state read, an identifier
+  /// outside state, JSX, an arrow function) gets `null` from
+  /// [_childBindingSource] and renders exactly as before.
+  String _renderIslandChild(
+    JsxElementNode parent,
+    JsxNode child,
+    Scope scope,
+    RenderContext? rc,
+  ) {
+    final island = rc?.island;
+    final source = island == null
+        ? null
+        : _childBindingSource(parent, child, island);
+    final rendered = renderNode(child, scope, rc);
+    if (source == null) return rendered;
+    return '<span data-lahg-bind="${escapeHtml(source)}">$rendered</span>';
+  }
+
+  /// Async twin of [_renderIslandChild] — the binding source is derived
+  /// from the AST alone, so only the child's rendering awaits.
+  Future<String> _renderIslandChildAsync(
+    JsxElementNode parent,
+    JsxNode child,
+    Scope scope,
+    RenderContext? rc,
+  ) async {
+    final island = rc?.island;
+    final source = island == null
+        ? null
+        : _childBindingSource(parent, child, island);
+    final rendered = await renderNodeAsync(child, scope, rc);
+    if (source == null) return rendered;
+    return '<span data-lahg-bind="${escapeHtml(source)}">$rendered</span>';
+  }
+
+  /// The `data-lahg-bind` source that makes [child] a standalone reactive
+  /// span, or `null` when the child must render unwrapped.
+  String? _childBindingSource(
+    JsxElementNode parent,
+    JsxNode child,
+    Island island,
+  ) {
+    if (child is! JsxExpressionContainerNode) return null;
+    if (child.spread || child.expression == null) return null;
+    // A lone expression child binds through the host element's own
+    // data-lahg-bind; a span inside it would double-bind, and an
+    // explicit host bind replaces textContent wholesale anyway.
+    if (parent.children.length == 1) return null;
+    if (_rawTextElements.contains(parent.name)) return null;
+    for (final attribute in parent.attributes) {
+      if (attribute is JsxNameAttribute && attribute.name == 'data-lahg-bind') {
+        return null;
+      }
+    }
+    return _bindingSource(
+      child.expression!,
+      island,
+      RenderContext.stateKeys(island),
+      const {},
+    );
   }
 
   /// The markup of an element without its children, shared by the sync and
@@ -3339,7 +3422,7 @@ class Evaluator {
       buffer.write(parts.rawInnerHtml);
     } else {
       for (final child in node.children) {
-        buffer.write(await renderNodeAsync(child, scope, rc));
+        buffer.write(await _renderIslandChildAsync(node, child, scope, rc));
       }
     }
     buffer.write(parts.close);
