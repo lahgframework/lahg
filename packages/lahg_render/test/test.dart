@@ -42,7 +42,11 @@ Future<void> main() async {
 // ---------------------------------------------------------------------------
 
 void _contract() {
-  final source = File('bin/runtime.dart').readAsStringSync();
+  final source = [
+    'bin/runtime.dart',
+    'lib/src/browser/page.dart',
+    'lib/src/browser/islands.dart',
+  ].map((path) => File(path).readAsStringSync()).join('\n');
 
   _expect(
     'runtime is Dart (compiles with the SDK, not hand-written JS)',
@@ -88,7 +92,7 @@ void _contract() {
 
   _expect(
     'the runtime delegates expressions to the pure island engine',
-    source.contains("import 'package:lahg_render/src/island.dart';"),
+    source.contains("import '../island.dart';"),
     true,
   );
   _expect(

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Milestone v0.7.0 — Production optimization
+
+- `ClientRuntime.buildForProduction()`: the runtime as one script or as two,
+  with source maps if wanted. The second has the code for islands and is loaded
+  when a page needs it; events that come earlier are kept.
+- The runtime is made of `lib/src/browser/`; `bin/runtime.dart` starts it.
+
+### Before
+
+
 - `ClientRuntime` takes `output`, `packages` and `dart`, and
   `ClientRuntime.compileForBrowser()` compiles any program for the browser.
 - `rpc()` reports its outcome: the state keys named by `data`, `error` and

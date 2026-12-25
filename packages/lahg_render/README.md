@@ -79,8 +79,11 @@ bundle, no virtual DOM.
 | `data-lahg-attrs='{"placeholder":"q.length > 2 ? q : \'\'"}'` | attribute name → expression |
 
 * The expression grammar lives in `lib/src/island.dart` — pure Dart with **no
-  DOM**, so the engine runs and is tested anywhere; `bin/runtime.dart` is the
-  only file that knows elements exist.
+  DOM**, so the engine runs and is tested anywhere; only `lib/src/browser/`
+  knows elements exist.
+* `data-lahg-hydrate="visibility"`, `"interaction"` or `"idle"` on the root
+  element of a component delays that island. An event that arrives earlier is
+  kept and handled afterwards.
 * The subset matches what `lahg_compiler`'s `printExpression` emits: literals,
   island state identifiers, `$event`, member access, whitelisted
   String/Array/Number methods, operators, ternaries, arrays, objects with
@@ -96,6 +99,12 @@ bundle, no virtual DOM.
   never reach the host JavaScript object model.
 
 ## Building
+
+`lahg build` calls `ClientRuntime.buildForProduction()`, which can split the
+runtime: `lahg.js` (navigation, swaps, forms; about 43 KB gzipped) and
+`islands.js` (22 KB), fetched when the page has an island that is due. Together
+they are larger than one script, so `lahg build` only does this where a page
+gains from it.
 
 ```bash
 dart compile js -O4 -o build/lahg.js bin/runtime.dart
@@ -119,4 +128,4 @@ await LahgServer(root: 'app', clientRuntime: runtime.artifact.path).start();
 * `build/lahg.js` is **git-ignored** — sources are the truth, the artifact is
   reproducible on any machine with the Dart SDK.
 * The size gate (enforced in tests) is **150 KB gzipped**; the current build
-  is comfortably below it (~27 KB gzip).
+  has about 57 KB.
