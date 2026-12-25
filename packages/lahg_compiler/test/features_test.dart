@@ -379,6 +379,31 @@ void _duplicateExports() {
   _expect('distinct exports compile', valid.success, true);
   _expect('valid module renders', valid.html.contains('<p>/ok</p>'), true);
 
+  // Route metadata is read from the AST, without evaluating the module.
+  final metadata = ModuleMetadata.parse(
+    "// export const route = '/comment';\n"
+    "const route = '/not-exported';\n"
+    'export const routes = [\n'
+    "  { route: '/a' },\n"
+    "  { route: '/b', file: 'views/b.lah' },\n"
+    '];\n',
+  );
+  _expect(
+    'module metadata lists exported routes only',
+    [
+      for (final route in metadata.routes)
+        '${route.pattern} ${route.file} ${route.line}',
+    ],
+    ['/a null 4', '/b views/b.lah 5'],
+  );
+  Object? refused;
+  try {
+    ModuleMetadata.parse("export const route = '/a' + id;");
+  } catch (error) {
+    refused = error;
+  }
+  _expect('a computed route is refused', refused is LahgException, true);
+
   // Interpreter-level defense: a module assembled without the parser
   // (two default exports executed directly) still refuses to overwrite.
   final runtime = LahgRuntime(root: Directory.current.path);

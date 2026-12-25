@@ -42,6 +42,10 @@ class Parser {
   /// second `export` of the same name is a duplicate-export error.
   final Set<String> _exportedNames = <String>{};
 
+  /// Names this module exports besides its default — complete once
+  /// [parseProgram] has returned.
+  Set<String> get exportedNames => Set<String>.unmodifiable(_exportedNames);
+
   /// Whether `export default` has been seen already — a module may
   /// declare it only once.
   bool _hasDefaultExport = false;

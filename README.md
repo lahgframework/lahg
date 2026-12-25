@@ -31,7 +31,8 @@ The compiler, render and server packages are at **0.4.0**; `lahg_core` and
 
 * **v0.1.0 — Foundation:** shared contracts, configuration, lifecycle, CI.
 * **v0.2.0 — Compiler & server-side rendering.**
-* **v0.3.0 — Reactive rendering & hydration (current).**
+* **v0.3.0 — Reactive rendering & hydration.**
+* **v0.4.0 — HTTP server & routing (current).**
 
 See
 [docs/architecture.md](docs/architecture.md) for what is *implemented* vs

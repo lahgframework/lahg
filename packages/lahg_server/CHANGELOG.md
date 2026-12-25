@@ -2,6 +2,54 @@
 
 ## Unreleased
 
+### Milestone v0.4.0 — HTTP server & routing
+
+Added:
+
+- Route, group and error middleware (`middleware:`, `group.use`,
+  `lahg.onError`), route `metadata:`, and `request.context`.
+- `patch`, `options` and `route(methods:)`; automatic `OPTIONS`; `501` for
+  unknown methods.
+- `BytesResult`, `EmptyResult`, `StreamResult`; `headers:` on every result
+  except redirects.
+- `request.bytes()`, `body()`, `readStream()`, `query`, `queryAll`;
+  `maxBodyBytes`.
+- Custom `500.html`/`500.lah`.
+- `ETag`, `Last-Modified`, `Cache-Control` and `304` for assets;
+  `assetCacheControl`.
+- `cors(credentials:, exposedHeaders:)`, `securityHeaders()`,
+  `hydrationSafeCsp`, `isLocalRedirect()`.
+- `stop(timeout:)`, `shutdownTimeout`, `onStop`, `activeRequests`.
+
+Fixed:
+
+- `stop()` did not wait for active requests.
+- A code-first `POST /x` hid the page at `/x` from `GET`.
+- An exact route lost to a wildcard matching nothing (`/a` and `/a/*rest`).
+- A group child without a leading slash was glued to the prefix.
+- A handler failing after a partial write looked like a complete `200`.
+- Malformed paths, queries and forms answered `500` instead of `400`.
+- A broken `404` page answered `500`.
+- Symbolic links could serve files from outside the app.
+- The missing-runtime `404` named a path on the server.
+
+Behaviour changes to check when upgrading:
+
+- **Priority is strict**: any matching code-first route beats a declared one,
+  even a more specific one.
+- **Redirects to other sites need `allowExternal: true`**, and `:name` in a
+  redirect target must be a parameter of its pattern.
+- **Pages in `data/` or dot directories are private**; `500.*` is no longer a
+  public page.
+- `/users/:id` and `/users/:name` for one method, and patterns that could never
+  match, throw at registration.
+- Declared routes must be string literals; an `export const routes` with other
+  content is an error. Conflicts fail `start()` when `views` is set.
+- An unknown path answers `404` instead of `405` for `POST` and the like.
+- CORS method and header lists are only sent with preflights.
+
+### Hardening
+
 - **Security: static files** — new `publicDir`; without it only known web
   asset types are served. Dotfiles, `data/` in any letter case and names
   Windows maps onto another file (`x.lah.`, `x.lah::$DATA`) answer 404.

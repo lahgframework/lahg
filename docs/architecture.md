@@ -1,6 +1,6 @@
 # LAHG Framework Architecture
 
-> **Milestone:** v0.3.0 Reactive rendering & hydration (sections below
+> **Milestone:** v0.4.0 HTTP server & routing (sections below
 > describe the v0.1.0 Foundation unless they say otherwise)
 > **Status legend:** ✅ Implemented · 🟡 Partially implemented · 📋 Planned
 
@@ -206,9 +206,36 @@ Rules enforced by `ApplicationLifecycle`:
 | `start()` while running | returns the live `HttpServer` (no rebind) |
 | `start()` after `stop()` | `stopped → initialized → starting → running` |
 | bind failure | `fail(cause, stackTrace)` — cause preserved |
-| `stop()` | `running → stopping → stopped` |
+| `stop()` | `running → stopping → stopped`, after active requests finished or timed out |
 | `stop()` when never started | no-op, state unchanged |
 | `stop()` twice | second call no-op |
+
+---
+
+### Request flow (`lahg_server`)
+
+```text
+LahgServer (server.dart)      bind, track active requests, drain, onStop
+ └─ Lahg.serve (lahg.dart)    never throws, always closes the response
+     └─ global middleware     middleware.dart — each next() once
+         └─ route resolution  code-first → declared → page file → asset
+             ├─ group + route middleware → handler → RouteResult
+             ├─ page file     PageCompiler (lahg_compiler)
+             └─ asset         static_files.dart
+     └─ failures              onError → ApiException / 404 / 500 mapping
+```
+
+| File | Responsibility |
+| --- | --- |
+| `server.dart` | transport and lifecycle |
+| `lahg.dart` | page discovery, rendering, dispatch, error mapping |
+| `routing/route.dart` | patterns, conflicts, priority, results |
+| `request.dart`, `context.dart` | body and query access, per-request state |
+| `middleware.dart`, `security.dart` | pipeline, logging, CORS, headers, redirect rule |
+| `static_files.dart` | which paths may leave the app, sending files |
+
+Declared routes come from `ModuleMetadata` in `lahg_compiler`; the server does
+not parse `.lah` itself.
 
 ---
 
@@ -318,7 +345,7 @@ the middle layer; plain constructors carry defaults (lowest). There is
 | Unit (core) | `packages/lahg_core/test` | `dart test` | errors, both lifecycles, all config domains, helpers (43 tests) |
 | Unit (compiler) | `packages/lahg_compiler/test` | harness executables | engine 150, facade 59, PageCompiler 42 |
 | Unit (render) | `packages/lahg_render/test` | harness + `dart test` | island/runtime 81, ServiceStub 16 |
-| Unit (server) | `packages/lahg_server/test` | harness executables | server 214, auth 32 |
+| Unit (server) | `packages/lahg_server/test` | harness executables + `dart test` | server 232, auth 48, HTTP server and routing 72 |
 | Unit (database) | `packages/lahg_database/test` | harness | 18 |
 | Integration (server e2e) | `packages/lahg_server/test/integration.dart` | harness | boots `apps/todo_app` over HTTP (51 checks) |
 | Integration (cross-package) | `integration_test/test` | `dart test` | config→server, compiler↔server, lifecycle, error propagation, API surface, acyclic canary (13 tests) |

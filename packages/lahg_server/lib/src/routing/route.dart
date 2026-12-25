@@ -7,7 +7,7 @@
 ///   ..get('/', file: 'views/index.html')          // renders a page file
 ///   ..get('/tulisan/:slug', file: 'views/post.lah')  // dynamic segment
 ///   ..post('/masuk', handler: aksiMasuk)          // hand-written handler
-///   ..redirect('/lama', to: '/tulisan/:slug')     // 302 with param reuse
+///   ..redirect('/post/:slug', to: '/tulisan/:slug') // 302 with param reuse
 ///   ..group('/admin', (a) => a..get('/', file: 'views/admin/home.lah'));
 /// ```
 ///
@@ -17,8 +17,10 @@
 /// 2. routes declared inside a page file (`export const route = '/x'`),
 /// 3. file-based fallback (handled by `Lahg`, not by the table).
 ///
-/// When several routes match the same path, the most specific pattern wins
-/// (static segment > `:param` > `*rest`), ties broken by declaration order.
+/// A higher layer always wins for a method it answers, however specific the
+/// lower one is. Within a layer the most specific pattern wins, compared
+/// segment by segment (static > `:param` > `*rest`). Two patterns of one layer
+/// that could not be told apart are refused when they are registered.
 library;
 
 import 'dart:async';
@@ -26,6 +28,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart' show LahgException;
+
+import '../errors.dart';
+import '../middleware.dart';
+import '../request.dart';
+import '../security.dart';
 
 // ---------------------------------------------------------------------------
 // Results
@@ -42,71 +49,245 @@ abstract class RouteResult {
   Future<void> write(HttpRequest request);
 }
 
+/// Writes a complete response: [body] is already encoded, so nothing can fail
+/// halfway and `Content-Length` is exact. `HEAD` gets the headers only.
+void _send(
+  HttpRequest request, {
+  required int status,
+  required ContentType type,
+  required List<int> body,
+  required Map<String, String> headers,
+}) {
+  final response = request.response;
+  response.statusCode = status;
+  response.headers.contentType = type;
+  headers.forEach(response.headers.set);
+  response.headers.contentLength = body.length;
+  if (request.method != 'HEAD') response.add(body);
+}
+
 /// A rendered HTML document.
 class HtmlResult extends RouteResult {
-  const HtmlResult(this.body, {this.status = HttpStatus.ok});
+  const HtmlResult(
+    this.body, {
+    this.status = HttpStatus.ok,
+    this.headers = const {},
+  });
 
   final String body;
   final int status;
 
+  /// Extra response headers.
+  final Map<String, String> headers;
+
   @override
-  Future<void> write(HttpRequest request) async {
-    final response = request.response;
-    response.statusCode = status;
-    response.headers.contentType = ContentType.html;
-    if (request.method != 'HEAD') response.write(body);
-  }
+  Future<void> write(HttpRequest request) async => _send(
+    request,
+    status: status,
+    type: ContentType.html,
+    body: utf8.encode(body),
+    headers: headers,
+  );
 }
 
 /// Plain text (or any [mime] type) — used for health checks, feeds, APIs.
+///
+/// Encoded with the charset [mime] names; UTF-8 when it names none.
 class TextResult extends RouteResult {
   const TextResult(
     this.body, {
     this.status = HttpStatus.ok,
     this.mime = 'text/plain; charset=utf-8',
+    this.headers = const {},
   });
 
   final String body;
   final int status;
   final String mime;
 
+  /// Extra response headers.
+  final Map<String, String> headers;
+
   @override
   Future<void> write(HttpRequest request) async {
-    final response = request.response;
-    response.statusCode = status;
-    response.headers.contentType = ContentType.parse(mime);
-    if (request.method != 'HEAD') response.write(body);
+    var type = ContentType.parse(mime);
+    final charset = type.charset;
+    final encoding = charset == null ? utf8 : Encoding.getByName(charset);
+    if (encoding == null) {
+      throw ArgumentError.value(mime, 'mime', 'unsupported charset');
+    }
+    if (charset == null && type.primaryType == 'text') {
+      // Without it a browser would guess the encoding.
+      type = ContentType(
+        type.primaryType,
+        type.subType,
+        parameters: type.parameters,
+        charset: 'utf-8',
+      );
+    }
+    _send(
+      request,
+      status: status,
+      type: type,
+      body: encoding.encode(body),
+      headers: headers,
+    );
   }
 }
 
 /// A JSON payload, encoded with [jsonEncode].
 class JsonResult extends RouteResult {
-  const JsonResult(this.value, {this.status = HttpStatus.ok});
+  const JsonResult(
+    this.value, {
+    this.status = HttpStatus.ok,
+    this.headers = const {},
+  });
 
   final Object? value;
   final int status;
 
+  /// Extra response headers.
+  final Map<String, String> headers;
+
+  @override
+  Future<void> write(HttpRequest request) async => _send(
+    request,
+    status: status,
+    type: ContentType.json,
+    body: utf8.encode(jsonEncode(value)),
+    headers: headers,
+  );
+}
+
+/// Raw bytes: generated images, archives, exports.
+class BytesResult extends RouteResult {
+  const BytesResult(
+    this.bytes, {
+    this.status = HttpStatus.ok,
+    this.mime = 'application/octet-stream',
+    this.headers = const {},
+  });
+
+  final List<int> bytes;
+  final int status;
+  final String mime;
+
+  /// Extra response headers.
+  final Map<String, String> headers;
+
+  @override
+  Future<void> write(HttpRequest request) async => _send(
+    request,
+    status: status,
+    type: ContentType.parse(mime),
+    body: bytes,
+    headers: headers,
+  );
+}
+
+/// A response without a body — `204 No Content` by default.
+class EmptyResult extends RouteResult {
+  const EmptyResult({
+    this.status = HttpStatus.noContent,
+    this.headers = const {},
+  });
+
+  final int status;
+
+  /// Extra response headers.
+  final Map<String, String> headers;
+
   @override
   Future<void> write(HttpRequest request) async {
     final response = request.response;
     response.statusCode = status;
-    response.headers.contentType = ContentType.json;
-    if (request.method != 'HEAD') response.write(jsonEncode(value));
+    response.headers.removeAll(HttpHeaders.contentTypeHeader);
+    headers.forEach(response.headers.set);
+    // A 204 must not carry Content-Length; everything else says "0".
+    if (status != HttpStatus.noContent) response.headers.contentLength = 0;
   }
 }
 
-/// A redirect; `:param` placeholders in [location] are filled from the match.
+/// A body produced piece by piece, never held in memory as a whole.
+///
+/// Sent chunked unless [contentLength] is given. An error in [stream] after
+/// the first byte drops the connection, so the client sees a failed transfer
+/// rather than a truncated body that looks complete.
+class StreamResult extends RouteResult {
+  const StreamResult(
+    this.stream, {
+    this.status = HttpStatus.ok,
+    this.mime = 'application/octet-stream',
+    this.contentLength,
+    this.headers = const {},
+  });
+
+  final Stream<List<int>> stream;
+  final int status;
+  final String mime;
+
+  /// Exact body size, when it is known in advance.
+  final int? contentLength;
+
+  /// Extra response headers.
+  final Map<String, String> headers;
+
+  @override
+  Future<void> write(HttpRequest request) async {
+    final response = request.response;
+    response.statusCode = status;
+    response.headers.contentType = ContentType.parse(mime);
+    headers.forEach(response.headers.set);
+    response.headers.contentLength = contentLength ?? -1;
+    if (request.method == 'HEAD') {
+      // Never read, but whatever feeds it must still be released.
+      await stream.listen(null).cancel();
+      return;
+    }
+    await response.addStream(stream);
+  }
+}
+
+/// A redirect to [location].
+///
+/// Only addresses on this site are allowed (see [isLocalRedirect]); pass
+/// `allowExternal: true` for a full `http(s)` URL that does **not** come from
+/// the client. Anything else answers `400 unsafe_redirect`, so a hostile
+/// `?next=//evil.example` goes nowhere.
 class RedirectResult extends RouteResult {
-  const RedirectResult(this.location, {this.status = HttpStatus.found});
+  const RedirectResult(
+    this.location, {
+    this.status = HttpStatus.found,
+    this.allowExternal = false,
+  });
 
   final String location;
   final int status;
 
+  /// Whether [location] may point to another site.
+  final bool allowExternal;
+
   @override
   Future<void> write(HttpRequest request) async {
+    if (!redirectStatuses.contains(status)) {
+      throw ArgumentError.value(status, 'status', 'not a redirect status');
+    }
+    if (!isLocalRedirect(location) &&
+        !(allowExternal && isExternalRedirect(location))) {
+      throw ApiException(
+        code: 'unsafe_redirect',
+        message: 'redirect target is not allowed',
+      );
+    }
     final response = request.response;
     response.statusCode = status;
-    response.headers.set(HttpHeaders.locationHeader, location);
+    response.headers.removeAll(HttpHeaders.contentTypeHeader);
+    // Through Uri, so characters a header cannot carry are percent-encoded.
+    response.headers.set(
+      HttpHeaders.locationHeader,
+      Uri.parse(location).toString(),
+    );
+    response.headers.contentLength = 0;
   }
 }
 
@@ -187,7 +368,9 @@ abstract class AsyncRouteHost implements RouteHost {
 
 /// One entry of the route table: a URL pattern plus how to answer it.
 abstract class Route {
-  Route(this.pattern) : segments = _split(pattern), score = _score(pattern);
+  Route(String pattern) : this._(normalizePattern(pattern));
+
+  Route._(this.pattern) : segments = _split(pattern), score = _score(pattern);
 
   /// URL pattern, e.g. `/tulisan/:slug` or `/admin/*rest`.
   final String pattern;
@@ -197,6 +380,18 @@ abstract class Route {
 
   /// Specificity used to rank overlapping matches.
   final List<int> score;
+
+  /// Middleware run around this route only, group middleware first.
+  List<LahgMiddleware> get middleware => List.unmodifiable(_middleware);
+  List<LahgMiddleware> _middleware = const [];
+
+  /// Free-form data attached at registration, readable by middleware through
+  /// `request.context.route` (`{'role': 'admin'}`, `{'name': 'home'}`, ...).
+  Map<String, Object?> get metadata => _metadata;
+  Map<String, Object?> _metadata = const {};
+
+  /// Page file that declared this route, `null` for one registered in code.
+  String? declaredIn;
 
   /// HTTP methods this route answers.
   Set<String> get methods;
@@ -210,6 +405,12 @@ abstract class Route {
 
   /// Answers the request (the response is closed by the server).
   Future<void> handle(HttpRequest request, Map<String, String> params);
+}
+
+/// How a route is named in error messages.
+String _describe(Route route) {
+  final source = route.declaredIn;
+  return '"${route.pattern}"${source == null ? '' : ' (declared in $source)'}';
 }
 
 /// Renders a page file (`.lah` through the compiler, `.html` as a skeleton).
@@ -234,14 +435,11 @@ class PageRoute extends Route {
   @override
   Future<void> handle(HttpRequest request, Map<String, String> params) async {
     final host = this.host;
-    final query = request.uri.queryParameters;
+    final query = request.query;
     final html = host is AsyncRouteHost
         ? await host.renderPageAsync(file, params, query)
         : host.renderPage(file, params, query);
-    final response = request.response;
-    response.statusCode = HttpStatus.ok;
-    response.headers.contentType = ContentType.html;
-    if (request.method != 'HEAD') response.write(html);
+    await HtmlResult(html).write(request);
   }
 }
 
@@ -283,18 +481,63 @@ class RedirectRoute extends Route {
     super.pattern, {
     required this.to,
     this.status = HttpStatus.found,
-  });
+    this.allowExternal = false,
+  }) {
+    if (!redirectStatuses.contains(status)) {
+      throw LahgException(
+        'redirect $pattern: $status is not a redirect status '
+        '(use one of ${redirectStatuses.join(', ')})',
+      );
+    }
+    if (isLocalRedirect(to)) return;
+    if (!isExternalRedirect(to)) {
+      throw LahgException('redirect $pattern: invalid target "$to"');
+    }
+    if (!allowExternal) {
+      throw LahgException(
+        'redirect $pattern: "$to" leaves this site; '
+        'pass allowExternal: true if that is intended',
+      );
+    }
+    if (_placeholder.hasMatch(Uri.parse(to).authority)) {
+      throw LahgException(
+        'redirect $pattern: a request may not choose the host of "$to"',
+      );
+    }
+  }
 
   /// Target location; `:name` placeholders come from the match.
   final String to;
   final int status;
 
+  /// Whether [to] may point to another site.
+  final bool allowExternal;
+
+  static final RegExp _placeholder = RegExp(r':([A-Za-z_]\w*)');
+
+  /// Placeholders of [to] that [pattern] does not capture.
+  Iterable<String> get _unfilled {
+    final captured = {
+      for (final segment in segments)
+        if (segment.startsWith(':') || segment.startsWith('*'))
+          segment.substring(1),
+    };
+    return _placeholder
+        .allMatches(to)
+        .map((match) => match.group(1)!)
+        .where((name) => !captured.contains(name));
+  }
+
   @override
   Set<String> get methods => const {'GET', 'HEAD'};
 
   @override
-  Route withPrefix(String prefix) =>
-      RedirectRoute(joinPattern(prefix, pattern), to: to, status: status);
+  Route withPrefix(String prefix) => RedirectRoute(
+    joinPattern(prefix, pattern),
+    to: to,
+    status: status,
+    allowExternal: allowExternal,
+  );
 
   @override
   bool matchPath(String path, Map<String, String> params) =>
@@ -302,11 +545,18 @@ class RedirectRoute extends Route {
 
   @override
   Future<void> handle(HttpRequest request, Map<String, String> params) async {
-    final location = to.replaceAllMapped(
-      RegExp(r':(\w+)'),
-      (match) => params[match.group(1)!] ?? match.group(0)!,
-    );
-    await RedirectResult(location, status: status).write(request);
+    // Encoded per segment: a value can fill a segment, never add a host, a
+    // query or a header line. Only `*rest` keeps its slashes.
+    final location = to.replaceAllMapped(_placeholder, (match) {
+      final value = params[match.group(1)!];
+      if (value == null) return match.group(0)!;
+      return value.split('/').map(Uri.encodeComponent).join('/');
+    });
+    await RedirectResult(
+      location,
+      status: status,
+      allowExternal: allowExternal,
+    ).write(request);
   }
 }
 
@@ -351,14 +601,42 @@ class RouteTable {
   /// Registers a page route: [file] is relative to the root
   /// (`views/post.lah`), rendered with `params`/`query` props.
   ///
-  /// Give it a [handler] instead for a hand-written GET endpoint.
-  RouteTable get(String pattern, {String? file, RouteHandler? handler}) =>
-      _registerPattern(
-        pattern,
-        file: file,
-        handler: handler,
-        methods: handler == null ? null : const {'GET', 'HEAD'},
-      );
+  /// Give it a [handler] instead for a hand-written GET endpoint. Either way
+  /// it answers `HEAD` too.
+  ///
+  /// Like every registration method it takes [middleware] run around this
+  /// route only, and [metadata] middleware can read (see [Route.metadata]).
+  RouteTable get(
+    String pattern, {
+    String? file,
+    RouteHandler? handler,
+    List<LahgMiddleware> middleware = const [],
+    Map<String, Object?> metadata = const {},
+  }) => _registerPattern(
+    pattern,
+    file: file,
+    handler: handler,
+    methods: const {'GET', 'HEAD'},
+    middleware: middleware,
+    metadata: metadata,
+  );
+
+  /// Registers [handler] for exactly [methods] — the general form behind
+  /// [post], [put] and the others.
+  RouteTable route(
+    String pattern, {
+    required Set<String> methods,
+    required RouteHandler? handler,
+    List<LahgMiddleware> middleware = const [],
+    Map<String, Object?> metadata = const {},
+  }) => _registerPattern(
+    pattern,
+    file: null,
+    handler: handler,
+    methods: methods,
+    middleware: middleware,
+    metadata: metadata,
+  );
 
   /// A hand-written handler; give it `methods` other than GET/HEAD when it
   /// answers POST/PUT/DELETE.
@@ -366,44 +644,101 @@ class RouteTable {
     String pattern, {
     RouteHandler? handler,
     Set<String>? methods,
-  }) => _registerPattern(
+    List<LahgMiddleware> middleware = const [],
+    Map<String, Object?> metadata = const {},
+  }) => route(
     pattern,
-    file: null,
-    handler: handler,
     methods: methods ?? const {'POST'},
+    handler: handler,
+    middleware: middleware,
+    metadata: metadata,
   );
 
-  RouteTable put(String pattern, {RouteHandler? handler}) => _registerPattern(
+  RouteTable put(
+    String pattern, {
+    RouteHandler? handler,
+    List<LahgMiddleware> middleware = const [],
+    Map<String, Object?> metadata = const {},
+  }) => route(
     pattern,
-    file: null,
-    handler: handler,
     methods: const {'PUT'},
+    handler: handler,
+    middleware: middleware,
+    metadata: metadata,
   );
 
-  RouteTable delete(String pattern, {RouteHandler? handler}) =>
-      _registerPattern(
-        pattern,
-        file: null,
-        handler: handler,
-        methods: const {'DELETE'},
-      );
-
-  /// A handler for every method.
-  RouteTable any(String pattern, {RouteHandler? handler}) => _registerPattern(
+  RouteTable patch(
+    String pattern, {
+    RouteHandler? handler,
+    List<LahgMiddleware> middleware = const [],
+    Map<String, Object?> metadata = const {},
+  }) => route(
     pattern,
-    file: null,
+    methods: const {'PATCH'},
     handler: handler,
+    middleware: middleware,
+    metadata: metadata,
+  );
+
+  RouteTable delete(
+    String pattern, {
+    RouteHandler? handler,
+    List<LahgMiddleware> middleware = const [],
+    Map<String, Object?> metadata = const {},
+  }) => route(
+    pattern,
+    methods: const {'DELETE'},
+    handler: handler,
+    middleware: middleware,
+    metadata: metadata,
+  );
+
+  /// Replaces the automatic `OPTIONS` answer (`204` plus `Allow`) of a path.
+  RouteTable options(
+    String pattern, {
+    RouteHandler? handler,
+    List<LahgMiddleware> middleware = const [],
+    Map<String, Object?> metadata = const {},
+  }) => route(
+    pattern,
+    methods: const {'OPTIONS'},
+    handler: handler,
+    middleware: middleware,
+    metadata: metadata,
+  );
+
+  /// A handler for every method except `OPTIONS`, which stays automatic.
+  RouteTable any(
+    String pattern, {
+    RouteHandler? handler,
+    List<LahgMiddleware> middleware = const [],
+    Map<String, Object?> metadata = const {},
+  }) => route(
+    pattern,
     methods: const {'GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH'},
+    handler: handler,
+    middleware: middleware,
+    metadata: metadata,
   );
 
   /// Registers a redirect; `:param` placeholders in [to] are filled at match
-  /// time.
+  /// time and must exist in [pattern].
+  ///
+  /// [to] must stay on this site unless [allowExternal] is set.
   RouteTable redirect(
     String pattern, {
     required String to,
     int status = HttpStatus.found,
+    bool allowExternal = false,
   }) {
-    _register(RedirectRoute(pattern, to: to, status: status));
+    _register(
+      RedirectRoute(
+        pattern,
+        to: to,
+        status: status,
+        allowExternal: allowExternal,
+      ),
+    );
     return this;
   }
 
@@ -416,13 +751,24 @@ class RouteTable {
   /// Groups nest: a group registered inside another group receives both
   /// prefixes — `admin.group('/api', ...)` produces `/admin/api/x`, never
   /// `/api/x`.
-  RouteTable group(String prefix, void Function(RouteTable routes) build) {
+  ///
+  /// [middleware] — and whatever the group adds with [RouteGroup.use] — runs
+  /// around every route registered **inside the group**. It is attached to
+  /// those routes, not to the URL prefix: a page file that happens to live at
+  /// `views/admin/x.lah` is not covered; guard it with `Lahg.use`.
+  RouteTable group(
+    String prefix,
+    void Function(RouteGroup routes) build, {
+    List<LahgMiddleware> middleware = const [],
+  }) {
     final group = RouteGroup(host: host, prefix: prefix);
+    group._shared.addAll(middleware);
     build(group);
     // Register through `_register` instead of copying the list: a nested
     // group's routes still lack *this* table's prefix, and only `_register`
     // applies it (RouteGroup._register).
     for (final route in group._explicit) {
+      route._middleware = [...group._shared, ...route._middleware];
       _register(route);
     }
     return this;
@@ -433,10 +779,20 @@ class RouteTable {
 
   /// Replaces every declared route in one go (used when page files are
   /// re-scanned for `export const route`).
+  ///
+  /// Throws a [LahgException] — leaving the table as it was — when a pattern
+  /// is invalid or two of [routes] conflict. A declared route that an
+  /// explicit one overrides is not a conflict: that is the priority rule.
   void replaceDeclared(List<Route> routes) {
+    final accepted = <Route>[];
+    for (final route in routes) {
+      _checkPattern(route);
+      _checkConflict(route, accepted);
+      accepted.add(route);
+    }
     _declared
       ..clear()
-      ..addAll(routes);
+      ..addAll(accepted);
   }
 
   /// Drops all declared routes.
@@ -446,69 +802,149 @@ class RouteTable {
     String pattern, {
     required String? file,
     required RouteHandler? handler,
-    required Set<String>? methods,
+    required Set<String> methods,
+    required List<LahgMiddleware> middleware,
+    required Map<String, Object?> metadata,
   }) {
     if ((file == null) == (handler == null)) {
       throw ArgumentError('route $pattern needs exactly one of: file, handler');
     }
     final route = file != null
         ? PageRoute(pattern, file: file, host: host)
-        : HandlerRoute(
-            pattern,
-            handler: handler!,
-            routeMethods: methods ?? const {'GET', 'HEAD'},
-          );
+        : HandlerRoute(pattern, handler: handler!, routeMethods: methods);
+    route._middleware = List.of(middleware);
+    route._metadata = Map.unmodifiable(metadata);
     _register(route);
     return this;
   }
 
   void _register(Route route) {
-    // The same pattern answering the same method twice is always an accident:
-    // resolution would keep the first registration and silently drop the
-    // second. Overlapping *but different* method sets stay legal —
-    // `get('/x')` plus `post('/x')` is one path with two handlers.
-    for (final existing in _explicit) {
-      if (existing.pattern != route.pattern) continue;
-      final overlap = existing.methods.intersection(route.methods);
-      if (overlap.isEmpty) continue;
-      throw LahgException(
-        'duplicate route "${route.pattern}" '
-        '(${(overlap.toList()..sort()).join(', ')} already registered)',
-      );
+    _checkPattern(route);
+    _checkConflict(route, _explicit);
+    if (route is RedirectRoute) {
+      final unfilled = route._unfilled;
+      if (unfilled.isNotEmpty) {
+        throw LahgException(
+          'redirect ${_describe(route)}: ":${unfilled.first}" in '
+          '"${route.to}" is not a parameter of the pattern',
+        );
+      }
+      if (route.to == route.pattern) {
+        throw LahgException('redirect ${_describe(route)} points to itself');
+      }
     }
     _explicit.add(route);
   }
 
+  /// Refuses a route that answers the same requests as one in [existing].
+  ///
+  /// Overlapping patterns are fine as long as one is more specific, and the
+  /// same pattern may be registered once per method (`get('/x')` plus
+  /// `post('/x')`). What is left is always an accident: resolution would
+  /// keep one of the two and silently drop the other.
+  static void _checkConflict(Route route, List<Route> existing) {
+    final shape = _shape(route);
+    for (final other in existing) {
+      if (_shape(other) != shape) continue;
+      final overlap = other.methods.intersection(route.methods);
+      if (overlap.isEmpty) continue;
+      final methods = (overlap.toList()..sort()).join(', ');
+      if (other.pattern == route.pattern) {
+        throw LahgException(
+          'duplicate route ${_describe(route)}: $methods already registered'
+          '${other.declaredIn == null ? '' : ' by ${other.declaredIn}'}',
+        );
+      }
+      throw LahgException(
+        'ambiguous routes ${_describe(other)} and ${_describe(route)}: '
+        'they match the same paths for $methods; '
+        'keep one or make one more specific',
+      );
+    }
+  }
+
+  /// [route]'s pattern without parameter names: equal shapes match exactly
+  /// the same paths.
+  static String _shape(Route route) => route.segments
+      .map(
+        (segment) => segment.startsWith(':')
+            ? ':'
+            : segment.startsWith('*')
+            ? '*'
+            : segment,
+      )
+      .join('/');
+
+  /// Refuses patterns that could never match, or not the way they read.
+  static void _checkPattern(Route route) {
+    Never refuse(String why) =>
+        throw LahgException('invalid route ${_describe(route)}: $why');
+
+    final names = <String>{};
+    final segments = route.segments;
+    for (var i = 0; i < segments.length; i++) {
+      final segment = segments[i];
+      if (segment.isEmpty) refuse('empty segment ("//")');
+      if (segment == '.' || segment == '..') refuse('"$segment" never matches');
+      if (_unusable.hasMatch(segment)) {
+        refuse('"$segment" contains "?", "#", "\\" or a control character');
+      }
+      if (_escape.hasMatch(segment)) {
+        refuse('write "$segment" decoded; paths are matched after decoding');
+      }
+      final dynamic = segment.startsWith(':') || segment.startsWith('*');
+      if (!dynamic) continue;
+      if (segment.startsWith('*') && i != segments.length - 1) {
+        refuse('"$segment" must be the last segment');
+      }
+      if (segment == '*') continue;
+      final name = segment.substring(1);
+      if (!_paramName.hasMatch(name)) {
+        refuse('"$segment" is not a valid parameter (letters, digits, "_")');
+      }
+      if (!names.add(name)) refuse('parameter "$name" appears twice');
+    }
+  }
+
+  static final RegExp _unusable = RegExp(r'[?#\\\x00-\x1f\x7f]');
+  static final RegExp _escape = RegExp('%[0-9A-Fa-f]{2}');
+  static final RegExp _paramName = RegExp(r'^[A-Za-z_]\w*$');
+
   // -- resolution -----------------------------------------------------------
 
-  /// Matches [path] (already normalized) against every registered route.
+  /// Matches [path] (already normalized) against every registered route:
+  /// explicit routes first, declared ones only when none of those answers
+  /// [method].
+  ///
+  /// A route that answers `GET` answers `HEAD` as well.
   RouteResolution resolve(String path, String method) {
-    RouteMatch? best;
     final allowed = <String>{};
+    for (final layer in [_explicit, _declared]) {
+      final match =
+          _bestIn(layer, path, method, allowed) ??
+          (method == 'HEAD' ? _bestIn(layer, path, 'GET', allowed) : null);
+      if (match != null) return RouteResolution(match: match);
+    }
+    return RouteResolution(allowed: allowed);
+  }
 
-    void consider(Route route) {
+  static RouteMatch? _bestIn(
+    List<Route> layer,
+    String path,
+    String method,
+    Set<String> allowed,
+  ) {
+    RouteMatch? best;
+    for (final route in layer) {
       final params = <String, String>{};
-      if (!route.matchPath(path, params)) return;
+      if (!route.matchPath(path, params)) continue;
       allowed.addAll(route.methods);
-      if (!route.methods.contains(method)) return;
-      final current = best;
-      if (current == null ||
-          compareScore(route.score, current.route.score) > 0) {
+      if (!route.methods.contains(method)) continue;
+      if (best == null || compareScore(route.score, best.route.score) > 0) {
         best = RouteMatch(route, params);
       }
     }
-
-    for (final route in _explicit) {
-      consider(route);
-    }
-    for (final route in _declared) {
-      consider(route);
-    }
-
-    final match = best;
-    if (match != null) return RouteResolution(match: match);
-    if (allowed.isNotEmpty) return RouteResolution(allowed: allowed);
-    return const RouteResolution();
+    return best;
   }
 }
 
@@ -519,13 +955,28 @@ class RouteGroup extends RouteTable {
   /// Prefix shared by every route of the group (`/admin`).
   final String prefix;
 
+  final List<LahgMiddleware> _shared = <LahgMiddleware>[];
+
+  /// Runs [middleware] around every route of this group, nested groups
+  /// included — also those registered before this call.
+  void use(LahgMiddleware middleware) => _shared.add(middleware);
+
   @override
   void _register(Route route) {
     // Every registration inside a group gains the group's prefix — including
     // the routes a nested `group()` hands back (RouteTable.group registers
     // them through this override, so outer prefixes stack instead of being
     // dropped).
-    super._register(route.withPrefix(prefix));
+    //
+    // Only the outermost table sees the full pattern, so the redirect target
+    // is checked there and not here.
+    final prefixed = route.withPrefix(prefix)
+      .._middleware = route._middleware
+      .._metadata = route._metadata
+      ..declaredIn = route.declaredIn;
+    RouteTable._checkPattern(prefixed);
+    RouteTable._checkConflict(prefixed, _explicit);
+    _explicit.add(prefixed);
   }
 }
 
@@ -543,14 +994,23 @@ List<String> _split(String value) {
   return trimmed.substring(1).split('/');
 }
 
-/// Joins a group [prefix] with a child [pattern].
+/// [pattern] with a leading `/` and without a trailing one.
+String normalizePattern(String pattern) {
+  var result = pattern.trim();
+  if (!result.startsWith('/')) result = '/$result';
+  if (result.length > 1 && result.endsWith('/')) {
+    result = result.substring(0, result.length - 1);
+  }
+  return result;
+}
+
+/// Joins a group [prefix] with a child [pattern]; both are normalized, so
+/// `api` + `users` is `/api/users`.
 String joinPattern(String prefix, String pattern) {
-  final left = prefix.endsWith('/')
-      ? prefix.substring(0, prefix.length - 1)
-      : prefix;
-  final right = pattern == '/' ? '' : pattern;
-  final joined = '$left$right';
-  return joined.isEmpty ? '/' : joined;
+  final left = normalizePattern(prefix);
+  final right = normalizePattern(pattern);
+  if (left == '/') return right;
+  return right == '/' ? left : '$left$right';
 }
 
 /// Scores every segment: static = 3, `:param` = 2, `*rest` = 1.
@@ -563,13 +1023,15 @@ List<int> _score(String pattern) => [
         : 3,
 ];
 
-/// Ranks two scores: higher wins, ties resolved by declaration order.
+/// Ranks two scores: positive when [a] is more specific.
 int compareScore(List<int> a, List<int> b) {
   final length = a.length < b.length ? a.length : b.length;
   for (var i = 0; i < length; i++) {
     if (a[i] != b[i]) return a[i] - b[i];
   }
-  return a.length - b.length;
+  // Two patterns of different length match one path only when the longer one
+  // ends in an empty `*rest`: the exact, shorter pattern wins.
+  return b.length - a.length;
 }
 
 /// Matches [path] against [pattern] segments, filling [params].

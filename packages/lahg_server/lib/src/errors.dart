@@ -69,3 +69,10 @@ class ApiException implements Exception {
   @override
   String toString() => 'ApiException($status $code): $message';
 }
+
+/// Status [error] is answered with when nothing else handles it.
+int statusOf(Object error) => switch (error) {
+  ApiException(:final status) => status,
+  NotFoundException() => HttpStatus.notFound,
+  _ => HttpStatus.internalServerError,
+};
