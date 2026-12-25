@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:lahg_core/lahg_core.dart' show ConfigurationError;
 import 'package:lahg_server/host.dart';
+import 'package:lahg_server/lahg_server.dart' show BuildAsset, BuildAssets;
 import 'package:path/path.dart' as p;
 
 import '../exit_codes.dart';
@@ -50,8 +51,12 @@ class StartCommand extends LahgCommand {
       );
     }
     final BundleManifest manifest;
+    final BuildAssets? assets;
     try {
       manifest = BundleManifest.read(output);
+      assets = manifest.assets == null
+          ? null
+          : BuildAssets.read(File(p.join(output.path, manifest.assets)));
     } on ConfigurationError catch (error) {
       throw CliException(error.message, ExitCode.failure);
     }
@@ -61,6 +66,8 @@ class StartCommand extends LahgCommand {
       p.join(output.path, manifest.root),
       if (manifest.clientRuntime case final script?)
         p.join(output.path, script),
+      for (final asset in assets?.files.values ?? const <BuildAsset>[])
+        p.join(output.path, asset.file),
     ]) {
       if (FileSystemEntity.typeSync(path) == FileSystemEntityType.notFound) {
         throw CliException(

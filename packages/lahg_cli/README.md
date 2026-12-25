@@ -124,7 +124,8 @@ your errors, and with them parts of your source.
 ### lahg build
 
 ```console
-lahg build [--out-dir <folder>] [--strict]
+lahg build [--out-dir <folder>] [--strict] [--no-minify] [--source-maps]
+           [--no-cache] [--clear-cache] [--report <file>]
 ```
 
 All `.lah`, `.jsx` and `.html` files are checked first; with `--strict`,
@@ -133,7 +134,9 @@ warnings fail the build too. The output:
 ```text
 build/
   lahg.json         what is in here; read by `lahg start`
+  assets.json       static files, their addresses and sizes
   lahg.js           browser runtime (when there are pages)
+  islands.js        its code for islands, when loading that later pays
   bin/server[.exe]  the application, compiled
   lib/              native libraries it needs, such as SQLite
   app/              pages, components, styles and static files
@@ -146,8 +149,38 @@ build/
 - Static files are copied if the server would serve them. Hidden files such as
   `.env` are not.
 - Nothing of `lahg dev` is in it.
-- A failed build leaves the previous one alone. A folder `lahg build` did not
-  make is never replaced.
+- The output is checked before it is put in place, as a whole. A failed build
+  leaves the previous one alone. A folder `lahg build` did not make is never
+  replaced.
+- The same source gives the same files, byte for byte.
+
+What is optimized; each part can be turned off in the
+[configuration](#configuration):
+
+| | |
+|---|---|
+| Unused modules | Modules, components and declarations no page can reach are left out. Whatever the application's Dart code mentions by name stays, and nothing is removed when it puts file names together. |
+| Addresses | `/style.css` becomes `/style.3f2a….css` in pages, stylesheets and `lahg.asset('/style.css')`. Such an address is cached for a year; it changes with the content. The files keep their names, and the plain address works too. |
+| Styles | Minified. The result was compared with the original in Chrome for five large style libraries. |
+| Browser runtime | Minified by `dart compile js`. When some page has no islands, or only ones that wait (`data-lahg-hydrate`), the code for islands is a script of its own. Other pages would only make one request more, so then it stays one script. |
+
+Your own `.js` files are copied as they are: there is no JavaScript minifier for
+them here. Addresses scripts put together themselves are not rewritten.
+
+A warning names files that modules load but `public/` does not have.
+
+**Cache.** The compiled server and browser runtime are kept in
+`.dart_tool/lahg/cache/` and used again when the SDK, the packages and the Dart
+code are the same, judged by content. A damaged entry is made again, and builds
+may run at the same time. Projects with a build hook of their own always compile
+the server, because what a hook reads is not known. `--clear-cache` empties it.
+
+**Report.** `--report build-report.json` writes the sizes of scripts and styles,
+raw and compressed, each asset with its address, the modules left out, and how
+long each step took.
+
+**Source maps.** With `--source-maps` those of the browser runtime are published
+next to it. They show framework code, not the application's.
 
 Other files the application opens by itself are not copied. Paths are relative
 to the folder it is started in.
@@ -160,6 +193,9 @@ lahg start [--host <address>] [--port <number>] [--out-dir <folder>]
 
 Runs the build with `LAHG_ENV=production`. Without one it says so and ends; it
 never falls back to development. Ctrl+C lets open requests finish.
+
+The server reads its [settings](../lahg_server/README.md#production) from the
+environment: `LAHG_LOG_FORMAT=json`, `LAHG_HEALTH_CHECKS=true` and others.
 
 On a machine without `lahg`, start `bin/server` yourself; `LAHG_HOST` and
 `LAHG_PORT` work there too.
@@ -202,6 +238,12 @@ lahg:
   output: build            # where `lahg build` writes
   strict: false            # treat warnings as errors in `build` and `analyze`
   watch: []                # more folders for `lahg dev`, such as ../shared
+  minify: true             # `lahg build`: shorten styles and the browser runtime
+  treeShaking: true        # … leave out what no page uses
+  codeSplitting: true      # … load the code for islands separately where it pays
+  assetHashing: true       # … addresses that change with the content
+  compilationCache: true   # … reuse what earlier builds compiled
+  sourceMaps: false        # … publish source maps of the browser runtime
   # host: localhost        # without these two, what the application says
   # port: 8080
 ```
@@ -260,4 +302,5 @@ dart test
 ```
 
 The whole way from `lahg create` to production, in a browser, is
-`integration_test/test/cli_test.dart`.
+`integration_test/test/cli_test.dart`; what a production build does there,
+`integration_test/test/production_test.dart`.

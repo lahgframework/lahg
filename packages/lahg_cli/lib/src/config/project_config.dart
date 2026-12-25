@@ -18,6 +18,14 @@ import 'package:yaml/yaml.dart';
 ///   output: build            # where `lahg build` writes
 ///   strict: false            # treat warnings as errors
 ///   watch: [../shared]       # further folders `lahg dev` watches
+///
+///   # What `lahg build` does. All but sourceMaps are on by default.
+///   minify: true             # shorten styles and the browser runtime
+///   treeShaking: true        # leave out modules no page uses
+///   codeSplitting: true      # load code for islands only with islands
+///   assetHashing: true       # give files addresses browsers may keep
+///   compilationCache: true   # reuse compiled programs between builds
+///   sourceMaps: false        # publish maps of the browser runtime
 /// ```
 ///
 /// Every key is optional. For `host`, `port`, and `strict`, a command line
@@ -35,6 +43,12 @@ class ProjectConfig {
     this.output = 'build',
     this.strict = false,
     this.watch = const [],
+    this.minify = true,
+    this.treeShaking = true,
+    this.codeSplitting = true,
+    this.assetHashing = true,
+    this.compilationCache = true,
+    this.sourceMaps = false,
     this.declared = const {},
   });
 
@@ -54,6 +68,25 @@ class ProjectConfig {
   /// Whether warnings fail `lahg build`.
   final bool strict;
 
+  /// Whether `lahg build` minifies stylesheets and the browser runtime.
+  final bool minify;
+
+  /// Whether modules and declarations no page uses are left out.
+  final bool treeShaking;
+
+  /// Whether the browser runtime may be split into scripts loaded on demand.
+  final bool codeSplitting;
+
+  /// Whether static files get addresses that change with their content.
+  final bool assetHashing;
+
+  /// Whether compiled programs are kept for the next build.
+  final bool compilationCache;
+
+  /// Whether source maps of the browser runtime are part of the build. They
+  /// show its Dart source, never the application's.
+  final bool sourceMaps;
+
   /// The keys written in the file, as opposed to defaulted.
   final Set<String> declared;
 
@@ -67,6 +100,12 @@ class ProjectConfig {
     'output',
     'strict',
     'watch',
+    'minify',
+    'treeShaking',
+    'codeSplitting',
+    'assetHashing',
+    'compilationCache',
+    'sourceMaps',
   };
 
   /// Reads the section [yaml]; `null` when the pubspec has none.
@@ -103,10 +142,14 @@ class ProjectConfig {
     if (port != null && (port is! int || port < 0 || port > 65535)) {
       throw _invalid('port must be a number from 0 to 65535', yaml);
     }
-    final strict = yaml['strict'];
-    if (strict != null && strict is! bool) {
-      throw _invalid('strict must be true or false', yaml);
+    bool flag(String key, {required bool fallback}) {
+      final value = yaml[key];
+      if (value != null && value is! bool) {
+        throw _invalid('$key must be true or false', yaml);
+      }
+      return value as bool? ?? fallback;
     }
+
     final watch = yaml['watch'];
     if (watch != null &&
         (watch is! YamlList || watch.any((e) => e is! String))) {
@@ -122,7 +165,16 @@ class ProjectConfig {
       output: path('output', defaults.output),
       host: host as String?,
       port: port as int?,
-      strict: strict as bool? ?? false,
+      strict: flag('strict', fallback: defaults.strict),
+      minify: flag('minify', fallback: defaults.minify),
+      treeShaking: flag('treeShaking', fallback: defaults.treeShaking),
+      codeSplitting: flag('codeSplitting', fallback: defaults.codeSplitting),
+      assetHashing: flag('assetHashing', fallback: defaults.assetHashing),
+      compilationCache: flag(
+        'compilationCache',
+        fallback: defaults.compilationCache,
+      ),
+      sourceMaps: flag('sourceMaps', fallback: defaults.sourceMaps),
       watch: [
         for (final folder in watch ?? const []) p.posix.normalize(folder),
       ],
@@ -191,6 +243,9 @@ class ProjectConfig {
     int? port,
     String? output,
     bool? strict,
+    bool? minify,
+    bool? sourceMaps,
+    bool? compilationCache,
   }) => ProjectConfig(
     entry: entry,
     root: root,
@@ -200,6 +255,12 @@ class ProjectConfig {
     port: port ?? this.port,
     output: output ?? this.output,
     strict: strict ?? this.strict,
+    minify: minify ?? this.minify,
+    treeShaking: treeShaking,
+    codeSplitting: codeSplitting,
+    assetHashing: assetHashing,
+    compilationCache: compilationCache ?? this.compilationCache,
+    sourceMaps: sourceMaps ?? this.sourceMaps,
     watch: watch,
     declared: declared,
   );

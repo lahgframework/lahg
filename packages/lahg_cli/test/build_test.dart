@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:lahg_cli/lahg_cli.dart';
+import 'package:lahg_cli/src/production/build_cache.dart' show digestOf;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -28,6 +29,8 @@ void main() {
           'function Badge({ text }) {\n  return <b>{text}</b>;\n}\n\n'
           'export default Badge;\n',
       'ui/lib/unused.lah': 'export default 1;\n',
+      // Reached by an import that is not used.
+      'ui/lib/extra.lah': 'export const extra = 1;\n',
     });
     void change(String path, String from, String to) {
       final file = File('${project.path}/$path');
@@ -43,7 +46,8 @@ void main() {
     change(
       'views/index.lah',
       'import',
-      "import Badge from 'package:ui/badge.lah';\nimport",
+      "import Badge from 'package:ui/badge.lah';\n"
+          "import { extra } from 'package:ui/extra.lah';\nimport",
     );
     change(
       'views/index.lah',
@@ -54,6 +58,9 @@ void main() {
       '.env': 'SECRET=1',
       'public/.hidden': 'SECRET=1',
       'public/notes.txt': 'public',
+      'public/style/extra.css':
+          'p {\n  background: url("../favicon.svg");\n}\n',
+      'components/unused.lah': 'export default 1;\n',
     });
     final pub = await Process.run(Platform.resolvedExecutable, [
       'pub', 'get', //
@@ -61,8 +68,11 @@ void main() {
     expect(pub.exitCode, 0, reason: '${pub.stderr}');
 
     final output = Directory('${project.path}/build');
-    final (code, text) = await lahg(project, ['build']);
+    final (code, text) = await lahg(project, [
+      'build', '--report', 'out/report.json', //
+    ]);
     expect(code, ExitCode.success, reason: text);
+    expect(text, contains('components/unused.lah'));
     final files = _files(output);
     expect(
       files.where((file) => !file.startsWith('lib/')),
@@ -72,11 +82,13 @@ void main() {
         'app/components/layout.lah',
         'app/public/favicon.svg',
         'app/public/notes.txt',
+        'app/public/style/extra.css',
         'app/styles/site.css',
         'app/views/404.lah',
         'app/views/index.lah',
         'app/views/post.lah',
         _server,
+        'assets.json',
         'lahg.js',
         'lahg.json',
       ]..sort(),
@@ -87,8 +99,26 @@ void main() {
       'executable': _server,
       'root': 'app',
       'clientRuntime': 'lahg.js',
+      'assets': 'assets.json',
       'port': 8080,
     });
+    final assets =
+        (jsonDecode(File('${output.path}/assets.json').readAsStringSync())
+                as Map)['files']
+            as Map<String, Object?>;
+    expect(assets.keys, [
+      '/_lahg/runtime.js', '/favicon.svg', '/notes.txt', '/style/extra.css', //
+    ]);
+    String address(String path) => (assets[path]! as Map)['url']! as String;
+    final report = jsonDecode(
+      File('${project.path}/out/report.json').readAsStringSync(),
+    ) as Map<String, Object?>;
+    expect(report['pages'], 3);
+    expect(report['reused'], isEmpty);
+    expect(report['removedModules'], contains('components/unused.lah'));
+    final runtime = (report['javascript']! as Map)['runtime'] as Map;
+    expect(runtime['files'], 1);
+    expect(runtime['bytes'], File('${output.path}/lahg.js').lengthSync());
 
     // It does not need the project: the folder can be taken elsewhere.
     final moved = Directory('${base.path}/elsewhere/app');
@@ -108,6 +138,16 @@ void main() {
     expect((await get('$url/posts/hello')).status, 200);
     expect((await get('$url/posts/none')).status, 404);
     expect((await get('$url/notes.txt')).body, 'public');
+    expect(page.body, contains('href="${address('/favicon.svg')}"'));
+    for (final path in assets.keys) {
+      final reply = await get('$url${address(path)}');
+      expect(reply.status, 200, reason: path);
+      expect((await get('$url$path')).body, reply.body, reason: path);
+    }
+    expect(
+      (await get('$url${address('/style/extra.css')}')).body,
+      'p{background:url("..${address('/favicon.svg')}")}',
+    );
     for (final path in [
       '/.lahg/packages/ui/lib/badge.lah', '/components/layout.lah', //
       '/.dart_tool/package_config.json', '/lahg.json', '/.hidden',
@@ -119,9 +159,24 @@ void main() {
     await expectLater(get(url), throwsA(isA<SocketException>()));
 
     // The same source gives the same output, and a failure leaves it alone.
-    expect((await lahg(project, ['build', '-o', 'dist'])).$1, 0);
+    final (again, report2) = await lahg(project, ['build', '-o', 'dist']);
+    expect(again, 0);
+    expect(report2, contains('not compiled again: server, browser runtime'));
     final dist = Directory('${project.path}/dist');
     expect(_files(dist), files);
+    for (final path in files) {
+      expect(
+        digestOf(File('${dist.path}/$path')),
+        digestOf(File('${moved.path}/out/$path')),
+        reason: path,
+      );
+    }
+    expect(
+      Directory('${project.path}/.dart_tool/lahg')
+          .listSync()
+          .where((entry) => p.basename(entry.path).startsWith('build-')),
+      isEmpty,
+    );
     final before = File('${dist.path}/lahg.json').lastModifiedSync();
     change('views/index.lah', '</ul>', '');
     var (failed, why) = await lahg(project, ['build', '-o', 'dist']);
@@ -140,6 +195,57 @@ void main() {
     (failed, why) = await lahg(project, ['start', '-o', 'dist']);
     expect(failed, ExitCode.failure);
     expect(why, contains('dist/lahg.js is missing'));
+  });
+
+  test('a split runtime, source maps and a missing file', () async {
+    final project = await createProject('ssr');
+    writeFiles(project, {
+      'views/form.lah':
+          'function Form() {\n'
+          '  return <form data-lahg-post="/x"><img src="/gone.png" /></form>;\n'
+          '}\n\nexport default Form;\n',
+      'views/counter.lah':
+          'function Counter() {\n'
+          '  const [n, setN] = useState(0);\n'
+          '  return <button onClick={() => setN(n + 1)}>{n}</button>;\n'
+          '}\n\nexport default Counter;\n',
+    });
+    var (code, text) = await lahg(project, ['build', '--source-maps']);
+    expect(code, ExitCode.success, reason: text);
+    expect(text, contains('views/form.lah:2: /gone.png is not there'));
+    final output = Directory('${project.path}/build');
+    expect(
+      _files(output),
+      containsAll([
+        'lahg.js', 'lahg.js.map', 'islands.js', 'islands.js.map', //
+      ]),
+    );
+    expect(
+      File('${output.path}/lahg.js.map').readAsStringSync(),
+      isNot(contains(p.basename(project.parent.path))),
+    );
+
+    final start = Command(project, ['start', '--port', '0']);
+    addTearDown(start.interrupt);
+    final url = addressIn(await start.says('http://'));
+    String? script(String html, String name) =>
+        RegExp('"(/_lahg/$name[^"]*)"').firstMatch(html)?[1];
+    final form = (await get('$url/form')).body;
+    expect(script(form, 'runtime'), isNotNull);
+    expect(script(form, 'islands'), isNull);
+    final counter = (await get('$url/counter')).body;
+    final runtime = await get('$url${script(counter, 'runtime')}');
+    final islands = script(counter, 'islands')!;
+    expect(runtime.body, contains('"${islands.split('/').last}"'));
+    expect(runtime.body, contains('//# sourceMappingURL='));
+    expect((await get('$url$islands')).status, 200);
+    expect((await get('$url$islands.map')).status, 200);
+    expect(await start.interrupt(), ExitCode.success);
+
+    // What is only a warning otherwise fails a strict build.
+    (code, text) = await lahg(project, ['build', '--strict']);
+    expect(code, ExitCode.compilation, reason: text);
+    expect(_files(output), contains('lahg.js.map'));
   });
 
   test('an API, and Dart code that does not compile', () async {
