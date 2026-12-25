@@ -1,0 +1,369 @@
+/// The modules of an application and how they import each other.
+library;
+
+import 'dart:io';
+
+import 'package:lahg_compiler/lahg_compiler.dart';
+
+import 'module.dart';
+
+/// Names the renderer provides without an import.
+const Set<String> builtinNames = {
+  'css',
+  'NaN',
+  'Infinity',
+  'undefined',
+  'createContext',
+  'rpc',
+  'service',
+  ...hookNames,
+};
+
+/// The hooks a component may call.
+const Set<String> hookNames = {
+  'useState',
+  'useReducer',
+  'useRef',
+  'useEffect',
+  'useLayoutEffect',
+  'useInsertionEffect',
+  'useMemo',
+  'useCallback',
+  'useId',
+  'useContext',
+  'useDebugValue',
+  'useDeferredValue',
+  'useTransition',
+};
+
+/// A source file as it was last read.
+class SourceModule {
+  SourceModule._(
+    this.path,
+    this.text, {
+    this.names,
+    this.error,
+    this.hasDefault = false,
+  });
+
+  final String path;
+  final String text;
+
+  /// Its names, or `null` when it does not parse or is not a module (`.html`).
+  final ModuleNames? names;
+
+  /// Why it does not parse.
+  final Diagnostic? error;
+
+  /// Whether it has an `export default`.
+  final bool hasDefault;
+}
+
+/// Reads and checks the `.lah`, `.jsx` and `.html` files of one application.
+///
+/// Files are parsed once per content. Text handed to [edit] stands in for
+/// what is on disk, as an editor needs.
+class LahgProject {
+  LahgProject(Directory root)
+    : root = LahgRuntime.normalizePath(root.absolute.path),
+      _runtime = LahgRuntime(root: root.absolute);
+
+  final String root;
+
+  /// Only asked to resolve import specifiers; it never runs a module.
+  final LahgRuntime _runtime;
+
+  final Map<String, String> _edited = {};
+  final Map<String, (DateTime, int, SourceModule)> _read = {};
+  final Map<String, SourceModule> _parsed = {};
+
+  /// Uses [text] for the file at [path] until [discard] is called.
+  void edit(String path, String text) {
+    _edited[LahgRuntime.normalizePath(path)] = text;
+  }
+
+  /// Goes back to the file on disk.
+  void discard(String path) {
+    final file = LahgRuntime.normalizePath(path);
+    _edited.remove(file);
+    _parsed.remove(file);
+  }
+
+  /// The module at [path], or `null` when there is no such file.
+  SourceModule? module(String path) {
+    final file = LahgRuntime.normalizePath(path);
+    if (_edited[file] case final text?) {
+      final known = _parsed[file];
+      return known != null && known.text == text
+          ? known
+          : _parsed[file] = _parse(file, text);
+    }
+    try {
+      final stat = File(file).statSync();
+      if (stat.type != FileSystemEntityType.file) {
+        _read.remove(file);
+        return null;
+      }
+      if (_read[file] case (final stamp, final size, final known)
+          when stamp == stat.modified && size == stat.size) {
+        return known;
+      }
+      final module = _parse(file, File(file).readAsStringSync());
+      _read[file] = (stat.modified, stat.size, module);
+      return module;
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  static SourceModule _parse(String path, String text) {
+    if (path.toLowerCase().endsWith('.html')) {
+      return SourceModule._(path, text);
+    }
+    final parser = Parser(text, file: path);
+    try {
+      final names = ModuleNames(parser.parseProgram());
+      return SourceModule._(
+        path,
+        text,
+        names: names,
+        hasDefault: parser.hasDefaultExport,
+      );
+    } on Exception catch (error) {
+      final diagnostic = diagnosticOf(error, file: path);
+      if (diagnostic == null) rethrow;
+      return SourceModule._(path, text, error: diagnostic);
+    }
+  }
+
+  /// The path [specifier] names in the module [from].
+  ///
+  /// Throws a [LahgException] for a `package:` that is not installed.
+  String resolve(String from, String specifier) =>
+      _runtime.resolveSpecifier(from, specifier);
+
+  /// Files the module at [path] imports directly, stylesheets included.
+  Set<String> importsOf(String path) {
+    final module = this.module(path);
+    if (module == null) return const {};
+    final specifiers =
+        module.names?.imports.map((i) => i.source) ??
+        (module.error == null
+            ? HtmlDocument(module.text).modulePaths
+            : const <String>[]);
+    return {
+      for (final specifier in specifiers)
+        if (_tryResolve(path, specifier) case final target?) target,
+    };
+  }
+
+  String? _tryResolve(String from, String specifier) {
+    try {
+      return resolve(LahgRuntime.normalizePath(from), specifier);
+    } on LahgException {
+      return null;
+    }
+  }
+
+  /// Everything the page or module at [path] is made of, itself included.
+  Set<String> closureOf(String path) {
+    final seen = <String>{};
+    void visit(String file) {
+      if (seen.add(file) && !file.toLowerCase().endsWith('.css')) {
+        importsOf(file).forEach(visit);
+      }
+    }
+
+    visit(LahgRuntime.normalizePath(path));
+    return seen;
+  }
+
+  /// Problems of the file at [path] itself, in source order; those of the
+  /// modules it imports are theirs.
+  ///
+  /// Errors are what would keep it from being served; warnings are code that
+  /// fails if it runs, or does nothing. A [page] also needs a default export.
+  List<Diagnostic> check(String path, {bool page = false}) {
+    final file = LahgRuntime.normalizePath(path);
+    final module = this.module(file);
+    if (module == null) {
+      return [
+        _error(file, null, LahgErrorCodes.importNotFound, 'file not found'),
+      ];
+    }
+    if (module.error case final error?) return [error];
+    final names = module.names;
+    if (names == null) return _checkHtml(module);
+
+    final found = <Diagnostic>[];
+    var routes = const <DeclaredRoute>[];
+    try {
+      routes = ModuleMetadata.parse(module.text, file: file).routes;
+    } on LahgException catch (error) {
+      found.add(diagnosticOf(error, file: file)!);
+    }
+    for (final import in names.imports) {
+      found.addAll(_checkImport(file, import));
+    }
+    if (page && !module.hasDefault && routes.every((r) => r.file == null)) {
+      found.add(
+        _error(
+          file,
+          null,
+          LahgErrorCodes.missingDefaultExport,
+          'a page needs a default export',
+          suggestion: 'add "export default <Component>;"',
+        ),
+      );
+    }
+    for (final reference in names.references) {
+      if (reference.declaration != null ||
+          reference.live ||
+          builtinNames.contains(reference.name)) {
+        continue;
+      }
+      found.add(
+        _warning(
+          file,
+          reference.span,
+          LahgErrorCodes.undefinedVariable,
+          'undefined name "${reference.name}"',
+          suggestion: 'declare it, import it, or receive it as a prop',
+        ),
+      );
+    }
+    for (final declaration in names.module.declarations.values) {
+      if (declaration.kind == DeclarationKind.import && !declaration.used) {
+        found.add(
+          _warning(
+            file,
+            declaration.span,
+            LahgErrorCodes.unusedImport,
+            'unused import "${declaration.name}"',
+            suggestion: 'remove it',
+          ),
+        );
+      }
+    }
+    return found..sort(
+      (a, b) =>
+          (a.span?.start.offset ?? 0).compareTo(b.span?.start.offset ?? 0),
+    );
+  }
+
+  Iterable<Diagnostic> _checkImport(String file, ImportStatement import) sync* {
+    final String target;
+    try {
+      target = resolve(file, import.source);
+    } on LahgException catch (error) {
+      yield _error(
+        file,
+        import.sourceSpan,
+        LahgErrorCodes.importNotFound,
+        error.message,
+        suggestion: 'add the package to pubspec.yaml and run "dart pub get"',
+      );
+      return;
+    }
+    if (target.toLowerCase().endsWith('.css')) {
+      if (!File(target).existsSync()) {
+        yield _error(
+          file,
+          import.sourceSpan,
+          LahgErrorCodes.importNotFound,
+          'stylesheet not found: ${import.source}',
+        );
+      }
+      return;
+    }
+    final imported = module(target);
+    if (imported == null) {
+      yield _error(
+        file,
+        import.sourceSpan,
+        LahgErrorCodes.importNotFound,
+        'module not found: ${import.source}',
+        suggestion: 'check the path; it is relative to this file',
+      );
+      return;
+    }
+    final names = imported.names;
+    if (names == null) return; // does not parse: reported there
+    if (import.defaultName != null && !imported.hasDefault) {
+      yield _error(
+        file,
+        import.defaultNameSpan,
+        LahgErrorCodes.missingDefaultExport,
+        '${import.source} has no default export',
+      );
+    }
+    for (final MapEntry(key: local, value: exported) in import.named.entries) {
+      if (names.module.declarations.containsKey(exported)) continue;
+      yield _error(
+        file,
+        import.namedSpans[local],
+        LahgErrorCodes.exportNotFound,
+        '${import.source} has no export "$exported"',
+      );
+    }
+  }
+
+  List<Diagnostic> _checkHtml(SourceModule module) => [
+    for (final path in HtmlDocument(module.text).modulePaths)
+      if (this.module(resolve(module.path, path)) == null)
+        _error(
+          module.path,
+          null,
+          LahgErrorCodes.importNotFound,
+          'module not found: $path',
+        ),
+  ];
+
+  static Diagnostic _error(
+    String file,
+    SourceSpan? span,
+    String code,
+    String message, {
+    String? suggestion,
+  }) => _diagnostic(
+    DiagnosticSeverity.error,
+    file,
+    span,
+    code,
+    message,
+    suggestion,
+  );
+
+  static Diagnostic _warning(
+    String file,
+    SourceSpan? span,
+    String code,
+    String message, {
+    String? suggestion,
+  }) => _diagnostic(
+    DiagnosticSeverity.warning,
+    file,
+    span,
+    code,
+    message,
+    suggestion,
+  );
+
+  static Diagnostic _diagnostic(
+    DiagnosticSeverity severity,
+    String file,
+    SourceSpan? span,
+    String code,
+    String message,
+    String? suggestion,
+  ) => Diagnostic(
+    code: code,
+    message: message,
+    severity: severity,
+    file: file,
+    line: span?.start.line,
+    column: span?.start.column,
+    span: span,
+    suggestion: suggestion,
+  );
+}

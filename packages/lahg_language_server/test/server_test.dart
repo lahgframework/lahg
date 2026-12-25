@@ -1,0 +1,243 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:lahg_language_server/language_server.dart';
+import 'package:test/test.dart';
+
+/// The editor's end of a connection.
+class Editor {
+  Editor() {
+    final server = LanguageServer(
+      RpcConnection(_toServer.stream, (bytes) => _received.add(bytes)),
+    );
+    exit = server.run();
+    _received.stream.listen(_read);
+  }
+
+  final _toServer = StreamController<List<int>>();
+  final _received = StreamController<List<int>>();
+  late final Future<int> exit;
+  final _bytes = <int>[];
+  final _answers = <int, Completer<Map<String, Object?>>>{};
+  final diagnostics = <String, List<Object?>>{};
+  int _id = 0;
+
+  void raw(List<int> bytes) => _toServer.add(bytes);
+
+  Future<void> close() => _toServer.close();
+
+  void _read(List<int> chunk) {
+    _bytes.addAll(chunk);
+    while (true) {
+      final text = latin1.decode(_bytes);
+      final match = RegExp('^Content-Length: (\\d+)\r\n\r\n').firstMatch(text);
+      if (match == null) return;
+      final end = match.end + int.parse(match.group(1)!);
+      if (_bytes.length < end) return;
+      final message = jsonDecode(
+        utf8.decode(_bytes.sublist(match.end, end)),
+      ) as Map<String, Object?>;
+      _bytes.removeRange(0, end);
+      if (message['method'] == 'textDocument/publishDiagnostics') {
+        final params = message['params'] as Map;
+        diagnostics[params['uri'] as String] = params['diagnostics'] as List;
+      } else {
+        _answers.remove(message['id'])?.complete(message);
+      }
+    }
+  }
+
+  static List<int> frame(Object? message) {
+    final body = utf8.encode(jsonEncode(message));
+    return [...ascii.encode('Content-Length: ${body.length}\r\n\r\n'), ...body];
+  }
+
+  void notify(String method, Object? params) =>
+      raw(frame({'jsonrpc': '2.0', 'method': method, 'params': params}));
+
+  Future<Map<String, Object?>> request(String method, [Object? params]) {
+    final id = ++_id;
+    final answer = _answers[id] = Completer();
+    raw(
+      frame({'jsonrpc': '2.0', 'id': id, 'method': method, 'params': params}),
+    );
+    return answer.future.timeout(const Duration(seconds: 10));
+  }
+
+  Future<Object?> ask(String method, [Object? params]) async {
+    final answer = await request(method, params);
+    expect(answer['error'], isNull);
+    return answer['result'];
+  }
+}
+
+void main() {
+  late Directory root;
+  late Editor editor;
+
+  String uri(String path) => File('${root.path}/$path').absolute.uri.toString();
+
+  void open(String path, String text) => editor.notify('textDocument/didOpen', {
+    'textDocument': {
+      'uri': uri(path),
+      'languageId': 'lahg',
+      'version': 1,
+      'text': text,
+    },
+  });
+
+  Map<String, Object?> at(String path, int line, int character) => {
+    'textDocument': {'uri': uri(path)},
+    'position': {'line': line, 'character': character},
+  };
+
+  setUp(() async {
+    root = Directory.systemTemp.createTempSync('lahg_lsp');
+    File('${root.path}/pubspec.yaml').writeAsStringSync('name: x');
+    File('${root.path}/card.jsx').writeAsStringSync(
+      'function Card({ title }) { return <b>{title}</b>; }\nexport default Card;\n',
+    );
+    editor = Editor();
+  });
+  tearDown(() async {
+    await editor.close();
+    root.deleteSync(recursive: true);
+  });
+
+  Future<void> start() async {
+    final result = await editor.ask('initialize', {'capabilities': {}}) as Map;
+    final capabilities = result['capabilities'] as Map;
+    expect(capabilities['definitionProvider'], isTrue);
+    editor.notify('initialized', {});
+  }
+
+  test('reports problems as the text changes', () async {
+    await start();
+    open(
+      'p.lah',
+      "import Card from './card.jsx';\nexport default () => <Card/>;\n",
+    );
+    // Notifications are handled in order, so an answer means they are done.
+    await editor.ask('textDocument/documentSymbol', at('p.lah', 0, 0));
+    expect(editor.diagnostics[uri('p.lah')], isEmpty);
+
+    editor.notify('textDocument/didChange', {
+      'textDocument': {'uri': uri('p.lah'), 'version': 2},
+      'contentChanges': [
+        {'text': "// é😀\nexport default () => <Card/>;\n"},
+      ],
+    });
+    await editor.ask('textDocument/documentSymbol', at('p.lah', 0, 0));
+    final problem = editor.diagnostics[uri('p.lah')]!.single as Map;
+    expect(problem['code'], 'LAHG1009');
+    expect(problem['severity'], 2);
+    expect(problem['range'], {
+      'start': {'line': 1, 'character': 22},
+      'end': {'line': 1, 'character': 26},
+    });
+
+    editor.notify('textDocument/didClose', {
+      'textDocument': {'uri': uri('p.lah')},
+    });
+    await editor.request('x');
+    expect(editor.diagnostics[uri('p.lah')], isEmpty);
+  });
+
+  test(
+    'an unsaved change in one file shows in the files that import it',
+    () async {
+      await start();
+      open(
+        'p.lah',
+        "import Card from './card.jsx';\nexport default () => <Card/>;\n",
+      );
+      open('card.jsx', 'const Card = 1;\n');
+      await editor.request('x');
+      final problem = editor.diagnostics[uri('p.lah')]!.single as Map;
+      expect(problem['code'], 'LAHG1011');
+    },
+  );
+
+  test('completes, goes to definitions and lists symbols', () async {
+    await start();
+    open(
+      'p.lah',
+      "import Card from './card.jsx';\nfunction Page() {\n  return <Card/>;\n}\nexport default Page;\n",
+    );
+    final items =
+        await editor.ask('textDocument/completion', at('p.lah', 2, 12)) as List;
+    expect(
+      items.map((i) => (i as Map)['label']),
+      containsAll(['Card', 'Page', 'div']),
+    );
+
+    final target =
+        await editor.ask('textDocument/definition', at('p.lah', 2, 12)) as Map;
+    expect(target['uri'], uri('card.jsx'));
+    expect((target['range'] as Map)['start'], {'line': 0, 'character': 9});
+    final file =
+        await editor.ask('textDocument/definition', at('p.lah', 0, 20)) as Map;
+    expect(file['uri'], uri('card.jsx'));
+    expect(
+      await editor.ask('textDocument/definition', at('p.lah', 3, 1)),
+      isNull,
+    );
+
+    final symbols = await editor.ask(
+      'textDocument/documentSymbol',
+      at('p.lah', 0, 0),
+    ) as List;
+    expect(symbols.map((s) => (s as Map)['name']), ['Page']);
+  });
+
+  test('formats, and leaves alone what does not parse', () async {
+    await start();
+    Future<Object?> format() => editor.ask('textDocument/formatting', {
+      'textDocument': {'uri': uri('p.lah')},
+      'options': {'tabSize': 4, 'insertSpaces': true},
+    });
+    open('p.lah', 'a({\nb: 1,\n});');
+    final edit = (await format() as List).single as Map;
+    expect(edit['newText'], 'a({\n    b: 1,\n});\n');
+    expect((edit['range'] as Map)['end'], {'line': 2, 'character': 3});
+    open('p.lah', 'a({');
+    expect(await format(), isNull);
+  });
+
+  test('survives bad messages', () async {
+    Future<int?> code(Future<Map<String, Object?>> answer) async =>
+        ((await answer)['error'] as Map?)?['code'] as int?;
+
+    expect(await code(editor.request('textDocument/completion')), -32002);
+    await start();
+    expect(await code(editor.request('no/such')), -32601);
+    expect(
+      await code(
+        editor.request('textDocument/completion', {'textDocument': 1}),
+      ),
+      -32602,
+    );
+    editor.raw(ascii.encode('Content-Length: 1\r\n\r\n{'));
+    editor.notify('no/such', null);
+    // Split anywhere, a message is still one message.
+    final bytes = Editor.frame({
+      'jsonrpc': '2.0',
+      'id': 99,
+      'method': 'shutdown',
+    });
+    final answer = editor._answers[99] = Completer();
+    for (final byte in bytes) {
+      editor.raw([byte]);
+    }
+    expect((await answer.future)['result'], isNull);
+    editor.notify('exit', null);
+    expect(await editor.exit, 0);
+  });
+
+  test('ends with its editor', () async {
+    await start();
+    await editor.close();
+    expect(await editor.exit, 1);
+  });
+}
