@@ -43,7 +43,9 @@ lahg/
 │   ├── lahg_render/       ✅ browser runtime
 │   ├── lahg_server/       ✅ HTTP server
 │   ├── lahg_database/     ✅ persistence, migrations
-│   └── lahg_database_postgres/  ✅ PostgreSQL driver
+│   ├── lahg_database_postgres/  ✅ PostgreSQL driver
+│   ├── lahg_language_server/    ✅ editor support for .lah files
+│   └── lahg_cli/                ✅ the lahg command
 ├── apps/todo_app/         ✅ example app (used by e2e tests)
 ├── apps/fullstack_app/    ✅ example app (used by browser tests)
 ├── integration_test/      ✅ cross-package Foundation tests
@@ -116,10 +118,44 @@ render path, `Migrator` and `Repository`.
 `PostgresDatabase` over `package:postgres`. It passes the same contract tests as
 SQLite (`lahg_database/test/contract.dart`).
 
-### lahg_cli 📋
+### lahg_language_server ✅
 
-Planned: project scaffolding, `lahg dev`, `lahg build`. Not part of
-v0.1.0.
+Static analysis of `.lah` files on top of the compiler's lexer, parser and import
+resolver: `LahgProject` (diagnostics, import graph), completion, definitions,
+`formatSource`, and a language server using them. `lahg_cli` uses the same
+library to check pages, so terminal, browser and editor report the same.
+
+### lahg_cli ✅
+
+The `lahg` command. User documentation is in its
+[README](../packages/lahg_cli/README.md).
+
+| Path (`lib/src/`) | Role |
+| --- | --- |
+| `cli.dart`, `commands/` | arguments in, exit code out |
+| `config/`, `project/` | the `lahg:` section of `pubspec.yaml`, project files, templates |
+| `development/` | `lahg dev`: session, watcher, app process, browser channel, overlay |
+| `production/` | `lahg build` |
+| `diagnostics/` | one `Problem` type for terminal, overlay and `--json` |
+
+**Applications run in a process of their own.** `lahg dev` and `lahg build`
+generate a small program into `.dart_tool/lahg/` that imports the application's
+entry point and calls its `main()` inside a `LahgHost`
+(`package:lahg_server/host.dart`). `LahgServer` asks the current host for its
+settings and hands it requests and finished documents. That is the only
+connection between the server and the tools:
+
+- under `lahg dev` the host adds the browser channel, and is part of `lahg_cli`;
+- in a build the host only knows where the files are, and is part of
+  `lahg_server`. Development code is not switched off there, it is absent.
+
+The command and the application talk over standard input and output. When the
+command ends, however it does, the application's input closes and it stops too.
+
+**Dart code changes** start a new process next to the running one. It replaces
+the old one only after it compiled. A change meanwhile drops the attempt. All
+other files are read by the running server anyway, so for them it is enough to
+check them and to tell the pages concerned.
 
 ---
 
@@ -132,7 +168,8 @@ lahg_core
    ├── lahg_render
    ├── lahg_database ◄── lahg_database_postgres
    ├── lahg_server ──► lahg_compiler, lahg_database, lahg_core
-   └── (lahg_cli — planned)
+   ├── lahg_language_server ──► lahg_compiler
+   └── lahg_cli ──► lahg_server, lahg_compiler, lahg_render, lahg_language_server
 
 apps/todo_app ──► lahg_server, lahg_core, lahg_database, lahg_render
 integration_test ──► all of the above
@@ -391,6 +428,10 @@ the middle layer; plain constructors carry defaults (lowest). There is
 | Unit (PostgreSQL) | `packages/lahg_database_postgres/test` | `dart test` | the same contract against a real server, pool, TLS settings |
 | Browser | `integration_test/test/fullstack_test.dart` | `dart test` | `apps/fullstack_app` in Chrome on SQLite and PostgreSQL, user isolation, nothing of the server in the browser |
 | Integration (server e2e) | `packages/lahg_server/test/integration.dart` | harness | boots `apps/todo_app` over HTTP (51 checks) |
+| Unit (language server) | `packages/lahg_language_server/test` | `dart test` | analysis, completion, formatting, the protocol |
+| Unit (CLI) | `packages/lahg_cli/test` | `dart test` | exit codes, configuration, watcher, browser channel, `dev`, `build`, `start`, every template |
+| Browser (CLI) | `integration_test/test/cli_test.dart` | `dart test` | from `lahg create` through `dev`, `build` and `start` to `test`, in Chrome |
+| Editor | `tools/lahg_vs_code_extension/test` | `node test/run.js` | the extension in VS Code; not part of CI |
 | Integration (cross-package) | `integration_test/test` | `dart test` | config→server, compiler↔server, lifecycle, error propagation, API surface, acyclic canary (13 tests) |
 
 Principles applied: deterministic (no network beyond loopback), no
@@ -412,6 +453,7 @@ dart test            # or: dart run test/<harness>.dart
 dart format --output=none --set-exit-if-changed \
   packages/lahg_core packages/lahg_compiler packages/lahg_render \
   packages/lahg_server packages/lahg_database packages/lahg_database_postgres \
+  packages/lahg_language_server packages/lahg_cli \
   integration_test apps/todo_app apps/fullstack_app
 
 # end-to-end
@@ -439,7 +481,7 @@ suite. Dart SDK pinned to `3.14.0`.
 | Integration testing | ✅ `integration_test/` + server e2e |
 | CI/CD | ✅ GitHub Actions (no deployment — per scope) |
 | Architecture documentation | ✅ this file + root README |
-| `lahg_cli` package | 📋 planned (not required for Foundation) |
+| `lahg_cli` package | ✅ since v0.6.0 |
 | Deployment automation | 📋 out of scope for Foundation |
 
 ---
@@ -449,6 +491,6 @@ suite. Dart SDK pinned to `3.14.0`.
 * DOM reconciliation / reactive rendering engine (component lifecycle
   *contracts* exist; the engine is a later milestone).
 * Dependency injection container (composition is enough today).
-* CLI (`lahg_cli`) scaffolding and dev server commands.
+* CLI (`lahg_cli`) scaffolding and dev server commands (added in v0.6.0).
 * Deployment pipelines.
 * Browser end-to-end tests (added in v0.5.0).
