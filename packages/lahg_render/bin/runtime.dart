@@ -249,6 +249,11 @@ String _hydrateStrategy(Element root) {
   }
 }
 
+void _addIslandCancel(String islandId, void Function() cancel) {
+  _pendingCancels.add(cancel);
+  (_islandCancels[islandId] ??= <void Function()>[]).add(cancel);
+}
+
 void _scheduleIslandBind(Element root, String id, ReactiveState state) {
   final strategy = _hydrateStrategy(root);
   void bindNow() {
@@ -277,7 +282,7 @@ void _scheduleIslandBind(Element root, String id, ReactiveState state) {
 
     // Use timer as portable fallback (requestIdleCallback not in package:web types).
     Future<void>.delayed(Duration.zero).then((_) => run());
-    _pendingCancels.add(() {
+    _addIslandCancel(id, () {
       done = true;
     });
     return;
@@ -307,7 +312,7 @@ void _scheduleIslandBind(Element root, String id, ReactiveState state) {
       }).toJS,
     );
     observer.observe(root);
-    _pendingCancels.add(() {
+    _addIslandCancel(id, () {
       if (done) return;
       done = true;
       try {
@@ -336,7 +341,7 @@ void _scheduleIslandBind(Element root, String id, ReactiveState state) {
   for (final type in listeners) {
     root.addEventListener(type, jsHandler);
   }
-  _pendingCancels.add(() {
+  _addIslandCancel(id, () {
     if (done) return;
     done = true;
     for (final type in listeners) {
@@ -522,10 +527,12 @@ void _bindEachBlock(
   void disposeItem(Element node) {
     final effects = itemEffects.remove(node);
     if (effects == null) return;
+    final owned = _islandEffects[islandId];
     for (final e in effects) {
       e.dispose();
       _effects.remove(e);
       mounted.remove(e);
+      owned?.remove(e);
     }
   }
 
@@ -726,7 +733,7 @@ void _bindEachItemNode({
       label: '$islandId:block:$blockId:item:$index',
     );
     effect.run();
-    _effects.add(effect);
+    _trackEffect(islandId, effect);
     mountedEffects.add(effect);
   }
 
@@ -745,6 +752,61 @@ void _bindEachItemNode({
 
 /// Disposes every live effect and clears island state â€” called before a
 /// rebind so swapped-out islands release their subscriptions.
+/// Disposes one island's effects, state, refreshers and pending hydration work.
+/// Safe to call for unknown/already-disposed ids.
+void disposeIsland(String islandId) {
+  final cancels = _islandCancels.remove(islandId) ?? const <void Function()>[];
+  for (final cancel in cancels) {
+    try {
+      cancel();
+    } catch (_) {}
+    _pendingCancels.remove(cancel);
+  }
+
+  final blockKeys = _blockMountedEffects.keys
+      .where((k) => k.startsWith('$islandId::'))
+      .toList();
+  for (final key in blockKeys) {
+    final mounted = _blockMountedEffects.remove(key) ?? const <Effect>[];
+    final owned = _islandEffects[islandId];
+    for (final effect in mounted) {
+      try {
+        effect.dispose();
+      } catch (_) {}
+      _effects.remove(effect);
+      owned?.remove(effect);
+    }
+    _boundBlocks.remove(key);
+  }
+
+  final owned = _islandEffects.remove(islandId) ?? const <Effect>[];
+  for (final effect in owned) {
+    try {
+      effect.dispose();
+    } catch (_) {}
+    _effects.remove(effect);
+  }
+
+  final remaining = _effects
+      .where((e) => (e.label ?? '').startsWith('$islandId:'))
+      .toList();
+  for (final effect in remaining) {
+    try {
+      effect.dispose();
+    } catch (_) {}
+    _effects.remove(effect);
+  }
+
+  _islandStates.remove(islandId);
+  _eachRefreshers.remove(islandId);
+  _boundBlocks.removeWhere((k) => k.startsWith('$islandId::'));
+}
+
+/// Disposes all islands (effects, state, pending hydration work).
+void disposeAllIslands() => _disposeIslands();
+
+/// Disposes every live effect and clears island state - called before a
+/// rebind so swapped-out islands release their subscriptions.
 void _disposeIslands() {
   for (final cancel in _pendingCancels) {
     try {
@@ -752,10 +814,12 @@ void _disposeIslands() {
     } catch (_) {}
   }
   _pendingCancels.clear();
+  _islandCancels.clear();
   for (final effect in _effects) {
     effect.dispose();
   }
   _effects.clear();
+  _islandEffects.clear();
   _islandStates.clear();
   _boundBlocks.clear();
   _blockMountedEffects.clear();
@@ -789,7 +853,7 @@ void _bindIslandEffects(Element root, String id, ReactiveState state) {
       label: '$id:bind#$i',
     );
     effect.run();
-    _effects.add(effect);
+    _trackEffect(id, effect);
   }
 
   // The root element itself may carry bindings.
@@ -800,7 +864,7 @@ void _bindIslandEffects(Element root, String id, ReactiveState state) {
       label: '$id:root',
     );
     effect.run();
-    _effects.add(effect);
+    _trackEffect(id, effect);
   }
 
   // Keep data-lahg-state in step with the live map so a later swap or
@@ -824,7 +888,7 @@ void _bindIslandEffects(Element root, String id, ReactiveState state) {
     }
   }, label: '$id:state-attr');
   stateAttr.run();
-  _effects.add(stateAttr);
+  _trackEffect(id, stateAttr);
 }
 
 final Set<String> _boundBlocks = <String>{};
@@ -832,6 +896,14 @@ final Map<String, List<Effect>> _blockMountedEffects = <String, List<Effect>>{};
 final Map<String, List<void Function()>> _eachRefreshers =
     <String, List<void Function()>>{};
 final List<void Function()> _pendingCancels = <void Function()>[];
+final Map<String, List<Effect>> _islandEffects = <String, List<Effect>>{};
+final Map<String, List<void Function()>> _islandCancels =
+    <String, List<void Function()>>{};
+
+void _trackEffect(String islandId, Effect effect) {
+  _effects.add(effect);
+  (_islandEffects[islandId] ??= <Effect>[]).add(effect);
+}
 
 void _bindIslandBlocks(Element root, String id, ReactiveState state) {
   final ifTemplates = root.querySelectorAll(
@@ -953,7 +1025,7 @@ void _bindIfBlock(
   }, label: '$islandId:block:$blockId:test');
 
   effect.run();
-  _effects.add(effect);
+  _trackEffect(islandId, effect);
 }
 
 int _ifBranchFor(String kind, Object? value) {
@@ -1124,7 +1196,7 @@ void _bindMountedNode(
       label: '$islandId:block:$blockId:mounted',
     );
     effect.run();
-    _effects.add(effect);
+    _trackEffect(islandId, effect);
     mountedEffects.add(effect);
   }
 
@@ -1141,7 +1213,7 @@ void _bindMountedNode(
       label: '$islandId:block:$blockId:mounted:$i',
     );
     effect.run();
-    _effects.add(effect);
+    _trackEffect(islandId, effect);
     mountedEffects.add(effect);
   }
 
