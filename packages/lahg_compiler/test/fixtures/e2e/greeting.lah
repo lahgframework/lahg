@@ -1,0 +1,6 @@
+/// Greeting component used by the v0.2.0 end-to-end test.
+function Greeting({ name }) {
+  return <p class="greeting">Hello, {name}!</p>;
+}
+
+export default Greeting;

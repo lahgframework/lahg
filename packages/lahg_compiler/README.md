@@ -66,6 +66,76 @@ the `*Result` variants start a fresh registry per page and replay only the
 modules that page pulled in, with class names content-hashed so identical
 rules collapse into one class.
 
+## The compiler facade
+
+`LahgCompiler` is the one entry point that turns source into a complete
+result — HTML, collected CSS, hydration metadata and structured
+diagnostics in a single call, never an exception:
+
+```dart
+import 'package:lahg_compiler/lahg_compiler.dart';
+
+final compiler = LahgCompiler();
+
+final fragment = compiler.compile('<p className={css`color: red`}>hi</p>');
+final document = compiler.compileDocument(source, filename: 'index.lah');
+final page = compiler.compilePage(File('app/index.lah'));
+
+fragment.html;        // bare markup
+document.html;        // complete <!DOCTYPE html> document
+document.css;         // collected stylesheet body
+document.hydration;   // versioned HydrationPayload (null when empty/off)
+document.diagnostics; // structured Diagnostic list (code, line, column, span)
+document.success;     // errors.isEmpty
+```
+
+`CompilerOptions` configures a compile: `lang`, `filename`, `title`,
+`meta`, `link`, `runtimeScriptUrl`, `emitHydration`, `warningsAsErrors`.
+Options passed to a call **replace** the compiler's own (no field-wise
+merge), so every call is reproducible on its own. Diagnostics carry stable
+codes — including `LAHG1016` for a duplicate `export default`/named
+export — and parser nodes carry `SourceSpan`s for precise positions.
+
+## Hydration payload (schema v1)
+
+Islands ship their metadata as JSON, embedded by page assembly as
+`<script type="application/json" id="__lahg_hydration__">` right before
+the runtime script:
+
+```json
+{
+  "version": 1,
+  "islands": [
+    {
+      "id": "island-1",
+      "component": "app/index.lah#1",
+      "state": {"count": 0},
+      "events": {"click": ["count"]},
+      "updates": {"count": "count + 1"}
+    }
+  ]
+}
+```
+
+- `version` — consumers must reject unknown versions.
+- `islands` — creation order, deterministic for a given render.
+- `component` — root-relative instance key (`module.lah#n`); never an
+  absolute server path, so output is portable across machines.
+- `state` — JSON-safe initial state. A value JSON cannot represent
+  degrades to a string and raises the `LAHG2002` warning
+  (`warningsAsErrors: true` turns it into a build failure).
+- `events` / `updates` / `rpcs` — declarative bindings merged from every
+  element of the island in render order (first expression wins per state
+  key). No code is ever serialized; the runtime evaluates the expression
+  sources itself, and explicit `data-lahg-*` attributes stay in the DOM.
+- `queries` — pending service queries, resolved by the browser runtime
+  through `ServiceStub`.
+
+`HydrationPayload.embeddableJson()` escapes `<`, U+2028 and U+2029, so
+the payload can never close the script element or break JSON parsers.
+With `emitHydration: false` no payload is embedded; a page without
+islands gets none either.
+
 ## Engine: HTML + JSX + CSS
 
 HTML is the *skeleton* of the page; JSX files are *components* that fill it:
@@ -304,9 +374,12 @@ If the component renders no `<title>`, the file name becomes the title:
 
 ```bash
 dart analyze .
-dart run test/test.dart    # PageCompiler: golden document, hoisting, composability, errors
-dart run test/engine.dart  # engine: JSX, CSS, hooks/islands & cycle queries, async,
-                           # package imports (happy/negative/edge/regression), regressions
+dart run test/test.dart          # PageCompiler: golden document, hoisting, composability, errors
+dart run test/engine.dart        # engine: JSX, CSS, hooks/islands & cycle queries, async,
+                                 # package imports (happy/negative/edge/regression), regressions
+dart run test/compiler_test.dart # facade: diagnostics, error codes, result fields
+dart run test/features_test.dart # options, source spans, duplicate exports, hydration, assembly
+dart run test/e2e_test.dart      # end-to-end: Greeting/App -> document, CSS, payload, determinism
 ```
 
 Routing, HTTP and end-to-end document tests live in

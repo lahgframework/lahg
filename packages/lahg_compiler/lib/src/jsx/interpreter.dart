@@ -16,6 +16,7 @@ import '../css/css_rules.dart';
 import '../packages/package_config.dart';
 import '../render/render_context.dart';
 import '../render/render_result.dart';
+import '../rendering/hydration_serializer.dart';
 import 'ast.dart';
 import 'parser.dart';
 import 'print.dart';
@@ -312,6 +313,29 @@ class LahgRuntime {
     return module;
   }
 
+  /// Parses and evaluates [source] as the module at [path] — the string
+  /// counterpart of [loadModule] for compilations that never touch disk
+  /// (`LahgCompiler.compileDocument`).
+  ///
+  /// [path] must be absolute: it decides where relative imports and
+  /// stylesheets inside [source] resolve against. The module is not
+  /// file-backed — it is re-evaluated on every call (there is no mtime to
+  /// validate), so a given source always produces the same result.
+  LahgModule loadModuleSource(String path, String source) {
+    final absolute = normalizePath(File(path).absolute.path);
+    final module = LahgModule(absolute);
+    final previousModule = _evaluatingModule;
+    try {
+      final statements = Parser(source).parseProgram();
+      module.evaluated = true;
+      _evaluatingModule = module;
+      _evaluator.execAll(statements, module.scope, module, null);
+    } finally {
+      _evaluatingModule = previousModule;
+    }
+    return module;
+  }
+
   // -------------------------------------------------------------------------
   // Synchronous string APIs (legacy behaviour: shared CSS registry)
   // -------------------------------------------------------------------------
@@ -356,6 +380,25 @@ class LahgRuntime {
     globals: globals,
     isolated: true,
   );
+
+  /// Renders a source string as the module at [path] (no file I/O) into an
+  /// isolated [RenderResult] — the document pipeline `compileDocument`
+  /// feeds.
+  RenderResult renderModuleSourceResult(
+    String path,
+    String source, {
+    Map<Object?, Object?> props = const {},
+    Map<Object?, Object?> globals = const {},
+  }) {
+    final module = loadModuleSource(path, source);
+    return _renderLoaded(
+      module,
+      path,
+      props: props,
+      globals: globals,
+      isolated: true,
+    );
+  }
 
   /// Renders a raw JSX snippet into a [RenderResult].
   RenderResult renderJsxResult(
@@ -417,6 +460,27 @@ class LahgRuntime {
     required bool isolated,
   }) {
     final module = loadModule(path);
+    return _renderLoaded(
+      module,
+      path,
+      exportName: exportName,
+      props: props,
+      globals: globals,
+      isolated: isolated,
+    );
+  }
+
+  /// Shared tail of the synchronous module renders: resolve the export,
+  /// open an isolated render context, replay the module's CSS plan and
+  /// drain queued effects.
+  RenderResult _renderLoaded(
+    LahgModule module,
+    String path, {
+    String? exportName,
+    required Map<Object?, Object?> props,
+    required Map<Object?, Object?> globals,
+    required bool isolated,
+  }) {
     final target = _exportOf(module, path, exportName);
     final rc = _begin(globals: globals, isolated: isolated);
     _replayCss(module, rc);
@@ -429,7 +493,9 @@ class LahgRuntime {
         [props],
         scope,
         rc,
-        name: _display(path),
+        // Root-relative (like the CSS key) so island component keys never
+        // carry an absolute server path into the hydration payload.
+        name: _displayPath(path),
       );
     } else {
       html = _evaluator.renderValue(target, scope, rc);
@@ -460,7 +526,7 @@ class LahgRuntime {
         [resolvedProps],
         scope,
         rc,
-        name: _display(path),
+        name: _displayPath(path),
       );
     } else {
       html = await _evaluator.renderValueAsync(target, scope, rc);
@@ -503,12 +569,21 @@ class LahgRuntime {
     required bool isolated,
   }) => RenderContext(globals: globals, css: isolated ? CssRegistry() : css);
 
-  RenderResult _result(String html, RenderContext rc) => RenderResult(
-    html: html,
-    css: rc.css.render(),
-    state: rc.islandState,
-    warnings: List<String>.unmodifiable(rc.warnings),
-  );
+  RenderResult _result(String html, RenderContext rc) {
+    // Degraded state values are reported before the payload is built, so
+    // they surface as warnings alongside the (possibly degraded) state.
+    final warnings = List<String>.unmodifiable(<String>[
+      ...rc.warnings,
+      ...HydrationSerializer.degradedStateWarnings(rc),
+    ]);
+    return RenderResult(
+      html: html,
+      css: rc.css.render(),
+      state: rc.islandState,
+      warnings: warnings,
+      hydration: HydrationSerializer.fromRenderContext(rc),
+    );
+  }
 
   /// Scope for one render: a child of the module scope, so module-level
   /// declarations stay visible. The render's globals are *not* defined
@@ -866,6 +941,14 @@ class Evaluator {
       case ExportDefaultStatement(:final expression):
         if (module == null) {
           throw LahgException('export default outside of a module');
+        }
+        // The parser rejects duplicates, but a module assembled from
+        // somewhere else must not silently overwrite its page entry point.
+        if (module.defaultName != null ||
+            module.defaultExpressionValue != null) {
+          throw LahgException(
+            'duplicate export: "export default" already declared in this module',
+          );
         }
         if (expression is IdentifierExpression) {
           module.defaultName = expression.name;
@@ -2371,7 +2454,11 @@ class Evaluator {
       }
     }
 
-    if (island.decorateRoot && !island.rootConsumed) {
+    // The element that carries the root marker owns the island's marker
+    // and state; every element inside the island contributes its derived
+    // bindings to the payload record.
+    final isRoot = island.decorateRoot && !island.rootConsumed;
+    if (isRoot) {
       island.rootConsumed = true;
       final state = escapeHtml(RenderContext.encodeState(island.state));
       out.write(' data-lahg-island="${island.id}"');
@@ -2386,11 +2473,55 @@ class Evaluator {
       }
     }
 
-    _writeIslandHandlers(out, node, island, rc, scope, keys, explicit);
+    final derived = _writeIslandHandlers(
+      out,
+      node,
+      island,
+      rc,
+      scope,
+      keys,
+      explicit,
+    );
+    _recordBindings(island, derived);
+
     _writeIslandBindings(out, node, island, keys, explicit);
   }
 
-  void _writeIslandHandlers(
+  /// Merges one element's derived bindings into the island's payload
+  /// record. Render order decides conflicts: events union their state
+  /// keys, updates and rpcs keep the first expression per key.
+  void _recordBindings(
+    Island island,
+    ({
+      Map<String, List<String>> events,
+      Map<String, String> updates,
+      Map<String, Map<String, String>> rpcs,
+    })
+    derived,
+  ) {
+    derived.events.forEach((event, keys) {
+      final merged = island.events.putIfAbsent(event, () => <String>[]);
+      for (final key in keys) {
+        if (!merged.contains(key)) merged.add(key);
+      }
+    });
+    derived.updates.forEach(
+      (key, expression) => island.updates.putIfAbsent(key, () => expression),
+    );
+    derived.rpcs.forEach(
+      (event, rpc) => island.rpcs.putIfAbsent(event, () => rpc),
+    );
+  }
+
+  /// Derives and writes `data-lahg-rpc` / `data-lahg-update` /
+  /// `data-lahg-on` for one element; returns the derived maps so the
+  /// island can record them for the hydration payload.
+  ({
+    Map<String, List<String>> events,
+    Map<String, String> updates,
+    Map<String, Map<String, String>> rpcs,
+  })
+  _writeIslandHandlers(
     StringBuffer out,
     JsxElementNode node,
     Island island,
@@ -2469,9 +2600,23 @@ class Evaluator {
     if (rpcs.isNotEmpty) {
       out.write(' data-lahg-rpc="${escapeHtml(jsonEncode(rpcs))}"');
     }
-    if (broken || updates.isEmpty) return;
+    // A broken update analysis means the browser cannot evaluate the
+    // handler: the warning was already recorded, and the payload must not
+    // invent a binding the runtime could not honour.
+    if (broken || updates.isEmpty) {
+      return (
+        events: const <String, List<String>>{},
+        updates: const <String, String>{},
+        rpcs: Map<String, Map<String, String>>.unmodifiable(rpcs),
+      );
+    }
     out.write(' data-lahg-update="${escapeHtml(jsonEncode(updates))}"');
     out.write(' data-lahg-on="${escapeHtml(jsonEncode(events))}"');
+    return (
+      events: Map<String, List<String>>.unmodifiable(events),
+      updates: Map<String, String>.unmodifiable(updates),
+      rpcs: Map<String, Map<String, String>>.unmodifiable(rpcs),
+    );
   }
 
   void _writeIslandBindings(

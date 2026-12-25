@@ -1,0 +1,15 @@
+import Greeting from './greeting.lah';
+import './styles.css';
+
+function App() {
+  const [count, setCount] = useState(0);
+  return (
+    <div class="app-shell">
+      <title>LAHG E2E</title>
+      <Greeting name="LAHG" />
+      <button onClick={() => setCount(count + 1)}>count: {count}</button>
+    </div>
+  );
+}
+
+export default App;

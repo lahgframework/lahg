@@ -2,6 +2,50 @@
 
 ## Unreleased
 
+### v0.2.0 — Compiler & Server-Side Rendering
+
+- **`CompilerOptions`** — per-call compile configuration: `lang`,
+  `filename`, `title`, `meta`, `link`, `runtimeScriptUrl`,
+  `emitHydration`, `warningsAsErrors`, with `validate()`/`copyWith()`.
+  Options passed to a call replace the compiler's own (no field-wise
+  merge).
+- **`CompilationResult` grows** — `css` (collected stylesheet body),
+  `hydration` (versioned `HydrationPayload`), `filename` and the
+  `hydrationOrEmpty` convenience getter, alongside `html`,
+  `diagnostics`, `success`, `errors`, `warnings`.
+- **Source spans (Phase 3)** — every statement, expression and JSX node
+  carries an optional `SourceSpan` (`src/shared/source_location.dart`)
+  populated by the parser, so diagnostics can point at exact source
+  ranges. Spans inside template-literal interpolations are `null` (the
+  nested parser's offsets are substring-relative).
+- **Duplicate-export detection (Phase 5)** — the parser rejects a second
+  `export default` or a repeated named export (`LAHG1016`,
+  `LahgErrorCodes.duplicateExport`); the interpreter enforces the same
+  rule as a defense for modules built without the parser.
+- **Hydration payload, schema v1 (Phase 10)** — `HydrationSerializer`
+  builds a versioned, JSON-only payload (`HydrationPayload`,
+  `HydrationIsland`) from a finished render: island id, root-relative
+  component key, JSON-safe state, and the declarative `events`/`updates`/
+  `rpcs` bindings merged from every element of the island (first
+  expression wins per state key). `embeddableJson()` escapes `<`,
+  U+2028 and U+2029 so the payload can never break out of its
+  `<script type="application/json">`. `RenderResult` carries it as
+  `hydration`/`hydrationOrEmpty`.
+- **Page assembly injection (Phase 11)** — `PageCompiler` embeds the
+  hydration `<script>` and, when `runtimeScriptUrl` is set, the
+  `<script defer src>` before `</body>`; `LahgCompiler.compileDocument`
+  and `compilePage` assemble complete documents from source strings or
+  files (`renderSource`, `loadModuleSource`, `renderModuleSourceResult`).
+- **Portable output** — island component keys are root-relative
+  (`app/index.lah#1`), never absolute server paths, so documents are
+  byte-identical across machines.
+- **New suites** — `test/features_test.dart` (133 checks) and
+  `test/e2e_test.dart` (50 checks, the Greeting/App end-to-end:
+  content, props, CSS, document structure, payload, diagnostics,
+  determinism), both wired into CI.
+
+### Earlier
+
 - **`LahgCompiler` facade** — a clean entry point for compiling `.lah` /
   `.jsx` source into HTML: `LahgCompiler().compile(source)` returns a
   `CompilationResult` with `html`, `diagnostics` and `success`. Wraps

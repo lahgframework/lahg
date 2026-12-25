@@ -694,10 +694,41 @@ class Island {
   /// when the island opens. Serialized as `data-lahg-query`.
   final List<PendingQuery> pendingQueries = [];
 
+  /// Declarative bindings derived from the event handlers of this island's
+  /// elements, recorded for the hydration payload. Merged in render order:
+  /// events union their state keys, while updates and rpcs keep the first
+  /// expression per key, so the payload is deterministic.
+  ///
+  /// * `events` — event name → state keys it updates (`data-lahg-on`)
+  /// * `updates` — state key → expression source (`data-lahg-update`)
+  /// * `rpcs` — event name → `{service, method, args}` (`data-lahg-rpc`)
+  Map<String, List<String>> events = <String, List<String>>{};
+  Map<String, String> updates = <String, String>{};
+  Map<String, Map<String, String>> rpcs = <String, Map<String, String>>{};
+
   /// Current state as a JSON-ready map (island id → state).
   Map<String, Object?> get state => <String, Object?>{
     for (final cell in frame.cells) cell.key: _jsonSafe(cell.value),
   };
+
+  /// State keys whose value could not be represented in JSON with its type
+  /// intact (deeply) — the hydration payload reports these as diagnostics
+  /// instead of silently shipping a different type to the browser.
+  Set<String> get degradedStateKeys => <String>{
+    for (final cell in frame.cells)
+      if (_degradesToJson(cell.value)) cell.key,
+  };
+}
+
+/// Whether [value] changes type when made JSON-safe: a function or opaque
+/// object becomes a string, and so does anything nested inside one.
+bool _degradesToJson(Object? value) {
+  if (value == null || value is num || value is bool || value is String) {
+    return false;
+  }
+  if (value is List) return value.any(_degradesToJson);
+  if (value is Map) return value.values.any(_degradesToJson);
+  return true;
 }
 
 /// A value as JSON can represent it — anything else degrades to its string

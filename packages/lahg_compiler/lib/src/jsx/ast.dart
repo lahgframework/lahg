@@ -1,12 +1,22 @@
 /// AST for the JS/JSX subset understood by lahg_compiler.
+///
+/// Every node optionally carries a [SourceSpan] locating it in the original
+/// source; the parser populates spans for statements, expressions and JSX
+/// nodes so diagnostics can point at exact text instead of only a line.
 library;
+
+import '../shared/source_location.dart';
 
 // ---------------------------------------------------------------------------
 // Statements
 // ---------------------------------------------------------------------------
 
 sealed class Statement {
-  const Statement();
+  const Statement({this.span});
+
+  /// Where this statement appeared in the source, when the parser
+  /// tracked it. `null` for synthesized or pre-span parser output.
+  final SourceSpan? span;
 }
 
 class ImportStatement extends Statement {
@@ -14,6 +24,7 @@ class ImportStatement extends Statement {
     required this.source,
     this.defaultName,
     this.named = const {},
+    super.span,
   });
 
   /// Module specifier, e.g. `'./styles.css'` or `'./card.jsx'`.
@@ -31,6 +42,7 @@ class FunctionDeclaration extends Statement {
     required this.name,
     required this.params,
     required this.body,
+    super.span,
   });
 
   final String name;
@@ -43,6 +55,7 @@ class VariableDeclaration extends Statement {
     this.name,
     this.pattern,
     required this.initializer,
+    super.span,
   });
 
   /// Simple binding (`const x = ...`); `null` when [pattern] is set.
@@ -66,10 +79,10 @@ class Binding {
   /// Local name introduced by the binding.
   final String name;
 
-  /// Key to read from an object pattern (`{ key: name }`), if any.
+  /// Key to read from an object pattern (`{ key: name }`), if present.
   final String? key;
 
-  /// Position to read from an array pattern, if any.
+  /// Position to read from an array pattern, if present.
   final int? index;
 
   /// Default used when the extracted value is `null` (`[a = 1]`).
@@ -82,6 +95,7 @@ class ForStatement extends Statement {
     this.condition,
     this.update,
     required this.body,
+    super.span,
   });
 
   /// `for (init; ...)` — a [VariableDeclaration] or an expression statement.
@@ -104,6 +118,7 @@ class ForInOfStatement extends Statement {
     required this.iterable,
     required this.body,
     this.declaration = true,
+    super.span,
   });
 
   final String kind;
@@ -116,25 +131,33 @@ class ForInOfStatement extends Statement {
 }
 
 class WhileStatement extends Statement {
-  const WhileStatement({required this.condition, required this.body});
+  const WhileStatement({
+    required this.condition,
+    required this.body,
+    super.span,
+  });
 
   final Expression condition;
   final List<Statement> body;
 }
 
 class DoWhileStatement extends Statement {
-  const DoWhileStatement({required this.body, required this.condition});
+  const DoWhileStatement({
+    required this.body,
+    required this.condition,
+    super.span,
+  });
 
   final List<Statement> body;
   final Expression condition;
 }
 
 class BreakStatement extends Statement {
-  const BreakStatement();
+  const BreakStatement({super.span});
 }
 
 class ContinueStatement extends Statement {
-  const ContinueStatement();
+  const ContinueStatement({super.span});
 }
 
 /// `try { ... } catch (e) { ... } finally { ... }` — the catch parameter and
@@ -146,6 +169,7 @@ class TryStatement extends Statement {
     this.catchParam,
     this.catchBody,
     this.finallyBody,
+    super.span,
   });
 
   final List<Statement> body;
@@ -155,14 +179,14 @@ class TryStatement extends Statement {
 }
 
 class BlockStatement extends Statement {
-  const BlockStatement(this.statements);
+  const BlockStatement(this.statements, {super.span});
 
   /// Introduces a scope: `let`/`const` declared inside do not leak out.
   final List<Statement> statements;
 }
 
 class ReturnStatement extends Statement {
-  const ReturnStatement(this.expression);
+  const ReturnStatement(this.expression, {super.span});
 
   final Expression? expression;
 }
@@ -172,6 +196,7 @@ class IfStatement extends Statement {
     required this.condition,
     required this.thenBranch,
     this.elseBranch,
+    super.span,
   });
 
   final Expression condition;
@@ -180,19 +205,19 @@ class IfStatement extends Statement {
 }
 
 class ExpressionStatement extends Statement {
-  const ExpressionStatement(this.expression);
+  const ExpressionStatement(this.expression, {super.span});
 
   final Expression expression;
 }
 
 class ExportDefaultStatement extends Statement {
-  const ExportDefaultStatement(this.expression);
+  const ExportDefaultStatement(this.expression, {super.span});
 
   final Expression expression;
 }
 
 class ThrowStatement extends Statement {
-  const ThrowStatement(this.expression);
+  const ThrowStatement(this.expression, {super.span});
 
   final Expression expression;
 }
@@ -202,7 +227,11 @@ class ThrowStatement extends Statement {
 // ---------------------------------------------------------------------------
 
 sealed class Expression {
-  const Expression();
+  const Expression({this.span});
+
+  /// Where this expression appeared in the source, when the parser
+  /// tracked it. `null` for synthesized or pre-span parser output.
+  final SourceSpan? span;
 }
 
 /// A function parameter binding. [destructured] marks names that came from an
@@ -231,13 +260,13 @@ class Param {
 }
 
 class LiteralExpression extends Expression {
-  const LiteralExpression(this.value);
+  const LiteralExpression(this.value, {super.span});
 
   final Object? value;
 }
 
 class IdentifierExpression extends Expression {
-  const IdentifierExpression(this.name);
+  const IdentifierExpression(this.name, {super.span});
 
   final String name;
 }
@@ -248,6 +277,7 @@ class MemberExpression extends Expression {
     this.property, {
     this.computed = false,
     this.optional = false,
+    super.span,
   });
 
   final Expression object;
@@ -259,7 +289,12 @@ class MemberExpression extends Expression {
 }
 
 class CallExpression extends Expression {
-  const CallExpression(this.callee, this.arguments, {this.optional = false});
+  const CallExpression(
+    this.callee,
+    this.arguments, {
+    this.optional = false,
+    super.span,
+  });
 
   final Expression callee;
   final List<Expression> arguments;
@@ -270,7 +305,12 @@ class CallExpression extends Expression {
 
 /// `target = value` and compound assignments (`+=`, `-=`, `??=`, ...).
 class AssignmentExpression extends Expression {
-  const AssignmentExpression(this.target, this.operator, this.value);
+  const AssignmentExpression(
+    this.target,
+    this.operator,
+    this.value, {
+    super.span,
+  });
 
   /// [IdentifierExpression] or [MemberExpression].
   final Expression target;
@@ -283,7 +323,12 @@ class AssignmentExpression extends Expression {
 /// `count++`, `--count`, ... — [prefix] distinguishes `++count` from
 /// `count++` (the expression's value differs, the effect does not).
 class UpdateExpression extends Expression {
-  const UpdateExpression(this.target, this.operator, {this.prefix = false});
+  const UpdateExpression(
+    this.target,
+    this.operator, {
+    this.prefix = false,
+    super.span,
+  });
 
   /// [IdentifierExpression] or [MemberExpression].
   final Expression target;
@@ -297,13 +342,13 @@ class UpdateExpression extends Expression {
 /// `f(...args)` / `[a, ...rest]` — expands a list into the surrounding
 /// argument list or array literal.
 class SpreadExpression extends Expression {
-  const SpreadExpression(this.target);
+  const SpreadExpression(this.target, {super.span});
 
   final Expression target;
 }
 
 class BinaryExpression extends Expression {
-  const BinaryExpression(this.operator, this.left, this.right);
+  const BinaryExpression(this.operator, this.left, this.right, {super.span});
 
   final String operator;
   final Expression left;
@@ -311,7 +356,7 @@ class BinaryExpression extends Expression {
 }
 
 class LogicalExpression extends Expression {
-  const LogicalExpression(this.operator, this.left, this.right);
+  const LogicalExpression(this.operator, this.left, this.right, {super.span});
 
   final String operator; // && || ??
   final Expression left;
@@ -319,14 +364,19 @@ class LogicalExpression extends Expression {
 }
 
 class UnaryExpression extends Expression {
-  const UnaryExpression(this.operator, this.operand);
+  const UnaryExpression(this.operator, this.operand, {super.span});
 
   final String operator; // ! - + typeof
   final Expression operand;
 }
 
 class ConditionalExpression extends Expression {
-  const ConditionalExpression(this.condition, this.consequent, this.alternate);
+  const ConditionalExpression(
+    this.condition,
+    this.consequent,
+    this.alternate, {
+    super.span,
+  });
 
   final Expression condition;
   final Expression consequent;
@@ -334,14 +384,14 @@ class ConditionalExpression extends Expression {
 }
 
 class ObjectExpression extends Expression {
-  const ObjectExpression(this.properties);
+  const ObjectExpression(this.properties, {super.span});
 
   /// property name -> value expression (spread handled by [ObjectWithSpreads])
   final Map<String, Expression> properties;
 }
 
 class ArrayExpression extends Expression {
-  const ArrayExpression(this.elements);
+  const ArrayExpression(this.elements, {super.span});
 
   final List<Expression> elements;
 }
@@ -351,6 +401,7 @@ class ArrowFunctionExpression extends Expression {
     this.params,
     this.body, {
     this.isExpressionBody = true,
+    super.span,
   });
 
   final List<Param> params;
@@ -361,7 +412,7 @@ class ArrowFunctionExpression extends Expression {
 }
 
 class TemplateExpression extends Expression {
-  const TemplateExpression(this.parts);
+  const TemplateExpression(this.parts, {super.span});
 
   /// Alternating literal strings and expressions; starts and ends with a
   /// literal string, so parts.length is always odd (>= 1).
@@ -373,7 +424,7 @@ class TemplateExpression extends Expression {
 // ---------------------------------------------------------------------------
 
 class JsxExpression extends Expression {
-  const JsxExpression(this.element);
+  const JsxExpression(this.element, {super.span});
 
   final JsxNode element;
 }
@@ -381,14 +432,17 @@ class JsxExpression extends Expression {
 /// Object literal plus spread entries, kept as a distinct node so the
 /// interpreter can apply spreads in order.
 class ObjectWithSpreads extends Expression {
-  const ObjectWithSpreads(this.object, this.spreads);
+  const ObjectWithSpreads(this.object, this.spreads, {super.span});
 
   final ObjectExpression object;
   final List<Expression> spreads;
 }
 
 sealed class JsxNode {
-  const JsxNode();
+  const JsxNode({this.span});
+
+  /// Where this node appeared in the source, when the parser tracked it.
+  final SourceSpan? span;
 }
 
 class JsxElementNode extends JsxNode {
@@ -397,6 +451,7 @@ class JsxElementNode extends JsxNode {
     required this.attributes,
     required this.children,
     this.selfClosing = false,
+    super.span,
   });
 
   /// Lowercase for host elements (`div`), capitalized for components (`Card`).
@@ -407,30 +462,37 @@ class JsxElementNode extends JsxNode {
 }
 
 class JsxFragmentNode extends JsxNode {
-  const JsxFragmentNode(this.children);
+  const JsxFragmentNode(this.children, {super.span});
 
   final List<JsxNode> children;
 }
 
 class JsxTextNode extends JsxNode {
-  const JsxTextNode(this.text);
+  const JsxTextNode(this.text, {super.span});
 
   final String text;
 }
 
 class JsxExpressionContainerNode extends JsxNode {
-  const JsxExpressionContainerNode(this.expression, {this.spread = false});
+  const JsxExpressionContainerNode(
+    this.expression, {
+    this.spread = false,
+    super.span,
+  });
 
   final Expression? expression; // null for `{}` empty container
   final bool spread; // `{...expr}` inside children (ignored)
 }
 
 sealed class JsxAttribute {
-  const JsxAttribute();
+  const JsxAttribute({this.span});
+
+  /// Where this attribute appeared in the source, when tracked.
+  final SourceSpan? span;
 }
 
 class JsxNameAttribute extends JsxAttribute {
-  const JsxNameAttribute(this.name, this.value);
+  const JsxNameAttribute(this.name, this.value, {super.span});
 
   final String name;
 
@@ -439,7 +501,7 @@ class JsxNameAttribute extends JsxAttribute {
 }
 
 class JsxSpreadAttributeNode extends JsxAttribute {
-  const JsxSpreadAttributeNode(this.expression);
+  const JsxSpreadAttributeNode(this.expression, {super.span});
 
   final Expression expression;
 }

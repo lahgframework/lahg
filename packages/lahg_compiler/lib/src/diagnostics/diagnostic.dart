@@ -5,6 +5,8 @@
 /// reading a stack trace.
 library;
 
+import '../shared/source_location.dart';
+
 /// Severity of a [Diagnostic].
 enum DiagnosticSeverity {
   /// The compilation can continue; the output may be imperfect.
@@ -40,6 +42,8 @@ class Diagnostic {
     this.file,
     this.expected,
     this.received,
+    this.span,
+    this.suggestion,
   });
 
   /// Machine-readable error code (e.g. `'LAHG1001'`).
@@ -66,6 +70,14 @@ class Diagnostic {
   /// What the parser actually found (for mismatch errors).
   final String? received;
 
+  /// Exact source range of the offending construct, when the stage that
+  /// produced this diagnostic tracked offsets. [line]/[column] remain the
+  /// primary location for stages that only know positions.
+  final SourceSpan? span;
+
+  /// Optional actionable hint ("add `export default App;`", ...).
+  final String? suggestion;
+
   /// Whether this diagnostic blocks compilation.
   bool get isError => severity == DiagnosticSeverity.error;
 
@@ -84,6 +96,7 @@ class Diagnostic {
     }
     if (expected != null) buffer.write('\n  Expected: $expected');
     if (received != null) buffer.write('\n  Received: $received');
+    if (suggestion != null) buffer.write('\n  Suggestion: $suggestion');
     return buffer.toString();
   }
 }
@@ -141,6 +154,13 @@ abstract final class LahgErrorCodes {
 
   /// Named export not found in imported module.
   static const String exportNotFound = 'LAHG1015';
+
+  /// A module declares the same export (named or default) more than once.
+  static const String duplicateExport = 'LAHG1016';
+
+  /// An island state value could not be represented in JSON with its type
+  /// intact and was degraded to a string.
+  static const String unserializableState = 'LAHG2002';
 
   /// A warning: handler cannot be derived for the browser.
   static const String nonAnalyzableHandler = 'LAHG2001';

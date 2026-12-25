@@ -35,6 +35,7 @@
 library;
 
 export 'src/compiler.dart';
+export 'src/compiler/compiler_options.dart';
 export 'src/css/css_rules.dart';
 export 'src/diagnostics/diagnostic.dart';
 export 'src/html/html_document.dart';
@@ -53,7 +54,7 @@ export 'src/jsx/interpreter.dart'
         Scope,
         escapeHtml;
 export 'src/jsx/lexer.dart' show LexerException;
-export 'src/jsx/parser.dart' show ParseException;
+export 'src/jsx/parser.dart' show Parser, ParseException;
 export 'src/jsx/print.dart' show printExpression;
 export 'src/packages/package_config.dart';
 export 'src/page.dart';
@@ -71,6 +72,8 @@ export 'src/render/render_context.dart'
         StateCell,
         UICycle;
 export 'src/render/render_result.dart' show RenderResult;
+export 'src/rendering/hydration_serializer.dart';
+export 'src/shared/source_location.dart';
 
 /// Version of this package, mirrored in `pubspec.yaml` and the CHANGELOG so
 /// a dependency's behaviour can be traced to the exact release that

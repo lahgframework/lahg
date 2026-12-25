@@ -5,6 +5,7 @@
 /// prose, etc.) never have to pass through the JS lexer.
 library;
 
+import '../shared/source_location.dart';
 import 'ast.dart';
 import 'lexer.dart';
 
@@ -20,12 +21,89 @@ class ParseException implements Exception {
 }
 
 class Parser {
-  Parser(this.source) : _lexer = Lexer(source);
+  Parser(this.source, {bool collectSpans = true})
+    : _collectSpans = collectSpans,
+      _lexer = Lexer(source);
 
   final String source;
   final Lexer _lexer;
   final List<Token> _buffer = <Token>[];
   int _lastEnd = 0;
+
+  /// Whether nodes built by this parser carry [SourceSpan]s. Nested parses
+  /// (template-literal interpolations) disable it: their offsets are
+  /// relative to a substring, so a span would point at the wrong text.
+  final bool _collectSpans;
+
+  /// Start offset of every line in [source], for offset → line/column.
+  late final List<int> _lineStarts = _computeLineStarts(source);
+
+  /// Export names already declared in this module (named exports) — a
+  /// second `export` of the same name is a duplicate-export error.
+  final Set<String> _exportedNames = <String>{};
+
+  /// Whether `export default` has been seen already — a module may
+  /// declare it only once.
+  bool _hasDefaultExport = false;
+
+  static List<int> _computeLineStarts(String source) {
+    final starts = <int>[0];
+    for (var i = 0; i < source.length; i++) {
+      if (source.codeUnitAt(i) == 0x0A) starts.add(i + 1);
+    }
+    return starts;
+  }
+
+  /// 1-based line/column of [offset] in [source].
+  SourceLocation _locationAt(int offset) {
+    var lo = 0;
+    var hi = _lineStarts.length - 1;
+    while (lo < hi) {
+      final mid = (lo + hi + 1) >> 1;
+      if (_lineStarts[mid] <= offset) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return SourceLocation(
+      line: lo + 1,
+      column: offset - _lineStarts[lo] + 1,
+      offset: offset,
+    );
+  }
+
+  /// Span from the first character of [start] to the last consumed
+  /// character; `null` when span collection is off.
+  SourceSpan? _spanFrom(Token start) {
+    if (!_collectSpans) return null;
+    return SourceSpan(
+      start: SourceLocation(
+        line: start.line,
+        column: start.column,
+        offset: start.start,
+      ),
+      end: _locationAt(_lastEnd),
+    );
+  }
+
+  /// Span covering `[startOffset, endOffset)`; `null` when off.
+  SourceSpan? _spanRange(int startOffset, int endOffset) {
+    if (!_collectSpans) return null;
+    return SourceSpan(
+      start: _locationAt(startOffset),
+      end: _locationAt(endOffset),
+    );
+  }
+
+  /// Span of a composite expression: from [first]'s start to the last
+  /// consumed character; `null` when off or when [first] has no span.
+  SourceSpan? _spanThrough(Expression first) {
+    if (!_collectSpans) return null;
+    final childSpan = first.span;
+    if (childSpan == null) return null;
+    return SourceSpan(start: childSpan.start, end: _locationAt(_lastEnd));
+  }
 
   // -------------------------------------------------------------------------
   // Token helpers
@@ -48,6 +126,9 @@ class Parser {
   void _seek(int offset) {
     _lexer.seek(offset);
     _buffer.clear();
+    // The read position is now the consumed position, so spans computed
+    // after a rewind (before the next token) are not stale.
+    _lastEnd = offset;
   }
 
   bool get _atEof => _peek().type == TokenType.eof;
@@ -158,27 +239,27 @@ class Parser {
           _advance();
           if (_peek().type == TokenType.identifier) _advance(); // label
           _eatSemicolon();
-          return const BreakStatement();
+          return BreakStatement(span: _spanFrom(token));
         case 'continue':
           _advance();
           if (_peek().type == TokenType.identifier) _advance(); // label
           _eatSemicolon();
-          return const ContinueStatement();
+          return ContinueStatement(span: _spanFrom(token));
         case 'try':
           return _parseTry();
         case 'throw':
           _advance();
           final expression = _parseExpression();
           _eatSemicolon();
-          return ThrowStatement(expression);
+          return ThrowStatement(expression, span: _spanFrom(token));
       }
     }
     if (token.isPunct('{')) {
-      return BlockStatement(_parseBlock());
+      return BlockStatement(_parseBlock(), span: _spanFrom(token));
     }
     final expression = _parseExpression();
     _eatSemicolon();
-    return ExpressionStatement(expression);
+    return ExpressionStatement(expression, span: _spanFrom(token));
   }
 
   // -------------------------------------------------------------------------
@@ -186,6 +267,7 @@ class Parser {
   // -------------------------------------------------------------------------
 
   Statement _parseFor() {
+    final start = _peek();
     _expectIdentifier('for');
     _expectPunct('(');
 
@@ -209,7 +291,7 @@ class Parser {
         init = _parseVariableDeclaration(requireSemicolon: false);
       } else {
         final expression = _parseExpression();
-        init = ExpressionStatement(expression);
+        init = ExpressionStatement(expression, span: expression.span);
       }
     }
     _expectPunct(';');
@@ -225,13 +307,15 @@ class Parser {
       condition: condition,
       update: update,
       body: body,
+      span: _spanFrom(start),
     );
   }
 
   /// Parses `const x of list` / `const x in obj` from the current position,
   /// or returns `null` (leaving the stream untouched) when it is not one.
   ForInOfStatement? _tryParseForInOf(bool isDeclaration) {
-    final start = _peek().start;
+    final startToken = _peek();
+    final start = startToken.start;
     if (isDeclaration) {
       _advance(); // const | let | var
     }
@@ -256,19 +340,26 @@ class Parser {
       iterable: iterable,
       body: body,
       declaration: isDeclaration,
+      span: _spanFrom(startToken),
     );
   }
 
   Statement _parseWhile() {
+    final start = _peek();
     _expectIdentifier('while');
     _expectPunct('(');
     final condition = _parseExpression();
     _expectPunct(')');
     final body = <Statement>[_parseStatement()];
-    return WhileStatement(condition: condition, body: body);
+    return WhileStatement(
+      condition: condition,
+      body: body,
+      span: _spanFrom(start),
+    );
   }
 
   Statement _parseDoWhile() {
+    final start = _peek();
     _expectIdentifier('do');
     final body = <Statement>[_parseStatement()];
     _expectIdentifier('while');
@@ -276,10 +367,15 @@ class Parser {
     final condition = _parseExpression();
     _expectPunct(')');
     _eatSemicolon();
-    return DoWhileStatement(body: body, condition: condition);
+    return DoWhileStatement(
+      body: body,
+      condition: condition,
+      span: _spanFrom(start),
+    );
   }
 
   Statement _parseTry() {
+    final start = _peek();
     _expectIdentifier('try');
     final body = _parseBlock();
     String? catchParam;
@@ -312,6 +408,7 @@ class Parser {
       catchParam: catchParam,
       catchBody: catchBody,
       finallyBody: finallyBody,
+      span: _spanFrom(start),
     );
   }
 
@@ -320,6 +417,7 @@ class Parser {
   }
 
   Statement _parseImport() {
+    final start = _peek();
     _expectIdentifier('import');
     String? defaultName;
     final named = <String, String>{};
@@ -346,6 +444,7 @@ class Parser {
       source: source,
       defaultName: defaultName,
       named: named,
+      span: _spanFrom(start),
     );
   }
 
@@ -365,34 +464,73 @@ class Parser {
   }
 
   Statement _parseExport() {
-    _expectIdentifier('export');
+    final exportToken = _expectIdentifier('export');
     // `export const route = '/x';` / `export function page() {}` — the
     // binding lands in the module scope like any other declaration (named
     // imports read the module scope); only `export default` picks the page
-    // entry point.
+    // entry point. Duplicates of either kind are rejected here so a module
+    // can never export the same name (or a second default) twice.
     final token = _peek();
     if (token.type == TokenType.identifier) {
       switch (token.value) {
         case 'const':
         case 'let':
         case 'var':
-          return _parseVariableDeclaration();
+          final declaration =
+              _parseVariableDeclaration() as VariableDeclaration;
+          if (declaration.name case final name?) {
+            _claimExport(name, exportToken);
+          } else if (declaration.pattern case final bindings?) {
+            // Destructured exports claim every binding they introduce.
+            for (final binding in bindings) {
+              _claimExport(binding.name, exportToken);
+            }
+          }
+          return declaration;
         case 'function':
-          return _parseFunctionDeclaration();
+          final declaration =
+              _parseFunctionDeclaration() as FunctionDeclaration;
+          _claimExport(declaration.name, exportToken);
+          return declaration;
       }
     }
     _expectIdentifier('default');
+    if (_hasDefaultExport) {
+      throw ParseException(
+        'duplicate export: "export default" already declared in this module',
+        exportToken.line,
+        exportToken.column,
+      );
+    }
+    _hasDefaultExport = true;
     final expression = _parseExpression();
     _eatSemicolon();
-    return ExportDefaultStatement(expression);
+    return ExportDefaultStatement(expression, span: _spanFrom(exportToken));
+  }
+
+  /// Records a named export, rejecting a second export of [name].
+  void _claimExport(String name, Token exportToken) {
+    if (!_exportedNames.add(name)) {
+      throw ParseException(
+        'duplicate export: "$name" is already exported in this module',
+        exportToken.line,
+        exportToken.column,
+      );
+    }
   }
 
   Statement _parseFunctionDeclaration() {
+    final start = _peek();
     _expectIdentifier('function');
     final name = _expect(TokenType.identifier, 'function name').value;
     final params = _parseParams();
     final body = _parseBlock();
-    return FunctionDeclaration(name: name, params: params, body: body);
+    return FunctionDeclaration(
+      name: name,
+      params: params,
+      body: body,
+      span: _spanFrom(start),
+    );
   }
 
   List<Param> _parseParams() {
@@ -514,6 +652,7 @@ class Parser {
   }
 
   Statement _parseVariableDeclaration({bool requireSemicolon = true}) {
+    final start = _peek();
     _advance(); // const | let | var
     String? name;
     List<Binding>? pattern;
@@ -531,6 +670,7 @@ class Parser {
       name: name,
       pattern: pattern,
       initializer: initializer,
+      span: _spanFrom(start),
     );
   }
 
@@ -606,16 +746,18 @@ class Parser {
   }
 
   Statement _parseReturn() {
+    final start = _peek();
     _expectIdentifier('return');
     Expression? expression;
     if (!_atEofOrPunct(';') && !_atPunct('}')) {
       expression = _parseExpression();
     }
     _eatSemicolon();
-    return ReturnStatement(expression);
+    return ReturnStatement(expression, span: _spanFrom(start));
   }
 
   Statement _parseIf() {
+    final start = _peek();
     _expectIdentifier('if');
     _expectPunct('(');
     final condition = _parseExpression();
@@ -630,6 +772,7 @@ class Parser {
       condition: condition,
       thenBranch: thenBranch,
       elseBranch: elseBranch,
+      span: _spanFrom(start),
     );
   }
 
@@ -667,7 +810,12 @@ class Parser {
         );
       }
       final value = _parseAssignment(); // assignments are right-associative
-      return AssignmentExpression(target, token.value, value);
+      return AssignmentExpression(
+        target,
+        token.value,
+        value,
+        span: _spanThrough(target),
+      );
     }
     return target;
   }
@@ -679,7 +827,12 @@ class Parser {
       final consequent = _parseExpression();
       _expectPunct(':');
       final alternate = _parseExpression();
-      return ConditionalExpression(condition, consequent, alternate);
+      return ConditionalExpression(
+        condition,
+        consequent,
+        alternate,
+        span: _spanThrough(condition),
+      );
     }
     return condition;
   }
@@ -705,9 +858,19 @@ class Parser {
       _advance();
       final right = _parseBinary(level + 1);
       if (token.value == '&&' || token.value == '||' || token.value == '??') {
-        left = LogicalExpression(token.value, left, right);
+        left = LogicalExpression(
+          token.value,
+          left,
+          right,
+          span: _spanThrough(left),
+        );
       } else {
-        left = BinaryExpression(token.value, left, right);
+        left = BinaryExpression(
+          token.value,
+          left,
+          right,
+          span: _spanThrough(left),
+        );
       }
     }
     return left;
@@ -717,7 +880,11 @@ class Parser {
     final token = _peek();
     if (token.isPunct('!') || token.isPunct('-') || token.isPunct('+')) {
       _advance();
-      return UnaryExpression(token.value, _parseUnary());
+      return UnaryExpression(
+        token.value,
+        _parseUnary(),
+        span: _spanFrom(token),
+      );
     }
     if (token.isPunct('++') || token.isPunct('--')) {
       _advance();
@@ -729,11 +896,16 @@ class Parser {
           token.column,
         );
       }
-      return UpdateExpression(operand, token.value, prefix: true);
+      return UpdateExpression(
+        operand,
+        token.value,
+        prefix: true,
+        span: _spanFrom(token),
+      );
     }
     if (token.isIdentifier('typeof')) {
       _advance();
-      return UnaryExpression('typeof', _parseUnary());
+      return UnaryExpression('typeof', _parseUnary(), span: _spanFrom(token));
     }
     return _parsePostfix();
   }
@@ -745,15 +917,22 @@ class Parser {
     final arguments = <Expression>[];
     while (!_atPunct(')')) {
       if (_atPunct('...')) {
-        _advance();
-        arguments.add(SpreadExpression(_parseExpression()));
+        final spreadToken = _advance();
+        arguments.add(
+          SpreadExpression(_parseExpression(), span: _spanFrom(spreadToken)),
+        );
       } else {
         arguments.add(_parseExpression());
       }
       if (_atPunct(',')) _advance();
     }
     _expectPunct(')');
-    return CallExpression(callee, arguments, optional: optional);
+    return CallExpression(
+      callee,
+      arguments,
+      optional: optional,
+      span: _spanThrough(callee),
+    );
   }
 
   Expression _parsePostfix() {
@@ -770,7 +949,11 @@ class Parser {
           );
         }
         // Postfix binds tighter than any further member/call access.
-        return UpdateExpression(expression, token.value);
+        return UpdateExpression(
+          expression,
+          token.value,
+          span: _spanThrough(expression),
+        );
       }
       if (_atPunct('.') || _atPunct('?.')) {
         final optional = _atPunct('?.');
@@ -788,14 +971,16 @@ class Parser {
             index,
             computed: true,
             optional: true,
+            span: _spanThrough(expression),
           );
           continue;
         }
         final name = _expect(TokenType.identifier, 'property name');
         expression = MemberExpression(
           expression,
-          LiteralExpression(name.value),
+          LiteralExpression(name.value, span: _spanFrom(name)),
           optional: optional,
+          span: _spanThrough(expression),
         );
         continue;
       }
@@ -803,7 +988,12 @@ class Parser {
         _advance();
         final index = _parseExpression();
         _expectPunct(']');
-        expression = MemberExpression(expression, index, computed: true);
+        expression = MemberExpression(
+          expression,
+          index,
+          computed: true,
+          span: _spanThrough(expression),
+        );
         continue;
       }
       if (_atPunct('(')) {
@@ -814,8 +1004,8 @@ class Parser {
       if (_peek().type == TokenType.template) {
         final template = _advance();
         expression = CallExpression(expression, [
-          _parseTemplate(template.value),
-        ]);
+          _parseTemplate(template.value, start: template),
+        ], span: _spanThrough(expression));
         continue;
       }
       break;
@@ -832,15 +1022,15 @@ class Parser {
       final value = raw.contains('.')
           ? double.parse(raw)
           : int.tryParse(raw) ?? double.parse(raw);
-      return LiteralExpression(value);
+      return LiteralExpression(value, span: _spanFrom(token));
     }
     if (token.type == TokenType.string) {
       _advance();
-      return LiteralExpression(token.value);
+      return LiteralExpression(token.value, span: _spanFrom(token));
     }
     if (token.type == TokenType.template) {
       _advance();
-      return _parseTemplate(token.value);
+      return _parseTemplate(token.value, start: token);
     }
     if (token.isPunct('(')) {
       if (_isArrowAhead()) return _parseParenArrow();
@@ -853,22 +1043,22 @@ class Parser {
     if (token.isPunct('{')) return _parseObjectLiteral();
     if (token.isPunct('<')) {
       final element = _parseJsxNode();
-      return JsxExpression(element);
+      return JsxExpression(element, span: element.span);
     }
     if (token.type == TokenType.identifier) {
       switch (token.value) {
         case 'true':
           _advance();
-          return const LiteralExpression(true);
+          return LiteralExpression(true, span: _spanFrom(token));
         case 'false':
           _advance();
-          return const LiteralExpression(false);
+          return LiteralExpression(false, span: _spanFrom(token));
         case 'null':
           _advance();
-          return const LiteralExpression(null);
+          return LiteralExpression(null, span: _spanFrom(token));
         case 'undefined':
           _advance();
-          return const LiteralExpression(null);
+          return LiteralExpression(null, span: _spanFrom(token));
         case 'await':
           throw ParseException(
             'await is not supported: async data enters JSX through '
@@ -885,10 +1075,10 @@ class Parser {
           );
       }
       if (_peek(1).isPunct('=>')) {
-        return _parseArrowWithParams([Param(_advance().value)]);
+        return _parseArrowWithParams([Param(_advance().value)], start: token);
       }
       _advance();
-      return IdentifierExpression(token.value);
+      return IdentifierExpression(token.value, span: _spanFrom(token));
     }
 
     throw ParseException(
@@ -919,7 +1109,7 @@ class Parser {
   }
 
   Expression _parseParenArrow() {
-    _expectPunct('(');
+    final open = _expectPunct('(');
     final params = <Param>[];
     var argIndex = 0;
     while (!_atPunct(')')) {
@@ -946,37 +1136,49 @@ class Parser {
       if (_atPunct(',')) _advance();
     }
     _expectPunct(')');
-    return _parseArrowWithParams(params);
+    return _parseArrowWithParams(params, start: open);
   }
 
-  Expression _parseArrowWithParams(List<Param> params) {
+  Expression _parseArrowWithParams(List<Param> params, {required Token start}) {
     _expectPunct('=>');
     if (_atPunct('{')) {
       final body = _parseBlock();
-      return ArrowFunctionExpression(params, body, isExpressionBody: false);
+      return ArrowFunctionExpression(
+        params,
+        body,
+        isExpressionBody: false,
+        span: _spanFrom(start),
+      );
     }
     final body = _parseExpression();
-    return ArrowFunctionExpression(params, body, isExpressionBody: true);
+    return ArrowFunctionExpression(
+      params,
+      body,
+      isExpressionBody: true,
+      span: _spanFrom(start),
+    );
   }
 
   Expression _parseArrayLiteral() {
-    _expectPunct('[');
+    final open = _expectPunct('[');
     final elements = <Expression>[];
     while (!_atPunct(']')) {
       if (_atPunct('...')) {
-        _advance();
-        elements.add(SpreadExpression(_parseExpression()));
+        final spreadToken = _advance();
+        elements.add(
+          SpreadExpression(_parseExpression(), span: _spanFrom(spreadToken)),
+        );
       } else {
         elements.add(_parseExpression());
       }
       if (_atPunct(',')) _advance();
     }
     _expectPunct(']');
-    return ArrayExpression(elements);
+    return ArrayExpression(elements, span: _spanFrom(open));
   }
 
   Expression _parseObjectLiteral() {
-    _expectPunct('{');
+    final open = _expectPunct('{');
     final properties = <String, Expression>{};
     final spreads = <Expression>[];
     while (!_atPunct('}')) {
@@ -1008,7 +1210,10 @@ class Parser {
           properties[key] = _parseExpression();
         } else if (_atPunct('}') || _atPunct(',')) {
           // Shorthand: `{ count }` is `{ count: count }`.
-          properties[key] = IdentifierExpression(key);
+          properties[key] = IdentifierExpression(
+            key,
+            span: _spanFrom(keyToken),
+          );
         } else {
           final bad = _peek();
           throw ParseException(
@@ -1021,8 +1226,11 @@ class Parser {
       if (_atPunct(',')) _advance();
     }
     _expectPunct('}');
-    final object = ObjectExpression(properties);
-    return spreads.isEmpty ? object : ObjectWithSpreads(object, spreads);
+    final objectSpan = _spanFrom(open);
+    final object = ObjectExpression(properties, span: objectSpan);
+    return spreads.isEmpty
+        ? object
+        : ObjectWithSpreads(object, spreads, span: objectSpan);
   }
 
   bool _atSpread() => _atPunct('...');
@@ -1036,7 +1244,7 @@ class Parser {
     );
   }
 
-  Expression _parseTemplate(String raw) {
+  Expression _parseTemplate(String raw, {Token? start}) {
     final parts = <Object>[];
     final literal = StringBuffer();
     var index = 0;
@@ -1052,7 +1260,9 @@ class Parser {
         parts.add(literal.toString());
         literal.clear();
         final inner = raw.substring(index + 2, end);
-        parts.add(Parser(inner).parseSingleExpression());
+        // Nested parse: offsets are relative to the interpolation text, so
+        // spans would point at the wrong place — collection stays off.
+        parts.add(Parser(inner, collectSpans: false).parseSingleExpression());
         index = end + 1;
         continue;
       }
@@ -1060,7 +1270,10 @@ class Parser {
       index++;
     }
     parts.add(literal.toString());
-    return TemplateExpression(parts);
+    return TemplateExpression(
+      parts,
+      span: start == null ? null : _spanFrom(start),
+    );
   }
 
   int _findTemplateEnd(String raw, int start) {
@@ -1101,10 +1314,10 @@ class Parser {
   // -------------------------------------------------------------------------
 
   JsxNode _parseJsxNode() {
-    _expectPunct('<');
+    final open = _expectPunct('<');
     if (_atPunct('>')) {
       _advance();
-      return JsxFragmentNode(_parseJsxChildren('</>'));
+      return JsxFragmentNode(_parseJsxChildren('</>'), span: _spanFrom(open));
     }
 
     final name = _readJsxName();
@@ -1129,7 +1342,9 @@ class Parser {
         _expectPunct('...');
         final expression = _parseExpression();
         _expectPunct('}');
-        attributes.add(JsxSpreadAttributeNode(expression));
+        attributes.add(
+          JsxSpreadAttributeNode(expression, span: _spanFrom(token)),
+        );
         continue;
       }
       if (token.type == TokenType.identifier) {
@@ -1139,7 +1354,9 @@ class Parser {
           _advance();
           value = _parseJsxAttributeValue();
         }
-        attributes.add(JsxNameAttribute(attributeName, value));
+        attributes.add(
+          JsxNameAttribute(attributeName, value, span: _spanFrom(token)),
+        );
         continue;
       }
       throw ParseException(
@@ -1155,6 +1372,7 @@ class Parser {
         attributes: attributes,
         children: const [],
         selfClosing: true,
+        span: _spanFrom(open),
       );
     }
 
@@ -1162,6 +1380,7 @@ class Parser {
       name: name,
       attributes: attributes,
       children: _parseJsxChildren('</$name>'),
+      span: _spanFrom(open),
     );
   }
 
@@ -1211,20 +1430,21 @@ class Parser {
     final token = _peek();
     if (token.type == TokenType.string) {
       _advance();
-      return LiteralExpression(token.value);
+      return LiteralExpression(token.value, span: _spanFrom(token));
     }
     if (token.isPunct('{')) {
       _advance();
       if (_atPunct('}')) {
         _advance();
-        return const LiteralExpression(null);
+        return LiteralExpression(null, span: _spanFrom(token));
       }
       final expression = _parseExpression();
       _expectPunct('}');
       return expression;
     }
     if (token.isPunct('<')) {
-      return JsxExpression(_parseJsxNode());
+      final element = _parseJsxNode();
+      return JsxExpression(element, span: element.span);
     }
     throw ParseException(
       'unsupported JSX attribute value "${token.value}"',
@@ -1255,11 +1475,12 @@ class Parser {
           end++;
         }
         final raw = source.substring(offset, end);
+        final textSpan = _spanRange(offset, end);
         _seek(end);
         offset = end;
         final text = _normalizeJsxText(raw);
         if (text.isNotEmpty) {
-          children.add(JsxTextNode(text));
+          children.add(JsxTextNode(text, span: textSpan));
         }
         continue;
       }
@@ -1291,19 +1512,30 @@ class Parser {
       }
 
       if (token.isPunct('{')) {
+        final brace = token;
         _advance();
         if (_atPunct('}')) {
           _advance();
-          children.add(const JsxExpressionContainerNode(null));
+          children.add(
+            JsxExpressionContainerNode(null, span: _spanFrom(brace)),
+          );
         } else if (_atPunct('...')) {
           _advance();
           final expression = _parseExpression();
           _expectPunct('}');
-          children.add(JsxExpressionContainerNode(expression, spread: true));
+          children.add(
+            JsxExpressionContainerNode(
+              expression,
+              spread: true,
+              span: _spanFrom(brace),
+            ),
+          );
         } else {
           final expression = _parseExpression();
           _expectPunct('}');
-          children.add(JsxExpressionContainerNode(expression));
+          children.add(
+            JsxExpressionContainerNode(expression, span: _spanFrom(brace)),
+          );
         }
         offset = _lastEnd;
         continue;

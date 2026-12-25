@@ -60,6 +60,14 @@ jobs:
         run: dart run test/compiler_test.dart
         if: matrix.package == 'packages/lahg_compiler'
 
+      - name: Compiler feature tests
+        run: dart run test/features_test.dart
+        if: matrix.package == 'packages/lahg_compiler'
+
+      - name: End-to-end tests
+        run: dart run test/e2e_test.dart
+        if: matrix.package == 'packages/lahg_compiler'
+
       - name: PageCompiler tests
         run: dart run test/test.dart
         if: matrix.package == 'packages/lahg_compiler' || matrix.package == 'packages/lahg_render' || matrix.package == 'packages/lahg_database'
