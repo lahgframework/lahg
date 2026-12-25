@@ -37,6 +37,7 @@ library;
 import 'dart:convert';
 import 'dart:js_interop';
 
+import 'package:lahg_render/src/hydration.dart';
 import 'package:lahg_render/src/island.dart';
 import 'package:lahg_render/src/reactive.dart';
 import 'package:lahg_render/src/service_stub.dart';
@@ -210,38 +211,146 @@ final List<Effect> _effects = <Effect>[];
 /// writes wake exactly the effects that read the key.
 final Map<String, ReactiveState> _islandStates = <String, ReactiveState>{};
 
-/// Parses `data-lahg-state` of every island root and creates one
-/// [Effect] per binding element, so only the bindings that actually read
-/// a changed key re-run.
+/// Binds every island on the page: state in, effects out.
 ///
 /// Runs at start-up and after every hypermedia swap (the response carries
 /// fresh islands). Disposes the previous generation of effects first, so
 /// a swap never leaks listeners or subscriptions.
+///
+/// Two sources of state, in order of authority:
+///
+/// 1. **The hydration payload** (`#__lahg_hydration__`, schema v1) when it
+///    parses: [planHydration] decides each island's effective state (the
+///    payload wins any disagreement with the marker), every disagreement
+///    is reported as data — a console line plus a
+///    `data-lahg-hydration="mismatch"` marker on the island root — and
+///    only a *rejected* payload falls through.
+/// 2. **The `data-lahg-state` markers** alone: no payload, or one this
+///    runtime refused. Markers are authoritative and no mismatch is
+///    reported — there is no second opinion to compare against.
 void _bindIslands() {
   _disposeIslands();
 
+  final rootsById = <String, Element>{};
   final roots = document.querySelectorAll('[data-lahg-island]');
   for (var i = 0; i < roots.length; i++) {
     final node = roots.item(i);
     if (node is! Element) continue;
     final id = node.getAttribute('${_prefix}island');
     if (id == null || id.isEmpty) continue;
-    try {
-      final state = ReactiveState(
-        _ctx,
-        islandState(node.getAttribute('${_prefix}state') ?? '{}'),
-      );
-      _islandStates[id] = state;
-    } catch (error) {
-      console.warn('lahg: $error'.toJS);
-      continue;
-    }
-    _bindIslandEffects(node, id, _islandStates[id]!);
+    rootsById[id] = node;
+    // Re-derived from this bind's plan below; a stale marker from an
+    // earlier bind must not outlive the disagreement that caused it.
+    node.removeAttribute('${_prefix}hydration');
+  }
+
+  final payload = _readHydrationPayload();
+  if (payload != null) {
+    _hydrateFromPayload(payload, rootsById);
+  } else {
+    _bindFromMarkers(rootsById);
   }
 
   // Resolve pending service queries via ServiceStub — their writes go
   // through ReactiveState and wake only the effects that read the key.
   _resolveQueries();
+}
+
+/// The page's hydration payload, or `null` when there is none (a page
+/// without hydration metadata) or it was rejected.
+///
+/// A rejection is data, never an exception: the page falls back to the
+/// state markers and keeps working. [HydrationException] carries the
+/// stable code the report is keyed by.
+ClientPayload? _readHydrationPayload() {
+  final script = document.getElementById('__lahg_hydration__');
+  if (script == null) return null;
+  final source = script.textContent;
+  if (source == null || source.trim().isEmpty) return null;
+  try {
+    return ClientPayload.parse(source);
+  } catch (error) {
+    final code = error is HydrationException ? error.code : 'LAHG3001';
+    final detail = error is HydrationException ? error.message : '$error';
+    console.warn(
+      'lahg: hydration payload rejected [$code]: $detail — '
+              'falling back to state markers'
+          .toJS,
+    );
+    return null;
+  }
+}
+
+/// Hydrates the page from [payload]: the plan decides every island's
+/// effective state, each disagreement is reported, and only islands the
+/// plan accepts get effects.
+///
+/// Islands the plan refuses (a document island with no usable marker)
+/// keep their markup untouched — reported, never guessed at.
+void _hydrateFromPayload(
+  ClientPayload payload,
+  Map<String, Element> rootsById,
+) {
+  final plan = planHydration(
+    payload: payload,
+    document: _DomHydrationDocument(rootsById),
+  );
+
+  for (final mismatch in plan.mismatches) {
+    console.warn(
+      'lahg: hydration [${mismatch.code}] ${mismatch.islandId}: '
+              '${mismatch.message}'
+          .toJS,
+    );
+    // The marker is derived from the mismatch list, which covers both a
+    // hydrated island's `markMismatch` and a refused island's report.
+    rootsById[mismatch.islandId]?.setAttribute(
+      '${_prefix}hydration',
+      'mismatch',
+    );
+  }
+
+  for (final island in plan.islands) {
+    final root = rootsById[island.id];
+    if (root == null) continue; // reported as missingIsland above
+    // ReactiveState copies the plan's map, so later writes never mutate
+    // the payload record.
+    final state = ReactiveState(_ctx, island.state);
+    _islandStates[island.id] = state;
+    _bindIslandEffects(root, island.id, state);
+  }
+}
+
+/// The no-payload path: every island's `data-lahg-state` marker is the
+/// whole truth, exactly as before hydration metadata existed.
+void _bindFromMarkers(Map<String, Element> rootsById) {
+  rootsById.forEach((id, root) {
+    try {
+      final state = ReactiveState(
+        _ctx,
+        islandState(root.getAttribute('${_prefix}state') ?? '{}'),
+      );
+      _islandStates[id] = state;
+    } catch (error) {
+      console.warn('lahg: $error'.toJS);
+      return;
+    }
+    _bindIslandEffects(root, id, _islandStates[id]!);
+  });
+}
+
+/// The document as [planHydration] sees it: island roots by id, each
+/// island's raw state marker.
+class _DomHydrationDocument implements HydrationDocument {
+  _DomHydrationDocument(this._roots);
+
+  final Map<String, Element> _roots;
+
+  @override
+  Iterable<String> get islandIds => _roots.keys;
+
+  @override
+  String? stateJson(String id) => _roots[id]?.getAttribute('${_prefix}state');
 }
 
 /// Disposes every live effect and clears island state — called before a
