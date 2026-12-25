@@ -1,0 +1,16 @@
+name: lahg_fullstack_app
+description: Notes with accounts — sessions, server functions, a JSON API and a database, end to end.
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  lahg_database:
+    path: ../../packages/lahg_database
+  lahg_database_postgres:
+    path: ../../packages/lahg_database_postgres
+  lahg_render:
+    path: ../../packages/lahg_render
+  lahg_server:
+    path: ../../packages/lahg_server

@@ -24,12 +24,15 @@
 ///   env > defaults precedence ([FrameworkConfiguration]).
 /// * **Contracts** — [Disposable], [FrameworkModule],
 ///   [FrameworkDiagnostic].
+/// * **Server-only values** — [ServerOnly] keeps secrets out of pages,
+///   answers and logs.
 library;
 
 export 'src/config.dart';
 export 'src/contracts.dart';
 export 'src/errors.dart';
 export 'src/lifecycle.dart';
+export 'src/server_only.dart';
 
 /// Version of this package, mirrored in `pubspec.yaml`.
 const String lahgCoreVersion = '0.1.0';

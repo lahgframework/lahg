@@ -20,7 +20,7 @@
 /// | `data-lahg-island` | island root; its id keys the live state |
 /// | `data-lahg-state` | serialised initial state of the island |
 /// | `data-lahg-update` | state key â†’ expression evaluated on update |
-/// | `data-lahg-rpc` | event â†’ `{action, args}`: POST `/_lahg/rpc/<action>`, apply the returned state |
+/// | `data-lahg-rpc` | event â†’ `{action, args}`: POST `/_lahg/rpc/<action>`, apply the returned state; `data`, `error` and `busy` name state keys for the outcome |
 /// | `data-lahg-bind` | expression rendered as the element's text |
 /// | `data-lahg-value` | expression rendered as the field's value |
 /// | `data-lahg-class` | expression rendered as the element's class |
@@ -113,15 +113,58 @@ Future<Map<String, Object>> _browserFetch(
   final headers = init['headers'] as Map<String, String>? ?? <String, String>{};
   final body = init['body'] as String?;
 
-  final requestInit = RequestInit(method: method);
-  requestInit.headers = headers.jsify() as JSObject;
-  if (body != null) {
-    requestInit.body = body.toJS;
-  }
-
-  final response = await window.fetch(url.toJS, requestInit).toDart;
+  final response = await _request(url, method, headers: headers, body: body);
   final text = (await response.text().toDart).toDart;
   return <String, Object>{'status': response.status, 'body': text};
+}
+
+/// Header (and `<meta name="lahg-csrf">`) carrying the CSRF token of the
+/// visitor's session; absent for visitors without one.
+const String _csrfHeader = 'X-Lahg-CSRF';
+
+String? _csrfToken = document
+    .querySelector('meta[name="lahg-csrf"]')
+    ?.getAttribute('content');
+
+/// Every request of the runtime goes through here: it sends the CSRF token
+/// and takes over a new one the server hands out after signing in or out.
+///
+/// The token stays on this site: another origin neither gets it nor can
+/// replace it.
+Future<Response> _request(
+  String url,
+  String method, {
+  Map<String, String> headers = const <String, String>{},
+  String? body,
+}) async {
+  final local = URL(url, document.baseURI).origin == window.location.origin;
+
+  Future<Response> send() async {
+    final init = RequestInit(method: method);
+    init.headers =
+        <String, String>{
+              runtimeHeader: '1',
+              ...headers,
+              if (local) _csrfHeader: ?_csrfToken,
+            }.jsify()
+            as JSObject;
+    if (body != null) init.body = body.toJS;
+    final response = await window.fetch(url.toJS, init).toDart;
+    if (local) _csrfToken = response.headers.get(_csrfHeader) ?? _csrfToken;
+    return response;
+  }
+
+  final response = await send();
+  // A page left open for long: the token expired, and the refusal, which
+  // came before anything ran, carries a new one.
+  if (local &&
+      response.status == 403 &&
+      response.headers.has(_csrfHeader) &&
+      rpcError((await response.clone().text().toDart).toDart)?['code'] ==
+          'csrf_expired') {
+    return send();
+  }
+  return response;
 }
 
 void _onClick(Event event) => _route(event, 'click');
@@ -799,6 +842,21 @@ Object? _evalEachKey(
   }
 }
 
+/// What the expressions inside a list row see: its item and index over the
+/// island's state.
+final Expando<ScopedState> _itemScopes = Expando<ScopedState>();
+
+/// The state handlers on [element] read: the row's scope inside a list of
+/// island [root], else [state] itself. Writing goes to [state] either way.
+Map<String, Object?> _scopeOf(
+  Element element,
+  Element root,
+  ReactiveState state,
+) {
+  final row = element.closest('[data-lahg-each-scope]');
+  return row != null && root.contains(row) ? _itemScopes[row] ?? state : state;
+}
+
 void _bindEachItemNode({
   required Element root,
   required String islandId,
@@ -815,6 +873,7 @@ void _bindEachItemNode({
   final local = <String, Object?>{itemName: item};
   if (indexName != null) local[indexName] = index;
   final scoped = ScopedState(local, state);
+  _itemScopes[node] = scoped;
 
   void bindOne(Element el) {
     if (!_ownsNode(el, islandId)) return;
@@ -1368,7 +1427,7 @@ Future<void> _resolveQuery(
 
     // Call the service via ServiceStub.
     final stub = service(query.service);
-    final result = await stub.call(
+    final result = await stub.invoke(
       query.method,
       args is Map ? args.map((k, v) => MapEntry('$k', v)) : <String, Object?>{},
     );
@@ -1425,6 +1484,7 @@ void _islandEvent(Element target, String type, Event event) {
 
   final state = _stateOf(root);
   if (state == null) return;
+  final scope = _scopeOf(element, root, state);
 
   // Following a link or submitting a form is the browser's default action;
   // the island handled it, so it must not happen a second time.
@@ -1439,12 +1499,17 @@ void _islandEvent(Element target, String type, Event event) {
     if (followsDefault) event.preventDefault();
     Object? args;
     try {
-      args = evaluateIsland(rpc.args, state: state, event: _eventOf(event));
+      args = evaluateIsland(rpc.args, state: scope, event: _eventOf(event));
     } catch (error) {
       console.warn('lahg: rpc args failed: $error'.toJS);
       return;
     }
-    _enqueue(() => _callRpc(element, root, rpc.action, args));
+    final targets = islandRpcTargets(
+      element.getAttribute('${_prefix}rpc') ?? '',
+    )[type];
+    _enqueue(
+      () => _callRpc(element, root, rpc.action, args, targets ?? const {}),
+    );
     return;
   }
 
@@ -1469,7 +1534,7 @@ void _islandEvent(Element target, String type, Event event) {
         for (final key in keys)
           if (updates.containsKey(key)) key: updates[key]!,
       },
-      state,
+      scope,
       event: eventValue,
     );
   } catch (error) {
@@ -1498,48 +1563,73 @@ void _islandEvent(Element target, String type, Event event) {
 /// A failure â€” network, 4xx/5xx, a body without `state` â€” logs, marks the
 /// element with `lahg-error` and leaves the state untouched: the server did
 /// not speak, so the client must not guess what it would have said.
+///
+/// [targets] names state keys for the outcome (see [islandRpcTargets]). The
+/// answer of a server function goes to `data`; without that key an object is
+/// merged into the state like an action's.
 Future<void> _callRpc(
   Element element,
   Element root,
   String action,
   Object? args,
+  Map<String, String> targets,
 ) async {
+  final state = _stateOf(root);
+  if (state == null) return;
+  void put(String target, Object? value) {
+    final key = targets[target];
+    if (key != null) state[key] = value;
+  }
+
+  void failed(int status, String body, String detail) {
+    console.error('lahg: rpc $action failed: $detail'.toJS);
+    element.classList.add('lahg-error');
+    put('error', rpcFailure(status, body));
+  }
+
   _busy(element, true);
+  put('busy', true);
   try {
-    final state = _stateOf(root);
-    if (state == null) return;
-
-    final init = RequestInit(method: 'POST');
-    init.headers = _headers(json: true);
-    init.body = jsonEncode(<String, Object?>{
-      'args': args is Map ? args : <String, Object?>{},
-    }).toJS;
-
-    final response = await window
-        .fetch('${rpcPrefix}$action'.toJS, init)
-        .toDart;
-    final text = (await response.text().toDart).toDart;
+    final Response response;
+    final String text;
+    try {
+      response = await _request(
+        '$rpcPrefix$action',
+        'POST',
+        headers: const {'content-type': 'application/json'},
+        body: jsonEncode(<String, Object?>{
+          'args': args is Map ? args : <String, Object?>{},
+        }),
+      );
+      text = (await response.text().toDart).toDart;
+    } catch (error) {
+      return failed(0, '', '$error');
+    }
     if (!response.ok) {
-      console.error('lahg: rpc $action â†’ ${response.status}'.toJS);
-      element.classList.add('lahg-error');
-      return;
+      return failed(response.status, text, '${response.status}');
     }
 
     final decoded = jsonDecode(text);
-    final next = decoded is Map ? decoded['state'] : null;
-    if (next is! Map) {
-      console.error('lahg: rpc $action answered without a state'.toJS);
-      element.classList.add('lahg-error');
-      return;
+    final Object? next;
+    if (decoded is Map && decoded['success'] == true) {
+      next = decoded['data'];
+      put('data', next);
+    } else if (decoded is Map && decoded['state'] is Map) {
+      next = decoded['state'];
+    } else {
+      return failed(response.status, text, 'no state in the answer');
     }
-    state.addAll(<String, Object?>{
-      for (final entry in next.entries) '${entry.key}': entry.value,
-    });
+    if (next is Map && !targets.containsKey('data')) {
+      state.addAll(<String, Object?>{
+        for (final entry in next.entries) '${entry.key}': entry.value,
+      });
+    }
+    put('error', null);
     element.classList.remove('lahg-error');
   } catch (error) {
-    console.error('lahg: rpc $action failed: $error'.toJS);
-    element.classList.add('lahg-error');
+    failed(0, '', '$error');
   } finally {
+    put('busy', false);
     _busy(element, false);
   }
 }
@@ -1702,13 +1792,11 @@ Future<void> _act(Element element) async {
 
   _busy(element, true);
   try {
-    final init = RequestInit(method: method);
-    init.headers = _headers();
-    if (body != null && body.isNotEmpty && method != 'GET') {
-      init.body = body.toJS;
-    }
-
-    final response = await window.fetch(url.toJS, init).toDart;
+    final response = await _request(
+      url,
+      method,
+      body: body != null && body.isNotEmpty && method != 'GET' ? body : null,
+    );
     final contentType = response.headers.get('content-type') ?? '';
     final text = (await response.text().toDart).toDart;
     if (!response.ok) {
@@ -1730,14 +1818,6 @@ Future<void> _act(Element element) async {
     _busy(element, false);
   }
 }
-
-/// Headers of every runtime request; [json] declares a JSON body.
-JSObject _headers({bool json = false}) =>
-    <String, String>{
-          runtimeHeader: '1',
-          if (json) 'content-type': 'application/json',
-        }.jsify()
-        as JSObject;
 
 /// Request body: the containing form (urlencoded), or the element itself.
 String? _bodyOf(Element element) {

@@ -426,6 +426,169 @@ With JavaScript this sends `DELETE /todos/1` and swaps `#konten`; without it
 the same form posts `_method=delete` and follows the redirect — one handler,
 both modes.
 
+## Server functions
+
+A server function is code in Dart that the browser calls by name. It states who
+may call it and what it accepts, and answers any JSON value:
+
+```dart
+lahg.serverFunction(
+  'notes.add',
+  access: Access.authenticated,             // required, so nothing is public by oversight
+  input: Field.object({'title': Field.string(min: 1, max: 80, trim: true)}),
+  handler: (context, input) async {
+    final note = await context.read<Notes>().add(
+      context.principal!.id,                // never from the input
+      input['title']! as String,
+    );
+    return note.toJson();
+  },
+);
+```
+
+```jsx
+<form onSubmit={() => rpc('notes.add', {title: title}, {data: setNote, error: setProblem, busy: setSaving})}>
+```
+
+The last argument names state setters: `data` receives the answer, `error` the
+failure (`{code, message, status, fields}`) or `null`, `busy` is true while the
+call runs. Without `data`, an answer that is an object is merged into the
+island's state, like an `rpc()` answer. `service('notes').add(args, {...})` is
+the same call.
+
+A call passes the name (`404 unknown_action`), `access` (`401`, `403`), `input`
+(`422`) and only then the handler. The page contains the name and nothing else;
+only registered names can be called.
+
+| | Answer |
+| --- | --- |
+| success | `{"success": true, "data": ...}` |
+| failure | `{"success": false, "error": {"code", "message", "details"}}` |
+
+`lahg.rpc()` and `lahg.service()` below keep their `{"state": ...}` answer.
+They check neither access nor input: prefer server functions for new code.
+
+## REST APIs
+
+`lahg.api(prefix, build)` is a route group whose failures are always JSON, unknown
+paths below the prefix included:
+
+```dart
+lahg.api('/api', middleware: [authorize(Access.authenticated)], (api) {
+  api.get('/notes/:id', handler: (request, _) async {
+    final context = request.context;
+    final id = context.validParams(Field.object({'id': Field.integer()}))['id']! as int;
+    final note = await context.read<Notes>().find(id);
+    context.ensure(note != null && note.owner == context.principal!.id, hide: true);
+    return JsonResult(note!.toJson());
+  });
+});
+```
+
+## Validation
+
+`Field.string`, `integer`, `number`, `boolean`, `list`, `object` and `nothing`
+build validators; `.optional()`, `.withDefault(v)`, `.rule(test, message)` and
+`.map(convert)` refine them. `context.validBody` (JSON or form), `validQuery` and
+`validParams` apply them. Unknown fields are refused unless `ignoreUnknown: true`.
+
+```json
+{"error": {"code": "validation_error", "message": "Some values are not valid",
+           "details": {"fields": {"title": "is required", "tags[1]": "must be text"}}}}
+```
+
+## Sessions, authentication and authorization
+
+```dart
+lahg.useSessions(SessionManager(
+  store: DatabaseSessionStore(db),          // schema: DatabaseSessionStore.migration(id)
+  loadPrincipal: auth.principalById,        // optional: role changes apply at once
+));
+
+final user = await auth.login(email, password, address: ip);  // 401, 429
+await context.session.signIn(await auth.principalOf(user));   // new session id
+await context.session.signOut();
+await context.session.set('theme', 'dark');                   // context.session['theme']
+```
+
+- `context.principal` is the caller, `null` when anonymous. Only the server sets
+  it: from the session, or with `authenticate([...])` from an API key or, with
+  `auth.authenticator`, a bearer token.
+- `Access.public`, `.authenticated`, `.role(r)`, `.anyRole({...})` and
+  `.where(test)` are the rules; `authorize(access)` applies one to a route or
+  group. Every rule but `public` denies anonymous callers.
+- `context.ensure(allowed, hide: true)` checks one loaded resource and answers
+  `404`, so other users' records are not even confirmed to exist.
+- The cookie holds a random identifier only: `__Host-lahg`, `HttpOnly`, `Secure`,
+  `SameSite=Lax`. The store keeps its SHA-256, so a leaked table contains no
+  usable session. Signing in or out changes the identifier.
+- Sessions end after 7 days, or 24 hours without a request (`lifetime`,
+  `idleTimeout`).
+- `MemorySessionStore` is for development: it is lost on restart and not shared
+  between processes.
+
+### CSRF
+
+`useSessions` also protects every request other than `GET`, `HEAD` and `OPTIONS`:
+it must come from this site and, once there is a session, carry the session's
+token. The client runtime sends it by itself. A plain form includes it:
+
+```jsx
+<input type="hidden" name="_csrf" value={csrfToken} />
+```
+
+Other clients send the header `X-Lahg-CSRF`; multipart forms must use it too,
+since their body is not parsed. `CsrfProtection(trustedOrigins: [...], exempt:
+['/hooks/*'])` adjusts it. The session is not loaded on exempt paths.
+
+## Services and lifecycle
+
+```dart
+lahg
+  ..provide<Database>(
+    (_) => PostgresDatabase.open(PostgresConfig.fromEnv()),
+    dispose: (db) => db.close(),
+  )
+  ..provide<Notes>((app) => Notes(app.read<Database>()));
+```
+
+`start()` creates services in this order before it accepts connections, and
+`stop()` disposes them in reverse after the last request. If one fails, the ones
+before it are disposed and the server does not come up. Handlers use
+`context.read<Notes>()`; `context.onDone(...)` cleans up after one request.
+
+`LahgContext.current` is the context of the running request for code that is not
+handed one, such as the page data provider.
+
+Wrap secrets in `ServerOnly<T>`: it prints as `[server-only]` and fails to
+encode as JSON, so it cannot slip into page props or an answer.
+
+## Error answers
+
+Clients of RPC and `lahg.api` routes, and any other request with `Accept:
+application/json`, get this envelope:
+
+| Error | Status and code |
+| --- | --- |
+| `ApiException` | its own |
+| invalid input | `422 validation_error` |
+| anonymous / not allowed | `401 authentication_required` / `403 permission_denied` |
+| unique or foreign key violation | `409 conflict` |
+| database unreachable, slow or busy | `503 database_error` |
+| any other database error | `500 database_error` |
+| anything else | `500 internal_error` |
+
+Messages never contain SQL, stack traces or connection details; those go to
+stderr with the request's `X-Request-Id`. `exposeErrors: true` adds them to the
+answer as `debug`, for development only.
+
+## Limits
+
+- A client that disconnects is not noticed. `context.isCancelled` only reports
+  a server shutdown whose grace period is over.
+- `rateLimit()` and the login limit count per process, by network address.
+  Behind a proxy pass `rateLimit(key: ...)`.
+
 ## RPC: islands call into Dart
 
 A handler that needs the server — a database, a rule the browser must not
@@ -591,7 +754,7 @@ routes — they are only used for error responses.
   `/Data/x.db`, `/page.lah.` and `/page.lah::$DATA` all answer `404`.
 - **RPC requires `Content-Type: application/json`** — anything else answers
   `415`, which keeps other sites from calling actions with a user's cookies.
-  Plain form routes have no such guard: use `SameSite` cookies.
+  `useSessions` adds [CSRF protection](#csrf) for every other route.
 - **Auth** — `lahg.use(requireAuth(auth, public: ['/login', '/assets/*']))`
   protects everything except those paths, the auth service's own `login` and
   `register`, and the client runtime. Logins are limited per email and client
@@ -627,10 +790,18 @@ routes — they are only used for error responses.
   its selectors scoped to the component's classes (e.g. `body:has(.page)`)
   — a global selector like `html, body` will bleed into other pages.
 
+## Examples
+
+[server_functions.dart](example/server_functions.dart) (called from a page),
+[rest_api.dart](example/rest_api.dart) and [auth.dart](example/auth.dart) are
+complete programs. [apps/fullstack_app](../../apps/fullstack_app) puts everything
+together.
+
 ## Tests
 
 ```bash
 dart analyze .
 dart run test/test.dart        # document rendering, routing, server errors
+dart test test/fullstack_test.dart test/session_test.dart test/example_test.dart
 dart run test/integration.dart # boots apps/todo_app/main.dart over HTTP
 ```

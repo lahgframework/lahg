@@ -103,7 +103,8 @@ class LahgServer {
   /// Whether [start] has been called and [stop] has not.
   bool get isRunning => _server != null;
 
-  /// Binds the port and serves every page under the root automatically.
+  /// Creates the services registered with `lahg.provide`, binds the port and
+  /// serves every page under the root automatically.
   ///
   /// Drives [lifecycle]: first call moves `created → initialized →
   /// starting → running`; a call while already running returns the live
@@ -155,6 +156,7 @@ class LahgServer {
           stderr.writeln('Lahg warning: $conflict');
         }
       }
+      await lahg.initialize();
       final server = await HttpServer.bind(address ?? host, port);
       if (idleTimeout != null) server.idleTimeout = idleTimeout!;
       _server = server;
@@ -172,6 +174,7 @@ class LahgServer {
       }
       return server;
     } catch (error, stackTrace) {
+      await lahg.dispose();
       lifecycle.fail(cause: error, stackTrace: stackTrace);
       rethrow;
     }
@@ -184,11 +187,13 @@ class LahgServer {
   }
 
   /// Closes the server started by [start]: stops accepting connections, waits
-  /// for active requests to finish, then runs [onStop].
+  /// for active requests to finish, then runs [onStop] and disposes the
+  /// services registered with `lahg.provide`.
   ///
   /// Requests still running after [timeout] ([shutdownTimeout] unless given)
   /// are cut off; [force] does that at once. Dart cannot interrupt a handler,
-  /// so one that was cut off runs on — its response just goes nowhere.
+  /// so one that was cut off runs on — its response just goes nowhere — unless
+  /// it watches `context.isCancelled`.
   ///
   /// Safe to call when already stopped, during [start] (it stops the server
   /// that comes up) and twice: every call completes when the server is down,
@@ -237,9 +242,14 @@ class LahgServer {
       }
       if (_active.isNotEmpty) {
         stderr.writeln('Lahg: stopping with ${_active.length} active requests');
+        lahg.cancelRequests();
       }
       await server.close(force: true);
-      await onStop?.call();
+      try {
+        await onStop?.call();
+      } finally {
+        await lahg.dispose();
+      }
       if (lifecycle.state == LifecycleState.stopping) {
         lifecycle.transition(LifecycleState.stopped);
       }

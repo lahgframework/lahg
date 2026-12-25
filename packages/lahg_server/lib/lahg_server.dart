@@ -28,6 +28,7 @@ library;
 export 'package:lahg_compiler/lahg_compiler.dart';
 export 'package:lahg_core/lahg_core.dart';
 
+export 'src/access.dart';
 export 'src/auth.dart';
 export 'src/context.dart' show LahgContext, LahgRequestContext;
 export 'src/errors.dart' show ApiException, NotFoundException;
@@ -38,5 +39,8 @@ export 'src/routing/route.dart';
 export 'src/rpc.dart';
 export 'src/security.dart';
 export 'src/server.dart';
+export 'src/server_function.dart';
 export 'src/service.dart';
+export 'src/session.dart';
 export 'src/static_files.dart' show contentTypeFor;
+export 'src/validation.dart';

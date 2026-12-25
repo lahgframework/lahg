@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+### Milestone v0.5.0 — Fullstack integration
+
+Added:
+
+- `lahg.serverFunction()`: functions the browser calls by name, with a required
+  access rule and validated input.
+- `lahg.api()`: route groups that always fail as JSON.
+- `Field` validators; `context.validBody`, `validQuery`, `validParams`.
+- `Principal`, `Access`, `authorize()`, `authenticate()`, `context.ensure()`.
+- `lahg.useSessions()` with `SessionManager`, `MemorySessionStore`,
+  `DatabaseSessionStore` and CSRF protection; `context.cookie`,
+  `setCookie`, `deleteCookie`.
+- `lahg.provide()` and `context.read()`: services created before the port is
+  bound and disposed after the last request.
+- `LahgContext.current`, `id`, `onDone`, `isCancelled`, `cancelled`.
+- `rateLimit()`, `randomToken()`; `ApiException.validation`, `unauthenticated`,
+  `forbidden`, `notFound`, `conflict`, `rateLimited`.
+- `AuthService.login`, `register`, `principalOf`, `principalById`,
+  `authenticator` and `rolesOf:`. `AuthSchema` also supports PostgreSQL.
+
+Changed:
+
+- RPC failures, requests with `Accept: application/json` and `lahg.api` routes
+  answer the JSON error envelope for every error, not only `ApiException`.
+- Database errors that nothing handles answer `409` or `503` where that fits,
+  instead of `500`.
+- Every response carries `X-Request-Id`; RPC answers are `Cache-Control:
+  no-store`.
+- Password and token hashing uses `package:crypto` instead of code of its own.
+  Stored hashes stay valid.
+
+Fixed:
+
+- `Lahg(root: '../app')` found no pages.
+
 ### Milestone v0.4.0 — HTTP server & routing
 
 Added:

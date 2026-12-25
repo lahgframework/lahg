@@ -1,0 +1,16 @@
+function Greeter() {
+  const [name, setName] = useState('');
+  const [greeting, setGreeting] = useState('');
+  const [problem, setProblem] = useState(null);
+
+  return (
+    <form onSubmit={() => rpc('greet', {name: name}, {data: setGreeting, error: setProblem})}>
+      <input value={name} onInput={(e) => setName(e.target.value)} />
+      <button type="submit">Greet</button>
+      <p>{greeting}</p>
+      <p>{problem ? problem.fields.name || problem.message : ''}</p>
+    </form>
+  );
+}
+
+export default Greeter;

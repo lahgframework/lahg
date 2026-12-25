@@ -1,0 +1,35 @@
+import Notes from '../components/notes.lah';
+
+// Props come from _pageData in lib/app.dart; csrfToken from the session.
+function Account({ problem }) {
+  return (
+    <form id="account" method="post" action="/login">
+      <p role="alert">{problem}</p>
+      <label>Email <input name="email" type="email" required /></label>
+      <label>Password <input name="password" type="password" minLength="8" required /></label>
+      <button id="login" type="submit">Sign in</button>
+      <button id="register" type="submit" formAction="/register">Create account</button>
+    </form>
+  );
+}
+
+function Home({ user, notes, problem, csrfToken }) {
+  return (
+    <main>
+      <title>Notes</title>
+      <h1>Notes</h1>
+      {user === null ? <Account problem={problem} /> : (
+        <div>
+          <form method="post" action="/logout">
+            <input type="hidden" name="_csrf" value={csrfToken} />
+            <span id="user">{user}</span>
+            <button id="logout" type="submit">Sign out</button>
+          </form>
+          <Notes initial={notes} />
+        </div>
+      )}
+    </main>
+  );
+}
+
+export default Home;

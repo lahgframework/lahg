@@ -1,0 +1,43 @@
+// An island: the server renders it, the client runtime keeps it alive. The
+// functions behind rpc() are in lib/app.dart; only their names get here.
+function Notes({ initial }) {
+  const [notes, setNotes] = useState(initial);
+  const [title, setTitle] = useState('');
+  const [problem, setProblem] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  return (
+    <section>
+      <form onSubmit={() => rpc('notes.add', {title: title}, {error: setProblem, busy: setSaving})}>
+        <input
+          id="title"
+          aria-label="New note"
+          placeholder="New note"
+          value={title}
+          onInput={(e) => setTitle(e.target.value)}
+        />
+        <button id="add" type="submit">Add</button>
+        <span id="saving">{saving ? 'Saving' : ''}</span>
+      </form>
+      <p id="problem" role="alert">
+        {problem ? problem.fields.title ? 'The title ' + problem.fields.title : problem.message : ''}
+      </p>
+      <ul id="notes">
+        {notes.map((note) => (
+          <li key={note.id}>
+            <span>{note.title}</span>
+            <button
+              type="button"
+              aria-label="Remove"
+              onClick={() => rpc('notes.remove', {id: note.id}, {error: setProblem})}
+            >
+              ×
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export default Notes;

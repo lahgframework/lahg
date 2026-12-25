@@ -9,10 +9,12 @@
 ///   `404` from routing;
 /// * `POST /_lahg/rpc` with `{"name": ..., "args": {...}}` — a single
 ///   dispatcher checked in `Lahg._route` before routing, for clients that
-///   prefer one URL.
+///   prefer one URL. `"function"` may be written for `"name"`.
 ///
-/// Both answer `{"state": {...}}` on success and the `ApiException` JSON
-/// envelope on failure; `Lahg.rpc` is the only way in.
+/// What they reach is registered with `Lahg.rpc` (or `Lahg.service`), which
+/// answers `{"state": {...}}`, or with `Lahg.serverFunction`, which answers
+/// `{"success": true, "data": ...}`. A failure is
+/// `{"success": false, "error": {"code", "message", "details"}}` in all cases.
 library;
 
 import 'dart:async';
@@ -21,8 +23,10 @@ import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart' show LahgException;
 
+import 'context.dart';
 import 'errors.dart';
 import 'request.dart';
+import 'server_function.dart';
 // Forward reference: ServiceRegistry is defined in service.dart, which
 // imports this file. Dart resolves circular imports fine as long as the
 // types are visible.
@@ -144,15 +148,20 @@ class RpcRegistry {
   /// Actions by name, in registration order.
   final Map<String, RpcHandler> handlers = <String, RpcHandler>{};
 
+  /// Functions registered with `Lahg.serverFunction`; they share the names and
+  /// the doors with [handlers].
+  final ServerFunctionRegistry functions = ServerFunctionRegistry();
+
   /// The service registry this registry feeds into, set by [ServiceRegistry]
   /// at construction so every [RpcRequest] can make inter-service calls.
   ServiceRegistry? services;
 
   /// Whether [name] has a handler.
-  bool contains(String name) => handlers.containsKey(name);
+  bool contains(String name) =>
+      handlers.containsKey(name) || functions.contains(name);
 
-  /// Registered action names.
-  Iterable<String> get names => handlers.keys;
+  /// Registered action names, server functions included.
+  Iterable<String> get names => handlers.keys.followedBy(functions.names);
 
   /// Registers [handler] under [name].
   ///
@@ -167,10 +176,28 @@ class RpcRegistry {
         'letters, digits, ".", "_" and "-" only, starting alphanumeric',
       );
     }
-    if (handlers.containsKey(name)) {
+    if (contains(name)) {
       throw LahgException('duplicate RPC action "$name"');
     }
     handlers[name] = handler;
+  }
+
+  /// Registers a server function; its name must not be an action's either.
+  void registerFunction<T>(ServerFunction<T> function) {
+    if (handlers.containsKey(function.name)) {
+      throw LahgException('duplicate RPC action "${function.name}"');
+    }
+    functions.register(function);
+  }
+
+  /// The action a dispatcher [body] asks for, or `null` when it names none or
+  /// contradicts itself. Everything deciding by name must use this, or a body
+  /// naming two actions could pass a check as one and run as the other.
+  static String? actionOf(Object? body) {
+    if (body is! Map) return null;
+    if (body.containsKey('name') && body.containsKey('function')) return null;
+    final name = body['name'] ?? body['function'];
+    return name is String && name.isNotEmpty ? name : null;
   }
 
   static final RegExp _namePattern = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$');
@@ -179,12 +206,11 @@ class RpcRegistry {
   /// writes `{"state": ...}`.
   Future<void> serveNamed(HttpRequest request, String name) async {
     _requireJson(request);
-    final state = await run(request, name);
-    _writeState(request, state);
+    _write(request, await _answer(request, name, await request.json()));
   }
 
   /// The dispatcher door: reads `{"name": ..., "args": {...}}`, runs that
-  /// action and writes `{"state": ...}`.
+  /// action and writes its answer.
   Future<void> serveDispatch(HttpRequest request) async {
     _requireJson(request);
     final body = await request.json();
@@ -195,16 +221,30 @@ class RpcRegistry {
         message: 'dispatcher body must be {"name": ..., "args": {...}}',
       );
     }
-    final name = body['name'];
-    if (name is! String || name.isEmpty) {
+    final name = actionOf(body);
+    if (name == null) {
       throw ApiException(
         status: HttpStatus.badRequest,
         code: 'missing_action',
-        message: 'dispatcher body needs a "name"',
+        message: 'dispatcher body needs one "name"',
       );
     }
-    final state = await run(request, name, args: _argsOf(body));
-    _writeState(request, state);
+    _write(request, await _answer(request, name, body));
+  }
+
+  /// Runs whatever is registered as [name] and returns the envelope.
+  Future<Map<String, Object?>> _answer(
+    HttpRequest request,
+    String name,
+    Object? body,
+  ) async {
+    final args = _argsOf(body);
+    if (functions.contains(name)) {
+      final function = functions.resolve(name);
+      final data = await function(request.context, args);
+      return {'success': true, 'data': data};
+    }
+    return {'state': await run(request, name, args: args)};
   }
 
   /// Refuses a call that is not declared `application/json`.
@@ -271,14 +311,15 @@ class RpcRegistry {
     };
   }
 
-  /// `{"state": ...}` as a complete JSON response — encoded before a byte is
+  /// [envelope] as a complete JSON response — encoded before a byte is
   /// written, so a non-encodable value fails as a 500 instead of a truncated
   /// body.
-  static void _writeState(HttpRequest request, Map<String, Object?> state) {
-    final body = jsonEncode(<String, Object?>{'state': state});
+  static void _write(HttpRequest request, Map<String, Object?> envelope) {
+    final body = jsonEncode(envelope);
     final response = request.response;
     response.statusCode = HttpStatus.ok;
     response.headers.contentType = ContentType.json;
+    response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
     if (request.method != 'HEAD') response.write(body);
   }
 }

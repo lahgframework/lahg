@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `rpc()` reports its outcome: the state keys named by `data`, `error` and
+  `busy` receive the answer, the failure and whether the call is running.
+- Handlers inside a list row can use the row's item and index.
+- Requests to the own site carry the session's CSRF token. An expired token is
+  renewed and the request repeated once.
+- `ServiceStub.invoke` returns any JSON value; `ServiceStubException.error` is
+  the server's error object.
+- The build fails if server packages end up in the browser runtime.
+- Fixed: `ClientRuntime(packageRoot:)` with a relative path wrote the artifact to
+  the wrong directory.
 - Islands outside a swapped fragment stay interactive and keep their state;
   swapped-in islands start from the state the response carries instead of the
   original page's payload.

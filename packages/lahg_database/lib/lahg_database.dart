@@ -19,11 +19,16 @@
 /// final rows = await db.select('SELECT * FROM notes');
 /// ```
 ///
-/// Adding a driver later (e.g. `lahg_database_postgres`) means implementing
-/// [Database] and calling `Database.register('postgres', ...)` — no breaking
-/// change for applications, which only touch the URL passed to
-/// [Database.connect].
+/// Other databases are separate packages implementing [Database] —
+/// `lahg_database_postgres` is one — so an application only pulls in the
+/// driver it uses.
+///
+/// On top of any driver: [Migrator] keeps the schema up to date and
+/// [Repository] maps rows to objects. Both are optional.
 library;
 
 export 'src/database.dart';
+export 'src/exception.dart';
+export 'src/migrator.dart';
+export 'src/repository.dart';
 export 'src/sqlite.dart';

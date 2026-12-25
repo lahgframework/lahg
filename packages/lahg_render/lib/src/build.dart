@@ -134,7 +134,9 @@ class ClientRuntime {
       'js',
       '-O4',
       '-o',
-      output.path,
+      // The compiler runs in the package root; a relative path would be
+      // resolved against that.
+      output.absolute.path,
       'bin/runtime.dart',
     ], workingDirectory: packageRoot.path);
     watch.stop();
@@ -145,6 +147,16 @@ class ClientRuntime {
         '${process.stdout}${process.stderr}',
       );
     }
+    final leaked = serverSources(
+      File('${output.path}.deps').readAsStringSync(),
+    );
+    if (leaked.isNotEmpty) {
+      output.deleteSync();
+      throw LahgClientException(
+        'the client runtime must not contain server code, but it imports\n'
+        '${leaked.join('\n')}',
+      );
+    }
 
     return BuildResult(
       built: true,
@@ -153,6 +165,22 @@ class ClientRuntime {
       elapsed: watch.elapsed,
     );
   }
+
+  /// The entries of [deps] — the list `dart compile js` writes of every file
+  /// it compiled — that belong to a server-only package.
+  ///
+  /// The boundary between server and browser rests on this: application code
+  /// is never compiled for the browser, and the one script that is may not
+  /// reach these packages.
+  static List<String> serverSources(String deps) => [
+    for (final line in deps.split('\n'))
+      if (_serverOnly.hasMatch(line)) line.trim(),
+  ];
+
+  static final RegExp _serverOnly = RegExp(
+    r'[/\\](lahg_(server|database\w*|compiler)|sqlite3|postgres)'
+    r'(-[^/\\]+)?[/\\]lib[/\\]',
+  );
 
   // -------------------------------------------------------------------------
   // Sources

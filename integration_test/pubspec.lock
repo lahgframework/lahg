@@ -41,6 +41,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.2"
+  buffer:
+    dependency: transitive
+    description:
+      name: buffer
+      sha256: "389da2ec2c16283c8787e0adaede82b1842102f8c8aae2f49003a766c5c6b3d1"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.2.3"
+  charcode:
+    dependency: transitive
+    description:
+      name: charcode
+      sha256: fb0f1107cac15a5ea6ef0a6ef71a807b9e4267c713bb93e00e92d737cc8dbd8a
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.4.0"
   cli_config:
     dependency: transitive
     description:
@@ -182,6 +198,20 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  lahg_database_postgres:
+    dependency: "direct main"
+    description:
+      path: "../packages/lahg_database_postgres"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lahg_fullstack_app:
+    dependency: "direct main"
+    description:
+      path: "../apps/fullstack_app"
+      relative: true
+    source: path
+    version: "0.0.0"
   lahg_render:
     dependency: "direct main"
     description:
@@ -268,6 +298,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.5.3"
+  postgres:
+    dependency: transitive
+    description:
+      name: postgres
+      sha256: "9a9f2cfae799df24f16dae063412a1278540aa174b55a5d011b23f809faaea89"
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.8.0"
   process:
     dependency: transitive
     description:

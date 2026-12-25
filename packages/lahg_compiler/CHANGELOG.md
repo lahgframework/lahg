@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `rpc(name, args, {data, error, busy})`: the last argument names the state
+  setters that receive the outcome; the same for `service(name).method(...)`.
+- Handlers in a `.map()` row may read the row's item and index.
 - **`ModuleMetadata`** — routes a module declares (`export const route`,
   `export const routes`), read from the AST without evaluating it; `Parser`
   exposes `exportedNames`.

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:sqlite3/sqlite3.dart' as sql;
 
 import 'database.dart';
+import 'exception.dart';
 
 /// Built-in SQLite driver for [Database].
 ///
@@ -26,17 +27,65 @@ class SqliteDatabase implements Database {
 
   /// Opens (creating when missing) the database file at [path] and returns a
   /// ready connection.
-  factory SqliteDatabase.open(String path) {
-    final file = File(path);
-    if (file.parent.path.isNotEmpty) {
-      file.parent.createSync(recursive: true);
-    }
-    return SqliteDatabase._(sql.sqlite3.open(path), path);
+  ///
+  /// [path] is trusted: never build it from user input — see [openIn].
+  /// `:memory:` opens a private in-memory database (see [memory]).
+  ///
+  /// [foreignKeys] turns on enforcement of `REFERENCES`, which SQLite leaves
+  /// off by default. [busyTimeout] is how long a statement waits while
+  /// another process holds the file.
+  factory SqliteDatabase.open(
+    String path, {
+    bool foreignKeys = false,
+    Duration busyTimeout = const Duration(seconds: 5),
+  }) {
+    if (path != ':memory:') File(path).parent.createSync(recursive: true);
+    return _guard(() {
+      final db = sql.sqlite3.open(path);
+      db.execute('PRAGMA busy_timeout = ${busyTimeout.inMilliseconds}');
+      if (foreignKeys) db.execute('PRAGMA foreign_keys = ON');
+      return SqliteDatabase._(db, path);
+    });
   }
 
-  /// Driver entry point for `Database.connect('sqlite:path/to.db')`.
+  /// An empty database that lives in memory until [close] — for tests.
+  factory SqliteDatabase.memory({bool foreignKeys = false}) =>
+      SqliteDatabase.open(':memory:', foreignKeys: foreignKeys);
+
+  /// Opens the file [name] inside [directory], for names that come from
+  /// outside the program (one database per customer, say).
+  ///
+  /// [name] must be a plain file name of letters, digits, `.`, `_` and `-`
+  /// starting with a letter or digit, and must not be a symbolic link:
+  /// nothing outside [directory] can be reached. Throws an [ArgumentError]
+  /// otherwise.
+  factory SqliteDatabase.openIn(
+    Directory directory,
+    String name, {
+    bool foreignKeys = false,
+  }) {
+    final path = '${directory.path}/$name';
+    if (!_plainName.hasMatch(name) ||
+        name.endsWith('.') ||
+        _deviceName.hasMatch(name) ||
+        FileSystemEntity.isLinkSync(path)) {
+      throw ArgumentError.value(name, 'name', 'not a plain file name');
+    }
+    return SqliteDatabase.open(path, foreignKeys: foreignKeys);
+  }
+
+  static final RegExp _plainName = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$');
+
+  /// Names Windows maps to devices, with any extension (`nul.db`).
+  static final RegExp _deviceName = RegExp(
+    r'^(con|prn|aux|nul|com\d|lpt\d)(\.|$)',
+    caseSensitive: false,
+  );
+
+  /// Driver entry point for `Database.connect('sqlite:path/to.db')` and
+  /// `Database.connect('sqlite::memory:')`.
   factory SqliteDatabase.openUrl(String url) {
-    final path = Uri.parse(url).path;
+    final path = Uri.decodeComponent(Uri.parse(url).path);
     if (path.isEmpty) {
       throw FormatException('sqlite url must carry a file path: "$url"');
     }
@@ -45,6 +94,41 @@ class SqliteDatabase implements Database {
 
   /// The file path this connection was opened with.
   final String path;
+
+  @override
+  SqlDialect get dialect => SqlDialect.sqlite;
+
+  /// Runs [work], reporting SQLite's failures as [DatabaseException].
+  static T _guard<T>(T Function() work) {
+    try {
+      return work();
+    } on sql.SqliteException catch (error, stackTrace) {
+      // `error.message` names the constraint; the full text would repeat the
+      // statement with its parameters.
+      Error.throwWithStackTrace(
+        DatabaseException(
+          error.message,
+          kind: switch (error.extendedResultCode) {
+            1555 || 2067 || 2579 => DatabaseErrorKind.uniqueViolation,
+            787 => DatabaseErrorKind.foreignKeyViolation,
+            // Also reported for RAISE() in a trigger, hence the text.
+            1811 when error.message.contains('FOREIGN KEY') =>
+              DatabaseErrorKind.foreignKeyViolation,
+            1299 => DatabaseErrorKind.notNullViolation,
+            275 => DatabaseErrorKind.checkViolation,
+            _ => switch (error.resultCode) {
+              5 || 6 => DatabaseErrorKind.conflict,
+              14 || 23 || 26 => DatabaseErrorKind.connection,
+              _ => DatabaseErrorKind.other,
+            },
+          },
+          cause: error,
+          stackTrace: stackTrace,
+        ),
+        stackTrace,
+      );
+    }
+  }
 
   final sql.Database _db;
 
@@ -57,7 +141,7 @@ class SqliteDatabase implements Database {
     String sql, [
     List<Object?> params = const [],
   ]) {
-    final result = _db.select(sql, params);
+    final result = _guard(() => _db.select(sql, params));
     return <Map<String, Object?>>[for (final row in result) _rowToMap(row)];
   }
 
@@ -66,15 +150,27 @@ class SqliteDatabase implements Database {
   /// Throws [StateError] while an async [transaction] started elsewhere is
   /// open: this method cannot wait for it, and the write would silently
   /// become part of it. Use [execute] where the two can meet.
-  void executeSync(String sql, [List<Object?> params = const []]) {
+  int executeSync(String sql, [List<Object?> params = const []]) {
     if (_active != null && _own == null) {
       throw StateError(
         'executeSync during an async transaction of another caller: '
         'use the async execute(), which waits for it',
       );
     }
-    _db.execute(sql, params);
+    return _executeNow(sql, params);
   }
+
+  int _executeNow(String sql, List<Object?> params) => _guard(() {
+    _db.execute(sql, params);
+    // SQLite keeps the count of the last INSERT/UPDATE/DELETE around, so ask
+    // only after one of those.
+    return _changesRows.hasMatch(sql) ? _db.updatedRows : 0;
+  });
+
+  static final RegExp _changesRows = RegExp(
+    r'^(\s|--[^\n]*\n|/\*([^*]|\*(?!/))*\*/)*(insert|update|delete|replace|with)\b',
+    caseSensitive: false,
+  );
 
   /// Synchronous transaction: [body] runs between BEGIN/COMMIT, rolling back
   /// when it throws. Because [body] never yields, no other request can
@@ -136,8 +232,12 @@ class SqliteDatabase implements Database {
   ]) => _inTurn(() => selectSync(sql, params));
 
   @override
-  Future<void> execute(String sql, [List<Object?> params = const []]) =>
-      _inTurn(() => _db.execute(sql, params));
+  Future<int> execute(String sql, [List<Object?> params = const []]) =>
+      _inTurn(() => _executeNow(sql, params));
+
+  @override
+  Future<void> executeScript(String sql) =>
+      _inTurn(() => _guard(() => _db.execute(sql)));
 
   /// Serializes transactions on this connection, and holds back every other
   /// async statement until the open one has committed or rolled back.
@@ -172,14 +272,11 @@ class SqliteDatabase implements Database {
     String rollback,
   ) async {
     final outer = _active;
-    _db.execute(begin);
-    final transaction = _active = _Transaction();
+    _guard(() => _db.execute(begin));
+    final transaction = _active = _Transaction(this);
     try {
-      final value = await runZoned(
-        () => body(this),
-        zoneValues: {this: transaction},
-      );
-      _db.execute(commit);
+      final value = await transaction.enter(() => body(transaction));
+      _guard(() => _db.execute(commit));
       return value;
     } catch (error) {
       _rollback(rollback);
@@ -201,13 +298,56 @@ class SqliteDatabase implements Database {
 
   @override
   Future<void> close() async {
+    // Work already accepted finishes first; closing underneath an open
+    // transaction would lose it halfway.
+    while (_queued > 0 && _own == null) {
+      await _tail;
+    }
     _db.close();
   }
 }
 
 /// One open async transaction (or nested savepoint) of a [SqliteDatabase].
-class _Transaction {
+///
+/// The handle a transaction body receives. It works from any zone while the
+/// transaction is open, and never afterwards.
+class _Transaction implements Database {
+  _Transaction(this.database);
+
+  final SqliteDatabase database;
+
   bool open = true;
+
+  /// Runs [work] as part of this transaction.
+  T enter<T>(T Function() work) {
+    if (!open) throw StateError('this transaction has already ended');
+    return runZoned(work, zoneValues: {database: this});
+  }
+
+  @override
+  SqlDialect get dialect => database.dialect;
+
+  @override
+  Future<List<Map<String, Object?>>> select(
+    String sql, [
+    List<Object?> params = const [],
+  ]) => enter(() => database.select(sql, params));
+
+  @override
+  Future<int> execute(String sql, [List<Object?> params = const []]) =>
+      enter(() => database.execute(sql, params));
+
+  @override
+  Future<void> executeScript(String sql) =>
+      enter(() => database.executeScript(sql));
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(Database tx) body) =>
+      enter(() => database.transaction(body));
+
+  @override
+  Future<void> close() =>
+      throw StateError('close the database, not its transaction');
 
   /// Serializes the savepoints nested directly inside this transaction.
   Future<void> tail = Future<void>.value();

@@ -1,6 +1,8 @@
 // Unit tests for lahg_core — errors, lifecycle, configuration, contracts.
 // Run with: dart test
 
+import 'dart:convert';
+
 import 'package:lahg_core/lahg_core.dart';
 import 'package:test/test.dart';
 
@@ -404,6 +406,19 @@ void main() {
       final module = _FakeModule();
       await module.dispose();
       expect(module.disposed, isTrue);
+    });
+  });
+
+  group('ServerOnly', () {
+    const secret = ServerOnly('sk-live-123');
+
+    test('gives its value to code that asks for it', () {
+      expect(secret.value, 'sk-live-123');
+    });
+
+    test('shows and encodes as nothing', () {
+      expect('$secret ${[secret]}', isNot(contains('sk-live')));
+      expect(() => jsonEncode({'key': secret}), throwsA(isA<Error>()));
     });
   });
 }
