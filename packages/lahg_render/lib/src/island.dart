@@ -928,7 +928,15 @@ class _Evaluator {
         final name = callee.name ?? '${eval(callee.index!)}';
         return _invoke(target, name, [for (final arg in arguments) eval(arg)]);
       case _Binary(:final left, :final operator, :final right):
-        return _binary(operator, eval(left), eval(right));
+        final value = eval(left);
+        // Short-circuit: the right side of `name && name.trim()` must not
+        // even be evaluated when the left side already decides.
+        return switch (operator) {
+          '&&' => _truthy(value) ? eval(right) : value,
+          '||' => _truthy(value) ? value : eval(right),
+          '??' => value ?? eval(right),
+          _ => _binary(operator, value, eval(right)),
+        };
       case _Unary(:final operator, :final operand):
         return _unary(operator, eval(operand));
       case _Conditional(:final condition, :final consequent, :final alternate):
@@ -1194,13 +1202,10 @@ class _Evaluator {
       case '*':
         return _num(left) * _num(right);
       case '/':
-        final divisor = _num(right);
-        return divisor == 0
-            ? (_num(left) == 0 ? double.nan : double.infinity)
-            : _num(left) / divisor;
+        return _num(left) / _num(right);
       case '%':
-        final divisor = _num(right);
-        return divisor == 0 ? double.nan : _num(left) % divisor;
+        // JavaScript's `%` keeps the sign of the left side; Dart's does not.
+        return _num(left).remainder(_num(right));
       case '==':
         return _looseEquals(left, right);
       case '!=':
@@ -1217,12 +1222,6 @@ class _Evaluator {
         return _compare(left, right) <= 0;
       case '>=':
         return _compare(left, right) >= 0;
-      case '&&':
-        return _truthy(left) ? right : left;
-      case '||':
-        return _truthy(left) ? left : right;
-      case '??':
-        return left ?? right;
     }
     _fail('unsupported operator "$operator"');
   }
