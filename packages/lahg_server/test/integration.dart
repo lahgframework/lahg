@@ -27,17 +27,16 @@ Future<void> main() async {
     return;
   }
 
-  // Fresh database so the seed and the form-action checks are deterministic.
-  final dataDir = Directory(
-    '$repoRoot${Platform.pathSeparator}apps${Platform.pathSeparator}todo_app'
-    '${Platform.pathSeparator}data',
-  );
-  if (dataDir.existsSync()) dataDir.deleteSync(recursive: true);
+  // The app reads its pages and writes its database relative to the working
+  // directory. Running it in a temporary copy gives a fresh database, and never
+  // touches the one in apps/todo_app/data.
+  final site = await _temporarySite(repoRoot);
+  final webRoot = '${site.path}/apps/todo_app';
 
   final server = await Process.start('dart', [
     'run',
-    'apps/todo_app/main.dart',
-  ], workingDirectory: repoRoot);
+    '$repoRoot/apps/todo_app/main.dart',
+  ], workingDirectory: site.path);
   server.stdout.transform(utf8.decoder).listen(stdout.write);
   server.stderr.transform(utf8.decoder).listen(stderr.write);
 
@@ -221,16 +220,12 @@ Future<void> main() async {
       detail: home3.body,
     );
 
-    // The database lives inside apps/todo_app/data/ — a private directory. The
-    // file physically sits under the web root, yet `data/` paths are never
-    // served, so the 404 proves the protection rather than an absent file.
-    final dbFile = File(
-      '$repoRoot${Platform.pathSeparator}apps${Platform.pathSeparator}todo_app'
-      '${Platform.pathSeparator}data${Platform.pathSeparator}todos.db',
-    );
+    // The database lives inside data/ — a private directory. The file
+    // physically sits under the web root, yet `data/` paths are never served,
+    // so the 404 proves the protection rather than an absent file.
     _expect(
-      'the database physically exists under the web root (apps/todo_app/data/todos.db)',
-      dbFile.existsSync(),
+      'the database physically exists under the web root (data/todos.db)',
+      File('$webRoot/data/todos.db').existsSync(),
       true,
     );
     final dbLeak = await _get(client, '/data/todos.db');
@@ -404,10 +399,8 @@ Future<void> main() async {
       server.kill(ProcessSignal.sigterm);
     }
     await server.exitCode;
+    await _delete(site);
   }
-
-  // The runtime database is test output — keep the repo clean.
-  if (dataDir.existsSync()) dataDir.deleteSync(recursive: true);
 
   stdout.writeln('$_checks checks, $_failures failed');
   if (_failures > 0) {
@@ -531,6 +524,54 @@ Future<_RawResponse> _send(
     response.statusCode,
     response.headers.value(HttpHeaders.locationHeader),
   );
+}
+
+/// A temporary directory laid out like the repository, with the app's pages and
+/// the built client runtime, but without its database.
+Future<Directory> _temporarySite(String repoRoot) async {
+  final runtime = '$repoRoot/packages/lahg_render';
+  final build = await Process.run('dart', [
+    'run',
+    'bin/build.dart',
+  ], workingDirectory: runtime);
+  if (build.exitCode != 0) stderr.write('${build.stdout}${build.stderr}');
+
+  final site = Directory.systemTemp.createTempSync('lahg_todo_app_');
+  for (final folder in ['components', 'partials', 'public', 'views']) {
+    _copy('$repoRoot/apps/todo_app/$folder', '${site.path}/apps/todo_app');
+  }
+  // What the app needs to find the runtime; the artifact last, so that it is
+  // not older than its source.
+  _copy('$runtime/pubspec.yaml', '${site.path}/packages/lahg_render');
+  _copy('$runtime/bin/runtime.dart', '${site.path}/packages/lahg_render/bin');
+  _copy('$runtime/build/lahg.js', '${site.path}/packages/lahg_render/build');
+  return site;
+}
+
+/// Copies the file or directory [from] into the directory [into].
+void _copy(String from, String into) {
+  final target = '$into/${from.split('/').last}';
+  if (FileSystemEntity.isDirectorySync(from)) {
+    for (final entry in Directory(from).listSync()) {
+      _copy(entry.path.replaceAll(r'\', '/'), target);
+    }
+  } else if (File(from).existsSync()) {
+    Directory(into).createSync(recursive: true);
+    File(from).copySync(target);
+  }
+}
+
+/// Deletes [directory]. Windows may hold on to the files of a process for a
+/// moment after it ended.
+Future<void> _delete(Directory directory) async {
+  for (var attempt = 1; ; attempt++) {
+    try {
+      return directory.deleteSync(recursive: true);
+    } on FileSystemException {
+      if (attempt == 50) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
 }
 
 /// Polls until [server] accepts a connection on [port].
