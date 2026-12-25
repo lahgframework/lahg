@@ -27,6 +27,7 @@ import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
 
+import 'access.dart';
 import 'context.dart';
 import 'errors.dart';
 import 'middleware.dart';
@@ -34,8 +35,11 @@ import 'request.dart';
 import 'routing/route.dart';
 import 'rpc.dart';
 import 'security.dart';
+import 'server_function.dart';
 import 'service.dart';
+import 'session.dart';
 import 'static_files.dart';
+import 'validation.dart';
 
 /// Supplies extra props for a rendered page — the bridge between Dart-side
 /// state (a database, configuration, sessions) and `.lah` pages, which are
@@ -103,8 +107,16 @@ class Lahg implements RouteHost, AsyncRouteHost {
     this.assetCacheControl = 'no-cache',
     CssRegistry? css,
     bool cacheModules = true,
-  }) : root = root is Directory ? root : Directory('$root'),
+  }) : root = _anchored(root is Directory ? root : Directory('$root')),
        runtime = LahgRuntime(root: root, css: css, cacheModules: cacheModules);
+
+  /// [root], made absolute when it climbs out of the working directory
+  /// (`../app`): normalized paths, which every lookup compares, cannot start
+  /// with `..`.
+  static Directory _anchored(Directory root) =>
+      root.isAbsolute || !root.path.split(RegExp(r'[/\\]')).contains('..')
+      ? root
+      : Directory(LahgRuntime.normalizePath(root.absolute.path));
 
   /// Directory the HTML pages, JSX modules and assets live in.
   final Directory root;
@@ -580,8 +592,30 @@ class Lahg implements RouteHost, AsyncRouteHost {
   /// described at [onError]. The response is always closed here, and this
   /// method never throws.
   Future<void> serve(HttpRequest request) async {
+    final context = request.context..attachServices(read);
+    _serving.add(context);
+    try {
+      await context.run(() => _serve(request));
+    } finally {
+      _serving.remove(context);
+    }
+  }
+
+  /// Contexts of the requests being answered right now.
+  final Set<LahgContext> _serving = {};
+
+  /// Tells every running request that nobody waits for it any more (see
+  /// [LahgContext.isCancelled]). Called when the server stops.
+  void cancelRequests() {
+    for (final context in _serving.toList()) {
+      context.cancel();
+    }
+  }
+
+  Future<void> _serve(HttpRequest request) async {
     try {
       applySecurityHeaders(request.response);
+      request.response.headers.set('X-Request-Id', request.context.id);
       request.maxBodyBytes = maxBodyBytes;
       if (methodOverride) await _applyMethodOverride(request);
       await runMiddleware(_middleware, request, () => _route(request));
@@ -672,6 +706,99 @@ class Lahg implements RouteHost, AsyncRouteHost {
   /// `500.html`/`500.lah`, or plain `Internal Server Error`.
   void onError(LahgErrorHandler handler) => _errorHandlers.add(handler);
 
+  // -------------------------------------------------------------------------
+  // Sessions
+  // -------------------------------------------------------------------------
+
+  /// Gives every request a `context.session` and protects state-changing
+  /// requests against CSRF (see [SessionManager] and [CsrfProtection]).
+  ///
+  /// Call it after `cors()` and before anything that asks who the caller is.
+  /// The middleware loads the session, checks CSRF, then sets
+  /// `context.principal`.
+  void useSessions(SessionManager sessions) => use(sessions.middleware);
+
+  // -------------------------------------------------------------------------
+  // Application services
+  // -------------------------------------------------------------------------
+
+  final List<_Provided> _provided = [];
+  final Map<Type, _Provided> _ready = {};
+  Future<void>? _initializing;
+
+  /// Registers a service that lives as long as the server: a database, a
+  /// mail client, a repository.
+  ///
+  /// ```dart
+  /// lahg
+  ///   ..provide<Database>((_) async {
+  ///     final db = await PostgresDatabase.open(PostgresConfig.fromEnv());
+  ///     return db;
+  ///   }, dispose: (db) => db.close())
+  ///   ..provide<Notes>((app) => Notes(app.read<Database>()));
+  /// ```
+  ///
+  /// `LahgServer.start` creates the services in this order before it accepts
+  /// connections, and `stop` disposes them in reverse once the last request
+  /// is answered. If one fails to start, those before it are disposed and
+  /// the server does not come up. Handlers get them with
+  /// `context.read<Database>()`.
+  ///
+  /// Without `LahgServer`, call [initialize] and [dispose] yourself.
+  void provide<T extends Object>(
+    FutureOr<T> Function(Lahg app) create, {
+    FutureOr<void> Function(T service)? dispose,
+  }) {
+    if (_provided.any((provided) => provided.type == T)) {
+      throw LahgException('a service of type $T is already provided');
+    }
+    if (_initializing != null) {
+      throw LahgException('provide $T before the server starts');
+    }
+    _provided.add(_Service<T>(create, dispose));
+  }
+
+  /// The service registered as [T]. Throws a [LahgException] when there is
+  /// none, or when it has not been created yet.
+  T read<T extends Object>() {
+    final provided = _ready[T];
+    if (provided is _Service<T>) return provided.value!;
+    throw LahgException(
+      _provided.any((provided) => provided.type == T)
+          ? 'service $T is not created yet: provide it earlier'
+          : 'no service of type $T: register it with lahg.provide<$T>()',
+    );
+  }
+
+  /// Creates the services registered with [provide], once.
+  Future<void> initialize() => _initializing ??= _initialize();
+
+  Future<void> _initialize() async {
+    try {
+      for (final provided in _provided) {
+        await provided.start(this);
+        _ready[provided.type] = provided;
+      }
+    } catch (_) {
+      await dispose();
+      rethrow;
+    }
+  }
+
+  /// Disposes the created services, last one first. One that fails is
+  /// reported and does not keep the others open.
+  Future<void> dispose() async {
+    for (final provided in _ready.values.toList().reversed) {
+      _ready.remove(provided.type);
+      try {
+        await provided.stop();
+      } catch (error, stackTrace) {
+        _log('disposing ${provided.type} failed', error, stackTrace);
+      }
+    }
+    _initializing = null;
+  }
+
   /// The routing body itself, reached once every middleware has called `next`.
   Future<void> _route(HttpRequest request) async {
     final method = request.effectiveMethod;
@@ -732,18 +859,34 @@ class Lahg implements RouteHost, AsyncRouteHost {
       return _writeOptions(request, allowed);
     }
     if (!_knownMethods.contains(method)) {
+      if (_wantsJson(request)) {
+        throw ApiException(
+          status: HttpStatus.notImplemented,
+          code: 'not_implemented',
+          message: 'Not Implemented',
+        );
+      }
       return const TextResult(
         'Not Implemented',
         status: HttpStatus.notImplemented,
       ).write(request);
     }
     if (allowed.isNotEmpty) {
+      final headers = {
+        HttpHeaders.allowHeader: (allowed.toList()..sort()).join(', '),
+      };
+      if (_wantsJson(request)) {
+        throw ApiException(
+          status: HttpStatus.methodNotAllowed,
+          code: 'method_not_allowed',
+          message: 'Method Not Allowed',
+          headers: headers,
+        );
+      }
       return TextResult(
         'Method Not Allowed',
         status: HttpStatus.methodNotAllowed,
-        headers: {
-          HttpHeaders.allowHeader: (allowed.toList()..sort()).join(', '),
-        },
+        headers: headers,
       ).write(request);
     }
     // Anything else under the RPC prefix is an action nobody registered —
@@ -851,6 +994,7 @@ class Lahg implements RouteHost, AsyncRouteHost {
     }
     if (LahgRuntime.normalizePath(target.path).toLowerCase().endsWith('.lah')) {
       final props = <String, Object?>{
+        'csrfToken': ?LahgContext.current?.sessionOrNull?.csrfToken,
         ...?await data?.call(file, params, query),
         // Reserved: request data always wins over provider values.
         'params': params,
@@ -933,6 +1077,30 @@ class Lahg implements RouteHost, AsyncRouteHost {
   /// name throws a [LahgException] at registration, like a duplicate route.
   void rpc(String name, RpcHandler handler) {
     _rpc.register(name, handler);
+    post(
+      '$rpcPrefix$name',
+      handler: (request, params) async {
+        await _rpc.serveNamed(request, name);
+        return const WrittenResult();
+      },
+    );
+  }
+
+  /// Registers a server function: typed and validated input, an explicit
+  /// [access] rule and any JSON value as the answer. See [ServerFunction].
+  ///
+  /// It is called like an action of [rpc] — `rpc('name', args)`,
+  /// `service('group').name(args)` or the endpoints below `/_lahg/rpc` — and
+  /// shares its names.
+  void serverFunction<T>(
+    String name, {
+    required Access access,
+    required Validator<T> input,
+    required FutureOr<Object?> Function(LahgContext context, T input) handler,
+  }) {
+    _rpc.registerFunction(
+      ServerFunction<T>(name, access: access, input: input, handler: handler),
+    );
     post(
       '$rpcPrefix$name',
       handler: (request, params) async {
@@ -1089,6 +1257,46 @@ class Lahg implements RouteHost, AsyncRouteHost {
     List<LahgMiddleware> middleware = const [],
   }) => routes.group(prefix, build, middleware: middleware);
 
+  /// Registers a JSON API under [prefix]: a [group] whose every failure is
+  /// JSON as well — unknown paths, wrong methods and unexpected errors
+  /// included — instead of the site's error pages.
+  ///
+  /// ```dart
+  /// lahg.api('/api', (api) => api
+  ///   ..get('/notes/:id', handler: (request, params) async {
+  ///     final id = request.context.validParams(noteId)['id']! as int;
+  ///     return JsonResult(await notes.find(id) ?? (throw ApiException.notFound()));
+  ///   }),
+  ///   middleware: [authorize(Access.authenticated)]);
+  /// ```
+  ///
+  /// The [middleware] covers the routes registered here; an unknown path
+  /// under [prefix] answers `404` to everybody.
+  RouteTable api(
+    String prefix,
+    void Function(RouteGroup routes) build, {
+    List<LahgMiddleware> middleware = const [],
+  }) {
+    _apiPrefixes.add(cleanUrlPath(prefix));
+    return group(prefix, build, middleware: middleware);
+  }
+
+  final Set<String> _apiPrefixes = {};
+
+  /// Whether a failure of [request] is answered with JSON.
+  bool _wantsJson(HttpRequest request) {
+    final path = cleanUrlPath(request.uri.path);
+    if (_isRpc(path)) return true;
+    if (_apiPrefixes.any((api) => path == api || path.startsWith('$api/'))) {
+      return true;
+    }
+    final accept = request.headers.value(HttpHeaders.acceptHeader) ?? '';
+    return accept.contains('application/json') && !accept.contains('text/html');
+  }
+
+  static bool _isRpc(String path) =>
+      path == rpcDispatcherUrl || path.startsWith(rpcPrefix);
+
   // -------------------------------------------------------------------------
   // Declared routes (`export const route = '/x'` inside a page file)
   // -------------------------------------------------------------------------
@@ -1213,23 +1421,46 @@ class Lahg implements RouteHost, AsyncRouteHost {
 
     try {
       _discardPartial(request.response);
-      final RouteResult result;
+      final id = request.context.id;
       if (error is ApiException) {
-        stderr.writeln('Lahg API error: $error');
-        result = JsonResult({'error': error.toJson()}, status: error.status);
+        stderr.writeln('Lahg API error: $error [$id]');
+      } else if (error is! NotFoundException) {
+        _log('error [$id]', error, stackTrace);
+      }
+      final RouteResult result;
+      if (error is ApiException || _wantsJson(request)) {
+        final answer = ApiException.from(error);
+        result = JsonResult(
+          {
+            if (_isRpc(cleanUrlPath(request.uri.path))) 'success': false,
+            'error': {
+              ...answer.toJson(),
+              if (exposeErrors && !identical(answer, error))
+                'debug': _describe(error),
+            },
+          },
+          status: answer.status,
+          headers: answer.headers,
+        );
       } else if (error is NotFoundException) {
         result =
             await _errorPage(HttpStatus.notFound) ??
             const TextResult('Not Found', status: HttpStatus.notFound);
       } else {
-        _log('error', error, stackTrace);
+        final status = statusOf(error);
         result = exposeErrors
-            ? TextResult(
-                'Lahg error: ${_describe(error)}',
-                status: HttpStatus.internalServerError,
-              )
-            : await _errorPage(HttpStatus.internalServerError) ??
-                  _plainServerError;
+            ? TextResult('Lahg error: ${_describe(error)}', status: status)
+            : await _errorPage(status) ??
+                  await _errorPage(
+                    HttpStatus.internalServerError,
+                    as: status,
+                  ) ??
+                  TextResult(
+                    status == HttpStatus.internalServerError
+                        ? 'Internal Server Error'
+                        : ApiException.from(error).message,
+                    status: status,
+                  );
       }
       await result.write(request);
     } catch (_) {
@@ -1239,19 +1470,23 @@ class Lahg implements RouteHost, AsyncRouteHost {
     }
   }
 
-  static const TextResult _plainServerError = TextResult(
-    'Internal Server Error',
-    status: HttpStatus.internalServerError,
-  );
-
   /// The app's own page for [status] (`404.lah`, `500.html`, ...), or `null`
   /// when it has none or the page itself fails — which is logged, and answered
-  /// with plain text rather than another error page.
-  Future<HtmlResult?> _errorPage(int status) async {
+  /// with plain text rather than another error page. The answer has the status
+  /// [as] when given.
+  Future<HtmlResult?> _errorPage(int status, {int? as}) async {
     try {
       final page = resolvePage('/$status', errorPage: true);
       if (page == null) return null;
-      return HtmlResult(await _renderDocumentAsync(File(page)), status: status);
+      return HtmlResult(
+        await _renderDocumentAsync(File(page)),
+        status: as ?? status,
+        // May contain the visitor's CSRF token.
+        headers: {
+          if (LahgContext.current?.sessionOrNull?.exists ?? false)
+            HttpHeaders.cacheControlHeader: 'private, no-cache',
+        },
+      );
     } catch (error, stackTrace) {
       _log('error page $status failed', error, stackTrace);
       return null;
@@ -1356,11 +1591,18 @@ class Lahg implements RouteHost, AsyncRouteHost {
   String _withClientRuntime(String html) {
     if (clientRuntime == null) return html;
     if (!html.contains(clientRuntimeMarker)) return html;
-    if (html.contains(clientRuntimeTag)) return html;
+
+    // base64url and digits only, so nothing to escape.
+    final csrf = LahgContext.current?.sessionOrNull?.csrfToken;
+    final tags = [
+      if (csrf != null) '<meta name="lahg-csrf" content="$csrf">',
+      if (!html.contains(clientRuntimeTag)) clientRuntimeTag,
+    ].join('\n');
+    if (tags.isEmpty) return html;
 
     final index = html.toLowerCase().indexOf('</head>');
-    if (index < 0) return '$clientRuntimeTag\n$html';
-    return '${html.substring(0, index)}$clientRuntimeTag\n${html.substring(index)}';
+    if (index < 0) return '$tags\n$html';
+    return '${html.substring(0, index)}$tags\n${html.substring(index)}';
   }
 
   /// Absolute path of [urlPath] joined under [root]; `null` if it does not
@@ -1417,5 +1659,33 @@ class Lahg implements RouteHost, AsyncRouteHost {
     return index <= 0
         ? path
         : path.substring(0, path.length - (normalized.length - index));
+  }
+}
+
+/// One service registered with [Lahg.provide].
+abstract class _Provided {
+  Type get type;
+  Future<void> start(Lahg app);
+  Future<void> stop();
+}
+
+class _Service<T extends Object> implements _Provided {
+  _Service(this._create, this._dispose);
+
+  final FutureOr<T> Function(Lahg app) _create;
+  final FutureOr<void> Function(T service)? _dispose;
+  T? value;
+
+  @override
+  Type get type => T;
+
+  @override
+  Future<void> start(Lahg app) async => value = await _create(app);
+
+  @override
+  Future<void> stop() async {
+    final service = value;
+    value = null;
+    if (service != null) await _dispose?.call(service);
   }
 }

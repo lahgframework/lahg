@@ -9,6 +9,10 @@ environment:
 dependencies:
   lahg_core:
     path: ../packages/lahg_core
+  lahg_database_postgres:
+    path: ../packages/lahg_database_postgres
+  lahg_fullstack_app:
+    path: ../apps/fullstack_app
   lahg_compiler:
     path: ../packages/lahg_compiler
   lahg_render:

@@ -53,10 +53,18 @@ jobs:
       # `dart test -p chrome` would drag the dart:io harnesses onto Chrome,
       # so the browser files are named explicitly.)
       - name: Browser tests
-        run: dart test -p chrome test/browser_smoke_test.dart test/runtime_reactive_test.dart test/hydration_dom_test.dart test/hydration_fallback_test.dart test/runtime_blocks_test.dart test/runtime_each_test.dart test/runtime_each_dup_test.dart test/runtime_hydration_strategy_test.dart test/runtime_lifecycle_test.dart test/runtime_swap_test.dart
+        run: dart test -p chrome test/browser_smoke_test.dart test/runtime_reactive_test.dart test/hydration_dom_test.dart test/hydration_fallback_test.dart test/runtime_blocks_test.dart test/runtime_each_test.dart test/runtime_each_dup_test.dart test/runtime_hydration_strategy_test.dart test/runtime_lifecycle_test.dart test/runtime_rpc_test.dart test/runtime_swap_test.dart
         if: matrix.package == 'packages/lahg_render'
 
-      # The remaining packages ship custom harness executables (no package:test).
+      - name: Unit tests
+        run: dart test
+        if: matrix.package == 'packages/lahg_core' || matrix.package == 'packages/lahg_database'
+
+      - name: Foundation tests
+        run: dart test test/foundation_test.dart
+        if: matrix.package == 'integration_test'
+
+      # The rest are custom harness executables (no package:test).
       - name: Engine tests
         run: dart run test/engine.dart
         if: matrix.package == 'packages/lahg_compiler'
@@ -109,6 +117,10 @@ jobs:
         run: dart test test/http_routing_test.dart test/http_server_test.dart
         if: matrix.package == 'packages/lahg_server'
 
+      - name: Fullstack tests
+        run: dart test test/fullstack_test.dart test/session_test.dart test/example_test.dart
+        if: matrix.package == 'packages/lahg_server'
+
   # ---------------------------------------------------------------------------
   # Windows resolves paths differently (case, trailing dots, `::$DATA`), and
   # checkouts there may convert line endings: run the affected suites on it.
@@ -145,6 +157,61 @@ jobs:
         run: dart test test/http_routing_test.dart test/http_server_test.dart
         if: matrix.package == 'packages/lahg_server'
 
+      - name: Fullstack tests
+        run: dart test test/fullstack_test.dart test/session_test.dart test/example_test.dart
+        if: matrix.package == 'packages/lahg_server'
+
+      - name: Database tests
+        run: dart test
+        if: matrix.package == 'packages/lahg_database'
+
+  # ---------------------------------------------------------------------------
+  # Everything that needs a PostgreSQL server: its driver, and the example app
+  # driven in Chrome on both databases.
+  # ---------------------------------------------------------------------------
+  fullstack:
+    name: fullstack (PostgreSQL and Chrome)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: lahg
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      LAHG_TEST_POSTGRES_URL: postgres://postgres:lahg@127.0.0.1:5432/postgres
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Dart SDK
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.14.0
+
+      - name: Resolve dependencies
+        run: |
+          for package in packages/lahg_render packages/lahg_database_postgres apps/fullstack_app integration_test; do
+            (cd "$package" && dart pub get)
+          done
+
+      - name: Static analysis
+        run: dart analyze packages/lahg_database_postgres apps/fullstack_app
+
+      - name: PostgreSQL driver tests
+        run: dart test
+        working-directory: packages/lahg_database_postgres
+
+      - name: Example app in the browser
+        run: dart test test/fullstack_test.dart
+        working-directory: integration_test
+
   # ---------------------------------------------------------------------------
   # Repo-wide formatting gate (runs once; only the first job would duplicate it).
   # ---------------------------------------------------------------------------
@@ -168,8 +235,10 @@ jobs:
           packages/lahg_render
           packages/lahg_server
           packages/lahg_database
+          packages/lahg_database_postgres
           integration_test
           apps/todo_app
+          apps/fullstack_app
 
   # ---------------------------------------------------------------------------
   # End-to-end: boots the real example app over HTTP (server integration).
@@ -177,7 +246,7 @@ jobs:
   e2e:
     name: e2e (todo_app over HTTP)
     runs-on: ubuntu-latest
-    needs: [validate, windows, format]
+    needs: [validate, windows, fullstack, format]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

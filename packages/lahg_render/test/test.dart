@@ -147,6 +147,22 @@ void _islands() {
     islandRpc('{"click":{"action":"x.y"}}')['click']!.args,
     '{}',
   );
+  _expect(
+    'an rpc binding names the state keys of its outcome',
+    '${islandRpcTargets('{"click":{"action":"x.y","data":"note","busy":"b","x":"y"}}')}',
+    '{click: {data: note, busy: b}}',
+  );
+  _expect(
+    'server packages among the compiled files are found',
+    ClientRuntime.serverSources(
+      'file:///x/packages/lahg_render/lib/src/island.dart\n'
+      'file:///x/packages/lahg_server/lib/src/lahg.dart\n'
+      'file:///x/lahg_server/packages/lahg_core/lib/lahg_core.dart\n'
+      'file:///C:/pub/postgres-3.8.0/lib/postgres.dart\n'
+      'file:///x/packages/lahg_database_postgres/lib/a.dart',
+    ).length,
+    3,
+  );
   _expectThrows(
     'a non-object rpc binding is an IslandException',
     () => islandRpc('{"click":"x.y"}'),
@@ -405,7 +421,20 @@ Future<void> _build() async {
   runtime.artifact.setLastModifiedSync(DateTime(2000));
   _expect('an older artifact is stale', runtime.isStale, true);
 
-  final fourth = await runtime.build();
+  // Through a relative root, from a directory where resolving it twice would
+  // lead elsewhere.
+  final package = Directory.current;
+  Directory.current = package.parent;
+  final BuildResult fourth;
+  try {
+    fourth = await ClientRuntime(
+      packageRoot: Directory(
+        package.uri.pathSegments.lastWhere((segment) => segment.isNotEmpty),
+      ),
+    ).build();
+  } finally {
+    Directory.current = package;
+  }
   _expect('a stale artifact is rebuilt', fourth.built, true);
   _expect('the rebuild clears staleness', runtime.isStale, false);
 

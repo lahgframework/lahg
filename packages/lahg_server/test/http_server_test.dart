@@ -15,6 +15,18 @@ String? _code(Reply reply) =>
     ((reply.json as Map)['error'] as Map)['code'] as String?;
 
 void main() {
+  test('a root outside the working directory is found', () async {
+    // Next to the package rather than in the system's temporary directory,
+    // which may be on another drive and then has no relative path.
+    final here = Directory.current;
+    final root = Directory('.dart_tool').createTempSync('lahg_root_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    write(root, 'views/index.lah', page('found'));
+    final name = here.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+    final server = await serve(root: Directory('../$name/${root.path}'));
+    expect((await server.get('/')).body, contains('found'));
+  });
+
   group('request body', () {
     late TestServer server;
     setUp(() async {

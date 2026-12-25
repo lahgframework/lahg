@@ -6,8 +6,15 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:lahg_compiler/lahg_compiler.dart' show LahgException;
+
+import 'access.dart';
+import 'errors.dart';
 import 'request.dart';
 import 'routing/route.dart';
+import 'security.dart' show csrfField, randomToken;
+import 'session.dart';
+import 'validation.dart';
 
 final Expando<LahgContext> _contexts = Expando<LahgContext>('lahg.context');
 
@@ -32,6 +39,47 @@ extension LahgRequestContext on HttpRequest {
 class LahgContext {
   LahgContext._(this.request);
 
+  /// The context of the request being answered by the calling code, or `null`
+  /// outside of one. For code that is not handed the request, above all the
+  /// page data provider:
+  ///
+  /// ```dart
+  /// data: (page, params, query) async {
+  ///   final user = LahgContext.current?.principal;
+  ///   return {'notes': user == null ? const [] : await notesOf(user.id)};
+  /// }
+  /// ```
+  static LahgContext? get current => Zone.current[_zoneKey] as LahgContext?;
+
+  static final Object _zoneKey = Object();
+
+  /// Runs [work] with [current] set to this context, then whatever was
+  /// registered with [onDone]. Called by the server.
+  Future<void> run(Future<void> Function() work) => runZoned(() async {
+    try {
+      await work();
+    } finally {
+      while (_cleanups.isNotEmpty) {
+        try {
+          await _cleanups.removeLast()();
+        } catch (error, stackTrace) {
+          stderr.writeln('Lahg: cleanup of request $id failed: $error');
+          stderr.writeln(stackTrace);
+        }
+      }
+    }
+  }, zoneValues: {_zoneKey: this});
+
+  final List<FutureOr<void> Function()> _cleanups = [];
+
+  /// Runs [cleanup] once the response was sent, or failed; the last one
+  /// registered runs first.
+  void onDone(FutureOr<void> Function() cleanup) => _cleanups.add(cleanup);
+
+  /// Random identifier of this request, sent as `X-Request-Id` and written
+  /// next to every logged error, so a user's report leads to its log entry.
+  final String id = randomToken(12);
+
   /// The underlying request.
   final HttpRequest request;
 
@@ -52,6 +100,67 @@ class LahgContext {
   HttpHeaders get headers => request.headers;
 
   ContentType? get contentType => request.headers.contentType;
+
+  /// The authenticated caller, `null` when anonymous. Set by the server only:
+  /// by the session, or by `authenticate` middleware.
+  Principal? principal;
+
+  /// The browser session. Throws a [StateError] unless `lahg.useSessions` is
+  /// installed.
+  Session get session =>
+      _session ??
+      (throw StateError('sessions are not enabled: call lahg.useSessions()'));
+  Session? _session;
+
+  /// The session, `null` when sessions are not enabled.
+  Session? get sessionOrNull => _session;
+
+  /// Attaches the session. Called by the session middleware.
+  void attachSession(Session session) => _session = session;
+
+  /// Refuses the request unless [allowed] — the check on one particular
+  /// resource, once it is loaded:
+  ///
+  /// ```dart
+  /// final note = await notes.find(id);
+  /// context.ensure(note != null && note.owner == context.principal?.id,
+  ///     hide: true);
+  /// ```
+  ///
+  /// Throws `401` for an anonymous caller and `403` otherwise, or always
+  /// `404` with [hide], which does not reveal that the resource exists.
+  void ensure(bool allowed, {bool hide = false}) {
+    if (allowed) return;
+    if (hide) throw ApiException.notFound();
+    if (principal == null) throw ApiException.unauthenticated();
+    throw ApiException.forbidden();
+  }
+
+  /// The application service of type [T] registered with `lahg.provide`.
+  T read<T extends Object>() =>
+      (_services ??
+      (throw LahgException('no services outside of Lahg.serve')))<T>();
+  T Function<T extends Object>()? _services;
+
+  /// Connects [read]. Called by the server.
+  void attachServices(T Function<T extends Object>() services) =>
+      _services = services;
+
+  /// Whether the server gave up on this request: it is shutting down and the
+  /// grace period is over. Long-running work should check it and stop.
+  ///
+  /// A client that disconnects is not noticed; dart:io only reports that when
+  /// the response is written.
+  bool get isCancelled => _cancelled.isCompleted;
+
+  /// Completes when [isCancelled] becomes true.
+  Future<void> get cancelled => _cancelled.future;
+  final Completer<void> _cancelled = Completer<void>();
+
+  /// Cancels the request. Called by the server.
+  void cancel() {
+    if (!_cancelled.isCompleted) _cancelled.complete();
+  }
 
   /// User attached by the auth middleware, if any.
   Map<String, Object?>? get user => request.user;
@@ -85,6 +194,42 @@ class LahgContext {
 
   Future<Map<String, String>> form({int? maxBytes}) =>
       request.form(maxBytes: maxBytes);
+
+  /// The JSON or form body, checked by [validator].
+  ///
+  /// Answers `415` for any other content type, `400` for malformed JSON,
+  /// `413` when too large and `422` when a value is not valid. Values of a
+  /// form are text, so numbers and booleans are read from it.
+  Future<T> validBody<T>(Validator<T> validator, {int? maxBytes}) async {
+    final mime = contentType?.mimeType ?? '';
+    final isForm = mime == 'application/x-www-form-urlencoded';
+    if (!isForm && mime != 'application/json' && !mime.endsWith('+json')) {
+      throw ApiException(
+        status: HttpStatus.unsupportedMediaType,
+        code: 'unsupported_media_type',
+        message: 'send the body as application/json',
+      );
+    }
+    if (!isForm) return validator.parse(await json(maxBytes: maxBytes));
+    final fields = {...await form(maxBytes: maxBytes)}
+      ..remove(csrfField)
+      ..remove('_method');
+    return validator.parse(fields, fromText: true);
+  }
+
+  /// The query string, checked by [validator]; see [validBody].
+  T validQuery<T>(Validator<T> validator) =>
+      validator.parse(query, fromText: true);
+
+  /// The route parameters, checked by [validator]. A value that does not fit
+  /// names nothing that exists, hence `404` rather than `422`.
+  T validParams<T>(Validator<T> validator) {
+    try {
+      return validator.parse(params, fromText: true);
+    } on ApiException {
+      throw ApiException.notFound();
+    }
+  }
 
   /// Answers the request with [result] — how a middleware short-circuits with
   /// the same typed results handlers return:

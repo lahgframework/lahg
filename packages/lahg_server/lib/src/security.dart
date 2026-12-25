@@ -2,9 +2,94 @@
 /// response carries, and the middleware that tunes them.
 library;
 
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
+import 'errors.dart';
 import 'middleware.dart' show LahgMiddleware;
+
+final Random _random = Random.secure();
+
+/// [bytes] cryptographically random bytes as URL-safe text; the default of 32
+/// cannot be guessed.
+String randomToken([int bytes = 32]) => base64Url
+    .encode(List<int>.generate(bytes, (_) => _random.nextInt(256)))
+    .replaceAll('=', '');
+
+/// Middleware allowing at most [max] requests per client within [window];
+/// further ones answer `429 rate_limited`.
+///
+/// Clients are told apart by [key], their network address unless given. Behind
+/// a reverse proxy that is the proxy's address for everybody: pass a [key]
+/// reading the header your proxy sets. Counts are kept in this process.
+LahgMiddleware rateLimit({
+  required int max,
+  Duration window = const Duration(minutes: 1),
+  String Function(HttpRequest request)? key,
+}) {
+  final limiter = RateLimiter(max: max, window: window);
+  return (request, next) {
+    final client =
+        key?.call(request) ??
+        request.connectionInfo?.remoteAddress.address ??
+        '';
+    final wait = limiter.hit(client);
+    if (wait != null) throw ApiException.rateLimited(retryAfter: wait);
+    return next();
+  };
+}
+
+/// Form field carrying the CSRF token.
+const String csrfField = '_csrf';
+
+/// Whether [path] is one of [patterns]: an exact path, or everything below
+/// one (`/assets/*`).
+bool matchesPath(String path, Iterable<String> patterns) => patterns.any(
+  (pattern) => pattern.endsWith('/*')
+      ? path.startsWith(pattern.substring(0, pattern.length - 1))
+      : path == pattern,
+);
+
+/// Counts events per key within a time window.
+class RateLimiter {
+  RateLimiter({required this.max, required this.window});
+
+  final int max;
+  final Duration window;
+
+  /// Oldest key first.
+  final Map<String, ({int count, DateTime since})> _hits = {};
+
+  /// Keys remembered at once, so invented ones cannot fill the memory.
+  static const int _maxKeys = 10000;
+
+  /// Counts one event for [key]; returns `null` while it is within [max], and
+  /// otherwise how long to wait.
+  Duration? hit(String key) {
+    final now = DateTime.now();
+    bool expired(DateTime since) => now.difference(since) >= window;
+
+    if (_hits.length >= _maxKeys && !_hits.containsKey(key)) {
+      _hits.removeWhere((_, hit) => expired(hit.since));
+      while (_hits.length >= _maxKeys) {
+        _hits.remove(_hits.keys.first);
+      }
+    }
+    final previous = _hits[key];
+    if (previous == null || expired(previous.since)) {
+      _hits.remove(key);
+      _hits[key] = (count: 1, since: now);
+      return null;
+    }
+    if (previous.count >= max) return window - now.difference(previous.since);
+    _hits[key] = (count: previous.count + 1, since: previous.since);
+    return null;
+  }
+
+  /// Forgets [key], e.g. after a successful sign-in.
+  void reset(String key) => _hits.remove(key);
+}
 
 /// Version of this package, mirrored in `pubspec.yaml` and the CHANGELOG and
 /// sent as the `X-Lahg-Version` response header, so a deployed page can be

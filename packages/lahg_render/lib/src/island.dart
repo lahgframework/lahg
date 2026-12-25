@@ -120,6 +120,31 @@ Map<String, ({String action, String args})> islandRpc(String source) {
   return out;
 }
 
+/// `data-lahg-rpc` → DOM event name → the state keys that receive the outcome
+/// of the call: `data` the answer, `error` what went wrong (`null` after a
+/// success), `busy` whether it is still running. Empty for a call without
+/// them.
+///
+/// ```dart
+/// islandRpcTargets('{"click":{"action":"notes.add","error":"problem"}}');
+/// // → {click: {error: problem}}
+/// ```
+Map<String, Map<String, String>> islandRpcTargets(String source) {
+  if (source.trim().isEmpty) return const {};
+  final decoded = _json(source, 'rpc');
+  if (decoded is! Map) {
+    throw IslandException('rpc is not an object: $source');
+  }
+  return {
+    for (final MapEntry(:key, :value) in decoded.entries)
+      if (value is Map)
+        '$key': {
+          for (final target in const ['data', 'error', 'busy'])
+            if (value[target] case final String name) target: name,
+        },
+  };
+}
+
 /// `data-lahg-query` → list of pending queries the browser must resolve
 /// via ServiceStub.
 ///

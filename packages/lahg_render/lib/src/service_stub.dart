@@ -88,7 +88,22 @@ class ServiceStub {
   ///
   /// Returns the response state map. On error, records the error and
   /// rethrows so callers can catch it.
+  ///
+  /// The answer of a server function may be any JSON value; use [invoke] to
+  /// get it as it is. Here one that is no object arrives as `{'data': it}`.
   Future<Map<String, Object?>> call(
+    String method, [
+    Map<String, Object?> args = const <String, Object?>{},
+  ]) async {
+    final answer = await invoke(method, args);
+    return answer is Map
+        ? answer.map((k, v) => MapEntry('$k', v))
+        : <String, Object?>{'data': answer};
+  }
+
+  /// Calls [method] with [args] and returns what it answered: any JSON value
+  /// for a server function, the state map for an action.
+  Future<Object?> invoke(
     String method, [
     Map<String, Object?> args = const <String, Object?>{},
   ]) async {
@@ -110,10 +125,7 @@ class ServiceStub {
   }
 
   /// Convenience: POST to `<endpoint><service>.<method>`.
-  Future<Map<String, Object?>> _post(
-    String method,
-    Map<String, Object?> args,
-  ) async {
+  Future<Object?> _post(String method, Map<String, Object?> args) async {
     final url = '${_config.endpoint}$_name.$method';
     final body = jsonEncode(<String, Object?>{'args': args});
 
@@ -146,14 +158,13 @@ class ServiceStub {
       throw ServiceStubException(status, 'Response is not a JSON object');
     }
 
-    // Server wraps state in {"state": {...}} — unwrap it.
-    final state = decoded['state'];
-    if (state is Map) {
-      return state.map((k, v) => MapEntry('$k', v));
-    }
+    // A server function answers {"success": true, "data": ...}, an action
+    // {"state": {...}} — unwrap either.
+    if (decoded['success'] == true) return decoded['data'];
+    if (decoded['state'] case final Map<Object?, Object?> state) return state;
 
     // Some endpoints return the state directly.
-    return decoded.map((k, v) => MapEntry('$k', v));
+    return decoded;
   }
 
   void _notify() {
@@ -187,8 +198,42 @@ class ServiceStubException extends FrameworkException {
   /// HTTP status of the failed RPC call (0 when the response was malformed).
   final int status;
 
+  /// The server's `error` object (`{code, message, details}`), or `null` when
+  /// the answer was not one.
+  late final Map<String, Object?>? error = rpcError(message);
+
   @override
   String toString() => 'ServiceStubException($status): $message';
+}
+
+/// The `error` object of a failed answer's [body], or `null`.
+Map<String, Object?>? rpcError(String body) {
+  try {
+    final decoded = jsonDecode(body);
+    final error = decoded is Map ? decoded['error'] : null;
+    return error is Map ? error.map((k, v) => MapEntry('$k', v)) : null;
+  } on FormatException {
+    return null;
+  }
+}
+
+/// What an island is told about a failed call: always `code`, `message`,
+/// `status` and `fields` (messages by field, empty unless the input was not
+/// valid), so a page can read them without checking.
+Map<String, Object?> rpcFailure(int status, String body) {
+  final error = rpcError(body);
+  final details = error?['details'];
+  final fields = details is Map ? details['fields'] : null;
+  return <String, Object?>{
+    'code': error?['code'] ?? (status == 0 ? 'network_error' : 'http_error'),
+    'message':
+        error?['message'] ??
+        (status == 0
+            ? 'The server cannot be reached'
+            : 'The request failed ($status)'),
+    'status': status,
+    'fields': fields is Map ? fields : const <String, Object?>{},
+  };
 }
 
 /// Browser fetch implementation — injected via [setFetchImpl] for testability.

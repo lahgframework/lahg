@@ -570,6 +570,71 @@ export default Svc;
     true,
   );
 
+  // A last argument names the setters for the outcome.
+  final outcome = _withTempModule('outcome.jsx', '''
+function Notes() {
+  const [note, setNote] = useState(null);
+  const [problem, setProblem] = useState(null);
+  const [saving, setSaving] = useState(false);
+  return (
+    <div>
+      <button onClick={() => rpc('notes.add', {id: 1}, {data: setNote, error: setProblem, busy: setSaving})}>{saving}</button>
+      <button onClick={() => service('notes').drop({id: 1}, {error: setProblem})}>x</button>
+      <button onClick={() => rpc('notes.bad', {id: 1}, {data: note})}>x</button>
+      <button onClick={() => rpc('notes.worse', {id: 1}, {other: setNote})}>x</button>
+    </div>
+  );
+}
+export default Notes;
+''', (runtime, path) => runtime.renderModule(path));
+  final payloads = outcome.replaceAll('&quot;', '"');
+  _expect(
+    'rpc() names the state keys receiving the outcome',
+    payloads.contains('"data":"note","error":"problem","busy":"saving"'),
+    true,
+  );
+  _expect(
+    'service() takes the same outcome setters',
+    payloads.contains('"action":"notes.drop"') &&
+        payloads.contains('"error":"problem"}}'),
+    true,
+  );
+  _expect(
+    'anything but a setter there drops the binding',
+    payloads.contains('notes.bad') || payloads.contains('notes.worse'),
+    false,
+  );
+
+  // Handlers inside a list read its item, on the server's rows and in the
+  // template new rows are made from; the payload describes neither.
+  final rows = _withTempModule('rows.lah', '''
+function Rows() {
+  const [notes, setNotes] = useState([{id: 7}]);
+  const [picked, setPicked] = useState(0);
+  return (
+    <ul>
+      {notes.map((note, i) => (
+        <li key={note.id}>
+          <button onClick={() => rpc('notes.drop', {id: note.id, at: i})}>x</button>
+          <b onClick={() => setPicked(note.id)}>y</b>
+          <i onClick={() => rpc('notes.bad', {id: other.id})}>z</i>
+        </li>
+      ))}
+    </ul>
+  );
+}
+export default Rows;
+''', (runtime, path) => runtime.renderModule(path)).replaceAll('&quot;', '"');
+  _expect(
+    'handlers in a list may read the item and the index',
+    (
+      '"args":"{id: note.id, at: i}"'.allMatches(rows).length,
+      '{"picked":"note.id"}'.allMatches(rows).length,
+      rows.contains('notes.bad'),
+    ),
+    (2, 2, false),
+  );
+
   final plain = _withTempModule('plain.jsx', '''
 function App() {
   return <p>halo</p>;

@@ -1,6 +1,6 @@
 # LAHG Framework Architecture
 
-> **Milestone:** v0.4.0 HTTP server & routing (sections below
+> **Milestone:** v0.5.0 fullstack integration (sections below
 > describe the v0.1.0 Foundation unless they say otherwise)
 > **Status legend:** ✅ Implemented · 🟡 Partially implemented · 📋 Planned
 
@@ -42,8 +42,10 @@ lahg/
 │   ├── lahg_compiler/     ✅ compilation pipeline
 │   ├── lahg_render/       ✅ browser runtime
 │   ├── lahg_server/       ✅ HTTP server
-│   └── lahg_database/     ✅ persistence
+│   ├── lahg_database/     ✅ persistence, migrations
+│   └── lahg_database_postgres/  ✅ PostgreSQL driver
 ├── apps/todo_app/         ✅ example app (used by e2e tests)
+├── apps/fullstack_app/    ✅ example app (used by browser tests)
 ├── integration_test/      ✅ cross-package Foundation tests
 ├── docs/                  ✅ this document
 ├── tools/                 ✅ VS Code extension
@@ -68,6 +70,7 @@ Zero LAHG dependencies (Dart SDK only). Contains:
 | `src/lifecycle.dart` | `ApplicationLifecycle`, `ComponentLifecycle` |
 | `src/config.dart` | typed config domains + `FrameworkConfiguration` |
 | `src/contracts.dart` | `Disposable`, `FrameworkModule`, `FrameworkDiagnostic` |
+| `src/server_only.dart` | `ServerOnly<T>`, a value that refuses to be serialized |
 
 ### lahg_compiler ✅
 
@@ -96,7 +99,9 @@ Zero LAHG dependencies (Dart SDK only). Contains:
 | `src/lahg.dart` | `Lahg` (render + routing) and `LahgServer` (HTTP + lifecycle) |
 | `src/routing/` | route patterns, file-based + declared + code-first routes |
 | `src/rpc.dart`, `src/service.dart` | RPC registry, `service()` groups |
-| `src/auth.dart` | `AuthService`, middleware, PBKDF2 tokens |
+| `src/server_function.dart`, `src/validation.dart` | server functions, `Field` validators |
+| `src/access.dart`, `src/session.dart` | `Principal`, `Access`, sessions, CSRF |
+| `src/auth.dart` | `AuthService`: accounts, passwords, bearer tokens |
 | `src/middleware.dart`, `src/request.dart` | pipeline, request helpers |
 | `src/errors.dart` | `NotFoundException`, `ApiException` (HTTP-mapped) |
 
@@ -104,7 +109,12 @@ Zero LAHG dependencies (Dart SDK only). Contains:
 
 Async `Database` interface + registry (`Database.connect('sqlite:…')`)
 with a bundled SQLite driver that also exposes a synchronous API for the
-render path.
+render path, `Migrator` and `Repository`.
+
+### lahg_database_postgres ✅
+
+`PostgresDatabase` over `package:postgres`. It passes the same contract tests as
+SQLite (`lahg_database/test/contract.dart`).
 
 ### lahg_cli 📋
 
@@ -120,6 +130,7 @@ lahg_core
    ↑
    ├── lahg_compiler
    ├── lahg_render
+   ├── lahg_database ◄── lahg_database_postgres
    ├── lahg_server ──► lahg_compiler, lahg_database, lahg_core
    └── (lahg_cli — planned)
 
@@ -135,6 +146,8 @@ Enforced rules:
 3. The browser runtime does not import server implementation (it imports
    only `lahg_core`, which is pure Dart — safe under `dart compile js`).
 4. No cycles exist; the graph is a DAG by construction.
+5. The build of the browser runtime fails if a server package is among its
+   inputs.
 
 `lahg_server` re-exports `lahg_core` and `lahg_compiler`, so an
 application needs a single import for the whole server-side surface.
@@ -236,6 +249,33 @@ LahgServer (server.dart)      bind, track active requests, drain, onStop
 
 Declared routes come from `ModuleMetadata` in `lahg_compiler`; the server does
 not parse `.lah` itself.
+
+### Fullstack request (v0.5.0)
+
+```text
+browser: rpc('notes.add', {title}, {data, error, busy})
+ └─ runtime.dart              POST /_lahg/rpc/notes.add + session cookie + CSRF token
+     └─ SessionManager        load session → check CSRF → context.principal
+         └─ RpcRegistry       registered names only (404)
+             ├─ Access        401 / 403
+             ├─ Validator     422 with a message per field
+             └─ handler       context.read<Notes>() → Repository → Database
+ ◄─ {"success": true, "data": ...} or {"success": false, "error": {...}}
+```
+
+REST routes (`lahg.api`) take the same path with `authorize(...)` and
+`context.validBody(...)` instead of the registry.
+
+**Server-only boundary.** Pages and components are evaluated on the server. The
+browser receives HTML, `data-lahg-*` attributes, the initial state of islands and
+the one runtime shared by all apps. No application code is compiled to
+JavaScript, so there is no bundle a handler could end up in; what a page passes
+to an island's `useState` is public. `ServerOnly<T>` makes a secret in there an
+error.
+
+**Services.** `lahg.provide` ties databases and repositories to the server: they
+are created in order before the port is bound, disposed in reverse after the last
+request.
 
 ---
 
@@ -346,7 +386,10 @@ the middle layer; plain constructors carry defaults (lowest). There is
 | Unit (compiler) | `packages/lahg_compiler/test` | harness executables | engine 150, facade 59, PageCompiler 42 |
 | Unit (render) | `packages/lahg_render/test` | harness + `dart test` | island/runtime 81, ServiceStub 16 |
 | Unit (server) | `packages/lahg_server/test` | harness executables + `dart test` | server 232, auth 48, HTTP server and routing 72 |
-| Unit (database) | `packages/lahg_database/test` | harness | 18 |
+| Fullstack (server) | `packages/lahg_server/test/{fullstack,session,example}_test.dart` | `dart test` | server functions, REST, validation, access, sessions, CSRF, services, examples |
+| Unit (database) | `packages/lahg_database/test` | harness + `dart test` | driver contract, migrations, repositories |
+| Unit (PostgreSQL) | `packages/lahg_database_postgres/test` | `dart test` | the same contract against a real server, pool, TLS settings |
+| Browser | `integration_test/test/fullstack_test.dart` | `dart test` | `apps/fullstack_app` in Chrome on SQLite and PostgreSQL, user isolation, nothing of the server in the browser |
 | Integration (server e2e) | `packages/lahg_server/test/integration.dart` | harness | boots `apps/todo_app` over HTTP (51 checks) |
 | Integration (cross-package) | `integration_test/test` | `dart test` | config→server, compiler↔server, lifecycle, error propagation, API surface, acyclic canary (13 tests) |
 
@@ -368,15 +411,17 @@ dart test            # or: dart run test/<harness>.dart
 # formatting gate (repo-wide)
 dart format --output=none --set-exit-if-changed \
   packages/lahg_core packages/lahg_compiler packages/lahg_render \
-  packages/lahg_server packages/lahg_database integration_test apps/todo_app
+  packages/lahg_server packages/lahg_database packages/lahg_database_postgres \
+  integration_test apps/todo_app apps/fullstack_app
 
 # end-to-end
 cd packages/lahg_server && dart run test/integration.dart
 ```
 
-CI (`.github/workflows/ci.yml`): matrix over all six packages
-(`pub get` → `analyze` → tests), a format job, and an e2e job that runs
-the server integration suite. Dart SDK pinned to `3.14.0`.
+CI (`.github/workflows/ci.yml`): a matrix over the packages
+(`pub get` → `analyze` → tests), a format job, a `fullstack` job with a
+PostgreSQL server and Chrome, and an e2e job that runs the server integration
+suite. Dart SDK pinned to `3.14.0`.
 
 ---
 
@@ -406,5 +451,4 @@ the server integration suite. Dart SDK pinned to `3.14.0`.
 * Dependency injection container (composition is enough today).
 * CLI (`lahg_cli`) scaffolding and dev server commands.
 * Deployment pipelines.
-* Browser end-to-end tests (Playwright-style); the e2e coverage is
-  server-side over real HTTP.
+* Browser end-to-end tests (added in v0.5.0).

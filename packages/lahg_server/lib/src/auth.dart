@@ -16,6 +16,11 @@
 /// // Protect everything except signing in and the login page:
 /// lahg.use(requireAuth(auth, public: ['/login']));
 /// ```
+///
+/// Pages in a browser are better served by `lahg.useSessions`, whose cookie
+/// scripts cannot read: check the password with [AuthService.login] and call
+/// `context.session.signIn`. The bearer token is for other API clients; accept
+/// it next to sessions with `authenticate([auth.authenticator])`.
 library;
 
 import 'dart:async';
@@ -25,13 +30,17 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:lahg_database/lahg_database.dart';
 
+import 'access.dart';
+import 'context.dart';
 import 'errors.dart';
 import 'lahg.dart' show clientRuntimeUrl;
 import 'middleware.dart' show LahgMiddleware;
 import 'request.dart';
 import 'rpc.dart';
+import 'security.dart' show RateLimiter, matchesPath, randomToken;
 import 'service.dart';
 
 /// Builds the auth [Service] methods for [lahg.service].
@@ -50,6 +59,7 @@ class AuthService {
     this.tokenTtlHours = 24,
     this.maxLoginAttempts = 10,
     this.loginWindow = const Duration(minutes: 15),
+    this.rolesOf,
   }) {
     if (secret.isEmpty) {
       throw ArgumentError.value(secret, 'secret', 'must not be empty');
@@ -72,6 +82,9 @@ class AuthService {
 
   /// How long failed logins count against [maxLoginAttempts].
   final Duration loginWindow;
+
+  /// Roles of a user (`{id, email, name}`) for [principalOf]; none by default.
+  final FutureOr<Iterable<String>> Function(Map<String, Object?> user)? rolesOf;
 
   /// RPC actions that work without a session — [requireAuth] lets them
   /// through, otherwise nobody could ever sign in.
@@ -114,8 +127,25 @@ class AuthService {
   /// password does not match — never reveals which one was wrong, neither in
   /// the answer nor in how long it takes.
   Future<Map<String, Object?>> _login(RpcRequest call) async {
-    final email = _textArg(call, 'email').trim().toLowerCase();
-    final password = _textArg(call, 'password');
+    final user = await login(
+      _textArg(call, 'email'),
+      _textArg(call, 'password'),
+      address: call.request.connectionInfo?.remoteAddress.address ?? '',
+    );
+    return {'token': await _createSession(user['id'] as int), 'user': user};
+  }
+
+  /// Checks a password and returns the user (`{id, email, name}`), without
+  /// creating a token.
+  ///
+  /// Throws `401 invalid_credentials`, or `429 too_many_attempts` once
+  /// [maxLoginAttempts] from the same [address] failed.
+  Future<Map<String, Object?>> login(
+    String email,
+    String password, {
+    String address = '',
+  }) async {
+    email = email.trim().toLowerCase();
     if (email.isEmpty || password.isEmpty) {
       throw ApiException(
         status: 400,
@@ -125,9 +155,14 @@ class AuthService {
     }
 
     // Counted before the check, so parallel guesses cannot outrun the limit.
-    final address = call.request.connectionInfo?.remoteAddress.address ?? '';
     final attemptKey = '$address $email';
-    _countAttempt(attemptKey);
+    if (_attempts.hit(attemptKey) != null) {
+      throw ApiException(
+        status: HttpStatus.tooManyRequests,
+        code: 'too_many_attempts',
+        message: 'Too many login attempts, try again later',
+      );
+    }
 
     final rows = await db.select(
       'SELECT id, email, password_hash, name FROM users WHERE email = ?',
@@ -144,20 +179,32 @@ class AuthService {
         message: 'Invalid email or password',
       );
     }
-    _attempts.remove(attemptKey);
-
-    final user = _publicUser(rows.first);
-    final token = await _createSession(user['id'] as int);
-    return {'token': token, 'user': user};
+    _attempts.reset(attemptKey);
+    return _publicUser(rows.first);
   }
 
   /// `register({email, password, name})` → `{token, user}`.
   ///
   /// Answers `409 email_taken` when the email already exists.
   Future<Map<String, Object?>> _register(RpcRequest call) async {
-    final email = _textArg(call, 'email').trim().toLowerCase();
-    final password = _textArg(call, 'password');
-    final name = _textArg(call, 'name').trim();
+    final user = await register(
+      _textArg(call, 'email'),
+      _textArg(call, 'password'),
+      name: _textArg(call, 'name'),
+    );
+    return {'token': await _createSession(user['id'] as int), 'user': user};
+  }
+
+  /// Creates an account and returns the user, without creating a token.
+  ///
+  /// Throws `409 email_taken` when the email already exists.
+  Future<Map<String, Object?>> register(
+    String email,
+    String password, {
+    String name = '',
+  }) async {
+    email = email.trim().toLowerCase();
+    name = name.trim();
     if (email.isEmpty || password.isEmpty) {
       throw ApiException(
         status: 400,
@@ -192,9 +239,7 @@ class AuthService {
       'SELECT id, email, name FROM users WHERE email = ?',
       [email],
     );
-    final user = _publicUser(rows.first);
-    final token = await _createSession(user['id'] as int);
-    return {'token': token, 'user': user};
+    return _publicUser(rows.first);
   }
 
   Future<bool> _emailTaken(String email) async => (await db.select(
@@ -221,37 +266,11 @@ class AuthService {
     );
   }
 
-  /// Recent login attempts per address and email, oldest key first.
-  final Map<String, ({int count, DateTime since})> _attempts = {};
-
-  /// Counts one login attempt for [key], or throws `429` when it is over
-  /// [maxLoginAttempts].
-  void _countAttempt(String key) {
-    final now = DateTime.now();
-    bool expired(DateTime since) => now.difference(since) >= loginWindow;
-
-    // Bounded memory: a client inventing emails must not grow this forever.
-    if (_attempts.length >= 10000) {
-      _attempts.removeWhere((_, attempt) => expired(attempt.since));
-      while (_attempts.length >= 10000) {
-        _attempts.remove(_attempts.keys.first);
-      }
-    }
-
-    final previous = _attempts[key];
-    if (previous == null || expired(previous.since)) {
-      _attempts[key] = (count: 1, since: now);
-      return;
-    }
-    if (previous.count >= maxLoginAttempts) {
-      throw ApiException(
-        status: HttpStatus.tooManyRequests,
-        code: 'too_many_attempts',
-        message: 'Too many login attempts, try again later',
-      );
-    }
-    _attempts[key] = (count: previous.count + 1, since: previous.since);
-  }
+  /// Recent login attempts per address and email.
+  late final RateLimiter _attempts = RateLimiter(
+    max: maxLoginAttempts,
+    window: loginWindow,
+  );
 
   /// `logout({token})` → `{ok: true}`.
   ///
@@ -281,6 +300,38 @@ class AuthService {
   // -------------------------------------------------------------------------
   // Public API (for middleware and other services)
   // -------------------------------------------------------------------------
+
+  /// The principal of [user], with the roles [rolesOf] gives.
+  Future<Principal> principalOf(Map<String, Object?> user) async => Principal(
+    user['id']!,
+    roles: await rolesOf?.call(user) ?? const [],
+    claims: {'email': user['email'], 'name': user['name']},
+  );
+
+  /// The principal with the id [principalId], `null` when the account is gone:
+  /// `SessionManager(loadPrincipal: auth.principalById)`.
+  Future<Principal?> principalById(String principalId) async {
+    final id = int.tryParse(principalId);
+    if (id == null) return null;
+    final rows = await db.select(
+      'SELECT id, email, name FROM users WHERE id = ?',
+      [id],
+    );
+    return rows.isEmpty ? null : principalOf(_publicUser(rows.first));
+  }
+
+  /// Accepts this service's token in the `Authorization` header, for
+  /// `authenticate`. Cookies are ignored: they would need CSRF protection,
+  /// which sessions have.
+  Future<Principal?> authenticator(LahgContext context) async {
+    final header = context.headers.value(HttpHeaders.authorizationHeader);
+    if (header == null || !header.toLowerCase().startsWith('bearer ')) {
+      return null;
+    }
+    final user = await verifyToken(tokenFromHeader(header));
+    context.request.user = user;
+    return principalOf(user);
+  }
 
   /// Resolves [token] to its user, or throws [ApiException] 401.
   ///
@@ -350,7 +401,7 @@ class AuthService {
 
   /// Creates a new session for [userId] and returns the token.
   Future<String> _createSession(int userId) async {
-    final token = _generateToken();
+    final token = randomToken();
     final expiresAt = DateTime.now()
         .add(Duration(hours: tokenTtlHours))
         .millisecondsSinceEpoch;
@@ -371,20 +422,9 @@ class AuthService {
     await db.execute('DELETE FROM sessions WHERE user_id = ?', [userId]);
   }
 
-  // -------------------------------------------------------------------------
-  // Token generation
-  // -------------------------------------------------------------------------
-
-  /// Generates a cryptographically random URL-safe token (32 bytes → 43 chars).
-  String _generateToken() {
-    final rng = Random.secure();
-    final bytes = List<int>.generate(32, (_) => rng.nextInt(256));
-    return base64Url.encode(bytes).replaceAll('=', '');
-  }
-
   /// What the `sessions` table holds for [token]: its HMAC under [secret].
   String _storedToken(String token) => base64Url.encode(
-    _HmacSha256(utf8.encode(secret)).process(utf8.encode(token)),
+    Hmac(sha256, utf8.encode(secret)).convert(utf8.encode(token)).bytes,
   );
 
   Map<String, Object?> _publicUser(Map<String, Object?> row) =>
@@ -396,7 +436,7 @@ class AuthService {
 }
 
 // ---------------------------------------------------------------------------
-// Password hashing (PBKDF2-HMAC-SHA256, no external dependency)
+// Password hashing (PBKDF2-HMAC-SHA256)
 // ---------------------------------------------------------------------------
 
 const int _iterations = 100000;
@@ -478,14 +518,14 @@ Future<List<int>> _derive(
 
 /// PBKDF2-HMAC-SHA256 key derivation (RFC 8018).
 List<int> _pbkdf2(String password, List<int> salt, int iterations, int length) {
-  final hmac = _HmacSha256(utf8.encode(password));
+  final hmac = Hmac(sha256, utf8.encode(password));
   final blockCount = (length / 32).ceil();
   final output = <int>[];
   for (var block = 1; block <= blockCount; block++) {
-    var u = hmac.process([...salt, ..._intToBytes(block)]);
+    var u = hmac.convert([...salt, ..._intToBytes(block)]).bytes;
     final t = List<int>.from(u);
     for (var i = 1; i < iterations; i++) {
-      u = hmac.process(u);
+      u = hmac.convert(u).bytes;
       for (var j = 0; j < t.length; j++) {
         t[j] ^= u[j];
       }
@@ -503,187 +543,30 @@ List<int> _intToBytes(int value) => [
 ];
 
 // ---------------------------------------------------------------------------
-// HMAC-SHA256 (pure Dart, no crypto package dependency)
-// ---------------------------------------------------------------------------
-
-/// Minimal HMAC-SHA256 for PBKDF2. Not a general-purpose crypto API —
-/// just enough to derive keys without pulling in `package:crypto`.
-class _HmacSha256 {
-  _HmacSha256(List<int> key) {
-    if (key.length > 64) {
-      key = _sha256(key);
-    }
-    _ipad = List<int>.generate(64, (i) => (i < key.length ? key[i] : 0) ^ 0x36);
-    _opad = List<int>.generate(64, (i) => (i < key.length ? key[i] : 0) ^ 0x5C);
-  }
-
-  late final List<int> _ipad;
-  late final List<int> _opad;
-
-  List<int> process(List<int> message) {
-    final inner = _sha256([..._ipad, ...message]);
-    return _sha256([..._opad, ...inner]);
-  }
-
-  static const _k = <int>[
-    0x428a2f98,
-    0x71374491,
-    0xb5c0fbcf,
-    0xe9b5dba5,
-    0x3956c25b,
-    0x59f111f1,
-    0x923f82a4,
-    0xab1c5ed5,
-    0xd807aa98,
-    0x12835b01,
-    0x243185be,
-    0x550c7dc3,
-    0x72be5d74,
-    0x80deb1fe,
-    0x9bdc06a7,
-    0xc19bf174,
-    0xe49b69c1,
-    0xefbe4786,
-    0x0fc19dc6,
-    0x240ca1cc,
-    0x2de92c6f,
-    0x4a7484aa,
-    0x5cb0a9dc,
-    0x76f988da,
-    0x983e5152,
-    0xa831c66d,
-    0xb00327c8,
-    0xbf597fc7,
-    0xc6e00bf3,
-    0xd5a79147,
-    0x06ca6351,
-    0x14292967,
-    0x27b70a85,
-    0x2e1b2138,
-    0x4d2c6dfc,
-    0x53380d13,
-    0x650a7354,
-    0x766a0abb,
-    0x81c2c92e,
-    0x92722c85,
-    0xa2bfe8a1,
-    0xa81a664b,
-    0xc24b8b70,
-    0xc76c51a3,
-    0xd192e819,
-    0xd6990624,
-    0xf40e3585,
-    0x106aa070,
-    0x19a4c116,
-    0x1e376c08,
-    0x2748774c,
-    0x34b0bcb5,
-    0x391c0cb3,
-    0x4ed8aa4a,
-    0x5b9cca4f,
-    0x682e6ff3,
-    0x748f82ee,
-    0x78a5636f,
-    0x84c87814,
-    0x8cc70208,
-    0x90befffa,
-    0xa4506ceb,
-    0xbef9a3f7,
-    0xc67178f2,
-  ];
-
-  static List<int> _sha256(List<int> message) {
-    var h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
-    var h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
-
-    final padded = List<int>.from(message);
-    final bitLen = message.length * 8;
-    padded.add(0x80);
-    while (padded.length % 64 != 56) {
-      padded.add(0);
-    }
-    for (var i = 7; i >= 0; i--) {
-      padded.add((bitLen >> (i * 8)) & 0xFF);
-    }
-
-    final w = List<int>.filled(64, 0);
-    for (var offset = 0; offset < padded.length; offset += 64) {
-      for (var i = 0; i < 16; i++) {
-        w[i] =
-            ((padded[offset + i * 4] << 24) |
-                (padded[offset + i * 4 + 1] << 16) |
-                (padded[offset + i * 4 + 2] << 8) |
-                padded[offset + i * 4 + 3]) &
-            0xFFFFFFFF;
-      }
-      for (var i = 16; i < 64; i++) {
-        final s0 =
-            _rotr(w[i - 15], 7) ^ _rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
-        final s1 = _rotr(w[i - 2], 17) ^ _rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
-        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) & 0xFFFFFFFF;
-      }
-
-      var a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
-      for (var i = 0; i < 64; i++) {
-        final S1 = _rotr(e, 6) ^ _rotr(e, 11) ^ _rotr(e, 25);
-        final ch = (e & f) ^ (~e & g);
-        final temp1 = (h + S1 + ch + _k[i] + w[i]) & 0xFFFFFFFF;
-        final S0 = _rotr(a, 2) ^ _rotr(a, 13) ^ _rotr(a, 22);
-        final maj = (a & b) ^ (a & c) ^ (b & c);
-        final temp2 = (S0 + maj) & 0xFFFFFFFF;
-        h = g;
-        g = f;
-        f = e;
-        e = (d + temp1) & 0xFFFFFFFF;
-        d = c;
-        c = b;
-        b = a;
-        a = (temp1 + temp2) & 0xFFFFFFFF;
-      }
-      h0 = (h0 + a) & 0xFFFFFFFF;
-      h1 = (h1 + b) & 0xFFFFFFFF;
-      h2 = (h2 + c) & 0xFFFFFFFF;
-      h3 = (h3 + d) & 0xFFFFFFFF;
-      h4 = (h4 + e) & 0xFFFFFFFF;
-      h5 = (h5 + f) & 0xFFFFFFFF;
-      h6 = (h6 + g) & 0xFFFFFFFF;
-      h7 = (h7 + h) & 0xFFFFFFFF;
-    }
-
-    final out = <int>[];
-    for (final v in [h0, h1, h2, h3, h4, h5, h6, h7]) {
-      out.add((v >> 24) & 0xFF);
-      out.add((v >> 16) & 0xFF);
-      out.add((v >> 8) & 0xFF);
-      out.add(v & 0xFF);
-    }
-    return out;
-  }
-
-  static int _rotr(int x, int n) => ((x >> n) | (x << (32 - n))) & 0xFFFFFFFF;
-}
-
-// ---------------------------------------------------------------------------
 // Schema
 // ---------------------------------------------------------------------------
 
 /// Creates the `users` and `sessions` tables if they do not exist.
 class AuthSchema {
   static Future<void> create(Database db) async {
+    final id = switch (db.dialect) {
+      SqlDialect.sqlite => 'INTEGER PRIMARY KEY AUTOINCREMENT',
+      SqlDialect.postgres => 'BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY',
+    };
     await db.execute(
       'CREATE TABLE IF NOT EXISTS users ('
-      'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+      'id $id, '
       'email TEXT NOT NULL UNIQUE, '
       'password_hash TEXT NOT NULL, '
       'name TEXT NOT NULL DEFAULT \'\', '
-      'created_at INTEGER NOT NULL)',
+      'created_at BIGINT NOT NULL)',
     );
     await db.execute(
       'CREATE TABLE IF NOT EXISTS sessions ('
       'token TEXT PRIMARY KEY, '
-      'user_id INTEGER NOT NULL, '
-      'expires_at INTEGER NOT NULL, '
-      'created_at INTEGER NOT NULL, '
+      'user_id BIGINT NOT NULL, '
+      'expires_at BIGINT NOT NULL, '
+      'created_at BIGINT NOT NULL, '
       'FOREIGN KEY (user_id) REFERENCES users(id))',
     );
     await db.execute(
@@ -729,7 +612,7 @@ AuthMiddleware requireAuth(
     if (await _isPublic(auth, request, open)) return optional(request, next);
     final token = _extractToken(request);
     final user = await auth.verifyToken(token);
-    _attachUser(request, user);
+    await _attachUser(auth, request, user);
     await next();
   };
 }
@@ -742,7 +625,7 @@ AuthMiddleware optionalAuth(AuthService auth) {
     if (token.isNotEmpty) {
       try {
         final user = await auth.verifyToken(token);
-        _attachUser(request, user);
+        await _attachUser(auth, request, user);
       } on ApiException {
         // Invalid token: proceed as anonymous.
       }
@@ -760,20 +643,14 @@ Future<bool> _isPublic(
 ) async {
   final path = cleanUrlPath(request.uri.path);
   if (path == clientRuntimeUrl) return true;
-  for (final pattern in public) {
-    if (pattern.endsWith('/*')
-        ? path.startsWith(pattern.substring(0, pattern.length - 1))
-        : path == pattern) {
-      return true;
-    }
-  }
+  if (matchesPath(path, public)) return true;
   if (path.startsWith(rpcPrefix)) {
     return auth._publicActions.contains(path.substring(rpcPrefix.length));
   }
   if (path == rpcDispatcherUrl && request.method == 'POST') {
     try {
       final body = await request.json(); // cached: the dispatcher reuses it
-      return body is Map && auth._publicActions.contains(body['name']);
+      return auth._publicActions.contains(RpcRegistry.actionOf(body));
     } on ApiException {
       return false;
     }
@@ -801,6 +678,11 @@ String _extractToken(HttpRequest request) {
   return '';
 }
 
-void _attachUser(HttpRequest request, Map<String, Object?> user) {
+Future<void> _attachUser(
+  AuthService auth,
+  HttpRequest request,
+  Map<String, Object?> user,
+) async {
   request.user = user;
+  request.context.principal ??= await auth.principalOf(user);
 }

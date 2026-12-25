@@ -4,11 +4,14 @@
 /// * [NotFoundException] — the page or resource behind a route is gone → `404`.
 /// * [ApiException] — a handler's deliberate failure → its own status plus a
 ///   JSON error envelope.
+/// * `DatabaseException` — `409` for a value that conflicts with stored data,
+///   otherwise `503` or `500`, always without the database's own words.
 library;
 
 import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart' show LahgException;
+import 'package:lahg_database/lahg_database.dart';
 
 /// The requested resource does not exist → `404 Not Found`.
 ///
@@ -45,7 +48,79 @@ class ApiException implements Exception {
     required this.code,
     required this.message,
     this.details,
+    this.headers = const {},
   });
+
+  /// `422 validation_error`: [fields] maps a field path to its problem.
+  ApiException.validation(Map<String, String> fields)
+    : this(
+        status: HttpStatus.unprocessableEntity,
+        code: 'validation_error',
+        message: 'Some values are not valid',
+        details: {'fields': fields},
+      );
+
+  /// `401 authentication_required`.
+  ApiException.unauthenticated([String message = 'Authentication required'])
+    : this(
+        status: HttpStatus.unauthorized,
+        code: 'authentication_required',
+        message: message,
+      );
+
+  /// `403 permission_denied`.
+  ApiException.forbidden([String message = 'You are not allowed to do this'])
+    : this(
+        status: HttpStatus.forbidden,
+        code: 'permission_denied',
+        message: message,
+      );
+
+  /// `404 not_found`. Also the right answer when even the existence of
+  /// something must not be revealed.
+  ApiException.notFound([String message = 'Not found'])
+    : this(status: HttpStatus.notFound, code: 'not_found', message: message);
+
+  /// `409 conflict`.
+  ApiException.conflict([String message = 'Conflicts with existing data'])
+    : this(status: HttpStatus.conflict, code: 'conflict', message: message);
+
+  /// `429 rate_limited`, with `Retry-After`.
+  ApiException.rateLimited({Duration retryAfter = const Duration(minutes: 1)})
+    : this(
+        status: HttpStatus.tooManyRequests,
+        code: 'rate_limited',
+        message: 'Too many requests, try again later',
+        headers: {
+          'Retry-After': '${(retryAfter.inMilliseconds / 1000).ceil()}',
+        },
+      );
+
+  /// What a client may learn about [error], whatever it is.
+  factory ApiException.from(Object error) => switch (error) {
+    ApiException() => error,
+    NotFoundException() => ApiException.notFound(),
+    DatabaseException(
+      kind: DatabaseErrorKind.uniqueViolation ||
+          DatabaseErrorKind.foreignKeyViolation,
+    ) =>
+      ApiException.conflict(),
+    DatabaseException(:final kind) => ApiException(
+      status: switch (kind) {
+        DatabaseErrorKind.connection ||
+        DatabaseErrorKind.timeout ||
+        DatabaseErrorKind.conflict => HttpStatus.serviceUnavailable,
+        _ => HttpStatus.internalServerError,
+      },
+      code: 'database_error',
+      message: 'The request could not be completed',
+    ),
+    _ => ApiException(
+      status: HttpStatus.internalServerError,
+      code: 'internal_error',
+      message: 'Internal Server Error',
+    ),
+  };
 
   /// HTTP status sent with the envelope (400, 401, 403, 404, 409, 422, ...).
   final int status;
@@ -59,6 +134,9 @@ class ApiException implements Exception {
   /// Extra structured context (field errors, hints); omitted when `null`.
   final Object? details;
 
+  /// Extra response headers.
+  final Map<String, String> headers;
+
   /// The `error` object of the envelope.
   Map<String, Object?> toJson() => <String, Object?>{
     'code': code,
@@ -71,8 +149,4 @@ class ApiException implements Exception {
 }
 
 /// Status [error] is answered with when nothing else handles it.
-int statusOf(Object error) => switch (error) {
-  ApiException(:final status) => status,
-  NotFoundException() => HttpStatus.notFound,
-  _ => HttpStatus.internalServerError,
-};
+int statusOf(Object error) => ApiException.from(error).status;

@@ -3089,7 +3089,7 @@ class Evaluator {
       keys,
       explicit,
     );
-    _recordBindings(island, derived);
+    _recordBindings(island, derived, itemNames: rc.extraBindingKeys);
 
     _writeIslandBindings(
       out,
@@ -3111,8 +3111,19 @@ class Evaluator {
       Map<String, String> updates,
       Map<String, Map<String, String>> rpcs,
     })
-    derived,
-  ) {
+    derived, {
+    Set<String> itemNames = const {},
+  }) {
+    // The payload describes the island as a whole and is checked against its
+    // state; what reads a list item only makes sense inside that row.
+    final perItem = itemNames.isEmpty
+        ? null
+        : RegExp('\\b(${itemNames.map(RegExp.escape).join('|')})\\b');
+    bool isPerItem(String? source) =>
+        source != null && (perItem?.hasMatch(source) ?? false);
+    if (derived.updates.values.any(isPerItem)) return;
+    if (derived.rpcs.values.any((rpc) => isPerItem(rpc['args']))) return;
+
     derived.events.forEach((event, keys) {
       final merged = island.events.putIfAbsent(event, () => <String>[]);
       for (final key in keys) {
@@ -3178,7 +3189,13 @@ class Evaluator {
       }
       if (!deriveUpdates) continue;
 
-      final analysis = _analyzeHandler(attribute.value, island, scope, keys);
+      final analysis = _analyzeHandler(
+        attribute.value,
+        island,
+        scope,
+        keys,
+        rc.extraBindingKeys,
+      );
       if (analysis == null) {
         if (_referencesSetter(attribute.value, island, scope)) {
           broken = true;
@@ -3383,6 +3400,7 @@ class Evaluator {
     Island island,
     Scope scope,
     Set<String> keys,
+    Set<String> itemNames,
   ) {
     final body = _handlerBody(expression, scope);
     if (body == null) return null;
@@ -3406,7 +3424,15 @@ class Evaluator {
 
     final analysis = _HandlerAnalysis();
     for (final statement in statements) {
-      _analyzeUpdate(statement, island, scope, keys, rename, analysis);
+      _analyzeUpdate(
+        statement,
+        island,
+        scope,
+        keys,
+        itemNames,
+        rename,
+        analysis,
+      );
     }
     return analysis;
   }
@@ -3426,6 +3452,10 @@ class Evaluator {
   /// the current state, not a value frozen at render time. Every identifier
   /// in the args must be island state (or the `$event` parameter), exactly
   /// like a derived binding.
+  ///
+  /// A last argument names the setters receiving the outcome — `rpc('name',
+  /// args, {data: setNote, error: setError, busy: setBusy})` — and travels as
+  /// the state keys behind them.
   ///
   /// Returns `null` when the handler is not an rpc call at all; a *malformed*
   /// one warns and is left to the normal analysis, which drops it — a broken
@@ -3476,12 +3506,26 @@ class Evaluator {
     }
     if (call == null) return null;
 
-    // Service calls: `service('name').method(args)` — the method takes
-    // exactly one argument (the args object). rpc() takes two
-    // (action name + args).
+    // Service calls: `service('name').method(args)` — the method takes the
+    // args object, rpc() the action name before it; both may be followed by
+    // the setters for the outcome.
     final isService = serviceName != null && methodName != null;
+    final expected = isService ? 1 : 2;
+    var targets = const <String, String>{};
+    if (call.arguments.length == expected + 1) {
+      final found = _rpcTargets(call.arguments.last, island, scope, keys);
+      if (found == null) {
+        rc.warn(
+          'event handler $attribute: the last argument of a server call names '
+          'state setters — {data: setNote, error: setError, busy: setBusy}',
+        );
+        return null;
+      }
+      targets = found;
+    }
+    final argumentCount = call.arguments.length - (targets.isEmpty ? 0 : 1);
     if (isService) {
-      if (call.arguments.length != 1) {
+      if (argumentCount != 1) {
         rc.warn(
           'event handler $attribute: service method takes one args '
           'object — service(\'todos\').toggle({id: 1})',
@@ -3496,18 +3540,19 @@ class Evaluator {
         keys,
         rename,
         requireState: false,
+        extraAllowed: rc.extraBindingKeys,
       );
       if (args == null) {
         rc.warn(
           'event handler $attribute: service method args may only read '
-          'island state',
+          'island state and list items',
         );
         return null;
       }
-      return {'action': '$serviceName.$methodName', 'args': args};
+      return {'action': '$serviceName.$methodName', 'args': args, ...targets};
     }
 
-    if (call.arguments.length != 2) {
+    if (argumentCount != 2) {
       rc.warn(
         'event handler $attribute: rpc() takes an action name and an args '
         'object — rpc(\'todos.toggle\', {id: 1})',
@@ -3529,14 +3574,57 @@ class Evaluator {
       keys,
       rename,
       requireState: false,
+      extraAllowed: rc.extraBindingKeys,
     );
     if (args == null) {
       rc.warn(
-        'event handler $attribute: rpc() args may only read island state',
+        'event handler $attribute: rpc() args may only read island state '
+        'and list items',
       );
       return null;
     }
-    return {'action': name.value as String, 'args': args};
+    return {'action': name.value as String, 'args': args, ...targets};
+  }
+
+  /// `{data: setNote, error: setError}` → `{data: note, error: error}`: the
+  /// state keys the outcome of a server call is written to, or `null` when
+  /// [expression] is anything else.
+  Map<String, String>? _rpcTargets(
+    Expression expression,
+    Island island,
+    Scope scope,
+    Set<String> keys,
+  ) {
+    if (expression is! ObjectExpression || expression.properties.isEmpty) {
+      return null;
+    }
+    final targets = <String, String>{};
+    for (final MapEntry(key: name, :value) in expression.properties.entries) {
+      if (!const {'data', 'error', 'busy'}.contains(name)) return null;
+      final String? key;
+      if (value is IdentifierExpression) {
+        final setter = scope.lookup(value.name);
+        key = setter == null
+            ? null
+            : RenderContext.cellOfSetter(island, setter)?.key;
+      } else if (value is MemberExpression) {
+        // `note.set`, the setter of a UICycle state.
+        final state = value.object;
+        final property = value.property;
+        key =
+            state is IdentifierExpression &&
+                keys.contains(state.name) &&
+                property is LiteralExpression &&
+                property.value == 'set'
+            ? state.name
+            : null;
+      } else {
+        key = null;
+      }
+      if (key == null) return null;
+      targets[name] = key;
+    }
+    return targets;
   }
 
   /// Recognises `service('name').method(args)` and returns
@@ -3593,6 +3681,7 @@ class Evaluator {
     Island island,
     Scope scope,
     Set<String> keys,
+    Set<String> itemNames,
     Map<String, String> rename,
     _HandlerAnalysis analysis,
   ) {
@@ -3618,6 +3707,7 @@ class Evaluator {
             keys,
             rename,
             requireState: false,
+            extraAllowed: itemNames,
           );
           if (source == null) {
             analysis.broken = true;
@@ -3648,6 +3738,7 @@ class Evaluator {
         keys,
         rename,
         requireState: false,
+        extraAllowed: itemNames,
       );
       if (source == null) {
         analysis.broken = true;
@@ -3669,6 +3760,7 @@ class Evaluator {
         keys,
         rename,
         requireState: false,
+        extraAllowed: itemNames,
       );
       if (source == null) {
         analysis.broken = true;

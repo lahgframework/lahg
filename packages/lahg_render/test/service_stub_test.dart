@@ -190,6 +190,41 @@ void main() {
       expect(notified, false);
     });
 
+    test('server functions answer any value', () async {
+      Object? data = [1, 2];
+      setFetchImpl(
+        (url, init) async => {
+          'status': 200,
+          'body': jsonEncode({'success': true, 'data': data}),
+        },
+      );
+      final stub = ServiceStub('todos');
+      expect(await stub.invoke('list'), [1, 2]);
+      expect(await stub.call('list'), {
+        'data': [1, 2],
+      });
+      data = {'n': 1};
+      expect(await stub.call('list'), {'n': 1});
+    });
+
+    test('a failure carries the error of the server', () async {
+      setFetchImpl(
+        (url, init) async => {
+          'status': 409,
+          'body': '{"success":false,"error":{"code":"conflict"}}',
+        },
+      );
+      await expectLater(
+        ServiceStub('todos').invoke('add'),
+        throwsA(
+          isA<ServiceStubException>()
+              .having((e) => e.status, 'status', 409)
+              .having((e) => e.error, 'error', {'code': 'conflict'}),
+        ),
+      );
+      expect(rpcFailure(502, '<html>')['code'], 'http_error');
+    });
+
     test('custom headers are included', () async {
       final stub = ServiceStub(
         'todos',
