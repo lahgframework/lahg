@@ -1194,9 +1194,10 @@ export default Data;
 
   _expect(
     'cycle.query() with sync result renders success',
-    querySync.contains('<li>1</li>') &&
-        querySync.contains('<li>2</li>') &&
-        querySync.contains('<li>3</li>'),
+    querySync.contains('>1</li>') &&
+        querySync.contains('>2</li>') &&
+        querySync.contains('>3</li>') &&
+        querySync.contains('data-lahg-each="result.data.items"'),
     true,
   );
 
