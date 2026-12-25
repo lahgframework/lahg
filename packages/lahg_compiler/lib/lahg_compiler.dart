@@ -56,6 +56,7 @@ export 'src/jsx/interpreter.dart'
 export 'src/jsx/lexer.dart' show LexerException;
 export 'src/jsx/parser.dart' show Parser, ParseException;
 export 'src/jsx/print.dart' show printExpression;
+export 'src/module_metadata.dart' show DeclaredRoute, ModuleMetadata;
 export 'src/packages/package_config.dart';
 export 'src/page.dart';
 export 'src/render/render_context.dart'

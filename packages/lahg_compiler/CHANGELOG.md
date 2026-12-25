@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`ModuleMetadata`** — routes a module declares (`export const route`,
+  `export const routes`), read from the AST without evaluating it; `Parser`
+  exposes `exportedNames`.
 - `%` keeps the sign of its left side and `/` by zero follows JavaScript
   (`-1 / 0` is `-Infinity`, `0 / 0` is `NaN`).
 
