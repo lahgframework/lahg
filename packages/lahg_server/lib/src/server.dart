@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:lahg_core/lahg_core.dart';
 
+import 'host.dart';
 import 'lahg.dart';
 import 'request.dart' show defaultMaxBodyBytes;
 
@@ -32,22 +33,70 @@ class LahgServer {
     bool methodOverride = false,
     int maxBodyBytes = defaultMaxBodyBytes,
     String assetCacheControl = 'no-cache',
-    this.idleTimeout,
-    this.shutdownTimeout = const Duration(seconds: 10),
-    this.onStop,
-    this.log = false,
+    Duration? idleTimeout,
+    Duration shutdownTimeout = const Duration(seconds: 10),
+    FutureOr<void> Function()? onStop,
+    bool log = false,
     ServerConfig? config,
-  }) : port = port ?? config?.port ?? 8080,
-       host = config?.host ?? '127.0.0.1',
-       lahg = Lahg(
+  }) : this._(
+         LahgHost.current,
+         LahgHost.current?.settings() ?? const HostSettings(),
          root: root,
+         port: port,
          entry: entry,
-         serveStatic: serveStatic ?? config?.serveStatic ?? true,
-         exposeErrors: exposeErrors ?? config?.exposeErrors ?? false,
+         serveStatic: serveStatic,
+         exposeErrors: exposeErrors,
          views: views,
          publicDir: publicDir,
          data: data,
          clientRuntime: clientRuntime,
+         routes: routes,
+         methodOverride: methodOverride,
+         maxBodyBytes: maxBodyBytes,
+         assetCacheControl: assetCacheControl,
+         idleTimeout: idleTimeout,
+         shutdownTimeout: shutdownTimeout,
+         onStop: onStop,
+         log: log,
+         config: config,
+       );
+
+  LahgServer._(
+    this._host,
+    HostSettings settings, {
+    required Object root,
+    required int? port,
+    required String entry,
+    required bool? serveStatic,
+    required bool? exposeErrors,
+    required String? views,
+    required String? publicDir,
+    required PageDataProvider? data,
+    required String? clientRuntime,
+    required void Function(Lahg routes)? routes,
+    required bool methodOverride,
+    required int maxBodyBytes,
+    required String assetCacheControl,
+    required this.idleTimeout,
+    required this.shutdownTimeout,
+    required this.onStop,
+    required this.log,
+    required ServerConfig? config,
+  }) : port = settings.port ?? port ?? config?.port ?? 8080,
+       host = settings.host ?? config?.host ?? '127.0.0.1',
+       lahg = Lahg(
+         root: settings.root ?? root,
+         entry: entry,
+         serveStatic: serveStatic ?? config?.serveStatic ?? true,
+         exposeErrors:
+             settings.exposeErrors ??
+             exposeErrors ??
+             config?.exposeErrors ??
+             false,
+         views: views,
+         publicDir: publicDir,
+         data: data,
+         clientRuntime: settings.clientRuntime ?? clientRuntime,
          methodOverride: methodOverride,
          maxBodyBytes: maxBodyBytes,
          assetCacheControl: assetCacheControl,
@@ -57,6 +106,9 @@ class LahgServer {
   }
 
   final Lahg lahg;
+
+  /// The tool running this app, if any.
+  final LahgHost? _host;
 
   /// TCP port to bind: the `port` argument, else `config.port`, else 8080.
   final int port;
@@ -172,6 +224,7 @@ class LahgServer {
           'lahg: serving http://${server.address.host}:${server.port}',
         );
       }
+      _host?.started(this);
       return server;
     } catch (error, stackTrace) {
       await lahg.dispose();
@@ -181,9 +234,22 @@ class LahgServer {
   }
 
   void _handle(HttpRequest request) {
-    final work = lahg.serve(request); // never throws
+    final host = _host;
+    // Neither ever throws.
+    final work = host == null
+        ? lahg.serve(request)
+        : _serveHosted(host, request);
     _active.add(work);
     work.whenComplete(() => _active.remove(work));
+  }
+
+  Future<void> _serveHosted(LahgHost host, HttpRequest request) async {
+    try {
+      if (await host.handle(request)) return;
+    } catch (error, stackTrace) {
+      stderr.writeln('Lahg host error: $error\n$stackTrace');
+    }
+    await lahg.serve(request);
   }
 
   /// Closes the server started by [start]: stops accepting connections, waits

@@ -30,6 +30,7 @@ import 'package:lahg_compiler/lahg_compiler.dart';
 import 'access.dart';
 import 'context.dart';
 import 'errors.dart';
+import 'host.dart';
 import 'middleware.dart';
 import 'request.dart';
 import 'routing/route.dart';
@@ -110,11 +111,14 @@ class Lahg implements RouteHost, AsyncRouteHost {
   }) : root = _anchored(root is Directory ? root : Directory('$root')),
        runtime = LahgRuntime(root: root, css: css, cacheModules: cacheModules);
 
-  /// [root], made absolute when it climbs out of the working directory
-  /// (`../app`): normalized paths, which every lookup compares, cannot start
-  /// with `..`.
+  /// [root], made absolute when it is the working directory (`.`) or climbs
+  /// out of it (`../app`): normalized paths, which every lookup compares,
+  /// have neither segment.
   static Directory _anchored(Directory root) =>
-      root.isAbsolute || !root.path.split(RegExp(r'[/\\]')).contains('..')
+      root.isAbsolute ||
+          !root.path
+              .split(RegExp(r'[/\\]'))
+              .any((segment) => segment == '.' || segment == '..')
       ? root
       : Directory(LahgRuntime.normalizePath(root.absolute.path));
 
@@ -958,6 +962,7 @@ class Lahg implements RouteHost, AsyncRouteHost {
       if (_wasScanned(target)) invalidate(); // deleted since the scan
       throw NotFoundException('HTML file not found: $file');
     }
+    LahgHost.current?.rendering(LahgContext.current, file);
     if (LahgRuntime.normalizePath(target.path).toLowerCase().endsWith('.lah')) {
       final provided = data?.call(file, params, query);
       if (provided is Future) {
@@ -992,6 +997,7 @@ class Lahg implements RouteHost, AsyncRouteHost {
       if (_wasScanned(target)) invalidate(); // deleted since the scan
       throw NotFoundException('HTML file not found: $file');
     }
+    LahgHost.current?.rendering(LahgContext.current, file);
     if (LahgRuntime.normalizePath(target.path).toLowerCase().endsWith('.lah')) {
       final props = <String, Object?>{
         'csrfToken': ?LahgContext.current?.sessionOrNull?.csrfToken,
@@ -1367,9 +1373,16 @@ class Lahg implements RouteHost, AsyncRouteHost {
     List<DeclaredRoute> previous,
   ) {
     try {
-      return ModuleMetadata.parse(File(file).readAsStringSync()).routes;
+      return ModuleMetadata.parse(
+        File(file).readAsStringSync(),
+        file: file,
+      ).routes;
     } on LahgException catch (error) {
-      throw LahgException('${_relativeToRoot(file)}: ${error.message}');
+      throw LahgException(
+        '${_relativeToRoot(file)}: ${error.message}',
+        span: error.span,
+        file: file,
+      );
     } on FileSystemException {
       return previous; // vanished or unreadable; its page says so
     } catch (error) {
@@ -1448,7 +1461,14 @@ class Lahg implements RouteHost, AsyncRouteHost {
             const TextResult('Not Found', status: HttpStatus.notFound);
       } else {
         final status = statusOf(error);
-        result = exposeErrors
+        final hosted = await LahgHost.current?.failed(
+          request,
+          error,
+          stackTrace,
+        );
+        result = hosted != null
+            ? hosted
+            : exposeErrors
             ? TextResult('Lahg error: ${_describe(error)}', status: status)
             : await _errorPage(status) ??
                   await _errorPage(
@@ -1478,6 +1498,10 @@ class Lahg implements RouteHost, AsyncRouteHost {
     try {
       final page = resolvePage('/$status', errorPage: true);
       if (page == null) return null;
+      LahgHost.current?.rendering(
+        LahgContext.current,
+        _relativeToRoot(LahgRuntime.normalizePath(page)),
+      );
       return HtmlResult(
         await _renderDocumentAsync(File(page)),
         status: as ?? status,
@@ -1527,8 +1551,12 @@ class Lahg implements RouteHost, AsyncRouteHost {
   /// Full detail for the server log; clients never see it unless
   /// [exposeErrors]. A [LahgException] describes itself, anything else is a
   /// defect whose stack trace is needed.
-  static void _log(String what, Object error, StackTrace stackTrace) {
+  void _log(String what, Object error, StackTrace stackTrace) {
     stderr.writeln('Lahg $what: ${_describe(error)}');
+    if (diagnosticOf(error)
+        case Diagnostic(:final file?, :final line?) && final at) {
+      stderr.writeln('  at ${_relativeToRoot(file)}:$line:${at.column}');
+    }
     if (error is! LahgException) stderr.writeln(stackTrace);
   }
 

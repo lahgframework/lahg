@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `ClientRuntime` takes `output`, `packages` and `dart`, and
+  `ClientRuntime.compileForBrowser()` compiles any program for the browser.
 - `rpc()` reports its outcome: the state keys named by `data`, `error` and
   `busy` receive the answer, the failure and whether the call is running.
 - Handlers inside a list row can use the row's item and index.
