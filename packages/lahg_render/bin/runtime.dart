@@ -688,14 +688,15 @@ Object? _evalEachKey(
   Object? item,
   int index,
 ) {
-  if (keyExpr == null || keyExpr.isEmpty) return index;
+  if (keyExpr == null || keyExpr.isEmpty) return '$index';
   try {
     final scope = <String, Object?>{itemName: item};
     if (indexName != null) scope[indexName] = index;
     final scoped = ScopedState(scope, state);
-    return evaluateIsland(keyExpr, state: scoped) ?? index;
+    final v = evaluateIsland(keyExpr, state: scoped);
+    return v == null ? '$index' : '$v';
   } catch (_) {
-    return index;
+    return '$index';
   }
 }
 

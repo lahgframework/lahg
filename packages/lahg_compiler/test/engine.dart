@@ -954,6 +954,43 @@ export default App;
     list.contains('data-lahg-bind="item.name"'),
     true,
   );
+
+  final noKey = _withTempModule('list_nokey.jsx', r'''
+function App() {
+  const [items, setItems] = useState(['x', 'y']);
+  return <ul>{items.map((item) => <li>{item}</li>)}</ul>;
+}
+export default App;
+''', (runtime, path) => runtime.renderModule(path));
+  _expect(
+    'each without key still emits block',
+    noKey.contains('data-lahg-block="each"') &&
+        noKey.contains('data-lahg-each="items"'),
+    true,
+  );
+  _expect(
+    'each without key omits key attr',
+    noKey.contains('data-lahg-key='),
+    false,
+  );
+  _expect(
+    'each without key has index fallback keys',
+    noKey.contains('data-lahg-k="0"') && noKey.contains('data-lahg-k="1"'),
+    true,
+  );
+
+  final badSource = _withTempModule('list_bad.jsx', r'''
+function App() {
+  const items = [1, 2];
+  return <ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>;
+}
+export default App;
+''', (runtime, path) => runtime.renderModule(path));
+  _expect(
+    'non-state map source does not emit each block',
+    badSource.contains('data-lahg-block="each"'),
+    false,
+  );
 }
 
 void _uiCycle() {

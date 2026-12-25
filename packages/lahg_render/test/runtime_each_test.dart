@@ -1,5 +1,3 @@
-// Each/list blocks (v0.3.0 Gap 3): SSR emits each markers + item markers +
-// a template; the runtime re-renders the list when the source state changes.
 @TestOn('browser')
 library;
 
@@ -12,11 +10,18 @@ import '../bin/runtime.dart' as runtime;
 
 Element _el(String id) => document.getElementById(id)!;
 
-int _countItems(String wrapId) {
-  final wrap = document.getElementById(wrapId)!;
-  // count <li> elements (live items), not template
-  return wrap.querySelectorAll('li').length;
+List<Element> _li(String sel) {
+  final nodes = document.querySelectorAll(sel);
+  final out = <Element>[];
+  for (var i = 0; i < nodes.length; i++) {
+    final n = nodes.item(i);
+    if (n is Element) out.add(n);
+  }
+  return out;
 }
+
+List<String> _names() =>
+    _li('#list li').map((e) => e.textContent ?? '').toList();
 
 void main() {
   setUpAll(() {
@@ -26,9 +31,17 @@ void main() {
         r'''
 <div id="isl-each" data-lahg-island="island-each" data-lahg-state='{"items":[{"id":1,"name":"A"},{"id":2,"name":"B"}]}'>
   <button id="add" data-lahg-on='{"click":["items"]}' data-lahg-update='{"items":"[...items, {\"id\":3,\"name\":\"C\"}]"}'>add</button>
-  <button id="drop" data-lahg-on='{"click":["items"]}' data-lahg-update='{"items":"items.slice(1)"}'>drop</button>
-  <button id="rename" data-lahg-on='{"click":["items"]}' data-lahg-update='{"items":"[{\"id\":1,\"name\":\"A2\"},{\"id\":2,\"name\":\"B\"}]"}'>rename</button>
+  <button id="remove" data-lahg-on='{"click":["items"]}' data-lahg-update='{"items":"items.slice(1)"}'>remove</button>
+  <button id="rename" data-lahg-on='{"click":["items"]}' data-lahg-update='{"items":"[{\"id\":2,\"name\":\"B2\"},{\"id\":3,\"name\":\"C\"}]"}'>rename</button>
+  <button id="reorder" data-lahg-on='{"click":["items"]}' data-lahg-update='{"items":"[...items].reverse()"}'>reorder</button>
+  <button id="clear" data-lahg-on='{"click":["items"]}' data-lahg-update='{"items":"[]"}'>clear</button>
+  <button id="refill" data-lahg-on='{"click":["items"]}' data-lahg-update='{"items":"[{\"id\":9,\"name\":\"Z\"}]"}'>refill</button>
   <ul id="list"><!--lahg:each:island-each-b0--><li data-lahg-k="1" data-lahg-bind="item.name">A</li><li data-lahg-k="2" data-lahg-bind="item.name">B</li><template data-lahg-block="each" data-lahg-block-id="island-each-b0" data-lahg-each="items" data-lahg-item="item" data-lahg-key="item.id"><li data-lahg-k="__tpl__" data-lahg-bind="item.name">A</li></template><!--/lahg:each:island-each-b0--></ul>
+</div>
+
+<div id="isl-idx" data-lahg-island="island-idx" data-lahg-state='{"items":["x","y"]}'>
+  <button id="idx-prepend" data-lahg-on='{"click":["items"]}' data-lahg-update='{"items":"[\"w\", ...items]"}'>prepend</button>
+  <ul id="idx-list"><!--lahg:each:island-idx-b0--><li data-lahg-k="0" data-lahg-bind="item">x</li><li data-lahg-k="1" data-lahg-bind="item">y</li><template data-lahg-block="each" data-lahg-block-id="island-idx-b0" data-lahg-each="items" data-lahg-item="item"><li data-lahg-k="__tpl__" data-lahg-bind="item">x</li></template><!--/lahg:each:island-idx-b0--></ul>
 </div>
 '''
             .toJS;
@@ -36,41 +49,62 @@ void main() {
     runtime.main();
   });
 
-  group('Happy path', () {
+  group('Gap 3 each block', () {
     test('SSR list items preserved on hydration', () {
-      expect(_countItems('list'), 2);
-      final items = document.querySelectorAll('#list li');
-      expect((items.item(0) as Element).textContent, 'A');
-      expect((items.item(1) as Element).textContent, 'B');
+      expect(_names(), ['A', 'B']);
     });
 
     test('adding an item renders it', () async {
       (_el('add') as HTMLElement).click();
       await pumpEventQueue();
-      expect(_countItems('list'), 3);
-      final items = document.querySelectorAll('#list li');
-      expect((items.item(2) as Element).textContent, 'C');
+      expect(_names(), ['A', 'B', 'C']);
     });
 
     test('removing an item updates the list', () async {
-      (_el('drop') as HTMLElement).click();
+      (_el('remove') as HTMLElement).click();
       await pumpEventQueue();
-      expect(_countItems('list'), 2);
-      final items = document.querySelectorAll('#list li');
-      expect((items.item(0) as Element).textContent, 'B');
-      expect((items.item(1) as Element).textContent, 'C');
+      expect(_names(), ['B', 'C']);
     });
-  });
 
-  group('Negative / edge', () {
     test('renaming updates bound text', () async {
       (_el('rename') as HTMLElement).click();
       await pumpEventQueue();
-      // rename sets items to A2,B
-      expect(_countItems('list'), 2);
-      final items = document.querySelectorAll('#list li');
-      expect((items.item(0) as Element).textContent, 'A2');
-      expect((items.item(1) as Element).textContent, 'B');
+      expect(_names(), ['B2', 'C']);
+    });
+
+    test('reorder preserves existing DOM nodes by key', () async {
+      final before = _li('#list li');
+      final beforeB = before[0]; // B2 (id 2)
+      final beforeC = before[1]; // C (id 3)
+      (_el('reorder') as HTMLElement).click();
+      await pumpEventQueue();
+      expect(_names(), ['C', 'B2']);
+      final after = _li('#list li');
+      expect(identical(after[0], beforeC), isTrue);
+      expect(identical(after[1], beforeB), isTrue);
+    });
+
+    test('empty then refill works', () async {
+      (_el('clear') as HTMLElement).click();
+      await pumpEventQueue();
+      expect(_names(), <String>[]);
+      (_el('refill') as HTMLElement).click();
+      await pumpEventQueue();
+      expect(_names(), ['Z']);
+    });
+
+    test('index fallback (no key expr) renders and updates safely', () async {
+      expect(_li('#idx-list li').map((e) => e.textContent ?? '').toList(), [
+        'x',
+        'y',
+      ]);
+      (_el('idx-prepend') as HTMLElement).click();
+      await pumpEventQueue();
+      expect(_li('#idx-list li').map((e) => e.textContent ?? '').toList(), [
+        'w',
+        'x',
+        'y',
+      ]);
     });
   });
 }
