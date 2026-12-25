@@ -26,9 +26,14 @@ Future<void> main() async {
 
 ## Status
 
-**v0.1.0 — Foundation (current).** Monorepo structure, shared contracts
-(`lahg_core`), typed configuration, application/component lifecycle,
-standardized errors, unit + integration tests, CI. See
+The compiler, render and server packages are at **0.4.0**; `lahg_core` and
+`lahg_database` at **0.1.0**. Framework milestones reached so far:
+
+* **v0.1.0 — Foundation:** shared contracts, configuration, lifecycle, CI.
+* **v0.2.0 — Compiler & server-side rendering.**
+* **v0.3.0 — Reactive rendering & hydration (current).**
+
+See
 [docs/architecture.md](docs/architecture.md) for what is *implemented* vs
 *planned*.
 
