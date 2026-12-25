@@ -47,9 +47,14 @@ jobs:
       - name: Static analysis
         run: dart analyze
 
-      - name: Unit tests (package:test harness)
-        run: dart test
-        if: matrix.package == 'packages/lahg_core' || matrix.package == 'integration_test'
+      # lahg_render's package:test surface is browser-only (the runtime
+      # rebind tests drive the real DOM through bin/runtime.dart); the rest
+      # of its suites are the custom harness executables below. (A bare
+      # `dart test -p chrome` would drag the dart:io harnesses onto Chrome,
+      # so the browser files are named explicitly.)
+      - name: Browser tests
+        run: dart test -p chrome test/browser_smoke_test.dart test/runtime_reactive_test.dart
+        if: matrix.package == 'packages/lahg_render'
 
       # The remaining packages ship custom harness executables (no package:test).
       - name: Engine tests
@@ -74,6 +79,22 @@ jobs:
 
       - name: ServiceStub tests
         run: dart run test/service_stub_test.dart
+        if: matrix.package == 'packages/lahg_render'
+
+      - name: Reactive core tests
+        run: dart run test/reactive_test.dart
+        if: matrix.package == 'packages/lahg_render'
+
+      - name: Reconciliation tests
+        run: dart run test/reconcile_test.dart
+        if: matrix.package == 'packages/lahg_render'
+
+      - name: Hydration tests
+        run: dart run test/hydration_test.dart
+        if: matrix.package == 'packages/lahg_render'
+
+      - name: Milestone tests (reactive rendering & hydration)
+        run: dart run test/milestone_test.dart
         if: matrix.package == 'packages/lahg_render'
 
       - name: Server tests

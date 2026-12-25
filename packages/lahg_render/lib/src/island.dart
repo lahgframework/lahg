@@ -224,6 +224,48 @@ Object? evaluateIsland(
   return _Evaluator(state, event).eval(node);
 }
 
+/// Parses [source] **without evaluating it** and returns the state
+/// identifiers it reads (`$event` excluded — it is supplied per run, never
+/// part of state).
+///
+/// Throws [IslandException] for syntax outside the subset — exactly what
+/// [evaluateIsland] would raise — so callers can validate a binding before
+/// it ever runs. Hydration uses this to check a payload's expressions
+/// against the state it carries, with no side effects: an update like
+/// `count + 1` is inspected, never executed.
+Set<String> islandExpressionIdentifiers(String source) {
+  final found = <String>{};
+  final stack = <_Node>[_parse(source)];
+  while (stack.isNotEmpty) {
+    final node = stack.removeLast();
+    if (node case _Ident(:final name)) {
+      if (name != r'$event') found.add(name);
+    }
+    stack.addAll(_childrenOf(node));
+  }
+  return found;
+}
+
+/// Sub-expressions of [node] — every child that can read state.
+List<_Node> _childrenOf(_Node node) => switch (node) {
+  _Literal() => const <_Node>[],
+  _Ident() => const <_Node>[],
+  _Member(:final object, :final index) =>
+    index == null ? <_Node>[object] : <_Node>[object, index],
+  _Call(:final callee, :final arguments) => <_Node>[callee, ...arguments],
+  _Binary(:final left, :final right) => <_Node>[left, right],
+  _Unary(:final operand) => <_Node>[operand],
+  _Conditional(:final condition, :final consequent, :final alternate) =>
+    <_Node>[condition, consequent, alternate],
+  _Array(:final elements) => elements,
+  _ObjectLiteral(:final entries) => <_Node>[for (final e in entries) e.$2],
+  _Template(:final parts) => <_Node>[
+    for (final part in parts)
+      if (part is _Node) part,
+  ],
+  _Spread(:final target) => <_Node>[target],
+};
+
 /// Thrown for anything outside the island subset.
 Never _fail(String message) => throw IslandException(message);
 

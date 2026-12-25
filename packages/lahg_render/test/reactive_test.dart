@@ -1,0 +1,497 @@
+// Tests for the reactive core — run with: dart run test/reactive_test.dart
+//
+// State tracking, effects, conditional dependencies, batching, the loop
+// guard, error isolation, disposal and the scope overlay. Everything here
+// is DOM-free: the DOM glue sits on top of these primitives.
+
+import 'dart:io';
+
+import 'package:lahg_render/lahg_render.dart';
+
+int _failures = 0;
+int _checks = 0;
+
+Future<void> main() async {
+  stdout.writeln('== reactive core');
+
+  _section('ReactiveState');
+  await _state();
+
+  _section('Effects and dependency tracking');
+  await _effects();
+
+  _section('Conditional dependencies');
+  await _conditional();
+
+  _section('Batching and the scheduler');
+  await _batching();
+
+  _section('Loop guard');
+  await _loops();
+
+  _section('Error isolation');
+  await _errors();
+
+  _section('Disposal');
+  await _disposal();
+
+  _section('Scope overlay');
+  await _scoped();
+
+  stdout.writeln('');
+  stdout.writeln('$_checks checks, $_failures failed');
+  if (_failures > 0) {
+    exitCode = 1;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+
+Future<void> _state() async {
+  final ctx = ReactiveContext(onError: _capture());
+  final state = ReactiveState(ctx, {'count': 0, 'name': 'x'});
+
+  _expect('initial value', state['count'], 0);
+  _expect('initial containsKey', state.containsKey('name'), true);
+  _expect('missing key is null', state['nope'], null);
+  _expect('toPlain snapshot', state.toPlain(), {'count': 0, 'name': 'x'});
+
+  state['count'] = 1;
+  _expect('write updates the value', state['count'], 1);
+  _expect('write without subscribers leaves no residue', ctx.hasPending, false);
+
+  state['count'] = 1;
+  _expect('same-value write is a no-op for pending', ctx.hasPending, false);
+
+  state['fresh'] = null;
+  _expect('adding a key works', state.containsKey('fresh'), true);
+
+  state.remove('fresh');
+  _expect('remove drops the key', state.containsKey('fresh'), false);
+
+  state.clear();
+  _expect('clear empties the state', state.isEmpty, true);
+
+  // Writes through the Map interface notify the same way.
+  final ctx2 = ReactiveContext(onError: _capture());
+  final state2 = ReactiveState(ctx2, {'a': 1});
+  var ran = 0;
+  final effect = Effect(state2, () {
+    state2['a'];
+    ran++;
+  }, label: 'reader');
+  effect.run();
+  state2.addAll({'a': 2, 'b': 3});
+  await ctx2.tick();
+  _expect('addAll notifies readers', ran, 2);
+  _expect('snapshot is untracked', state2.toPlain(), {'a': 2, 'b': 3});
+
+  ctx.dispose();
+  ctx2.dispose();
+}
+
+// ---------------------------------------------------------------------------
+// Effects
+// ---------------------------------------------------------------------------
+
+Future<void> _effects() async {
+  final ctx = ReactiveContext(onError: _capture());
+  final state = ReactiveState(ctx, {'a': 1, 'b': 1});
+
+  var aRuns = 0;
+  var bRuns = 0;
+  final readsA = Effect(state, () {
+    state['a'];
+    aRuns++;
+  }, label: 'a');
+  final readsB = Effect(state, () {
+    state['b'];
+    bRuns++;
+  }, label: 'b');
+
+  readsA.run();
+  readsB.run();
+  _expect('hydration run counts', aRuns, 1);
+  _expect('hydration run counts (b)', bRuns, 1);
+  _expect('dependencies recorded', readsA.dependencies, {'a'});
+
+  state['a'] = 2;
+  await ctx.tick();
+  _expect('dependent effect re-ran', aRuns, 2);
+  _expect('unrelated effect did not run', bRuns, 1);
+
+  state['b'] = 2;
+  await ctx.tick();
+  _expect('sibling effect re-ran', bRuns, 2);
+  _expect('sibling write did not re-run the first', aRuns, 2);
+
+  // Reading the same key twice subscribes once.
+  state['a'] = 3;
+  state['a'] = 4;
+  await ctx.tick();
+  _expect('deduplicated: two writes, one run', aRuns, 3);
+  _expect('one subscription per key', state.subscriberCount('a'), 1);
+
+  // A write to an unread key notifies nobody.
+  state['c'] = 9;
+  await ctx.tick();
+  _expect('unread key wakes nothing', aRuns + bRuns, 5);
+  _expect('subscribed keys', state.subscribedKeys, {'a', 'b'});
+
+  readsA.dispose();
+  readsB.dispose();
+  ctx.dispose();
+}
+
+// ---------------------------------------------------------------------------
+// Conditional dependencies
+// ---------------------------------------------------------------------------
+
+Future<void> _conditional() async {
+  final ctx = ReactiveContext(onError: _capture());
+  final state = ReactiveState(ctx, {'open': true, 'on': 'A', 'off': 'B'});
+
+  var runs = 0;
+  var shown = '';
+  final effect = Effect(state, () {
+    shown = (state['open'] == true ? state['on'] : state['off']) as String;
+    runs++;
+  }, label: 'conditional');
+  effect.run();
+
+  _expect('initial read', shown, 'A');
+  _expect('subscribed to the branch it read', effect.dependencies, {
+    'open',
+    'on',
+  });
+
+  state['off'] = 'B2';
+  await ctx.tick();
+  _expect('unread branch write is ignored', runs, 1);
+  _expect('obsolete dependency dropped', state.subscriberCount('off'), 0);
+
+  state['open'] = false;
+  await ctx.tick();
+  _expect('branch switch re-ran', runs, 2);
+  _expect('now reads the other branch', shown, 'B2');
+  _expect('subscribes to the new branch', effect.dependencies, {'open', 'off'});
+
+  state['on'] = 'A2';
+  await ctx.tick();
+  _expect('old branch is truly detached', runs, 2);
+
+  state['off'] = 'B3';
+  await ctx.tick();
+  _expect('new branch still triggers', runs, 3);
+  _expect('value follows', shown, 'B3');
+
+  effect.dispose();
+  ctx.dispose();
+}
+
+// ---------------------------------------------------------------------------
+// Batching
+// ---------------------------------------------------------------------------
+
+Future<void> _batching() async {
+  final ctx = ReactiveContext(onError: _capture());
+  final state = ReactiveState(ctx, {'x': 0, 'y': 0});
+
+  var runs = 0;
+  final effect = Effect(state, () {
+    state['x'];
+    state['y'];
+    runs++;
+  }, label: 'batched');
+  effect.run();
+
+  state['x'] = 1;
+  state['y'] = 1;
+  state['x'] = 2;
+  _expect('nothing runs synchronously with the writes', runs, 1);
+  _expect('work is queued', ctx.hasPending, true);
+  _expect('queue deduplicates', ctx.pendingCount, 1);
+
+  await ctx.tick();
+  _expect('one flush, one run for the whole sequence', runs, 2);
+  _expect('queue drained', ctx.hasPending, false);
+
+  // flushNow drains synchronously (tests and only tests).
+  state['x'] = 3;
+  ctx.flushNow();
+  _expect('flushNow runs effects immediately', runs, 3);
+
+  // Effects writing state during a flush cascade within the same drain.
+  var cascade = 0;
+  final writer = Effect(state, () {
+    if (state['x'] == 3) state['y'] = 99;
+    cascade++;
+  }, label: 'writer');
+  final reader = Effect(state, () {
+    state['y'];
+    cascade++;
+  }, label: 'reader');
+  writer.run();
+  reader.run();
+  final before = cascade;
+  state['x'] = 4;
+  await ctx.tick();
+  _expect('nested write cascades inside one flush', cascade > before, true);
+
+  writer.dispose();
+  reader.dispose();
+  effect.dispose();
+  ctx.dispose();
+}
+
+// ---------------------------------------------------------------------------
+// Loop guard
+// ---------------------------------------------------------------------------
+
+Future<void> _loops() async {
+  final errors = <Object>[];
+  final ctx = ReactiveContext(
+    maxFlushPasses: 5,
+    onError: (error, stack, label) => errors.add(error),
+  );
+  final state = ReactiveState(ctx, {'n': 0});
+
+  final spinner = Effect(state, () {
+    state['n'] = (state['n'] as int) + 1;
+  }, label: 'spinner');
+  spinner.run(); // hydration run: 0 -> 1 (no subscribers yet)
+
+  state['n'] = 99;
+  await ctx.tick();
+
+  _expect('a self-writing effect is stopped', errors.length, 1);
+  if (errors.isNotEmpty) {
+    _expect(
+      'the failure is a loop exception',
+      errors.first is ReactiveLoopException,
+      true,
+    );
+    _expect(
+      'the offending effect is named',
+      (errors.first as ReactiveLoopException).pendingLabels.contains('spinner'),
+      true,
+    );
+  }
+  _expect('the queue is dropped, not stuck', ctx.hasPending, false);
+
+  // The scheduler still works after a loop trip — with the runaway effect
+  // disposed, so it cannot immediately trip the guard again.
+  spinner.dispose();
+  var after = 0;
+  final calm = Effect(state, () {
+    state['n'];
+    after++;
+  }, label: 'calm');
+  calm.run(); // hydration run
+  final base = after;
+  state['n'] = 9999;
+  await ctx.tick();
+  _expect('scheduler recovers after a loop trip', after, base + 1);
+
+  calm.dispose();
+  ctx.dispose();
+}
+
+// ---------------------------------------------------------------------------
+// Error isolation
+// ---------------------------------------------------------------------------
+
+Future<void> _errors() async {
+  final seen = <(Object, String?)>[];
+  final ctx = ReactiveContext(
+    onError: (error, stack, label) => seen.add((error, label)),
+  );
+  final state = ReactiveState(ctx, {'a': 1, 'b': 1});
+
+  var healthy = 0;
+  final broken = Effect(state, () {
+    state['a'];
+    throw StateError('boom');
+  }, label: 'broken');
+  final fine = Effect(state, () {
+    state['b'];
+    healthy++;
+  }, label: 'fine');
+
+  broken.run();
+  fine.run();
+  _expect(
+    'first-run failure is reported with its label',
+    seen.single.$2,
+    'broken',
+  );
+  _expect('the failure did not stop the batch', healthy, 1);
+
+  // A failed first run subscribes to every key, so a later state change
+  // (an RPC response adding the missing key, say) retries it.
+  _expect(
+    'first-run failure subscribes broadly for recovery',
+    broken.dependencies.contains('a') && broken.dependencies.contains('b'),
+    true,
+  );
+
+  state['a'] = 2;
+  state['b'] = 2;
+  await ctx.tick();
+  _expect('failing effect retries on write', broken.failed, true);
+  _expect('healthy effect still runs', healthy, 2);
+  _expect('one failure reported per run', seen.length, 2);
+
+  // The failing effect never prevents the healthy one in the same batch.
+  state['a'] = 3;
+  state['b'] = 3;
+  await ctx.tick();
+  _expect('both ran in the same flush', healthy, 3);
+  _expect('error count matches failures', seen.length, 3);
+
+  broken.dispose();
+  fine.dispose();
+  ctx.dispose();
+}
+
+// ---------------------------------------------------------------------------
+// Disposal
+// ---------------------------------------------------------------------------
+
+Future<void> _disposal() async {
+  final ctx = ReactiveContext(onError: _capture());
+  final state = ReactiveState(ctx, {'a': 1});
+
+  var runs = 0;
+  final effect = Effect(state, () {
+    state['a'];
+    runs++;
+  }, label: 'doomed');
+  effect.run();
+
+  effect.dispose();
+  _expect('dispose unsubscribes', state.subscriberCount('a'), 0);
+  _expect('dependencies cleared', effect.dependencies.isEmpty, true);
+
+  state['a'] = 2;
+  await ctx.tick();
+  _expect('no run after disposal', runs, 1);
+
+  // A queued effect that gets disposed before the flush never runs.
+  final late = Effect(state, () {
+    state['a'];
+    runs++;
+  }, label: 'late');
+  late.run();
+  state['a'] = 3;
+  late.dispose();
+  await ctx.tick();
+  _expect('queued-but-disposed effect is skipped', runs, 2);
+
+  effect.dispose();
+  late.dispose();
+  _expect('disposal is idempotent', effect.disposed, true);
+
+  // Scheduling a disposed effect is a no-op.
+  late.schedule();
+  _expect('disposed effect cannot be scheduled', ctx.hasPending, false);
+
+  ctx.dispose();
+  state['a'] = 4;
+  _expect('context dispose stops scheduling', ctx.hasPending, false);
+}
+
+// ---------------------------------------------------------------------------
+// Scope overlay
+// ---------------------------------------------------------------------------
+
+Future<void> _scoped() async {
+  final ctx = ReactiveContext(onError: _capture());
+  final state = ReactiveState(ctx, {'count': 1, 'item': 'state-item'});
+
+  final scoped = ScopedState({'item': 'local-item', 'i': 7}, state);
+
+  _expect('locals shadow state', scoped['item'], 'local-item');
+  _expect('state keys fall through', scoped['count'], 1);
+  _expect(
+    'containsKey sees both',
+    scoped.containsKey('i') && scoped.containsKey('count'),
+    true,
+  );
+  _expect('keys union', scoped.keys.toSet(), {'item', 'i', 'count'});
+
+  scoped['count'] = 5;
+  _expect('writes land in the base state', state['count'], 5);
+
+  scoped['item'] = 'changed';
+  _expect('locals are read-only; writes go to state', state['item'], 'changed');
+
+  // An effect reading through the overlay subscribes to the base key.
+  var runs = 0;
+  final effect = Effect(state, () {
+    scoped['count'];
+    runs++;
+  }, label: 'overlay-reader');
+  effect.run();
+  state['count'] = 6;
+  await ctx.tick();
+  _expect('overlay read tracks the base state', runs, 2);
+
+  // Local reads are not subscriptions: the local never changes beneath us.
+  _expect('locals create no subscriptions', state.subscribedKeys, {'count'});
+
+  effect.dispose();
+  ctx.dispose();
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+void _section(String name) {
+  stdout.writeln('');
+  stdout.writeln('== $name');
+}
+
+ReactiveErrorHandler _capture() => (error, stack, label) {};
+
+void _expect(String name, Object? actual, Object? expected) {
+  _checks++;
+  final pass = _deepEquals(actual, expected);
+  if (pass) {
+    stdout.writeln('PASS $name');
+  } else {
+    _failures++;
+    stdout.writeln('FAIL $name');
+    stdout.writeln('  expected: $expected');
+    stdout.writeln('  actual:   $actual');
+  }
+}
+
+bool _deepEquals(Object? a, Object? b) {
+  if (a is Set && b is Set) {
+    if (a.length != b.length) return false;
+    for (final value in a) {
+      if (!b.contains(value)) return false;
+    }
+    return true;
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_deepEquals(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final key in a.keys) {
+      if (!b.containsKey(key)) return false;
+      if (!_deepEquals(a[key], b[key])) return false;
+    }
+    return true;
+  }
+  return a == b;
+}

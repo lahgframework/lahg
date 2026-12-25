@@ -38,6 +38,7 @@ import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:lahg_render/src/island.dart';
+import 'package:lahg_render/src/reactive.dart';
 import 'package:lahg_render/src/service_stub.dart';
 import 'package:web/web.dart';
 
@@ -191,19 +192,34 @@ String _defaultEvent(Element element) {
 // Islands: stateful components the server rendered declaratively
 // ---------------------------------------------------------------------------
 
-/// Live state of every island on the page, keyed by the id in
-/// `data-lahg-island`. Rebuilt from the markup whenever the page (re)binds,
-/// so a swapped-in island always starts from the state the server sent.
-final Map<String, Map<String, Object?>> _islandStates =
-    <String, Map<String, Object?>>{};
+/// Page-level reactive scheduler: one context serves every island.
+/// Effects deduplicate, batch writes of one synchronous sequence into a
+/// single flush, isolate errors, and refuse to loop forever.
+final ReactiveContext _ctx = ReactiveContext(
+  onError: (error, stack, label) {
+    console.error('lahg: reactive error [${label ?? 'unknown'}]: $error'.toJS);
+  },
+);
 
-/// Parses `data-lahg-state` of every island root and applies the bindings
-/// once, so the DOM matches the state map even if the markup drifted.
+/// Every live effect on the page — disposed together when islands rebind.
+final List<Effect> _effects = <Effect>[];
+
+/// Live state per island id. [ReactiveState] is-a `Map<String, Object?>`,
+/// so every existing call site that passes it to `evaluateIsland` or
+/// `applyIslandUpdates` keeps working unchanged — reads are tracked,
+/// writes wake exactly the effects that read the key.
+final Map<String, ReactiveState> _islandStates = <String, ReactiveState>{};
+
+/// Parses `data-lahg-state` of every island root and creates one
+/// [Effect] per binding element, so only the bindings that actually read
+/// a changed key re-run.
 ///
 /// Runs at start-up and after every hypermedia swap (the response carries
-/// fresh islands).
+/// fresh islands). Disposes the previous generation of effects first, so
+/// a swap never leaks listeners or subscriptions.
 void _bindIslands() {
-  final found = <String, Map<String, Object?>>{};
+  _disposeIslands();
+
   final roots = document.querySelectorAll('[data-lahg-island]');
   for (var i = 0; i < roots.length; i++) {
     final node = roots.item(i);
@@ -211,19 +227,83 @@ void _bindIslands() {
     final id = node.getAttribute('${_prefix}island');
     if (id == null || id.isEmpty) continue;
     try {
-      found[id] = islandState(node.getAttribute('${_prefix}state') ?? '{}');
+      final state = ReactiveState(
+        _ctx,
+        islandState(node.getAttribute('${_prefix}state') ?? '{}'),
+      );
+      _islandStates[id] = state;
     } catch (error) {
       console.warn('lahg: $error'.toJS);
       continue;
     }
-    _rebind(node, found[id]!);
+    _bindIslandEffects(node, id, _islandStates[id]!);
   }
-  _islandStates
-    ..clear()
-    ..addAll(found);
 
-  // Resolve pending service queries via ServiceStub.
+  // Resolve pending service queries via ServiceStub — their writes go
+  // through ReactiveState and wake only the effects that read the key.
   _resolveQueries();
+}
+
+/// Disposes every live effect and clears island state — called before a
+/// rebind so swapped-out islands release their subscriptions.
+void _disposeIslands() {
+  for (final effect in _effects) {
+    effect.dispose();
+  }
+  _effects.clear();
+  _islandStates.clear();
+}
+
+/// Creates one [Effect] per binding element inside island [root], plus a
+/// keep-alive effect that writes `data-lahg-state` so the attribute stays
+/// in step with the live map.
+///
+/// Each effect runs once immediately (the hydration run — the DOM already
+/// matches, so this is a no-op write), then re-runs only when one of the
+/// state keys its expression read changes.
+void _bindIslandEffects(Element root, String id, ReactiveState state) {
+  final bindings = root.querySelectorAll(
+    '[${_prefix}bind],[${_prefix}value],[${_prefix}class],[${_prefix}attrs]',
+  );
+  for (var i = 0; i < bindings.length; i++) {
+    final node = bindings.item(i);
+    if (node is! Element) continue;
+    // A nested island's bindings belong to the nested island's state.
+    final owner = node.closest('[data-lahg-island]');
+    final ownerId = owner?.getAttribute('${_prefix}island');
+    if (owner != null && ownerId != id) continue;
+
+    final effect = Effect(
+      state,
+      () => _applyBindings(node, state),
+      label: '$id:bind#$i',
+    );
+    effect.run();
+    _effects.add(effect);
+  }
+
+  // The root element itself may carry bindings.
+  if (_hasBindings(root)) {
+    final effect = Effect(
+      state,
+      () => _applyBindings(root, state),
+      label: '$id:root',
+    );
+    effect.run();
+    _effects.add(effect);
+  }
+
+  // Keep data-lahg-state in step with the live map so a later swap or
+  // fallback read sees the current values.
+  final stateAttr = Effect(state, () {
+    try {
+      root.setAttribute('${_prefix}state', jsonEncode(state));
+    } catch (error) {
+      console.warn('lahg: island state is not serialisable: $error'.toJS);
+    }
+  }, label: '$id:state-attr');
+  stateAttr.run();
+  _effects.add(stateAttr);
 }
 
 /// Reads `data-lahg-query` from every island root and resolves each query
@@ -276,7 +356,6 @@ Future<void> _resolveQuery(
         'data': result,
         'error': null,
       };
-      _rebind(root, state);
     }
   } catch (error) {
     console.error(
@@ -288,7 +367,6 @@ Future<void> _resolveQuery(
         'data': null,
         'error': '$error',
       };
-      _rebind(root, state);
     }
   }
 }
@@ -374,8 +452,9 @@ void _islandEvent(Element target, String type, Event event) {
     console.warn('lahg: island update failed: $error'.toJS);
     return;
   }
-
-  _rebind(root, state);
+  // The write above woke the island's effects: only bindings that read a
+  // changed key re-run, and data-lahg-state is rewritten by its keep-alive
+  // effect — no full rebind.
 }
 
 /// The `rpc()` binding of [element] for event [type], or `null` when it has
@@ -432,7 +511,6 @@ Future<void> _callRpc(
     state.addAll(<String, Object?>{
       for (final entry in next.entries) '${entry.key}': entry.value,
     });
-    _rebind(root, state);
     element.classList.remove('lahg-error');
   } catch (error) {
     console.error('lahg: rpc $action failed: $error'.toJS);
@@ -442,47 +520,24 @@ Future<void> _callRpc(
   }
 }
 
-/// The state of island [root]: the parsed map kept alive across events,
-/// falling back to the serialised attribute for a dynamically added island.
-Map<String, Object?>? _stateOf(Element root) {
+/// The state of island [root]: the live reactive map kept across events,
+/// falling back to the serialised attribute for a dynamically added island
+/// (wrapped in a fresh [ReactiveState] so its writes wake effects too).
+ReactiveState? _stateOf(Element root) {
   final id = root.getAttribute('${_prefix}island');
   if (id == null || id.isEmpty) return null;
   final stored = _islandStates[id];
   if (stored != null) return stored;
   try {
-    final state = islandState(root.getAttribute('${_prefix}state') ?? '{}');
+    final state = ReactiveState(
+      _ctx,
+      islandState(root.getAttribute('${_prefix}state') ?? '{}'),
+    );
     _islandStates[id] = state;
     return state;
   } catch (error) {
     console.warn('lahg: $error'.toJS);
     return null;
-  }
-}
-
-/// Re-applies every binding inside island [root] (never inside a nested
-/// island — that one owns its own state) and keeps `data-lahg-state` in step
-/// with the live map.
-void _rebind(Element root, Map<String, Object?> state) {
-  final id = root.getAttribute('${_prefix}island');
-  final bindings = root.querySelectorAll(
-    '[${_prefix}bind],[${_prefix}value],[${_prefix}class],[${_prefix}attrs]',
-  );
-  for (var i = 0; i < bindings.length; i++) {
-    final node = bindings.item(i);
-    if (node is! Element) continue;
-    // A nested island's bindings belong to the nested island's state.
-    final owner = node.closest('[data-lahg-island]');
-    final ownerId = owner?.getAttribute('${_prefix}island');
-    if (owner == null || ownerId == id) {
-      _applyBindings(node, state);
-    }
-  }
-  if (_hasBindings(root)) _applyBindings(root, state);
-
-  try {
-    root.setAttribute('${_prefix}state', jsonEncode(state));
-  } catch (error) {
-    console.warn('lahg: island state is not serialisable: $error'.toJS);
   }
 }
 
