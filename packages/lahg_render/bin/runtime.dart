@@ -475,6 +475,17 @@ class _DomHydrationDocument implements HydrationDocument {
   String? stateJson(String id) => _roots[id]?.getAttribute('${_prefix}state');
 }
 
+List<Object?> _uniqueEachKeys(List<Object?> keys) {
+  final seen = <Object?, int>{};
+  final out = <Object?>[];
+  for (final key in keys) {
+    final n = (seen[key] ?? 0) + 1;
+    seen[key] = n;
+    out.add(n == 1 ? key : '$key@@$n');
+  }
+  return out;
+}
+
 void _bindEachBlock(
   Element root,
   String islandId,
@@ -536,27 +547,28 @@ void _bindEachBlock(
     }
   }
 
-  void refresh() {
-    List<Object?> items;
-    try {
-      final isIdent = RegExp(r'^[A-Za-z_$][A-Za-z0-9_$]*$').hasMatch(source);
-      final value = isIdent
-          ? state[source]
-          : evaluateIsland(source, state: state);
-      items = value is List ? List<Object?>.from(value) : const <Object?>[];
-    } catch (error) {
-      console.warn('lahg: each $blockId eval failed: $error'.toJS);
-      return;
-    }
-
-    final newKeys = <Object?>[
+  void refresh(List<Object?> items) {
+    final baseKeys = <Object?>[
       for (var i = 0; i < items.length; i++)
         _evalEachKey(state, itemName, indexName, keyExpr, items[i], i),
     ];
+    final newKeys = _uniqueEachKeys(baseKeys);
 
     if (!hydrated) {
       hydrated = true;
       current = _readEachItems(markers.start, markers.end);
+      // Normalize duplicate DOM keys on hydration for stable reconciliation.
+      final seen = <Object?, int>{};
+      for (var i = 0; i < current.length; i++) {
+        final k = current[i].key;
+        final n = (seen[k] ?? 0) + 1;
+        seen[k] = n;
+        final unique = n == 1 ? k : '$k@@$n';
+        if (unique != k) {
+          current[i].node.setAttribute('data-lahg-k', '$unique');
+          current[i] = (key: unique, node: current[i].node);
+        }
+      }
       for (var i = 0; i < current.length; i++) {
         final item = i < items.length ? items[i] : null;
         bindItem(current[i].node, item, i);
@@ -621,10 +633,23 @@ void _bindEachBlock(
     }
   }
 
-  // Initial hydration bind.
-  refresh();
-  // Refresh on any state change in this island.
-  (_eachRefreshers[islandId] ??= <void Function()>[]).add(refresh);
+  // Fine-grained: rerun only when the source expression's dependencies change.
+  final sourceEffect = Effect(state, () {
+    List<Object?> items;
+    try {
+      final isIdent = RegExp(r'^[A-Za-z_$][A-Za-z0-9_$]*$').hasMatch(source);
+      final value = isIdent
+          ? state[source]
+          : evaluateIsland(source, state: state);
+      items = value is List ? List<Object?>.from(value) : const <Object?>[];
+    } catch (error) {
+      console.warn('lahg: each $blockId eval failed: $error'.toJS);
+      return;
+    }
+    refresh(items);
+  }, label: '$islandId:each:$blockId:source');
+  sourceEffect.run();
+  _trackEffect(islandId, sourceEffect);
 }
 
 List<({Object? key, Element node})> _readEachItems(Comment start, Comment end) {
@@ -798,7 +823,6 @@ void disposeIsland(String islandId) {
   }
 
   _islandStates.remove(islandId);
-  _eachRefreshers.remove(islandId);
   _boundBlocks.removeWhere((k) => k.startsWith('$islandId::'));
 }
 
@@ -823,7 +847,6 @@ void _disposeIslands() {
   _islandStates.clear();
   _boundBlocks.clear();
   _blockMountedEffects.clear();
-  _eachRefreshers.clear();
 }
 
 /// Creates one [Effect] per binding element inside island [root], plus a
@@ -878,13 +901,6 @@ void _bindIslandEffects(Element root, String id, ReactiveState state) {
     }
     if (stateAttrFirst) {
       stateAttrFirst = false;
-    } else {
-      final refreshers = _eachRefreshers[id];
-      if (refreshers != null) {
-        for (final r in List<void Function()>.of(refreshers)) {
-          r();
-        }
-      }
     }
   }, label: '$id:state-attr');
   stateAttr.run();
@@ -893,8 +909,6 @@ void _bindIslandEffects(Element root, String id, ReactiveState state) {
 
 final Set<String> _boundBlocks = <String>{};
 final Map<String, List<Effect>> _blockMountedEffects = <String, List<Effect>>{};
-final Map<String, List<void Function()>> _eachRefreshers =
-    <String, List<void Function()>>{};
 final List<void Function()> _pendingCancels = <void Function()>[];
 final Map<String, List<Effect>> _islandEffects = <String, List<Effect>>{};
 final Map<String, List<void Function()>> _islandCancels =
