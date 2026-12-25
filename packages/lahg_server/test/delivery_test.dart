@@ -659,7 +659,8 @@ export default P;
         ),
       );
       await expectLater(server.get('/'), throwsA(isA<IOException>()));
-      expect(cancelled, isTrue);
+      // The client may notice a moment before the handler does.
+      await _until(() => cancelled);
     });
   });
 
