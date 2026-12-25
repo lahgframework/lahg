@@ -770,6 +770,10 @@ class RenderContext {
   /// the like), surfaced by the `RenderResult` APIs.
   final List<String> warnings = [];
 
+  /// Extra identifiers (e.g. each-item params) treated as bindable by
+  /// island binding source extraction.
+  Set<String> extraBindingKeys = const <String>{};
+
   // -------------------------------------------------------------------------
   // Context API (`createContext` / `useContext` / `<X.Provider value>`)
   // -------------------------------------------------------------------------

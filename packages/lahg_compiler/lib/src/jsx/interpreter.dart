@@ -2409,9 +2409,13 @@ class Evaluator {
         ? null
         : _renderConditionalBlock(parent, child, scope, rc!, island);
     if (block != null) return block;
+    final each = island == null
+        ? null
+        : _renderEachBlock(parent, child, scope, rc!, island);
+    if (each != null) return each;
     final source = island == null
         ? null
-        : _childBindingSource(parent, child, island);
+        : _childBindingSource(parent, child, island, rc);
     final rendered = renderNode(child, scope, rc);
     if (source == null) return rendered;
     return '<span data-lahg-bind="${escapeHtml(source)}">$rendered</span>';
@@ -2430,9 +2434,13 @@ class Evaluator {
         ? null
         : await _renderConditionalBlockAsync(parent, child, scope, rc!, island);
     if (block != null) return block;
+    final each = island == null
+        ? null
+        : await _renderEachBlockAsync(parent, child, scope, rc!, island);
+    if (each != null) return each;
     final source = island == null
         ? null
-        : _childBindingSource(parent, child, island);
+        : _childBindingSource(parent, child, island, rc);
     final rendered = await renderNodeAsync(child, scope, rc);
     if (source == null) return rendered;
     return '<span data-lahg-bind="${escapeHtml(source)}">$rendered</span>';
@@ -2525,10 +2533,11 @@ class Evaluator {
     if (_rawTextElements.contains(parent.name)) return null;
     final expression = child.expression!;
     final keys = RenderContext.stateKeys(island);
+    final extra = rc.extraBindingKeys;
 
     if (expression is LogicalExpression && expression.operator == '&&') {
       if (!_containsJsx(expression.right)) return null;
-      final test = _bindingSource(expression.left, island, keys, const {});
+      final test = _bindingSource(expression.left, island, keys, const {}, extraAllowed: extra);
       if (test == null) return null;
       final live = evalTruthy(evalExpr(expression.left, scope, rc))
           ? evalExpr(expression.right, scope, rc)
@@ -2546,7 +2555,7 @@ class Evaluator {
           !_containsJsx(expression.alternate)) {
         return null;
       }
-      final test = _bindingSource(expression.condition, island, keys, const {});
+      final test = _bindingSource(expression.condition, island, keys, const {}, extraAllowed: extra);
       if (test == null) return null;
       final live = evalTruthy(evalExpr(expression.condition, scope, rc))
           ? evalExpr(expression.consequent, scope, rc)
@@ -2596,12 +2605,256 @@ class Evaluator {
     return renderValueAsync(value, scope, rc);
   }
 
+  // -------------------------------------------------------------------------
+  // Structural each blocks (`items.map((item, i) => <li>...</li>)`)
+  // -------------------------------------------------------------------------
+
+  String? _renderEachBlock(
+    JsxElementNode parent,
+    JsxNode child,
+    Scope scope,
+    RenderContext rc,
+    Island island,
+  ) {
+    final plan = _eachPlan(parent, child, scope, rc, island);
+    if (plan == null) return null;
+    final id = island.nextBlockId();
+
+    final items = _evalEachItems(plan, scope, rc);
+    if (items == null) return null;
+
+    final prevExtra = rc.extraBindingKeys;
+    final buffer = StringBuffer()..write('<!--lahg:each:$id-->');
+    for (var index = 0; index < items.length; index++) {
+      final item = items[index];
+      final itemScope = _eachItemScope(scope, plan, item, index);
+      rc.extraBindingKeys = {...prevExtra, ...plan.bindableNames};
+      final key = _eachKey(plan, itemScope, rc, index);
+      final html = _renderEachItem(plan, itemScope, rc);
+      buffer.write('<!--lahg:item:${escapeHtml('$key')}-->$html<!--/lahg:item-->');
+    }
+
+    // Template rendered with first item (or dummy) to capture bindings.
+    final templateItem = items.isNotEmpty ? items.first : _dummyEachItem();
+    final templateScope = _eachItemScope(scope, plan, templateItem, 0);
+    rc.extraBindingKeys = {...prevExtra, ...plan.bindableNames};
+    String templateHtml;
+    try {
+      templateHtml = _renderEachItem(plan, templateScope, rc);
+    } catch (_) {
+      rc.extraBindingKeys = prevExtra;
+      return null;
+    }
+    rc.extraBindingKeys = prevExtra;
+
+    buffer.write(
+      '<template data-lahg-block="each" data-lahg-block-id="$id" '
+      'data-lahg-each="${escapeHtml(plan.source)}" '
+      'data-lahg-item="${escapeHtml(plan.itemName)}"'
+      '${plan.indexName == null ? '' : ' data-lahg-index="${escapeHtml(plan.indexName!)}"'}'
+      '${plan.keyExpr == null ? '' : ' data-lahg-key="${escapeHtml(plan.keyExpr!)}"'}'
+      '>$templateHtml</template>',
+    );
+    buffer.write('<!--/lahg:each:$id-->');
+    return buffer.toString();
+  }
+
+  Future<String?> _renderEachBlockAsync(
+    JsxElementNode parent,
+    JsxNode child,
+    Scope scope,
+    RenderContext rc,
+    Island island,
+  ) async {
+    final plan = _eachPlan(parent, child, scope, rc, island);
+    if (plan == null) return null;
+    final id = island.nextBlockId();
+
+    final items = _evalEachItems(plan, scope, rc);
+    if (items == null) return null;
+
+    final prevExtra = rc.extraBindingKeys;
+    final buffer = StringBuffer()..write('<!--lahg:each:$id-->');
+    for (var index = 0; index < items.length; index++) {
+      final item = items[index];
+      final itemScope = _eachItemScope(scope, plan, item, index);
+      rc.extraBindingKeys = {...prevExtra, ...plan.bindableNames};
+      final key = _eachKey(plan, itemScope, rc, index);
+      final html = await _renderEachItemAsync(plan, itemScope, rc);
+      buffer.write('<!--lahg:item:${escapeHtml('$key')}-->$html<!--/lahg:item-->');
+    }
+
+    final templateItem = items.isNotEmpty ? items.first : _dummyEachItem();
+    final templateScope = _eachItemScope(scope, plan, templateItem, 0);
+    rc.extraBindingKeys = {...prevExtra, ...plan.bindableNames};
+    String templateHtml;
+    try {
+      templateHtml = await _renderEachItemAsync(plan, templateScope, rc);
+    } catch (_) {
+      rc.extraBindingKeys = prevExtra;
+      return null;
+    }
+    rc.extraBindingKeys = prevExtra;
+
+    buffer.write(
+      '<template data-lahg-block="each" data-lahg-block-id="$id" '
+      'data-lahg-each="${escapeHtml(plan.source)}" '
+      'data-lahg-item="${escapeHtml(plan.itemName)}"'
+      '${plan.indexName == null ? '' : ' data-lahg-index="${escapeHtml(plan.indexName!)}"'}'
+      '${plan.keyExpr == null ? '' : ' data-lahg-key="${escapeHtml(plan.keyExpr!)}"'}'
+      '>$templateHtml</template>',
+    );
+    buffer.write('<!--/lahg:each:$id-->');
+    return buffer.toString();
+  }
+
+  _EachPlan? _eachPlan(
+    JsxElementNode parent,
+    JsxNode child,
+    Scope scope,
+    RenderContext rc,
+    Island island,
+  ) {
+    if (child is! JsxExpressionContainerNode) return null;
+    if (child.spread || child.expression == null) return null;
+    if (_rawTextElements.contains(parent.name)) return null;
+    final expr = child.expression!;
+    if (expr is! CallExpression) return null;
+    final callee = expr.callee;
+    if (callee is! MemberExpression) return null;
+    if (callee.computed) return null;
+    final prop = callee.property;
+    if (prop is! LiteralExpression || prop.value != 'map') return null;
+    if (expr.arguments.isEmpty) return null;
+    final cb = expr.arguments.first;
+    if (cb is! ArrowFunctionExpression) return null;
+    if (cb.params.isEmpty) return null;
+
+    final itemParam = cb.params.first;
+    final itemName = itemParam.name;
+    String? indexName;
+    if (cb.params.length > 1) {
+      indexName = cb.params[1].name;
+    }
+
+    final keys = RenderContext.stateKeys(island);
+    final extra = rc.extraBindingKeys;
+    final source = _bindingSource(
+      callee.object,
+      island,
+      keys,
+      const {},
+      extraAllowed: extra,
+    );
+    if (source == null) return null;
+
+    Expression? bodyExpr;
+    if (cb.isExpressionBody && cb.body is Expression) {
+      bodyExpr = cb.body as Expression;
+    } else if (cb.body is BlockStatement) {
+      final stmts = (cb.body as BlockStatement).statements;
+      for (final s in stmts) {
+        if (s is ReturnStatement && s.expression != null) {
+          bodyExpr = s.expression;
+          break;
+        }
+      }
+    }
+    if (bodyExpr == null) return null;
+    if (!_containsJsx(bodyExpr)) return null;
+
+    String? keyExpr;
+    Expression? keyExprAst;
+    if (bodyExpr is JsxExpression) {
+      final el = bodyExpr.element;
+      if (el is JsxElementNode) {
+        for (final attr in el.attributes) {
+          if (attr is JsxNameAttribute && attr.name == 'key' && attr.value != null) {
+            final k = _bindingSource(
+              attr.value!,
+              island,
+              keys,
+              const {},
+              extraAllowed: {...extra, itemName, if (indexName != null) indexName},
+              requireState: false,
+            );
+            if (k != null) {
+              keyExpr = k;
+              keyExprAst = attr.value;
+            }
+            break;
+          }
+        }
+      }
+    }
+
+    return _EachPlan(
+      source: source,
+      sourceExpr: callee.object,
+      itemName: itemName,
+      indexName: indexName,
+      body: bodyExpr,
+      keyExpr: keyExpr,
+      keyExprAst: keyExprAst,
+      bindableNames: {itemName, if (indexName != null) indexName},
+    );
+  }
+
+  List<Object?>? _evalEachItems(
+    _EachPlan plan,
+    Scope scope,
+    RenderContext rc,
+  ) {
+    try {
+      final value = evalExpr(plan.sourceExpr, scope, rc);
+      if (value is List) return value;
+      if (value == null) return const <Object?>[];
+      return const <Object?>[];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Scope _eachItemScope(
+    Scope parent,
+    _EachPlan plan,
+    Object? item,
+    int index,
+  ) {
+    final scope = Scope(parent);
+    scope.define(plan.itemName, item);
+    if (plan.indexName != null) scope.define(plan.indexName!, index);
+    return scope;
+  }
+
+  Object? _eachKey(_EachPlan plan, Scope itemScope, RenderContext rc, int index) {
+    final keyExprAst = plan.keyExprAst;
+    if (keyExprAst == null) return index;
+    try {
+      final value = evalExpr(keyExprAst, itemScope, rc);
+      return value ?? index;
+    } catch (_) {
+      return index;
+    }
+  }
+
+  String _renderEachItem(_EachPlan plan, Scope itemScope, RenderContext rc) {
+    return renderValue(evalExpr(plan.body, itemScope, rc), itemScope, rc);
+  }
+
+  Future<String> _renderEachItemAsync(_EachPlan plan, Scope itemScope, RenderContext rc) async {
+    return renderValueAsync(evalExpr(plan.body, itemScope, rc), itemScope, rc);
+  }
+
+  Object? _dummyEachItem() => <String, Object?>{};
+
   /// The `data-lahg-bind` source that makes [child] a standalone reactive
   /// span, or `null` when the child must render unwrapped.
   String? _childBindingSource(
     JsxElementNode parent,
     JsxNode child,
     Island island,
+    RenderContext? rc,
   ) {
     if (child is! JsxExpressionContainerNode) return null;
     if (child.spread || child.expression == null) return null;
@@ -2620,6 +2873,7 @@ class Evaluator {
       island,
       RenderContext.stateKeys(island),
       const {},
+      extraAllowed: rc?.extraBindingKeys ?? const {},
     );
   }
 
@@ -2733,7 +2987,14 @@ class Evaluator {
     );
     _recordBindings(island, derived);
 
-    _writeIslandBindings(out, node, island, keys, explicit);
+    _writeIslandBindings(
+      out,
+      node,
+      island,
+      keys,
+      explicit,
+      extraAllowed: rc.extraBindingKeys,
+    );
   }
 
   /// Merges one element's derived bindings into the island's payload
@@ -2873,8 +3134,9 @@ class Evaluator {
     JsxElementNode node,
     Island island,
     Set<String> keys,
-    Set<String> explicit,
-  ) {
+    Set<String> explicit, {
+    Set<String> extraAllowed = const {},
+  }) {
     // `{count}` as the only child → the text node follows the state.
     if (!explicit.contains('data-lahg-bind') && node.children.length == 1) {
       final child = node.children.first;
@@ -2886,6 +3148,7 @@ class Evaluator {
           island,
           keys,
           const {},
+          extraAllowed: extraAllowed,
         );
         if (source != null)
           out.write(' data-lahg-bind="${escapeHtml(source)}"');
@@ -2909,7 +3172,7 @@ class Evaluator {
           name == 'dangerouslySetInnerHTML') {
         continue;
       }
-      final source = _bindingSource(expression, island, keys, const {});
+      final source = _bindingSource(expression, island, keys, const {}, extraAllowed: extraAllowed);
       if (source == null) continue;
       if (name == 'value') {
         valueSource ??= source;
@@ -2948,12 +3211,14 @@ class Evaluator {
     Set<String> keys,
     Map<String, String> rename, {
     bool requireState = true,
+    Set<String> extraAllowed = const {},
   }) {
     final identifiers = <String>{};
     _collectIdentifiers(expression, identifiers);
-    if (requireState && !identifiers.any(keys.contains)) return null;
+    final allowed = extraAllowed.isEmpty ? keys : {...keys, ...extraAllowed};
+    if (requireState && !identifiers.any(allowed.contains)) return null;
     if (!identifiers.every(
-      (id) => keys.contains(id) || rename.containsKey(id),
+      (id) => allowed.contains(id) || rename.containsKey(id),
     )) {
       return null;
     }
@@ -3608,6 +3873,28 @@ class _ConditionalPlan {
   final String kind;
   final Object? live;
   final List<({int index, Object? value})> branches;
+}
+
+class _EachPlan {
+  const _EachPlan({
+    required this.source,
+    required this.sourceExpr,
+    required this.itemName,
+    required this.indexName,
+    required this.body,
+    required this.keyExpr,
+    required this.keyExprAst,
+    required this.bindableNames,
+  });
+
+  final String source;
+  final Expression sourceExpr;
+  final String itemName;
+  final String? indexName;
+  final Expression body;
+  final String? keyExpr;
+  final Expression? keyExprAst;
+  final Set<String> bindableNames;
 }
 
 /// The derivable updates of one event handler.
