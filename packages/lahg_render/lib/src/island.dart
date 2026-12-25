@@ -215,6 +215,14 @@ String islandInputValue(Object? value) =>
 
 /// Evaluates [source] — one island binding or update expression — against
 /// the island [state], with [event] available as `$event`.
+/// JavaScript-like truthiness used by island expression evaluation.
+bool isIslandTruthy(Object? value) {
+  if (value == null || value is bool) return value == true;
+  if (value is num) return value != 0 && !value.isNaN;
+  if (value is String) return value.isNotEmpty;
+  return true;
+}
+
 Object? evaluateIsland(
   String source, {
   required Map<String, Object?> state,

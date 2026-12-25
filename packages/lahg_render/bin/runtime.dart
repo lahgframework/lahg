@@ -318,6 +318,7 @@ void _hydrateFromPayload(
     final state = ReactiveState(_ctx, island.state);
     _islandStates[island.id] = state;
     _bindIslandEffects(root, island.id, state);
+    _bindIslandBlocks(root, island.id, state);
   }
 }
 
@@ -336,6 +337,7 @@ void _bindFromMarkers(Map<String, Element> rootsById) {
       return;
     }
     _bindIslandEffects(root, id, _islandStates[id]!);
+    _bindIslandBlocks(root, id, _islandStates[id]!);
   });
 }
 
@@ -361,6 +363,8 @@ void _disposeIslands() {
   }
   _effects.clear();
   _islandStates.clear();
+  _boundBlocks.clear();
+  _blockMountedEffects.clear();
 }
 
 /// Creates one [Effect] per binding element inside island [root], plus a
@@ -413,6 +417,330 @@ void _bindIslandEffects(Element root, String id, ReactiveState state) {
   }, label: '$id:state-attr');
   stateAttr.run();
   _effects.add(stateAttr);
+}
+
+final Set<String> _boundBlocks = <String>{};
+final Map<String, List<Effect>> _blockMountedEffects = <String, List<Effect>>{};
+
+void _bindIslandBlocks(Element root, String id, ReactiveState state) {
+  final templates = root.querySelectorAll(
+    'template[data-lahg-block="if"][data-lahg-block-id]',
+  );
+  final byId = <String, List<Element>>{};
+  for (var i = 0; i < templates.length; i++) {
+    final node = templates.item(i);
+    if (node is! Element) continue;
+    final owner = node.closest('[data-lahg-island]');
+    final ownerId = owner?.getAttribute('${_prefix}island');
+    if (owner != null && ownerId != id) continue;
+    final blockId = node.getAttribute('data-lahg-block-id');
+    if (blockId == null || blockId.isEmpty) continue;
+    (byId[blockId] ??= <Element>[]).add(node);
+  }
+
+  for (final entry in byId.entries) {
+    _bindIfBlock(
+      root,
+      id,
+      state,
+      entry.key,
+      entry.value,
+      assumeMatchesCurrent: true,
+    );
+  }
+}
+
+void _bindIfBlock(
+  Element root,
+  String islandId,
+  ReactiveState state,
+  String blockId,
+  List<Element> templates, {
+  required bool assumeMatchesCurrent,
+}) {
+  final key = '$islandId::$blockId';
+  if (_boundBlocks.contains(key)) return;
+
+  final markers = _findBlockMarkers(root, blockId);
+  if (markers == null) return;
+  _boundBlocks.add(key);
+
+  final first = templates.first;
+  final testSource = first.getAttribute('data-lahg-test');
+  final kind = first.getAttribute('data-lahg-kind') ?? 'show';
+  if (testSource == null || testSource.isEmpty) return;
+
+  final branches = <int, Element>{};
+  for (final t in templates) {
+    final raw = t.getAttribute('data-lahg-branch');
+    final index = raw == null ? null : int.tryParse(raw);
+    if (index != null) branches[index] = t;
+  }
+
+  var current = -999;
+  final mountedEffects = <Effect>[];
+  _blockMountedEffects[key] = mountedEffects;
+  var firstRun = true;
+
+  final effect = Effect(state, () {
+    int desired;
+    try {
+      final value = evaluateIsland(testSource, state: state);
+      desired = _ifBranchFor(kind, value);
+    } catch (error) {
+      console.warn('lahg: block $blockId test failed: $error'.toJS);
+      return;
+    }
+
+    if (firstRun) {
+      firstRun = false;
+      if (assumeMatchesCurrent) {
+        current = desired; // SSR DOM already matches.
+        return;
+      }
+      // Dynamic mount: cloned DOM reflects SSR state, not current state.
+      // Fall through to reconcile.
+      current = -999;
+    }
+    if (desired == current) return;
+
+    _unmountBlockRange(
+      islandId: islandId,
+      blockId: blockId,
+      start: markers.start,
+      end: markers.end,
+      mountedEffects: mountedEffects,
+    );
+    if (desired != -1) {
+      final template = branches[desired];
+      if (template is HTMLTemplateElement) {
+        _mountTemplate(
+          root: root,
+          islandId: islandId,
+          state: state,
+          blockId: blockId,
+          template: template,
+          before: markers.end,
+          mountedEffects: mountedEffects,
+        );
+      }
+    }
+    current = desired;
+  }, label: '$islandId:block:$blockId:test');
+
+  effect.run();
+  _effects.add(effect);
+}
+
+int _ifBranchFor(String kind, Object? value) {
+  final truthy = isIslandTruthy(value);
+  if (kind == 'ternary') return truthy ? 0 : 1;
+  return truthy ? 1 : -1; // show
+}
+
+typedef _BlockMarkers = ({Comment start, Comment end});
+
+_BlockMarkers? _findBlockMarkers(Element root, String blockId) {
+  final startNeedle = 'lahg:block:$blockId';
+  final endNeedle = '/lahg:block:$blockId';
+  Comment? start;
+  Comment? end;
+
+  final stack = <Node>[root];
+  while (stack.isNotEmpty) {
+    final node = stack.removeLast();
+    if (node is Comment) {
+      final data = node.nodeValue ?? '';
+      if (data == startNeedle) {
+        start = node;
+      } else if (data == endNeedle) {
+        end = node;
+        break;
+      }
+    }
+    final children = node.childNodes;
+    for (var i = children.length - 1; i >= 0; i--) {
+      final child = children.item(i);
+      if (child != null) stack.add(child);
+    }
+  }
+  if (start == null || end == null) return null;
+  return (start: start, end: end);
+}
+
+void _unmountBlockRange({
+  required String islandId,
+  required String blockId,
+  required Comment start,
+  required Comment end,
+  required List<Effect> mountedEffects,
+}) {
+  for (final effect in mountedEffects) {
+    effect.dispose();
+    _effects.remove(effect);
+  }
+  mountedEffects.clear();
+
+  final toDelete = <Node>[];
+  Node? current = start.nextSibling;
+  while (current != null && current != end) {
+    final next = current.nextSibling;
+    if (_isBlockTemplate(current, blockId)) {
+      // keep own template
+    } else {
+      toDelete.add(current);
+    }
+    current = next;
+  }
+  for (final node in toDelete) {
+    // Before removing, drop bound-block keys for nested blocks inside.
+    if (node is Element) {
+      _forgetNestedBlocks(islandId, node);
+    }
+    node.parentNode?.removeChild(node);
+  }
+}
+
+bool _isBlockTemplate(Node node, String blockId) {
+  if (node is! Element) return false;
+  if (node.tagName.toLowerCase() != 'template') return false;
+  return node.getAttribute('data-lahg-block-id') == blockId;
+}
+
+void _forgetNestedBlocks(String islandId, Element removed) {
+  final bids = <String>{};
+  final templates = removed.querySelectorAll('template[data-lahg-block-id]');
+  for (var i = 0; i < templates.length; i++) {
+    final node = templates.item(i);
+    if (node is! Element) continue;
+    final bid = node.getAttribute('data-lahg-block-id');
+    if (bid != null) bids.add(bid);
+  }
+  if (removed.tagName.toLowerCase() == 'template') {
+    final bid = removed.getAttribute('data-lahg-block-id');
+    if (bid != null) bids.add(bid);
+  }
+  for (final bid in bids) {
+    _disposeBlockById(islandId, bid);
+  }
+}
+
+void _disposeBlockById(String islandId, String blockId) {
+  final key = '$islandId::$blockId';
+  _boundBlocks.remove(key);
+  final mounted = _blockMountedEffects.remove(key);
+  if (mounted != null) {
+    for (final effect in mounted) {
+      effect.dispose();
+      _effects.remove(effect);
+    }
+    mounted.clear();
+  }
+  // Dispose the block's own test effect.
+  final label = '$islandId:block:$blockId:test';
+  final toRemove = <Effect>[];
+  for (final effect in _effects) {
+    if (effect.label == label) toRemove.add(effect);
+  }
+  for (final effect in toRemove) {
+    effect.dispose();
+    _effects.remove(effect);
+  }
+}
+
+void _mountTemplate({
+  required Element root,
+  required String islandId,
+  required ReactiveState state,
+  required String blockId,
+  required HTMLTemplateElement template,
+  required Comment before,
+  required List<Effect> mountedEffects,
+}) {
+  final fragment = template.content.cloneNode(true);
+  final parent = before.parentNode;
+  if (parent == null) return;
+
+  final inserted = <Element>[];
+  final children = fragment.childNodes;
+  for (var i = 0; i < children.length; i++) {
+    final node = children.item(i);
+    if (node is Element) inserted.add(node);
+  }
+
+  parent.insertBefore(fragment, before);
+
+  for (final node in inserted) {
+    _bindMountedNode(root, islandId, state, blockId, node, mountedEffects);
+  }
+}
+
+void _bindMountedNode(
+  Element root,
+  String islandId,
+  ReactiveState state,
+  String blockId,
+  Element node,
+  List<Effect> mountedEffects,
+) {
+  if (_hasBindings(node) && _ownsNode(node, islandId)) {
+    final effect = Effect(
+      state,
+      () => _applyBindings(node, state),
+      label: '$islandId:block:$blockId:mounted',
+    );
+    effect.run();
+    _effects.add(effect);
+    mountedEffects.add(effect);
+  }
+
+  final bindings = node.querySelectorAll(
+    '[${_prefix}bind],[${_prefix}value],[${_prefix}class],[${_prefix}attrs]',
+  );
+  for (var i = 0; i < bindings.length; i++) {
+    final child = bindings.item(i);
+    if (child is! Element) continue;
+    if (!_ownsNode(child, islandId)) continue;
+    final effect = Effect(
+      state,
+      () => _applyBindings(child, state),
+      label: '$islandId:block:$blockId:mounted:$i',
+    );
+    effect.run();
+    _effects.add(effect);
+    mountedEffects.add(effect);
+  }
+
+  final nestedTemplates = node.querySelectorAll(
+    'template[data-lahg-block="if"][data-lahg-block-id]',
+  );
+  if (nestedTemplates.length > 0) {
+    final byId = <String, List<Element>>{};
+    for (var i = 0; i < nestedTemplates.length; i++) {
+      final t = nestedTemplates.item(i);
+      if (t is! Element) continue;
+      if (!_ownsNode(t, islandId)) continue;
+      final bid = t.getAttribute('data-lahg-block-id');
+      if (bid == null || bid.isEmpty) continue;
+      (byId[bid] ??= <Element>[]).add(t);
+    }
+    for (final entry in byId.entries) {
+      _bindIfBlock(
+        root,
+        islandId,
+        state,
+        entry.key,
+        entry.value,
+        assumeMatchesCurrent: false,
+      );
+    }
+  }
+}
+
+bool _ownsNode(Element node, String islandId) {
+  final owner = node.closest('[data-lahg-island]');
+  final ownerId = owner?.getAttribute('${_prefix}island');
+  return owner == null || ownerId == islandId;
 }
 
 /// Reads `data-lahg-query` from every island root and resolves each query

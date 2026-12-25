@@ -2405,6 +2405,10 @@ class Evaluator {
     RenderContext? rc,
   ) {
     final island = rc?.island;
+    final block = island == null
+        ? null
+        : _renderConditionalBlock(parent, child, scope, rc!, island);
+    if (block != null) return block;
     final source = island == null
         ? null
         : _childBindingSource(parent, child, island);
@@ -2422,12 +2426,174 @@ class Evaluator {
     RenderContext? rc,
   ) async {
     final island = rc?.island;
+    final block = island == null
+        ? null
+        : await _renderConditionalBlockAsync(parent, child, scope, rc!, island);
+    if (block != null) return block;
     final source = island == null
         ? null
         : _childBindingSource(parent, child, island);
     final rendered = await renderNodeAsync(child, scope, rc);
     if (source == null) return rendered;
     return '<span data-lahg-bind="${escapeHtml(source)}">$rendered</span>';
+  }
+
+  // -------------------------------------------------------------------------
+  // Structural conditional blocks (`cond && <x/>`, `cond ? <a/> : <b/>`)
+  // -------------------------------------------------------------------------
+
+  String? _renderConditionalBlock(
+    JsxElementNode parent,
+    JsxNode child,
+    Scope scope,
+    RenderContext rc,
+    Island island,
+  ) {
+    final plan = _conditionalPlan(parent, child, scope, rc, island);
+    if (plan == null) return null;
+    final id = island.nextBlockId();
+    // Render templates first; if a branch can't be rendered safely in the
+    // current state (e.g. `user && <b>{user.name}</b>` when user is null)
+    // we fall back to static rendering rather than crashing SSR.
+    final renderedBranches = <({int index, String html})>[];
+    for (final branch in plan.branches) {
+      try {
+        renderedBranches.add((
+          index: branch.index,
+          html: _renderBlockBranch(branch.value, scope, rc),
+        ));
+      } catch (_) {
+        return null;
+      }
+    }
+    final live = _renderBlockBranch(plan.live, scope, rc);
+    final templates = renderedBranches
+        .map(
+          (branch) =>
+              '<template data-lahg-block="if" data-lahg-block-id="$id" '
+              'data-lahg-test="${escapeHtml(plan.test)}" '
+              'data-lahg-kind="${plan.kind}" '
+              'data-lahg-branch="${branch.index}">${branch.html}</template>',
+        )
+        .join();
+    return '<!--lahg:block:$id-->$live$templates<!--/lahg:block-->';
+  }
+
+  Future<String?> _renderConditionalBlockAsync(
+    JsxElementNode parent,
+    JsxNode child,
+    Scope scope,
+    RenderContext rc,
+    Island island,
+  ) async {
+    final plan = _conditionalPlan(parent, child, scope, rc, island);
+    if (plan == null) return null;
+    final id = island.nextBlockId();
+    final renderedBranches = <({int index, String html})>[];
+    for (final branch in plan.branches) {
+      try {
+        renderedBranches.add((
+          index: branch.index,
+          html: await _renderBlockBranchAsync(branch.value, scope, rc),
+        ));
+      } catch (_) {
+        return null;
+      }
+    }
+    final live = await _renderBlockBranchAsync(plan.live, scope, rc);
+    final parts = StringBuffer();
+    for (final branch in renderedBranches) {
+      parts.write(
+        '<template data-lahg-block="if" data-lahg-block-id="$id" '
+        'data-lahg-test="${escapeHtml(plan.test)}" '
+        'data-lahg-kind="${plan.kind}" '
+        'data-lahg-branch="${branch.index}">${branch.html}</template>',
+      );
+    }
+    return '<!--lahg:block:$id-->$live$parts<!--/lahg:block-->';
+  }
+
+  _ConditionalPlan? _conditionalPlan(
+    JsxElementNode parent,
+    JsxNode child,
+    Scope scope,
+    RenderContext rc,
+    Island island,
+  ) {
+    if (child is! JsxExpressionContainerNode) return null;
+    if (child.spread || child.expression == null) return null;
+    if (_rawTextElements.contains(parent.name)) return null;
+    final expression = child.expression!;
+    final keys = RenderContext.stateKeys(island);
+
+    if (expression is LogicalExpression && expression.operator == '&&') {
+      if (!_containsJsx(expression.right)) return null;
+      final test = _bindingSource(expression.left, island, keys, const {});
+      if (test == null) return null;
+      final live = evalTruthy(evalExpr(expression.left, scope, rc))
+          ? evalExpr(expression.right, scope, rc)
+          : null;
+      return _ConditionalPlan(
+        test: test,
+        kind: 'show',
+        live: live,
+        branches: [(index: 1, value: expression.right)],
+      );
+    }
+
+    if (expression is ConditionalExpression) {
+      if (!_containsJsx(expression.consequent) &&
+          !_containsJsx(expression.alternate)) {
+        return null;
+      }
+      final test = _bindingSource(expression.condition, island, keys, const {});
+      if (test == null) return null;
+      final live = evalTruthy(evalExpr(expression.condition, scope, rc))
+          ? evalExpr(expression.consequent, scope, rc)
+          : evalExpr(expression.alternate, scope, rc);
+      return _ConditionalPlan(
+        test: test,
+        kind: 'ternary',
+        live: live,
+        branches: [
+          (index: 0, value: expression.consequent),
+          (index: 1, value: expression.alternate),
+        ],
+      );
+    }
+
+    return null;
+  }
+
+  bool _containsJsx(Expression expression) {
+    if (expression is JsxExpression) return true;
+    if (expression is ConditionalExpression) {
+      return _containsJsx(expression.consequent) ||
+          _containsJsx(expression.alternate);
+    }
+    if (expression is LogicalExpression) {
+      return _containsJsx(expression.left) || _containsJsx(expression.right);
+    }
+    return false;
+  }
+
+  String _renderBlockBranch(Object? value, Scope scope, RenderContext rc) {
+    if (value == null || value is bool) return '';
+    if (value is Expression)
+      return renderValue(evalExpr(value, scope, rc), scope, rc);
+    return renderValue(value, scope, rc);
+  }
+
+  Future<String> _renderBlockBranchAsync(
+    Object? value,
+    Scope scope,
+    RenderContext rc,
+  ) async {
+    if (value == null || value is bool) return '';
+    if (value is Expression) {
+      return renderValueAsync(evalExpr(value, scope, rc), scope, rc);
+    }
+    return renderValueAsync(value, scope, rc);
   }
 
   /// The `data-lahg-bind` source that makes [child] a standalone reactive
@@ -3428,6 +3594,20 @@ class Evaluator {
     buffer.write(parts.close);
     return buffer.toString();
   }
+}
+
+class _ConditionalPlan {
+  const _ConditionalPlan({
+    required this.test,
+    required this.kind,
+    required this.live,
+    required this.branches,
+  });
+
+  final String test;
+  final String kind;
+  final Object? live;
+  final List<({int index, Object? value})> branches;
 }
 
 /// The derivable updates of one event handler.

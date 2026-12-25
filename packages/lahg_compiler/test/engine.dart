@@ -24,6 +24,9 @@ Future<void> main() async {
   _section('Hooks, context and islands');
   _islands();
 
+  _section('Structural blocks (conditionals)');
+  await _conditionalBlocks();
+
   _section('UICycle (lifecycle state)');
   _uiCycle();
 
@@ -814,6 +817,106 @@ export default Counter;
 // ---------------------------------------------------------------------------
 // UICycle: lifecycle-based state (replaces React-style hooks)
 // ---------------------------------------------------------------------------
+
+Future<void> _conditionalBlocks() async {
+  final showFalse = _withTempModule('show_false.jsx', r'''
+function App() {
+  const [on, setOn] = useState(false);
+  return <div>{on && <p className="yes">YES</p>}</div>;
+}
+export default App;
+''', (runtime, path) => runtime.renderModule(path));
+  _expect(
+    '&& false renders no live branch but emits template',
+    showFalse.contains('<!--lahg:block:island-1-b0-->') &&
+        showFalse.contains('<!--/lahg:block-->') &&
+        showFalse.contains(
+          '<template data-lahg-block="if" data-lahg-block-id="island-1-b0" '
+          'data-lahg-test="on" data-lahg-kind="show" data-lahg-branch="1">',
+        ) &&
+        !showFalse.contains('<p class="yes">YES</p></div>'),
+    true,
+  );
+
+  final showTrue = _withTempModule('show_true.jsx', r'''
+function App() {
+  const [on, setOn] = useState(true);
+  return <div>{on && <p className="yes">YES</p>}</div>;
+}
+export default App;
+''', (runtime, path) => runtime.renderModule(path));
+  _expect(
+    '&& true renders live branch and template',
+    showTrue.contains(
+          '<!--lahg:block:island-1-b0--><p class="yes">YES</p><template',
+        ) &&
+        showTrue.contains('data-lahg-kind="show"'),
+    true,
+  );
+
+  final ternary = _withTempModule('ternary.jsx', r'''
+function App() {
+  const [on, setOn] = useState(true);
+  return <div>{on ? <span className="a">A</span> : <span className="b">B</span>}</div>;
+}
+export default App;
+''', (runtime, path) => runtime.renderModule(path));
+  _expect(
+    'ternary renders live branch and both templates',
+    ternary.contains(
+          '<!--lahg:block:island-1-b0--><span class="a">A</span><template',
+        ) &&
+        ternary.contains('data-lahg-kind="ternary" data-lahg-branch="0">') &&
+        ternary.contains(
+          'data-lahg-branch="1"><span class="b">B</span></template><!--/lahg:block-->',
+        ),
+    true,
+  );
+
+  final fallback = _withTempModule('cond_fallback.jsx', r'''
+function App() {
+  const [on, setOn] = useState(false);
+  const obj = { on: on };
+  return <div>{obj.on && <p className="yes">YES</p>}</div>;
+}
+export default App;
+''', (runtime, path) => runtime.renderModule(path));
+  _expect(
+    'non-printable test falls back to static (no block markers)',
+    !fallback.contains('lahg:block:') &&
+        !fallback.contains('data-lahg-block="if"'),
+    true,
+  );
+
+  final unsafe = _withTempModule('unsafe.jsx', r'''
+function App() {
+  const [user, setUser] = useState(null);
+  return <div>{user && <b>{user.name}</b>}</div>;
+}
+export default App;
+''', (runtime, path) => runtime.renderModule(path));
+  _expect(
+    'null-guard conditional renders without crash (block emitted)',
+    unsafe.contains('<!--lahg:block:island-1-b0-->') &&
+        unsafe.contains('data-lahg-test="user"') &&
+        unsafe.contains('<!--/lahg:block-->'),
+    true,
+  );
+
+  final crashy = _withTempModule('crashy.jsx', r'''
+function App() {
+  const [on, setOn] = useState(false);
+  return <div>{on && <b>{missing.value}</b>}</div>;
+}
+export default App;
+''', (runtime, path) => runtime.renderModule(path));
+  _expect(
+    'template render failure degrades to static (no crash)',
+    !crashy.contains('lahg:block:') &&
+        crashy.contains('data-lahg-island="island-1"'),
+    true,
+  );
+}
 
 void _uiCycle() {
   // --- cycle.state() ---

@@ -694,6 +694,11 @@ class Island {
   /// when the island opens. Serialized as `data-lahg-query`.
   final List<PendingQuery> pendingQueries = [];
 
+  int _blockSeq = 0;
+
+  /// Deterministic id for a structural block (if/each) inside this island.
+  String nextBlockId() => '${id}-b${_blockSeq++}';
+
   /// Declarative bindings derived from the event handlers of this island's
   /// elements, recorded for the hydration payload. Merged in render order:
   /// events union their state keys, while updates and rpcs keep the first
