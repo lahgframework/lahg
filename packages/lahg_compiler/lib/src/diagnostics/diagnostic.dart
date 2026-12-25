@@ -78,6 +78,20 @@ class Diagnostic {
   /// Optional actionable hint ("add `export default App;`", ...).
   final String? suggestion;
 
+  /// This diagnostic, reported under another name for the same file.
+  Diagnostic withFile(String? file) => Diagnostic(
+    code: code,
+    message: message,
+    severity: severity,
+    line: line,
+    column: column,
+    file: file,
+    expected: expected,
+    received: received,
+    span: span,
+    suggestion: suggestion,
+  );
+
   /// Whether this diagnostic blocks compilation.
   bool get isError => severity == DiagnosticSeverity.error;
 
@@ -158,9 +172,15 @@ abstract final class LahgErrorCodes {
   /// A module declares the same export (named or default) more than once.
   static const String duplicateExport = 'LAHG1016';
 
+  /// A Dart function called from a page threw.
+  static const String nativeError = 'LAHG1017';
+
   /// An island state value could not be represented in JSON with its type
   /// intact and was degraded to a string.
   static const String unserializableState = 'LAHG2002';
+
+  /// A warning: an import nothing uses.
+  static const String unusedImport = 'LAHG2003';
 
   /// A warning: handler cannot be derived for the browser.
   static const String nonAnalyzableHandler = 'LAHG2001';

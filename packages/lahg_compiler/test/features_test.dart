@@ -272,15 +272,17 @@ void _spans() {
     expr,
   );
 
-  // Template interpolation is parsed by a nested parser whose offsets are
-  // relative to the interpolation text, so inner nodes carry no span —
-  // a wrong span would point at the wrong source text.
+  // An interpolation is parsed in place, so its nodes point at the module.
   const template = '`hi \${name}!`';
   final templ = Parser(template).parseSingleExpression() as TemplateExpression;
   _expect('template itself has a span', templ.span != null, true);
   final inner =
       templ.parts.whereType<Expression>().single as IdentifierExpression;
-  _expect('nested interpolation has no span', inner.span, null);
+  _expect(
+    'nested interpolation spans its own text',
+    _slice(template, inner.span),
+    'name',
+  );
 
   // Span value semantics.
   const spanSource = 'abc';

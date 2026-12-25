@@ -24,6 +24,9 @@ class ImportStatement extends Statement {
     required this.source,
     this.defaultName,
     this.named = const {},
+    this.sourceSpan,
+    this.defaultNameSpan,
+    this.namedSpans = const {},
     super.span,
   });
 
@@ -35,6 +38,15 @@ class ImportStatement extends Statement {
 
   /// `import { Header, Footer as F } from './layout.jsx'`
   final Map<String, String> named; // local name -> exported name
+
+  /// Where [source] is written, quotes included.
+  final SourceSpan? sourceSpan;
+
+  /// Where [defaultName] is written.
+  final SourceSpan? defaultNameSpan;
+
+  /// Where each entry of [named] is written (`Footer as F`), by local name.
+  final Map<String, SourceSpan> namedSpans;
 }
 
 class FunctionDeclaration extends Statement {
@@ -42,10 +54,14 @@ class FunctionDeclaration extends Statement {
     required this.name,
     required this.params,
     required this.body,
+    this.nameSpan,
     super.span,
   });
 
   final String name;
+
+  /// Where [name] is written.
+  final SourceSpan? nameSpan;
   final List<Param> params;
   final List<Statement> body;
 }
@@ -55,11 +71,15 @@ class VariableDeclaration extends Statement {
     this.name,
     this.pattern,
     required this.initializer,
+    this.nameSpan,
     super.span,
   });
 
   /// Simple binding (`const x = ...`); `null` when [pattern] is set.
   final String? name;
+
+  /// Where [name] is written.
+  final SourceSpan? nameSpan;
 
   /// Destructuring bindings (`const [a, b] = ...`, `const {a, b: c} = ...`);
   /// `null` for a simple binding.
@@ -74,7 +94,13 @@ class VariableDeclaration extends Statement {
 /// `Binding('b', index: 1)`; `const {x, y: z} = obj` produces
 /// `Binding('x', key: 'x')` and `Binding('z', key: 'y')`.
 class Binding {
-  const Binding(this.name, {this.key, this.index, this.defaultValue});
+  const Binding(
+    this.name, {
+    this.key,
+    this.index,
+    this.defaultValue,
+    this.span,
+  });
 
   /// Local name introduced by the binding.
   final String name;
@@ -87,6 +113,9 @@ class Binding {
 
   /// Default used when the extracted value is `null` (`[a = 1]`).
   final Expression? defaultValue;
+
+  /// Where [name] is written.
+  final SourceSpan? span;
 }
 
 class ForStatement extends Statement {
@@ -118,11 +147,16 @@ class ForInOfStatement extends Statement {
     required this.iterable,
     required this.body,
     this.declaration = true,
+    this.nameSpan,
     super.span,
   });
 
   final String kind;
   final String name;
+
+  /// Where [name] is written.
+  final SourceSpan? nameSpan;
+
   final Expression iterable;
   final List<Statement> body;
 
@@ -169,11 +203,16 @@ class TryStatement extends Statement {
     this.catchParam,
     this.catchBody,
     this.finallyBody,
+    this.catchParamSpan,
     super.span,
   });
 
   final List<Statement> body;
   final String? catchParam;
+
+  /// Where [catchParam] is written.
+  final SourceSpan? catchParamSpan;
+
   final List<Statement>? catchBody;
   final List<Statement>? finallyBody;
 }
@@ -246,6 +285,7 @@ class Param {
     this.argIndex = 0,
     this.rest = false,
     this.defaultValue,
+    this.span,
   });
 
   final String name;
@@ -257,6 +297,9 @@ class Param {
 
   /// Default used when no argument arrives (`function f(a = 1)`).
   final Expression? defaultValue;
+
+  /// Where [name] is written.
+  final SourceSpan? span;
 }
 
 class LiteralExpression extends Expression {
@@ -451,11 +494,16 @@ class JsxElementNode extends JsxNode {
     required this.attributes,
     required this.children,
     this.selfClosing = false,
+    this.nameSpan,
     super.span,
   });
 
   /// Lowercase for host elements (`div`), capitalized for components (`Card`).
   final String name;
+
+  /// Where [name] is written in the opening tag.
+  final SourceSpan? nameSpan;
+
   final List<JsxAttribute> attributes;
   final List<JsxNode> children;
   final bool selfClosing;

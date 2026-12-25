@@ -37,6 +37,7 @@ library;
 export 'src/compiler.dart';
 export 'src/compiler/compiler_options.dart';
 export 'src/css/css_rules.dart';
+export 'src/diagnostics/diagnose.dart';
 export 'src/diagnostics/diagnostic.dart';
 export 'src/html/html_document.dart';
 export 'src/jsx/ast.dart';
@@ -52,8 +53,9 @@ export 'src/jsx/interpreter.dart'
         LahgModule,
         LahgRuntime,
         Scope,
-        escapeHtml;
-export 'src/jsx/lexer.dart' show LexerException;
+        escapeHtml,
+        sourceSpanOf;
+export 'src/jsx/lexer.dart' show Lexer, LexerException, Token, TokenType;
 export 'src/jsx/parser.dart' show Parser, ParseException;
 export 'src/jsx/print.dart' show printExpression;
 export 'src/module_metadata.dart' show DeclaredRoute, ModuleMetadata;

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Milestone v0.6.0 — CLI & Developer Experience
+
+- Errors name their module: `LexerException`, `ParseException` and
+  `LahgException` have a `file`, `LahgException` a `span` too. `sourceSpanOf()`
+  and `diagnosticOf()` turn any of them into a position or a `Diagnostic`.
+- Errors inside `${…}` of a template literal are reported where they are, and
+  unterminated strings and templates where they begin.
+- `Lexer`, `Token` and `TokenType` are public; `Parser` takes `collectSpans` and
+  `file`, and the AST has the positions of names.
+- `LahgRuntime.resolveSpecifier()`: the file an import refers to.
+- New codes `LAHG1017` (native error) and `LAHG2003` (unused import).
+
+### Before
+
 - `rpc(name, args, {data, error, busy})`: the last argument names the state
   setters that receive the outcome; the same for `service(name).method(...)`.
 - Handlers in a `.map()` row may read the row's item and index.

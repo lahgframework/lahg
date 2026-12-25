@@ -35,10 +35,9 @@ import 'dart:io';
 import 'package:lahg_core/lahg_core.dart';
 
 import 'compiler/compiler_options.dart';
+import 'diagnostics/diagnose.dart';
 import 'diagnostics/diagnostic.dart';
 import 'jsx/interpreter.dart';
-import 'jsx/lexer.dart';
-import 'jsx/parser.dart';
 import 'page.dart';
 import 'rendering/hydration_serializer.dart';
 
@@ -186,12 +185,13 @@ class LahgCompiler implements FrameworkModule {
         warnings: result.warnings,
         options: resolved,
       );
-    } on LexerException catch (e) {
-      return _failure(_lexerDiagnostic(e, resolved), resolved);
-    } on ParseException catch (e) {
-      return _failure(_parseDiagnostic(e, resolved), resolved);
-    } on LahgException catch (e) {
-      return _failure(_runtimeDiagnostic(e, resolved), resolved);
+    } on Exception catch (error) {
+      final diagnostic = _diagnose(error, resolved);
+      // What a Dart function of the caller threw is the caller's to handle.
+      if (diagnostic == null || diagnostic.code == LahgErrorCodes.nativeError) {
+        rethrow;
+      }
+      return _failure(diagnostic, resolved);
     }
   }
 
@@ -250,12 +250,13 @@ class LahgCompiler implements FrameworkModule {
         globals ?? const {},
         props: props ?? const {},
       );
-    } on LexerException catch (e) {
-      return _failure(_lexerDiagnostic(e, resolved), resolved);
-    } on ParseException catch (e) {
-      return _failure(_parseDiagnostic(e, resolved), resolved);
-    } on LahgException catch (e) {
-      return _failure(_runtimeDiagnostic(e, resolved), resolved);
+    } on Exception catch (error) {
+      final diagnostic = _diagnose(error, resolved);
+      // What a Dart function of the caller threw is the caller's to handle.
+      if (diagnostic == null || diagnostic.code == LahgErrorCodes.nativeError) {
+        rethrow;
+      }
+      return _failure(diagnostic, resolved);
     }
   }
 
@@ -294,12 +295,13 @@ class LahgCompiler implements FrameworkModule {
         warnings: result.warnings,
         options: resolved,
       );
-    } on LexerException catch (e) {
-      return _failure(_lexerDiagnostic(e, resolved), resolved);
-    } on ParseException catch (e) {
-      return _failure(_parseDiagnostic(e, resolved), resolved);
-    } on LahgException catch (e) {
-      return _failure(_runtimeDiagnostic(e, resolved), resolved);
+    } on Exception catch (error) {
+      final diagnostic = _diagnose(error, resolved);
+      // What a Dart function of the caller threw is the caller's to handle.
+      if (diagnostic == null || diagnostic.code == LahgErrorCodes.nativeError) {
+        rethrow;
+      }
+      return _failure(diagnostic, resolved);
     }
   }
 
@@ -407,113 +409,24 @@ class LahgCompiler implements FrameworkModule {
     );
   }
 
-  /// Converts a [LexerException] into a structured [Diagnostic].
-  Diagnostic _lexerDiagnostic(LexerException e, CompilerOptions options) {
-    final code = e.message.contains('unterminated string')
-        ? LahgErrorCodes.unterminatedString
-        : e.message.contains('unterminated template')
-        ? LahgErrorCodes.unterminatedTemplate
-        : LahgErrorCodes.unexpectedCharacter;
-    return Diagnostic(
-      code: code,
-      message: e.message,
-      severity: DiagnosticSeverity.error,
-      line: e.line,
-      column: e.column,
-      file: options.filename,
-      suggestion: switch (code) {
-        LahgErrorCodes.unterminatedString =>
-          'close the string with a matching quote',
-        LahgErrorCodes.unterminatedTemplate =>
-          'close the template literal with a backtick',
-        _ => 'remove the unexpected character',
-      },
-    );
-  }
-
-  /// Converts a [ParseException] into a structured [Diagnostic].
-  Diagnostic _parseDiagnostic(ParseException e, CompilerOptions options) {
-    String code;
-    String? expected;
-    String? received;
-    String? suggestion;
-
-    if (e.message.contains('duplicate export')) {
-      code = LahgErrorCodes.duplicateExport;
-      suggestion = 'remove the second export of the same name';
-    } else if (e.message.contains('expected')) {
-      code = LahgErrorCodes.expectedToken;
-      // Extract "expected X, found Y" if present.
-      final match = RegExp(r'expected "(.+?)", found "(.+?)"')
-          .firstMatch(e.message);
-      if (match != null) {
-        expected = match.group(1);
-        received = match.group(2);
-      }
-      suggestion = expected == null
-          ? null
-          : 'insert the missing "$expected" before "${received ?? ''}"';
-    } else if (e.message.contains('missing closing tag')) {
-      code = LahgErrorCodes.missingClosingTag;
-      expected = e.message.replaceFirst('missing closing tag ', '');
-      suggestion = 'add a closing tag </$expected>';
-    } else if (e.message.contains('unexpected closing tag')) {
-      code = LahgErrorCodes.unexpectedClosingTag;
-      received = e.message.replaceFirst('unexpected closing tag, ', '');
-      suggestion = 'check that opening and closing tags match';
-    } else if (e.message.contains('unexpected')) {
-      code = LahgErrorCodes.unexpectedToken;
-      received = e.message.replaceFirst('unexpected ', '');
-    } else {
-      code = LahgErrorCodes.unexpectedToken;
+  /// [error] as a diagnostic, or `null` when it is not a compile error.
+  ///
+  /// A failure in the compiled source itself is reported under the name the
+  /// caller gave it; one in an imported module under that module's path.
+  Diagnostic? _diagnose(Object error, CompilerOptions options) {
+    final diagnostic = diagnosticOf(error, file: options.filename);
+    final file = diagnostic?.file;
+    if (diagnostic == null || file == null || file == options.filename) {
+      return diagnostic;
     }
-
-    return Diagnostic(
-      code: code,
-      message: e.message,
-      severity: DiagnosticSeverity.error,
-      line: e.line,
-      column: e.column,
-      file: options.filename,
-      expected: expected,
-      received: received,
-      suggestion: suggestion,
+    final name = File(options.filename);
+    final own = LahgRuntime.normalizePath(
+      name.isAbsolute
+          ? name.path
+          : File('${_runtime.root.path}/${name.path}').path,
     );
-  }
-
-  /// Converts a [LahgException] into a structured [Diagnostic].
-  Diagnostic _runtimeDiagnostic(LahgException e, CompilerOptions options) {
-    String code;
-    String? suggestion;
-    if (e.message.contains('duplicate export')) {
-      code = LahgErrorCodes.duplicateExport;
-      suggestion = 'remove the second export of the same name';
-    } else if (e.message.contains('undefined variable')) {
-      code = LahgErrorCodes.undefinedVariable;
-      suggestion = 'declare the variable before using it';
-    } else if (e.message.contains('not a function')) {
-      code = LahgErrorCodes.notAFunction;
-    } else if (e.message.contains('default export')) {
-      code = LahgErrorCodes.missingDefaultExport;
-      suggestion = 'add "export default <Component>;" to the module';
-    } else if (e.message.contains('export')) {
-      code = LahgErrorCodes.exportNotFound;
-    } else if (e.message.contains('module not found') ||
-        e.message.contains('stylesheet not found')) {
-      code = LahgErrorCodes.importNotFound;
-      suggestion = 'check the import path relative to the module file';
-    } else if (e.message.contains('await') || e.message.contains('async')) {
-      code = LahgErrorCodes.unsupportedFeature;
-      suggestion = 'async/await is not part of the LAHG language subset';
-    } else {
-      code = LahgErrorCodes.unexpectedToken;
-    }
-    return Diagnostic(
-      code: code,
-      message: e.message,
-      severity: DiagnosticSeverity.error,
-      file: options.filename,
-      suggestion: suggestion,
-    );
+    return own == file || LahgRuntime.normalizePath(name.absolute.path) == file
+        ? diagnostic.withFile(options.filename)
+        : diagnostic;
   }
 }
