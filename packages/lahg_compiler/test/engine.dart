@@ -1721,7 +1721,7 @@ void _rewrite(String path, String source) {
   final stamp = file.statSync().modified;
   file.writeAsStringSync(source);
   try {
-    file.setLastModified(stamp.add(const Duration(seconds: 2)));
+    file.setLastModifiedSync(stamp.add(const Duration(seconds: 2)));
   } catch (_) {
     // Best effort — most file systems already report a new timestamp.
   }
