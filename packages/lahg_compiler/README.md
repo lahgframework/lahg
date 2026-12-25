@@ -285,6 +285,32 @@ await runtime.renderJsxAsync('<p>{loadName()}</p>', globals: {...});
 
 The synchronous APIs reject a `Future` with a message pointing here.
 
+### Streaming
+
+A `Future` in the props holds back the whole page. Wrapped in `Deferred` it is
+only awaited where the page shows it:
+
+```dart
+final result = await compiler.renderStreamed(
+  File('app/post.lah'),
+  props: {'post': post, 'comments': Deferred(loadComments())},
+  write: (html, {required last}) async => response.write(html),
+);
+if (result != null) response.write(result.html); // nothing had to be awaited
+```
+
+```jsx
+<Await value={comments} error={<p>Comments are not available.</p>}>
+  {(list) => <ul>{list.map((c) => <li>{c.text}</li>)}</ul>}
+</Await>
+```
+
+Pieces come in the order of the page; there is no reordering by scripts. `error`
+is shown when the Future fails; without it the render fails. A `<title>` or
+`<meta>` inside of `<Await>` comes too late for the `<head>` and is reported,
+styles found late are added at the end. `renderAsync` waits for everything and
+gives the same document in one piece.
+
 ### API
 
 ```dart
@@ -311,6 +337,29 @@ runtime.packageConfig;                  // the same, cached and re-read on chang
 // Version traceability:
 lahgCompilerVersion;   // '0.4.0'
 ```
+
+## Optimization
+
+After parsing, each module is simplified once (`src/optimizer/`):
+
+| Pass | What it does |
+| --- | --- |
+| `constant_folding` | works out expressions of literals and of constants that are never reassigned, with the operators the interpreter uses |
+| `dead_code` | drops branches that are never taken and statements after `return`; keeps declarations and anything with an effect |
+| `static_markup` | prints elements without expressions, handlers or components to HTML once |
+
+The document is the same with and without; `test/optimizer_test.dart` compares
+both. `LahgRuntime(optimize: false)` or `LAHG_COMPILER_OPTIMIZE=false` turns it
+off, for example to look into a suspected difference.
+
+`shakeModules()` works on a whole application and gives back sources without the
+modules and declarations nothing uses. It keeps whatever it cannot decide:
+modules with effects, and names that appear elsewhere. `lahg build` uses it.
+
+**Incremental compilation.** `LahgRuntime` keeps parsed and evaluated modules.
+When a file changes, it and its importers are compiled again, nothing else.
+`cacheModules: false` turns this off, `watchFiles: false` skips looking for
+changes.
 
 ## Packages
 
@@ -379,6 +428,9 @@ dart run test/engine.dart        # engine: JSX, CSS, hooks/islands & cycle queri
                                  # package imports (happy/negative/edge/regression), regressions
 dart run test/compiler_test.dart # facade: diagnostics, error codes, result fields
 dart run test/features_test.dart # options, source spans, duplicate exports, hydration, assembly
+dart run test/optimizer_test.dart # optimizer passes, tree shaking, incremental compilation
+dart run test/assets_test.dart   # CSS minifier, addresses in CSS and HTML
+dart run test/streaming_test.dart # Deferred, <Await>, renderStreamed
 dart run test/e2e_test.dart      # end-to-end: Greeting/App -> document, CSS, payload, determinism
 ```
 

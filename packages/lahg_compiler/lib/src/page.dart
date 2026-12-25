@@ -96,9 +96,8 @@ class PageCompiler {
 
     final hoisted = _hoistHead(body);
     return _skeleton(
-      title: (hoisted.title == null || hoisted.title!.isEmpty)
-          ? _defaultTitle(path)
-          : hoisted.title!,
+      title: hoisted.title ?? '',
+      path: path,
       head: hoisted.tags,
       css: runtime.css.render(),
       body: hoisted.body,
@@ -173,6 +172,79 @@ class PageCompiler {
     return _assemblePath(_path(file), result);
   }
 
+  /// [renderResultAsync] in pieces, for props that contain a [Deferred].
+  ///
+  /// Each time the render has to wait, [write] receives the document as far
+  /// as it is finished: the first piece holds the whole `<head>`, the `last`
+  /// one the hydration payload and the end of the document. Pieces arrive in
+  /// document order and never end inside a tag.
+  ///
+  /// When the render never had to wait, nothing is written and the complete
+  /// document is returned; `null` otherwise. When it fails after the first
+  /// piece the document stays incomplete, and the caller has to break the
+  /// transfer rather than end it.
+  ///
+  /// The `<head>` is fixed by the first piece. A `<title>` or `<meta>`
+  /// rendered later is reported as a warning; CSS that only turns up later
+  /// follows in a `<style>` at the end.
+  Future<RenderResult?> renderStreamed(
+    File file, {
+    Map<Object?, Object?> props = const {},
+    Map<Object?, Object?> globals = const {},
+    required Future<void> Function(String html, {required bool last}) write,
+  }) async {
+    final path = _path(file);
+    String? sentCss;
+    var late = false;
+    void look(String html) =>
+        late = late || _lateHead.hasMatch(html.replaceAll(_svg, ''));
+
+    final result = await runtime.renderModuleStreamed(
+      path,
+      props: props,
+      globals: globals,
+      flush: (html, css) {
+        if (sentCss != null) {
+          look(html);
+          return write(html, last: false);
+        }
+        sentCss = css;
+        final hoisted = _hoistHead(html);
+        return write(
+          _opening(
+                title: hoisted.title ?? '',
+                path: path,
+                head: hoisted.tags,
+                css: css,
+              ) +
+              hoisted.body,
+          last: false,
+        );
+      },
+    );
+    final sent = sentCss;
+    if (sent == null) {
+      _report(result.warnings);
+      return _assemblePath(path, result);
+    }
+    look(result.html);
+    _report([
+      ...result.warnings,
+      if (late)
+        '${file.path}: a <title> or <meta> below deferred content is sent too '
+            'late to be part of the <head>',
+    ]);
+    final css = result.css;
+    await write(
+      '${result.html}\n${_closing(hydration: embedHydration ? result.hydrationOrEmpty : null, css: css.startsWith(sent) ? css.substring(sent.length).trim() : css)}',
+      last: true,
+    );
+    return null;
+  }
+
+  static final _svg = RegExp(r'<svg\b[\s\S]*?</svg>', caseSensitive: false);
+  static final _lateHead = RegExp(r'<(?:title|meta)\b', caseSensitive: false);
+
   /// Wraps a render's body in the generated skeleton, keeping the render's
   /// CSS, state, hydration payload and warnings intact. [path] is the
   /// module's display path — it drives the `<title>` fallback.
@@ -180,9 +252,8 @@ class PageCompiler {
     final hoisted = _hoistHead(result.html);
     return RenderResult(
       html: _skeleton(
-        title: (hoisted.title == null || hoisted.title!.isEmpty)
-            ? _defaultTitle(path)
-            : hoisted.title!,
+        title: hoisted.title ?? '',
+        path: path,
         head: hoisted.tags,
         css: result.css,
         body: hoisted.body,
@@ -247,10 +318,23 @@ class PageCompiler {
 
   String _skeleton({
     required String title,
+    required String path,
     required String head,
     required String css,
     required String body,
     HydrationPayload? hydration,
+  }) =>
+      '${_opening(title: title, path: path, head: head, css: css)}'
+      '$body\n'
+      '${_closing(hydration: hydration)}';
+
+  /// The document up to its content. Without a [title] it is named after the
+  /// module at [path].
+  String _opening({
+    required String title,
+    required String path,
+    required String head,
+    required String css,
   }) {
     final lowerHead = head.toLowerCase();
     final hasCharset = lowerHead.contains('charset');
@@ -259,7 +343,8 @@ class PageCompiler {
         lowerHead.contains("name='viewport'");
 
     // Explicit options win over what the component hoisted.
-    final effectiveTitle = titleOverride ?? title;
+    final effectiveTitle =
+        titleOverride ?? (title.isEmpty ? _defaultTitle(path) : title);
 
     final buffer = StringBuffer()
       ..writeln('<!DOCTYPE html>')
@@ -293,8 +378,14 @@ class PageCompiler {
     }
     buffer
       ..writeln('</head>')
-      ..writeln('<body>')
-      ..writeln(body);
+      ..writeln('<body>');
+    return buffer.toString();
+  }
+
+  /// The document after its content, with [css] the head did not have.
+  String _closing({HydrationPayload? hydration, String css = ''}) {
+    final buffer = StringBuffer();
+    if (css.isNotEmpty) buffer.writeln('<style>\n$css\n</style>');
 
     // Hydration payload first (data the runtime reads), then the runtime
     // itself — both before </body>, escaped so neither can inject markup.

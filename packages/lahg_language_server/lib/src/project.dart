@@ -10,9 +10,11 @@ import 'module.dart';
 /// Names the renderer provides without an import.
 const Set<String> builtinNames = {
   'css',
+  'Await',
   'NaN',
   'Infinity',
   'undefined',
+  'asset',
   'createContext',
   'rpc',
   'service',
