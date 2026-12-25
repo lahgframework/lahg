@@ -6,9 +6,13 @@ import 'dart:io';
 
 import 'package:lahg_core/lahg_core.dart';
 
+import 'context.dart';
+import 'health.dart';
 import 'host.dart';
 import 'lahg.dart';
+import 'log.dart';
 import 'request.dart' show defaultMaxBodyBytes;
+import 'security.dart' show applySecurityHeaders;
 
 /// One-liner HTTP server with automatic routing:
 ///
@@ -17,7 +21,18 @@ import 'request.dart' show defaultMaxBodyBytes;
 /// ```
 ///
 /// An explicit argument wins over the same setting in `config`, which wins
-/// over the default.
+/// over the default. In an application built by `lahg build` the `LAHG_*`
+/// variables of [ServerConfig.fromEnv] win over all of them.
+///
+/// Compression, validators, the log and the limits are only in `config`:
+///
+/// ```dart
+/// LahgServer(root: 'app', config: const ServerConfig(
+///   logFormat: LogFormat.json,
+///   healthChecks: true,
+///   responseTimeout: Duration(seconds: 30),
+/// ));
+/// ```
 class LahgServer {
   LahgServer({
     required Object root,
@@ -33,19 +48,25 @@ class LahgServer {
     bool methodOverride = false,
     int maxBodyBytes = defaultMaxBodyBytes,
     String assetCacheControl = 'no-cache',
+    bool watchFiles = true,
     Duration? idleTimeout,
-    Duration shutdownTimeout = const Duration(seconds: 10),
+    Duration? shutdownTimeout,
     FutureOr<void> Function()? onStop,
+    HealthChecks? health,
     bool log = false,
     ServerConfig? config,
   }) : this._(
          LahgHost.current,
          LahgHost.current?.settings() ?? const HostSettings(),
+         (config ?? const ServerConfig()).copyWith(
+           port: port,
+           serveStatic: serveStatic,
+           exposeErrors: exposeErrors,
+           idleTimeout: idleTimeout,
+           shutdownTimeout: shutdownTimeout,
+         ),
          root: root,
-         port: port,
          entry: entry,
-         serveStatic: serveStatic,
-         exposeErrors: exposeErrors,
          views: views,
          publicDir: publicDir,
          data: data,
@@ -54,21 +75,18 @@ class LahgServer {
          methodOverride: methodOverride,
          maxBodyBytes: maxBodyBytes,
          assetCacheControl: assetCacheControl,
-         idleTimeout: idleTimeout,
-         shutdownTimeout: shutdownTimeout,
+         watchFiles: watchFiles,
          onStop: onStop,
+         health: health,
          log: log,
-         config: config,
        );
 
   LahgServer._(
-    this._host,
-    HostSettings settings, {
+    LahgHost? host,
+    HostSettings settings,
+    ServerConfig config, {
     required Object root,
-    required int? port,
     required String entry,
-    required bool? serveStatic,
-    required bool? exposeErrors,
     required String? views,
     required String? publicDir,
     required PageDataProvider? data,
@@ -77,22 +95,56 @@ class LahgServer {
     required bool methodOverride,
     required int maxBodyBytes,
     required String assetCacheControl,
-    required this.idleTimeout,
-    required this.shutdownTimeout,
+    required bool watchFiles,
+    required FutureOr<void> Function()? onStop,
+    required HealthChecks? health,
+    required bool log,
+  }) : this._configured(
+         host,
+         settings,
+         ServerConfig.fromEnv(settings.environment, config)..validate(),
+         root: root,
+         entry: entry,
+         views: views,
+         publicDir: publicDir,
+         data: data,
+         clientRuntime: clientRuntime,
+         routes: routes,
+         methodOverride: methodOverride,
+         maxBodyBytes: maxBodyBytes,
+         assetCacheControl: assetCacheControl,
+         watchFiles: watchFiles,
+         onStop: onStop,
+         health: health,
+         log: log,
+       );
+
+  LahgServer._configured(
+    this._host,
+    HostSettings settings,
+    this.config, {
+    required Object root,
+    required String entry,
+    required String? views,
+    required String? publicDir,
+    required PageDataProvider? data,
+    required String? clientRuntime,
+    required void Function(Lahg routes)? routes,
+    required bool methodOverride,
+    required int maxBodyBytes,
+    required String assetCacheControl,
+    required bool watchFiles,
     required this.onStop,
+    required HealthChecks? health,
     required this.log,
-    required ServerConfig? config,
-  }) : port = settings.port ?? port ?? config?.port ?? 8080,
-       host = settings.host ?? config?.host ?? '127.0.0.1',
+  }) : port = settings.port ?? config.port,
+       host = settings.host ?? config.host,
+       health = health ?? (config.healthChecks ? HealthChecks() : null),
        lahg = Lahg(
          root: settings.root ?? root,
          entry: entry,
-         serveStatic: serveStatic ?? config?.serveStatic ?? true,
-         exposeErrors:
-             settings.exposeErrors ??
-             exposeErrors ??
-             config?.exposeErrors ??
-             false,
+         serveStatic: config.serveStatic,
+         exposeErrors: settings.exposeErrors ?? config.exposeErrors,
          views: views,
          publicDir: publicDir,
          data: data,
@@ -100,12 +152,21 @@ class LahgServer {
          methodOverride: methodOverride,
          maxBodyBytes: maxBodyBytes,
          assetCacheControl: assetCacheControl,
+         watchFiles: settings.watchFiles ?? watchFiles,
+         bodyTimeout: config.bodyTimeout,
+         assets: settings.assets,
+         optimize: settings.optimize ?? true,
+         compression: config.compression,
+         etags: config.etags,
+         log: ServerLog(format: config.logFormat, level: config.logLevel),
        ) {
-    config?.validate();
     routes?.call(lahg);
   }
 
   final Lahg lahg;
+
+  /// The settings in effect, wherever each came from.
+  final ServerConfig config;
 
   /// The tool running this app, if any.
   final LahgHost? _host;
@@ -124,10 +185,14 @@ class LahgServer {
 
   /// How long an idle keep-alive connection may stay open, or `null` for the
   /// `HttpServer` default (2 minutes).
-  final Duration? idleTimeout;
+  Duration? get idleTimeout =>
+      config.idleTimeout == Duration.zero ? null : config.idleTimeout;
 
   /// How long [stop] waits for requests already being answered.
-  final Duration shutdownTimeout;
+  Duration get shutdownTimeout => config.shutdownTimeout;
+
+  /// The health endpoints, `null` when there are none.
+  final HealthChecks? health;
 
   /// Runs at the end of [stop], once no request is active any more: the place
   /// to close what the app opened (a database, a log file).
@@ -205,7 +270,7 @@ class LahgServer {
       if (lahg.views != null) {
         lahg.declaredRoutes;
         for (final conflict in lahg.pageConflicts) {
-          stderr.writeln('Lahg warning: $conflict');
+          lahg.log.add(LogLevel.warning, 'Lahg warning: $conflict');
         }
       }
       await lahg.initialize();
@@ -215,15 +280,14 @@ class LahgServer {
       _cutOff = Completer<void>();
       server.listen(
         _handle,
-        onError: (Object error) =>
-            stderr.writeln('Lahg connection error: $error'),
+        onError: (Object error) => lahg.log.add(
+          LogLevel.warning,
+          'Lahg connection error: $error',
+          error: error,
+        ),
       );
       lifecycle.transition(LifecycleState.running);
-      if (log) {
-        stdout.writeln(
-          'lahg: serving http://${server.address.host}:${server.port}',
-        );
-      }
+      _report('lahg: serving http://${server.address.host}:${server.port}');
       _host?.started(this);
       return server;
     } catch (error, stackTrace) {
@@ -233,26 +297,94 @@ class LahgServer {
     }
   }
 
+  /// What [log] asks for.
+  void _report(String message) {
+    if (!log) return;
+    if (lahg.log.isJson) {
+      lahg.log.add(LogLevel.info, message);
+    } else {
+      stdout.writeln(message);
+    }
+  }
+
   void _handle(HttpRequest request) {
-    final host = _host;
-    // Neither ever throws.
-    final work = host == null
-        ? lahg.serve(request)
-        : _serveHosted(host, request);
+    // Never throws.
+    final work = _answer(request);
     _active.add(work);
     work.whenComplete(() => _active.remove(work));
   }
 
-  Future<void> _serveHosted(LahgHost host, HttpRequest request) async {
+  Future<void> _answer(HttpRequest request) async {
     try {
-      if (await host.handle(request)) return;
+      if (health case final health?
+          when await health.handle(request, lahg, stopping: _draining)) {
+        return;
+      }
+      if (await _host?.handle(request) ?? false) return;
     } catch (error, stackTrace) {
-      stderr.writeln('Lahg host error: $error\n$stackTrace');
+      lahg.log.add(
+        LogLevel.error,
+        'Lahg host error: $error',
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
-    await lahg.serve(request);
+    final limit = config.maxConcurrentRequests;
+    if (limit > 0 && _serving >= limit) return _refuse(request);
+    _isFull = false;
+
+    final patience = config.responseTimeout;
+    Timer? deadline;
+    if (patience > Duration.zero) {
+      request.response.deadline = patience;
+      deadline = Timer(patience, request.context.cancel);
+    }
+    _serving++;
+    try {
+      await lahg.serve(request);
+    } finally {
+      _serving--;
+      deadline?.cancel();
+    }
   }
 
-  /// Closes the server started by [start]: stops accepting connections, waits
+  /// Requests the app is working on.
+  int _serving = 0;
+
+  /// Whether the last request was refused for being one too many.
+  bool _isFull = false;
+
+  /// Answers a request there is no room for, without a line to wait in.
+  Future<void> _refuse(HttpRequest request) async {
+    if (!_isFull) {
+      _isFull = true;
+      lahg.log.add(
+        LogLevel.warning,
+        'Lahg: refusing requests, $_serving are being answered',
+      );
+    }
+    final response = request.response;
+    applySecurityHeaders(response);
+    const body = 'Service Unavailable';
+    response.statusCode = HttpStatus.serviceUnavailable;
+    response.headers
+      ..contentType = ContentType('text', 'plain', charset: 'utf-8')
+      ..set(HttpHeaders.retryAfterHeader, '1')
+      ..set(HttpHeaders.cacheControlHeader, 'no-store')
+      ..contentLength = body.length;
+    try {
+      if (request.method != 'HEAD') response.write(body);
+      await response.close();
+    } catch (_) {
+      // It left, which is as good.
+    }
+  }
+
+  /// Whether [stop] was called; `/health/ready` then says so.
+  bool _draining = false;
+
+  /// Closes the server started by [start]: stops accepting connections (after
+  /// `config.drainDelay`, when there is one), waits
   /// for active requests to finish, then runs [onStop] and disposes the
   /// services registered with `lahg.provide`.
   ///
@@ -291,8 +423,15 @@ class LahgServer {
       lifecycle.transition(LifecycleState.stopping);
     }
     _server = null;
-    if (log) stdout.writeln('lahg: stopping');
+    _draining = true;
+    _report('lahg: stopping');
     try {
+      if (config.drainDelay > Duration.zero) {
+        await Future.any([
+          Future<void>.delayed(config.drainDelay),
+          _cutOff.future,
+        ]);
+      }
       // Releases the port and drops idle connections; it does not wait for
       // the active ones, so that is done here.
       await server.close();
@@ -307,7 +446,10 @@ class LahgServer {
         timer.cancel();
       }
       if (_active.isNotEmpty) {
-        stderr.writeln('Lahg: stopping with ${_active.length} active requests');
+        lahg.log.add(
+          LogLevel.warning,
+          'Lahg: stopping with ${_active.length} active requests',
+        );
         lahg.cancelRequests();
       }
       await server.close(force: true);
@@ -323,6 +465,7 @@ class LahgServer {
       lifecycle.fail(cause: error, stackTrace: stackTrace);
       rethrow;
     }
-    if (log) stdout.writeln('lahg: stopped');
+    _draining = false;
+    _report('lahg: stopped');
   }
 }

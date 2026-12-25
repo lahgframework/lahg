@@ -30,6 +30,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'errors.dart';
+import 'log.dart';
 
 /// One link of the request pipeline (see `Lahg.use`).
 ///
@@ -114,7 +115,8 @@ class _Downstream implements Future<void> {
 /// it is mapped to by default, plus the error's code or type.
 ///
 /// Only the path is written: query strings, headers and bodies may carry
-/// credentials.
+/// credentials. A server that logs JSON writes an entry for every request by
+/// itself; without a [log] of its own this then adds nothing.
 ///
 /// ```dart
 /// lahg.use(logRequests());                       // stdout
@@ -126,6 +128,7 @@ class _Downstream implements Future<void> {
 LahgMiddleware logRequests({void Function(String line)? log}) {
   final write = log ?? stdout.writeln;
   return (request, next) async {
+    if (log == null && ServerLog.current.isJson) return next();
     final clock = Stopwatch()..start();
     void line(int status, [String suffix = '']) => write(
       '${request.method} ${request.uri.path} '

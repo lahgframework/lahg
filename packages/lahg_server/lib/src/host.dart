@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'build_assets.dart';
 import 'context.dart';
 import 'routing/route.dart';
 import 'server.dart';
@@ -16,6 +17,10 @@ class HostSettings {
     this.root,
     this.clientRuntime,
     this.exposeErrors,
+    this.watchFiles,
+    this.assets,
+    this.optimize,
+    this.environment = const {},
   });
 
   /// Address to bind.
@@ -32,6 +37,19 @@ class HostSettings {
 
   /// Whether error responses repeat the failure message.
   final bool? exposeErrors;
+
+  /// Whether requests see changes to the app's files.
+  final bool? watchFiles;
+
+  /// The static files of a production build.
+  final BuildAssets? assets;
+
+  /// Whether modules are simplified before they run.
+  final bool? optimize;
+
+  /// `LAHG_*` variables that win over what the app configures (see
+  /// `ServerConfig.fromEnv`).
+  final Map<String, String> environment;
 }
 
 /// Runs an application and takes part in its server.

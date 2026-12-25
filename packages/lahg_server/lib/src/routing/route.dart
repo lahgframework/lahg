@@ -29,6 +29,8 @@ import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart' show LahgException;
 
+import '../cache_policy.dart';
+import '../delivery.dart';
 import '../errors.dart';
 import '../host.dart';
 import '../middleware.dart';
@@ -51,8 +53,8 @@ abstract class RouteResult {
 }
 
 /// Writes a complete response: [body] is already encoded, so nothing can fail
-/// halfway and `Content-Length` is exact. `HEAD` gets the headers only.
-void _send(
+/// halfway. See [sendBody] for how it travels.
+Future<void> _send(
   HttpRequest request, {
   required int status,
   required ContentType type,
@@ -63,8 +65,7 @@ void _send(
   response.statusCode = status;
   response.headers.contentType = type;
   headers.forEach(response.headers.set);
-  response.headers.contentLength = body.length;
-  if (request.method != 'HEAD') response.add(body);
+  return sendBody(request, body);
 }
 
 /// A rendered HTML document.
@@ -126,7 +127,7 @@ class TextResult extends RouteResult {
         charset: 'utf-8',
       );
     }
-    _send(
+    await _send(
       request,
       status: status,
       type: type,
@@ -211,7 +212,9 @@ class EmptyResult extends RouteResult {
 
 /// A body produced piece by piece, never held in memory as a whole.
 ///
-/// Sent chunked unless [contentLength] is given. An error in [stream] after
+/// Sent chunked unless [contentLength] is given; text without it is
+/// compressed on the way, each piece readable as it arrives. An error in
+/// [stream] after
 /// the first byte drops the connection, so the client sees a failed transfer
 /// rather than a truncated body that looks complete.
 class StreamResult extends RouteResult {
@@ -240,12 +243,20 @@ class StreamResult extends RouteResult {
     response.headers.contentType = ContentType.parse(mime);
     headers.forEach(response.headers.set);
     response.headers.contentLength = contentLength ?? -1;
+    CachePolicy.apply(request);
+    final compress =
+        contentLength == null && Delivery.of(request).compresses(request);
+    if (compress) {
+      response.headers.set(HttpHeaders.contentEncodingHeader, 'gzip');
+    }
     if (request.method == 'HEAD') {
       // Never read, but whatever feeds it must still be released.
       await stream.listen(null).cancel();
       return;
     }
-    await response.addStream(stream);
+    // Otherwise a small piece waits until 8 KiB are together.
+    response.bufferOutput = false;
+    await response.addStream(compress ? gzipStream(stream) : stream);
   }
 }
 
@@ -363,6 +374,17 @@ abstract class AsyncRouteHost implements RouteHost {
   );
 }
 
+/// A [RouteHost] that answers a page request itself, which lets it send the
+/// page in pieces.
+abstract class PageHost implements RouteHost {
+  /// Renders the page [file] and writes it as the answer to [request].
+  Future<void> writePage(
+    HttpRequest request,
+    String file,
+    Map<String, String> params,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Route
 // ---------------------------------------------------------------------------
@@ -436,6 +458,7 @@ class PageRoute extends Route {
   @override
   Future<void> handle(HttpRequest request, Map<String, String> params) async {
     final host = this.host;
+    if (host is PageHost) return host.writePage(request, file, params);
     final query = request.query;
     final html = host is AsyncRouteHost
         ? await host.renderPageAsync(file, params, query)

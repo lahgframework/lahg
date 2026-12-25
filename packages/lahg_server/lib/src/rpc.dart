@@ -24,6 +24,7 @@ import 'dart:io';
 import 'package:lahg_compiler/lahg_compiler.dart' show LahgException;
 
 import 'context.dart';
+import 'delivery.dart';
 import 'errors.dart';
 import 'request.dart';
 import 'server_function.dart';
@@ -206,7 +207,7 @@ class RpcRegistry {
   /// writes `{"state": ...}`.
   Future<void> serveNamed(HttpRequest request, String name) async {
     _requireJson(request);
-    _write(request, await _answer(request, name, await request.json()));
+    await _write(request, await _answer(request, name, await request.json()));
   }
 
   /// The dispatcher door: reads `{"name": ..., "args": {...}}`, runs that
@@ -229,7 +230,7 @@ class RpcRegistry {
         message: 'dispatcher body needs one "name"',
       );
     }
-    _write(request, await _answer(request, name, body));
+    await _write(request, await _answer(request, name, body));
   }
 
   /// Runs whatever is registered as [name] and returns the envelope.
@@ -314,12 +315,15 @@ class RpcRegistry {
   /// [envelope] as a complete JSON response — encoded before a byte is
   /// written, so a non-encodable value fails as a 500 instead of a truncated
   /// body.
-  static void _write(HttpRequest request, Map<String, Object?> envelope) {
-    final body = jsonEncode(envelope);
+  static Future<void> _write(
+    HttpRequest request,
+    Map<String, Object?> envelope,
+  ) {
+    final body = utf8.encode(jsonEncode(envelope));
     final response = request.response;
     response.statusCode = HttpStatus.ok;
     response.headers.contentType = ContentType.json;
     response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
-    if (request.method != 'HEAD') response.write(body);
+    return sendBody(request, body);
   }
 }
