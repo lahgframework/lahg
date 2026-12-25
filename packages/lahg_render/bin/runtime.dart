@@ -1,4 +1,4 @@
-/// The lahg client runtime — hypermedia for lahg pages.
+/// The lahg client runtime â€” hypermedia for lahg pages.
 ///
 /// Every line is Dart. `dart compile js` turns this file into `build/lahg.js`,
 /// which `lahg_server` serves as [runtimeUrl] and injects into every page that
@@ -14,22 +14,22 @@
 /// | `data-lahg-get/post/put/patch/delete` | request URL + method |
 /// | `data-lahg-target` | CSS selector of the node to swap |
 /// | `data-lahg-swap` | `outerHTML` (default), `innerHTML`, `beforeend` |
-/// | `data-lahg-on` | triggering event (default: form→submit, field→change, else click); a JSON object instead marks an **island** event binding |
+/// | `data-lahg-on` | triggering event (default: formâ†’submit, fieldâ†’change, else click); a JSON object instead marks an **island** event binding |
 /// | `data-lahg-confirm` | `window.confirm` message shown before sending |
 /// | `data-lahg-loading` | `false` disables the busy state for this element |
 /// | `data-lahg-island` | island root; its id keys the live state |
 /// | `data-lahg-state` | serialised initial state of the island |
-/// | `data-lahg-update` | state key → expression evaluated on update |
-/// | `data-lahg-rpc` | event → `{action, args}`: POST `/_lahg/rpc/<action>`, apply the returned state |
+/// | `data-lahg-update` | state key â†’ expression evaluated on update |
+/// | `data-lahg-rpc` | event â†’ `{action, args}`: POST `/_lahg/rpc/<action>`, apply the returned state |
 /// | `data-lahg-bind` | expression rendered as the element's text |
 /// | `data-lahg-value` | expression rendered as the field's value |
 /// | `data-lahg-class` | expression rendered as the element's class |
-/// | `data-lahg-attrs` | attribute name → expression |
+/// | `data-lahg-attrs` | attribute name â†’ expression |
 ///
 /// An explicit `data-lahg-get/post/...` action always wins over an island
 /// update on the same element: hypermedia pages keep behaving exactly as
 /// before islands existed. An `rpc()` binding wins over a local update of
-/// the same event — the server decides the state, the client never guesses.
+/// the same event â€” the server decides the state, the client never guesses.
 /// The expression grammar itself lives in
 /// `package:lahg_render/src/island.dart` (pure Dart, no DOM).
 library;
@@ -40,6 +40,7 @@ import 'dart:js_interop';
 import 'package:lahg_render/src/hydration.dart';
 import 'package:lahg_render/src/island.dart';
 import 'package:lahg_render/src/reactive.dart';
+import 'package:lahg_render/src/reconcile.dart';
 import 'package:lahg_render/src/service_stub.dart';
 import 'package:web/web.dart';
 
@@ -87,7 +88,7 @@ const Set<String> _disableable = <String>{
   'fieldset',
 };
 
-/// Serial queue — one request at a time, so two rapid clicks can never
+/// Serial queue â€” one request at a time, so two rapid clicks can never
 /// interleave their swaps and leave the DOM showing the older response last.
 Future<void> _pending = Future<void>.value();
 
@@ -133,7 +134,7 @@ void _onInput(Event event) => _route(event, 'input');
 
 /// Delegated entry point: an explicit hypermedia action answers first (it
 /// always wins over an island binding on the same element), then the island
-/// bindings of the nearest handler — an `rpc()` call there before a local
+/// bindings of the nearest handler â€” an `rpc()` call there before a local
 /// update of the same event.
 void _route(Event event, String type) {
   final raw = event.target;
@@ -142,7 +143,7 @@ void _route(Event event, String type) {
   if (node.nodeType != 1) return; // ELEMENT_NODE
   final target = node as Element;
 
-  // Layer 1: hypermedia — `data-lahg-get/post/...` plus its trigger event.
+  // Layer 1: hypermedia â€” `data-lahg-get/post/...` plus its trigger event.
   final actionElement = target.closest(_selector);
   if (actionElement != null) {
     final on = _hypermediaEvent(actionElement);
@@ -202,12 +203,12 @@ final ReactiveContext _ctx = ReactiveContext(
   },
 );
 
-/// Every live effect on the page — disposed together when islands rebind.
+/// Every live effect on the page â€” disposed together when islands rebind.
 final List<Effect> _effects = <Effect>[];
 
 /// Live state per island id. [ReactiveState] is-a `Map<String, Object?>`,
 /// so every existing call site that passes it to `evaluateIsland` or
-/// `applyIslandUpdates` keeps working unchanged — reads are tracked,
+/// `applyIslandUpdates` keeps working unchanged â€” reads are tracked,
 /// writes wake exactly the effects that read the key.
 final Map<String, ReactiveState> _islandStates = <String, ReactiveState>{};
 
@@ -222,12 +223,12 @@ final Map<String, ReactiveState> _islandStates = <String, ReactiveState>{};
 /// 1. **The hydration payload** (`#__lahg_hydration__`, schema v1) when it
 ///    parses: [planHydration] decides each island's effective state (the
 ///    payload wins any disagreement with the marker), every disagreement
-///    is reported as data — a console line plus a
-///    `data-lahg-hydration="mismatch"` marker on the island root — and
+///    is reported as data â€” a console line plus a
+///    `data-lahg-hydration="mismatch"` marker on the island root â€” and
 ///    only a *rejected* payload falls through.
 /// 2. **The `data-lahg-state` markers** alone: no payload, or one this
 ///    runtime refused. Markers are authoritative and no mismatch is
-///    reported — there is no second opinion to compare against.
+///    reported â€” there is no second opinion to compare against.
 void _bindIslands() {
   _disposeIslands();
 
@@ -251,7 +252,7 @@ void _bindIslands() {
     _bindFromMarkers(rootsById);
   }
 
-  // Resolve pending service queries via ServiceStub — their writes go
+  // Resolve pending service queries via ServiceStub â€” their writes go
   // through ReactiveState and wake only the effects that read the key.
   _resolveQueries();
 }
@@ -273,7 +274,7 @@ ClientPayload? _readHydrationPayload() {
     final code = error is HydrationException ? error.code : 'LAHG3001';
     final detail = error is HydrationException ? error.message : '$error';
     console.warn(
-      'lahg: hydration payload rejected [$code]: $detail — '
+      'lahg: hydration payload rejected [$code]: $detail â€” '
               'falling back to state markers'
           .toJS,
     );
@@ -286,7 +287,7 @@ ClientPayload? _readHydrationPayload() {
 /// plan accepts get effects.
 ///
 /// Islands the plan refuses (a document island with no usable marker)
-/// keep their markup untouched — reported, never guessed at.
+/// keep their markup untouched â€” reported, never guessed at.
 void _hydrateFromPayload(
   ClientPayload payload,
   Map<String, Element> rootsById,
@@ -383,7 +384,36 @@ void _bindEachBlock(
   var current = _readEachItems(markers.start, markers.end);
   final mounted = <Effect>[];
   _blockMountedEffects[key] = mounted;
+  final itemEffects = <Element, List<Effect>>{};
   var hydrated = false;
+
+  void bindItem(Element node, Object? item, int index) {
+    final effects = <Effect>[];
+    itemEffects[node] = effects;
+    _bindEachItemNode(
+      root: root,
+      islandId: islandId,
+      state: state,
+      blockId: blockId,
+      itemName: itemName,
+      indexName: indexName,
+      item: item,
+      index: index,
+      node: node,
+      mountedEffects: effects,
+    );
+    mounted.addAll(effects);
+  }
+
+  void disposeItem(Element node) {
+    final effects = itemEffects.remove(node);
+    if (effects == null) return;
+    for (final e in effects) {
+      e.dispose();
+      _effects.remove(e);
+      mounted.remove(e);
+    }
+  }
 
   void refresh() {
     List<Object?> items;
@@ -398,55 +428,75 @@ void _bindEachBlock(
       return;
     }
 
+    final newKeys = <Object?>[
+      for (var i = 0; i < items.length; i++)
+        _evalEachKey(state, itemName, indexName, keyExpr, items[i], i),
+    ];
+
     if (!hydrated) {
       hydrated = true;
-      // Hydration: SSR DOM matches. Bind scoped effects for existing items.
-      _disposeMountedEffects(key, mounted);
       current = _readEachItems(markers.start, markers.end);
       for (var i = 0; i < current.length; i++) {
         final item = i < items.length ? items[i] : null;
-        _bindEachItemNode(
-          root: root,
-          islandId: islandId,
-          state: state,
-          blockId: blockId,
-          itemName: itemName,
-          indexName: indexName,
-          item: item,
-          index: i,
-          node: current[i].node,
-          mountedEffects: mounted,
-        );
+        bindItem(current[i].node, item, i);
       }
       return;
     }
 
-    // Rebuild (correctness-first; keyed move optimization can be layered later).
     try {
-      _disposeMountedEffects(key, mounted);
-      _clearEachRange(islandId, blockId, markers.start, markers.end);
-      current = [];
-      for (var i = 0; i < items.length; i++) {
-        final item = items[i];
-        final k = _evalEachKey(state, itemName, indexName, keyExpr, item, i);
-        final el = _mountEachItem(
-          root: root,
-          islandId: islandId,
-          state: state,
-          blockId: blockId,
-          itemName: itemName,
-          indexName: indexName,
-          item: item,
-          index: i,
-          itemKey: k,
-          template: template,
-          before: markers.end,
-          mountedEffects: mounted,
-        );
-        if (el != null) current.add((key: k, node: el));
+      final host = _EachHost(
+        markers.start.parentElement ?? root,
+        markers.end,
+        blockId,
+      );
+      final oldCurrent = current
+          .map((e) => (key: e.key, node: e.node))
+          .toList();
+      final result = reconcileList<Element>(host, oldCurrent, newKeys, (
+        key,
+        index,
+      ) {
+        final fragment = template.content.cloneNode(true);
+        Element? el;
+        final children = fragment.childNodes;
+        for (var i = 0; i < children.length; i++) {
+          final node = children.item(i);
+          if (node is Element) {
+            el = node;
+            break;
+          }
+        }
+        el ??= document.createElement('span');
+        el.setAttribute('data-lahg-k', '$key');
+        return el;
+      });
+
+      for (final node in result.removed) {
+        disposeItem(node);
       }
+
+      final newCurrent = <({Object? key, Element node})>[];
+      Node? n = markers.start.nextSibling;
+      while (n != null && n != markers.end) {
+        if (n is Element && n.tagName.toLowerCase() != 'template') {
+          final k = n.getAttribute('data-lahg-k');
+          newCurrent.add((key: k ?? '', node: n));
+        }
+        n = n.nextSibling;
+      }
+
+      for (var i = 0; i < newCurrent.length; i++) {
+        final node = newCurrent[i].node;
+        final item = i < items.length ? items[i] : null;
+        if (result.created.contains(node) || result.reused.contains(node)) {
+          disposeItem(node);
+          bindItem(node, item, i);
+        }
+      }
+
+      current = newCurrent;
     } catch (e) {
-      console.warn('lahg: each rebuild failed: $e'.toJS);
+      console.warn('lahg: each reconcile failed: $e'.toJS);
     }
   }
 
@@ -459,55 +509,60 @@ void _bindEachBlock(
 List<({Object? key, Element node})> _readEachItems(Comment start, Comment end) {
   final items = <({Object? key, Element node})>[];
   Node? current = start.nextSibling;
-  Object? pendingKey;
+  var index = 0;
   while (current != null && current != end) {
-    if (current is Comment) {
-      final data = current.nodeValue ?? '';
-      if (data.startsWith('lahg:item:')) {
-        pendingKey = data.substring('lahg:item:'.length);
-      } else if (data.startsWith('/lahg:item')) {
-        pendingKey = null;
-      }
-    } else if (current is Element) {
-      if (current.tagName.toLowerCase() == 'template') {
-        // skip templates
-      } else if (pendingKey != null) {
-        items.add((key: pendingKey, node: current));
-      }
+    if (current is Element && current.tagName.toLowerCase() != 'template') {
+      final key = current.getAttribute('data-lahg-k') ?? '$index';
+      items.add((key: key, node: current));
+      index++;
     }
     current = current.nextSibling;
   }
   return items;
 }
 
-void _disposeMountedEffects(String blockKey, List<Effect> mounted) {
-  for (final effect in mounted) {
-    effect.dispose();
-    _effects.remove(effect);
-  }
-  mounted.clear();
-}
+class _EachHost implements ReconcileHost<Element> {
+  _EachHost(this.container, this.end, this.blockId);
+  final Element container;
+  final Comment end;
+  final String blockId;
 
-void _clearEachRange(
-  String islandId,
-  String blockId,
-  Comment start,
-  Comment end,
-) {
-  final toDelete = <Node>[];
-  Node? current = start.nextSibling;
-  while (current != null && current != end) {
-    final next = current.nextSibling;
-    if (_isBlockTemplate(current, blockId)) {
-      // keep template
-    } else {
-      toDelete.add(current);
+  bool _isTpl(Element? n) {
+    if (n == null) return false;
+    try {
+      return n.tagName.toLowerCase() == 'template' &&
+          n.getAttribute('data-lahg-block-id') == blockId;
+    } catch (_) {
+      return false;
     }
-    current = next;
   }
-  for (final node in toDelete) {
-    if (node is Element) _forgetNestedBlocks(islandId, node);
-    node.parentNode?.removeChild(node);
+
+  @override
+  Element? previousSibling(Element node) {
+    Element? n = node.previousElementSibling;
+    while (_isTpl(n)) {
+      n = n!.previousElementSibling;
+    }
+    return n;
+  }
+
+  @override
+  Element? nextSibling(Element node) {
+    Element? n = node.nextElementSibling;
+    while (_isTpl(n)) {
+      n = n!.nextElementSibling;
+    }
+    return n;
+  }
+
+  @override
+  void insertBefore(Element node, Element? reference) {
+    container.insertBefore(node, reference ?? end);
+  }
+
+  @override
+  void remove(Element node) {
+    node.remove();
   }
 }
 
@@ -528,57 +583,6 @@ Object? _evalEachKey(
   } catch (_) {
     return index;
   }
-}
-
-Element? _mountEachItem({
-  required Element root,
-  required String islandId,
-  required ReactiveState state,
-  required String blockId,
-  required String itemName,
-  required String? indexName,
-  required Object? item,
-  required int index,
-  required Object? itemKey,
-  required HTMLTemplateElement template,
-  required Comment before,
-  required List<Effect> mountedEffects,
-}) {
-  final fragment = template.content.cloneNode(true);
-  final parent = before.parentNode;
-  if (parent == null) return null;
-
-  final inserted = <Element>[];
-  final children = fragment.childNodes;
-  for (var i = 0; i < children.length; i++) {
-    final node = children.item(i);
-    if (node is Element) inserted.add(node);
-  }
-
-  // Insert item start/end markers + content for consistency.
-  final startMarker = document.createComment('lahg:item:$itemKey');
-  final endMarker = document.createComment('/lahg:item');
-  parent.insertBefore(startMarker, before);
-  parent.insertBefore(fragment, before);
-  parent.insertBefore(endMarker, before);
-
-  Element? firstEl;
-  for (final node in inserted) {
-    firstEl ??= node;
-    _bindEachItemNode(
-      root: root,
-      islandId: islandId,
-      state: state,
-      blockId: blockId,
-      itemName: itemName,
-      indexName: indexName,
-      item: item,
-      index: index,
-      node: node,
-      mountedEffects: mountedEffects,
-    );
-  }
-  return firstEl;
 }
 
 void _bindEachItemNode({
@@ -624,7 +628,7 @@ void _bindEachItemNode({
   // Nested conditional/each blocks inside an each item are not yet fully supported.
 }
 
-/// Disposes every live effect and clears island state — called before a
+/// Disposes every live effect and clears island state â€” called before a
 /// rebind so swapped-out islands release their subscriptions.
 void _disposeIslands() {
   for (final effect in _effects) {
@@ -641,7 +645,7 @@ void _disposeIslands() {
 /// keep-alive effect that writes `data-lahg-state` so the attribute stays
 /// in step with the live map.
 ///
-/// Each effect runs once immediately (the hydration run — the DOM already
+/// Each effect runs once immediately (the hydration run â€” the DOM already
 /// matches, so this is a no-op write), then re-runs only when one of the
 /// state keys its expression read changes.
 void _bindIslandEffects(Element root, String id, ReactiveState state) {
@@ -1116,7 +1120,7 @@ Future<void> _resolveQuery(
   }
 }
 
-/// Nearest ancestor-or-self of [target] carrying an island event binding —
+/// Nearest ancestor-or-self of [target] carrying an island event binding â€”
 /// a `data-lahg-on` whose value is a JSON object, or a `data-lahg-rpc`
 /// action. A plain-string `data-lahg-on` is the hypermedia trigger of the
 /// same name and is skipped here.
@@ -1151,7 +1155,7 @@ void _islandEvent(Element target, String type, Event event) {
   // the island handled it, so it must not happen a second time.
   final followsDefault = type == 'submit' || element.closest('a[href]') != null;
 
-  // Layer 3: `rpc('action', args)` — the server answers with the island's
+  // Layer 3: `rpc('action', args)` â€” the server answers with the island's
   // full new state. Args are evaluated now, against the state this event
   // actually saw; the round trip rides the same serial queue as any
   // hypermedia swap, so the two can never interleave.
@@ -1199,11 +1203,11 @@ void _islandEvent(Element target, String type, Event event) {
   }
   // The write above woke the island's effects: only bindings that read a
   // changed key re-run, and data-lahg-state is rewritten by its keep-alive
-  // effect — no full rebind.
+  // effect â€” no full rebind.
 }
 
 /// The `rpc()` binding of [element] for event [type], or `null` when it has
-/// none (or carries malformed JSON — warned, never thrown at the page).
+/// none (or carries malformed JSON â€” warned, never thrown at the page).
 ({String action, String args})? _rpcOf(Element element, String type) {
   try {
     return islandRpc(element.getAttribute('${_prefix}rpc') ?? '')[type];
@@ -1216,7 +1220,7 @@ void _islandEvent(Element target, String type, Event event) {
 /// One RPC round trip: POST the evaluated args, assign the returned state
 /// over the island's live map and re-bind every binding of that island.
 ///
-/// A failure — network, 4xx/5xx, a body without `state` — logs, marks the
+/// A failure â€” network, 4xx/5xx, a body without `state` â€” logs, marks the
 /// element with `lahg-error` and leaves the state untouched: the server did
 /// not speak, so the client must not guess what it would have said.
 Future<void> _callRpc(
@@ -1241,7 +1245,7 @@ Future<void> _callRpc(
         .toDart;
     final text = (await response.text().toDart).toDart;
     if (!response.ok) {
-      console.error('lahg: rpc $action → ${response.status}'.toJS);
+      console.error('lahg: rpc $action â†’ ${response.status}'.toJS);
       element.classList.add('lahg-error');
       return;
     }
@@ -1394,7 +1398,7 @@ Map<String, Object?> _elementState(Element element) {
   return map;
 }
 
-/// The action of [element]: `data-lahg-post="/x"` → `POST /x`.
+/// The action of [element]: `data-lahg-post="/x"` â†’ `POST /x`.
 ({String method, String url})? _actionOf(Element element) {
   for (final attribute in _actions) {
     final url = element.getAttribute(attribute);
@@ -1416,7 +1420,7 @@ Future<void> _act(Element element) async {
   var url = action.url;
   final body = _bodyOf(element);
 
-  // A GET carries its payload in the query string — a body would be dropped.
+  // A GET carries its payload in the query string â€” a body would be dropped.
   if (method == 'GET' && body != null && body.isNotEmpty) {
     url = url.contains('?') ? '$url&$body' : '$url?$body';
   }
@@ -1433,12 +1437,12 @@ Future<void> _act(Element element) async {
     final contentType = response.headers.get('content-type') ?? '';
     final text = (await response.text().toDart).toDart;
     if (!response.ok) {
-      console.error('lahg: $method $url → ${response.status}'.toJS);
+      console.error('lahg: $method $url â†’ ${response.status}'.toJS);
       return;
     }
     if (contentType.contains('application/json')) {
       // A JSON answer carries state for an island (or an error envelope),
-      // never markup — feeding it to the HTML parser would paint raw JSON
+      // never markup â€” feeding it to the HTML parser would paint raw JSON
       // into the page. Handlers that want a swap must answer HTML.
       console.warn('lahg: $method $url answered JSON; nothing to swap'.toJS);
       return;
@@ -1479,7 +1483,7 @@ HTMLFormElement? _closestForm(Element element) {
   return form == null ? null : form as HTMLFormElement;
 }
 
-/// A single named control outside a form — `checked` boxes submit their
+/// A single named control outside a form â€” `checked` boxes submit their
 /// value (or `on`), unchecked ones submit nothing, exactly like a browser.
 String? _valueOf(Element element) {
   switch (element.tagName.toLowerCase()) {
@@ -1554,7 +1558,7 @@ String _pair(String name, String value) =>
     '${Uri.encodeQueryComponent(name)}=${Uri.encodeQueryComponent(value)}';
 
 /// Replaces [element]'s target node with the same node taken from the
-/// response document — the whole point of the runtime: the page updates
+/// response document â€” the whole point of the runtime: the page updates
 /// without navigating, so scroll position and focus survive.
 void _swap(Element element, String html) {
   final selector = element.getAttribute('${_prefix}target');
@@ -1613,7 +1617,7 @@ void _busy(Element element, bool on) {
   }
 }
 
-/// Appends [job] to the serial queue; failures are logged, never thrown —
+/// Appends [job] to the serial queue; failures are logged, never thrown â€”
 /// a broken interaction must not stop the next one from running.
 void _enqueue(Future<void> Function() job) {
   _pending = _pending.then((_) => job()).catchError((Object error) {

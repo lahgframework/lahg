@@ -28,7 +28,7 @@ void main() {
   <button id="add" data-lahg-on='{"click":["items"]}' data-lahg-update='{"items":"[...items, {\"id\":3,\"name\":\"C\"}]"}'>add</button>
   <button id="drop" data-lahg-on='{"click":["items"]}' data-lahg-update='{"items":"items.slice(1)"}'>drop</button>
   <button id="rename" data-lahg-on='{"click":["items"]}' data-lahg-update='{"items":"[{\"id\":1,\"name\":\"A2\"},{\"id\":2,\"name\":\"B\"}]"}'>rename</button>
-  <ul id="list"><!--lahg:each:island-each-b0--><!--lahg:item:1--><li data-lahg-bind="item.name">A</li><!--/lahg:item--><!--lahg:item:2--><li data-lahg-bind="item.name">B</li><!--/lahg:item--><template data-lahg-block="each" data-lahg-block-id="island-each-b0" data-lahg-each="items" data-lahg-item="item" data-lahg-key="item.id"><li data-lahg-bind="item.name">A</li></template><!--/lahg:each:island-each-b0--></ul>
+  <ul id="list"><!--lahg:each:island-each-b0--><li data-lahg-k="1" data-lahg-bind="item.name">A</li><li data-lahg-k="2" data-lahg-bind="item.name">B</li><template data-lahg-block="each" data-lahg-block-id="island-each-b0" data-lahg-each="items" data-lahg-item="item" data-lahg-key="item.id"><li data-lahg-k="__tpl__" data-lahg-bind="item.name">A</li></template><!--/lahg:each:island-each-b0--></ul>
 </div>
 '''
             .toJS;

@@ -2537,7 +2537,13 @@ class Evaluator {
 
     if (expression is LogicalExpression && expression.operator == '&&') {
       if (!_containsJsx(expression.right)) return null;
-      final test = _bindingSource(expression.left, island, keys, const {}, extraAllowed: extra);
+      final test = _bindingSource(
+        expression.left,
+        island,
+        keys,
+        const {},
+        extraAllowed: extra,
+      );
       if (test == null) return null;
       final live = evalTruthy(evalExpr(expression.left, scope, rc))
           ? evalExpr(expression.right, scope, rc)
@@ -2555,7 +2561,13 @@ class Evaluator {
           !_containsJsx(expression.alternate)) {
         return null;
       }
-      final test = _bindingSource(expression.condition, island, keys, const {}, extraAllowed: extra);
+      final test = _bindingSource(
+        expression.condition,
+        island,
+        keys,
+        const {},
+        extraAllowed: extra,
+      );
       if (test == null) return null;
       final live = evalTruthy(evalExpr(expression.condition, scope, rc))
           ? evalExpr(expression.consequent, scope, rc)
@@ -2631,7 +2643,7 @@ class Evaluator {
       rc.extraBindingKeys = {...prevExtra, ...plan.bindableNames};
       final key = _eachKey(plan, itemScope, rc, index);
       final html = _renderEachItem(plan, itemScope, rc);
-      buffer.write('<!--lahg:item:${escapeHtml('$key')}-->$html<!--/lahg:item-->');
+      buffer.write(_injectEachKey(html, key));
     }
 
     // Template rendered with first item (or dummy) to capture bindings.
@@ -2640,7 +2652,10 @@ class Evaluator {
     rc.extraBindingKeys = {...prevExtra, ...plan.bindableNames};
     String templateHtml;
     try {
-      templateHtml = _renderEachItem(plan, templateScope, rc);
+      templateHtml = _injectEachKey(
+        _renderEachItem(plan, templateScope, rc),
+        '__tpl__',
+      );
     } catch (_) {
       rc.extraBindingKeys = prevExtra;
       return null;
@@ -2681,7 +2696,7 @@ class Evaluator {
       rc.extraBindingKeys = {...prevExtra, ...plan.bindableNames};
       final key = _eachKey(plan, itemScope, rc, index);
       final html = await _renderEachItemAsync(plan, itemScope, rc);
-      buffer.write('<!--lahg:item:${escapeHtml('$key')}-->$html<!--/lahg:item-->');
+      buffer.write(_injectEachKey(html, key));
     }
 
     final templateItem = items.isNotEmpty ? items.first : _dummyEachItem();
@@ -2689,7 +2704,10 @@ class Evaluator {
     rc.extraBindingKeys = {...prevExtra, ...plan.bindableNames};
     String templateHtml;
     try {
-      templateHtml = await _renderEachItemAsync(plan, templateScope, rc);
+      templateHtml = _injectEachKey(
+        await _renderEachItemAsync(plan, templateScope, rc),
+        '__tpl__',
+      );
     } catch (_) {
       rc.extraBindingKeys = prevExtra;
       return null;
@@ -2769,13 +2787,19 @@ class Evaluator {
       final el = bodyExpr.element;
       if (el is JsxElementNode) {
         for (final attr in el.attributes) {
-          if (attr is JsxNameAttribute && attr.name == 'key' && attr.value != null) {
+          if (attr is JsxNameAttribute &&
+              attr.name == 'key' &&
+              attr.value != null) {
             final k = _bindingSource(
               attr.value!,
               island,
               keys,
               const {},
-              extraAllowed: {...extra, itemName, if (indexName != null) indexName},
+              extraAllowed: {
+                ...extra,
+                itemName,
+                if (indexName != null) indexName,
+              },
               requireState: false,
             );
             if (k != null) {
@@ -2800,11 +2824,7 @@ class Evaluator {
     );
   }
 
-  List<Object?>? _evalEachItems(
-    _EachPlan plan,
-    Scope scope,
-    RenderContext rc,
-  ) {
+  List<Object?>? _evalEachItems(_EachPlan plan, Scope scope, RenderContext rc) {
     try {
       final value = evalExpr(plan.sourceExpr, scope, rc);
       if (value is List) return value;
@@ -2815,19 +2835,19 @@ class Evaluator {
     }
   }
 
-  Scope _eachItemScope(
-    Scope parent,
-    _EachPlan plan,
-    Object? item,
-    int index,
-  ) {
+  Scope _eachItemScope(Scope parent, _EachPlan plan, Object? item, int index) {
     final scope = Scope(parent);
     scope.define(plan.itemName, item);
     if (plan.indexName != null) scope.define(plan.indexName!, index);
     return scope;
   }
 
-  Object? _eachKey(_EachPlan plan, Scope itemScope, RenderContext rc, int index) {
+  Object? _eachKey(
+    _EachPlan plan,
+    Scope itemScope,
+    RenderContext rc,
+    int index,
+  ) {
     final keyExprAst = plan.keyExprAst;
     if (keyExprAst == null) return index;
     try {
@@ -2842,8 +2862,20 @@ class Evaluator {
     return renderValue(evalExpr(plan.body, itemScope, rc), itemScope, rc);
   }
 
-  Future<String> _renderEachItemAsync(_EachPlan plan, Scope itemScope, RenderContext rc) async {
+  Future<String> _renderEachItemAsync(
+    _EachPlan plan,
+    Scope itemScope,
+    RenderContext rc,
+  ) async {
     return renderValueAsync(evalExpr(plan.body, itemScope, rc), itemScope, rc);
+  }
+
+  String _injectEachKey(String html, Object? key) {
+    final k = escapeHtml('$key');
+    final m = RegExp(r'^<([A-Za-z][A-Za-z0-9:-]*)').firstMatch(html);
+    if (m == null) return '<span data-lahg-k="$k">$html</span>';
+    final tag = m.group(1)!;
+    return '<$tag data-lahg-k="$k"${html.substring(m.end)}';
   }
 
   Object? _dummyEachItem() => <String, Object?>{};
@@ -3172,7 +3204,13 @@ class Evaluator {
           name == 'dangerouslySetInnerHTML') {
         continue;
       }
-      final source = _bindingSource(expression, island, keys, const {}, extraAllowed: extraAllowed);
+      final source = _bindingSource(
+        expression,
+        island,
+        keys,
+        const {},
+        extraAllowed: extraAllowed,
+      );
       if (source == null) continue;
       if (name == 'value') {
         valueSource ??= source;

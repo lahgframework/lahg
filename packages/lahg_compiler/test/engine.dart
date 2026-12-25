@@ -27,6 +27,9 @@ Future<void> main() async {
   _section('Structural blocks (conditionals)');
   await _conditionalBlocks();
 
+  _section('Structural blocks (each)');
+  _eachBlocks();
+
   _section('UICycle (lifecycle state)');
   _uiCycle();
 
@@ -914,6 +917,41 @@ export default App;
     'template render failure degrades to static (no crash)',
     !crashy.contains('lahg:block:') &&
         crashy.contains('data-lahg-island="island-1"'),
+    true,
+  );
+}
+
+void _eachBlocks() {
+  final list = _withTempModule('list.jsx', r'''
+function App() {
+  const [items, setItems] = useState([{id: 1, name: 'A'}, {id: 2, name: 'B'}]);
+  return <ul>{items.map((item) => <li key={item.id}>{item.name}</li>)}</ul>;
+}
+export default App;
+''', (runtime, path) => runtime.renderModule(path));
+
+  _expect(
+    'each block emits markers',
+    list.contains('<!--lahg:each:island-1-b0-->') &&
+        list.contains('<!--/lahg:each:island-1-b0-->'),
+    true,
+  );
+  _expect(
+    'each block emits keyed item attr',
+    list.contains('data-lahg-k="1"') && list.contains('data-lahg-k="2"'),
+    true,
+  );
+  _expect(
+    'each block emits template',
+    list.contains('<template data-lahg-block="each"') &&
+        list.contains('data-lahg-each="items"') &&
+        list.contains('data-lahg-item="item"') &&
+        list.contains('data-lahg-key="item.id"'),
+    true,
+  );
+  _expect(
+    'each item has scoped bind',
+    list.contains('data-lahg-bind="item.name"'),
     true,
   );
 }
