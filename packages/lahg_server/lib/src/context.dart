@@ -7,9 +7,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:lahg_compiler/lahg_compiler.dart' show LahgException;
+import 'package:lahg_core/lahg_core.dart' show LogLevel;
 
 import 'access.dart';
 import 'errors.dart';
+import 'log.dart';
 import 'request.dart';
 import 'routing/route.dart';
 import 'security.dart' show csrfField, randomToken;
@@ -55,20 +57,26 @@ class LahgContext {
 
   /// Runs [work] with [current] set to this context, then whatever was
   /// registered with [onDone]. Called by the server.
-  Future<void> run(Future<void> Function() work) => runZoned(() async {
-    try {
-      await work();
-    } finally {
-      while (_cleanups.isNotEmpty) {
+  Future<void> run(Future<void> Function() work, {ServerLog? log}) =>
+      runZoned(() async {
         try {
-          await _cleanups.removeLast()();
-        } catch (error, stackTrace) {
-          stderr.writeln('Lahg: cleanup of request $id failed: $error');
-          stderr.writeln(stackTrace);
+          await work();
+        } finally {
+          while (_cleanups.isNotEmpty) {
+            try {
+              await _cleanups.removeLast()();
+            } catch (error, stackTrace) {
+              ServerLog.current.add(
+                LogLevel.error,
+                'Lahg: cleanup of request $id failed: $error',
+                request: this,
+                error: error,
+                stackTrace: stackTrace,
+              );
+            }
+          }
         }
-      }
-    }
-  }, zoneValues: {_zoneKey: this});
+      }, zoneValues: {_zoneKey: this, ServerLog: ?log});
 
   final List<FutureOr<void> Function()> _cleanups = [];
 
@@ -147,7 +155,8 @@ class LahgContext {
       _services = services;
 
   /// Whether the server gave up on this request: it is shutting down and the
-  /// grace period is over. Long-running work should check it and stop.
+  /// grace period is over, or the answer took longer than the configured
+  /// `responseTimeout`. Long-running work should check it and stop.
   ///
   /// A client that disconnects is not noticed; dart:io only reports that when
   /// the response is written.

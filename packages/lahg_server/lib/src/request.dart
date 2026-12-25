@@ -73,6 +73,8 @@ const Object _streamed = Object();
 /// and all slots live as long as the request does, never longer.
 final Expando<Object> _bodies = Expando<Object>('lahg.body');
 final Expando<int> _bodyLimits = Expando<int>('lahg.maxBodyBytes');
+final Expando<Duration> _bodyTimeouts = Expando<Duration>('lahg.bodyTimeout');
+final Expando<String> _aliases = Expando<String>('lahg.alias');
 final Expando<String> _effectiveMethods = Expando<String>(
   'lahg.effectiveMethod',
 );
@@ -127,9 +129,13 @@ extension LahgRequest on HttpRequest {
 
   /// The request path as routing sees it (see [cleanUrlPath]).
   ///
+  /// A file asked for by its hashed address of a production build goes by the
+  /// path it has in the source, so a rule about that path covers both.
+  ///
   /// Throws `400 invalid_path` for a path that is not valid percent-encoded
   /// UTF-8 or that contains control characters.
   String get normalizedPath {
+    if (_aliases[this] case final original?) return original;
     final raw = uri.path;
     try {
       if (!Uri.decodeComponent(raw).codeUnits.any(_isControl)) {
@@ -156,6 +162,10 @@ extension LahgRequest on HttpRequest {
   Map<String, List<String>> get queryAll =>
       _decodeQuery(() => uri.queryParametersAll);
 
+  /// The path this request is really for, `null` when its URL says it.
+  String? get aliasOf => _aliases[this];
+  set aliasOf(String? path) => _aliases[this] = path;
+
   static T _decodeQuery<T>(T Function() read) {
     try {
       return read();
@@ -177,6 +187,13 @@ extension LahgRequest on HttpRequest {
     RangeError.checkNotNegative(value, 'maxBodyBytes');
     _bodyLimits[this] = value;
   }
+
+  /// How long the body may pause before reading it fails with
+  /// `408 request_timeout`; zero waits forever.
+  Duration get bodyTimeout => _bodyTimeouts[this] ?? Duration.zero;
+
+  /// Changes [bodyTimeout] for this request, before its body is read.
+  set bodyTimeout(Duration value) => _bodyTimeouts[this] = value;
 
   /// The raw body, read once and shared with every other buffered helper.
   ///
@@ -359,7 +376,22 @@ Future<Uint8List> _readBody(HttpRequest request, int maxBytes) async {
 /// would cost the client its `413`.
 Stream<List<int>> _limited(HttpRequest request, int maxBytes) async* {
   var total = 0;
-  await for (final chunk in request) {
+  final patience = request.bodyTimeout;
+  final body = patience == Duration.zero
+      ? request
+      : request.timeout(
+          patience,
+          onTimeout: (sink) => sink
+            ..addError(
+              ApiException(
+                status: HttpStatus.requestTimeout,
+                code: 'request_timeout',
+                message: 'the request body did not arrive in time',
+              ),
+            )
+            ..close(),
+        );
+  await for (final chunk in body) {
     total += chunk.length;
     if (total > maxBytes + _drainSlack) break; // hostile: stop reading
     if (total <= maxBytes) yield chunk;

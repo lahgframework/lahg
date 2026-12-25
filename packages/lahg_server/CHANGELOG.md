@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Milestone v0.7.0 — Production optimization
+
+Added:
+
+- Answers are compressed with gzip when the client accepts it.
+- `ETag` and `304` for pages, JSON and text, not only for static files.
+- `CachePolicy` and the middleware `cache()`.
+- Pages with a `Deferred` value are streamed.
+- `HealthChecks`, `/health/live` and `/health/ready`.
+- One JSON object per log entry with `logFormat: LogFormat.json`; `lahg.log`.
+- Limits: `maxConcurrentRequests`, `bodyTimeout`, `responseTimeout`,
+  `idleTimeout`, `drainDelay`.
+- `lahg.asset(path)`: the address of a static file in this build.
+
+Changed:
+
+- **At most 10000 requests are answered at the same time**; more get `503`. Set
+  `maxConcurrentRequests: 0` for no limit.
+- **A request body that pauses for 30 seconds is given up**, with `408`. Set
+  `bodyTimeout: Duration.zero` to wait forever.
+- CSRF tokens look different in every answer, because pages are compressed now.
+  Those of open pages stay valid.
+- `lahg start` reads every setting of `ServerConfig` from the environment. An
+  application started another way passes `ServerConfig.fromEnv(...)` itself.
+
 ### Milestone v0.6.0 — CLI & Developer Experience
 
 Added:

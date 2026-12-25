@@ -159,6 +159,7 @@ class CompilerConfig extends FrameworkConfig {
   const CompilerConfig({
     this.cacheModules = true,
     this.warningsAsErrors = false,
+    this.optimize = true,
   });
 
   /// Whether parsed modules are cached between renders.
@@ -167,6 +168,13 @@ class CompilerConfig extends FrameworkConfig {
   /// Treat compiler warnings as errors (strict CI mode).
   final bool warningsAsErrors;
 
+  /// Whether modules are simplified before they run: constant expressions,
+  /// code that is never reached and markup that never changes are worked out
+  /// once. The output is the same either way.
+  final bool optimize;
+
+  /// Recognised keys: `LAHG_COMPILER_CACHE`, `LAHG_COMPILER_STRICT`,
+  /// `LAHG_COMPILER_OPTIMIZE`.
   factory CompilerConfig.fromEnv([Map<String, String>? env]) {
     final e = env ?? const <String, String>{};
     return CompilerConfig(
@@ -179,6 +187,11 @@ class CompilerConfig extends FrameworkConfig {
         e,
         'LAHG_COMPILER_STRICT',
         fallback: false,
+      ),
+      optimize: FrameworkConfig.readBool(
+        e,
+        'LAHG_COMPILER_OPTIMIZE',
+        fallback: true,
       ),
     );
   }
@@ -220,6 +233,20 @@ class RenderConfig extends FrameworkConfig {
   void validate() {}
 }
 
+/// How the server writes its log.
+enum LogFormat {
+  /// Lines for people, on standard error.
+  text,
+
+  /// One JSON object per line, on standard output, one of them for each
+  /// request.
+  json,
+}
+
+/// How serious a log entry is. Entries below the configured level are not
+/// written.
+enum LogLevel { debug, info, warning, error, off }
+
 /// HTTP server configuration.
 class ServerConfig extends FrameworkConfig {
   const ServerConfig({
@@ -227,6 +254,17 @@ class ServerConfig extends FrameworkConfig {
     this.port = 8080,
     this.exposeErrors = false,
     this.serveStatic = true,
+    this.compression = true,
+    this.etags = true,
+    this.logFormat = LogFormat.text,
+    this.logLevel = LogLevel.info,
+    this.healthChecks = false,
+    this.maxConcurrentRequests = 10000,
+    this.bodyTimeout = const Duration(seconds: 30),
+    this.responseTimeout = Duration.zero,
+    this.idleTimeout = Duration.zero,
+    this.shutdownTimeout = const Duration(seconds: 10),
+    this.drainDelay = Duration.zero,
   });
 
   /// Bind address.
@@ -241,26 +279,121 @@ class ServerConfig extends FrameworkConfig {
   /// Whether non-HTML assets are served.
   final bool serveStatic;
 
-  factory ServerConfig.fromEnv([Map<String, String>? env]) {
+  /// Whether text is sent compressed to clients that accept gzip.
+  final bool compression;
+
+  /// Whether pages and other complete answers carry an `ETag`, so a client
+  /// that already has the same content gets a `304`. Static files always do.
+  final bool etags;
+
+  final LogFormat logFormat;
+  final LogLevel logLevel;
+
+  /// Whether `/health/live` and `/health/ready` are answered.
+  final bool healthChecks;
+
+  /// Requests answered at the same time; further ones get a `503` at once
+  /// instead of waiting in line. `0` for no limit.
+  final int maxConcurrentRequests;
+
+  /// How long a request body may pause before the request is given up.
+  /// [Duration.zero] waits forever, here and below.
+  final Duration bodyTimeout;
+
+  /// How long answering one request may take, sending included. Leave it at
+  /// zero for an application with endless responses.
+  final Duration responseTimeout;
+
+  /// How long an idle keep-alive connection stays open; zero for the default
+  /// of `HttpServer`, two minutes.
+  final Duration idleTimeout;
+
+  /// How long a stopping server waits for running requests.
+  final Duration shutdownTimeout;
+
+  /// How long a stopping server goes on accepting requests while
+  /// `/health/ready` already says it is not ready, which gives a load
+  /// balancer time to look elsewhere.
+  final Duration drainDelay;
+
+  /// Recognised keys: `LAHG_HOST`, `LAHG_PORT`, `LAHG_EXPOSE_ERRORS`,
+  /// `LAHG_SERVE_STATIC`, `LAHG_COMPRESSION`, `LAHG_ETAG`, `LAHG_LOG_FORMAT`,
+  /// `LAHG_LOG_LEVEL`, `LAHG_HEALTH_CHECKS`, `LAHG_MAX_REQUESTS`, and in
+  /// seconds `LAHG_BODY_TIMEOUT`, `LAHG_RESPONSE_TIMEOUT`,
+  /// `LAHG_IDLE_TIMEOUT`, `LAHG_SHUTDOWN_TIMEOUT`, `LAHG_DRAIN_DELAY`.
+  ///
+  /// A key that is not set takes its value from [defaults].
+  factory ServerConfig.fromEnv([
+    Map<String, String>? env,
+    ServerConfig defaults = const ServerConfig(),
+  ]) {
     final e = env ?? const <String, String>{};
+    T oneOf<T extends Enum>(String key, List<T> values, T fallback) {
+      final name = FrameworkConfig.readEnv(e, key)?.toLowerCase();
+      if (name == null) return fallback;
+      return values.asNameMap()[name] ??
+          (throw ConfigurationError(
+            '$key must be one of ${values.map((v) => v.name).join(', ')}, '
+            'got "$name"',
+            code: 'LAHG_CORE1122',
+          ));
+    }
+
+    Duration seconds(String key, Duration fallback) =>
+        FrameworkConfig.readEnv(e, key) == null
+        ? fallback
+        : Duration(
+            seconds: FrameworkConfig.readInt(e, key, fallback: 0, min: 0),
+          );
+
     return ServerConfig(
-      host: FrameworkConfig.readEnv(e, 'LAHG_HOST', fallback: '127.0.0.1')!,
+      compression: FrameworkConfig.readBool(
+        e,
+        'LAHG_COMPRESSION',
+        fallback: defaults.compression,
+      ),
+      etags: FrameworkConfig.readBool(e, 'LAHG_ETAG', fallback: defaults.etags),
+      logFormat: oneOf('LAHG_LOG_FORMAT', LogFormat.values, defaults.logFormat),
+      logLevel: oneOf('LAHG_LOG_LEVEL', LogLevel.values, defaults.logLevel),
+      healthChecks: FrameworkConfig.readBool(
+        e,
+        'LAHG_HEALTH_CHECKS',
+        fallback: defaults.healthChecks,
+      ),
+      maxConcurrentRequests: FrameworkConfig.readInt(
+        e,
+        'LAHG_MAX_REQUESTS',
+        fallback: defaults.maxConcurrentRequests,
+        min: 0,
+      ),
+      bodyTimeout: seconds('LAHG_BODY_TIMEOUT', defaults.bodyTimeout),
+      responseTimeout: seconds(
+        'LAHG_RESPONSE_TIMEOUT',
+        defaults.responseTimeout,
+      ),
+      idleTimeout: seconds('LAHG_IDLE_TIMEOUT', defaults.idleTimeout),
+      shutdownTimeout: seconds(
+        'LAHG_SHUTDOWN_TIMEOUT',
+        defaults.shutdownTimeout,
+      ),
+      drainDelay: seconds('LAHG_DRAIN_DELAY', defaults.drainDelay),
+      host: FrameworkConfig.readEnv(e, 'LAHG_HOST', fallback: defaults.host)!,
       port: FrameworkConfig.readInt(
         e,
         'LAHG_PORT',
-        fallback: 8080,
+        fallback: defaults.port,
         min: 0,
         max: 65535,
       ),
       exposeErrors: FrameworkConfig.readBool(
         e,
         'LAHG_EXPOSE_ERRORS',
-        fallback: false,
+        fallback: defaults.exposeErrors,
       ),
       serveStatic: FrameworkConfig.readBool(
         e,
         'LAHG_SERVE_STATIC',
-        fallback: true,
+        fallback: defaults.serveStatic,
       ),
     );
   }
@@ -277,7 +410,27 @@ class ServerConfig extends FrameworkConfig {
     if (host.trim().isEmpty) {
       throw ConfigurationError('host must not be empty', code: 'LAHG_CORE1121');
     }
-    if (exposeErrors == false) return; // safe default
+    if (maxConcurrentRequests < 0) {
+      throw ConfigurationError(
+        'maxConcurrentRequests must not be negative, '
+        'got $maxConcurrentRequests',
+        code: 'LAHG_CORE1123',
+      );
+    }
+    for (final (name, value) in [
+      ('bodyTimeout', bodyTimeout),
+      ('responseTimeout', responseTimeout),
+      ('idleTimeout', idleTimeout),
+      ('shutdownTimeout', shutdownTimeout),
+      ('drainDelay', drainDelay),
+    ]) {
+      if (value.isNegative) {
+        throw ConfigurationError(
+          '$name must not be negative, got $value',
+          code: 'LAHG_CORE1124',
+        );
+      }
+    }
   }
 
   /// Copy with overrides, then re-validated.
@@ -286,8 +439,31 @@ class ServerConfig extends FrameworkConfig {
     int? port,
     bool? exposeErrors,
     bool? serveStatic,
+    bool? compression,
+    bool? etags,
+    LogFormat? logFormat,
+    LogLevel? logLevel,
+    bool? healthChecks,
+    int? maxConcurrentRequests,
+    Duration? bodyTimeout,
+    Duration? responseTimeout,
+    Duration? idleTimeout,
+    Duration? shutdownTimeout,
+    Duration? drainDelay,
   }) {
     final next = ServerConfig(
+      compression: compression ?? this.compression,
+      etags: etags ?? this.etags,
+      logFormat: logFormat ?? this.logFormat,
+      logLevel: logLevel ?? this.logLevel,
+      healthChecks: healthChecks ?? this.healthChecks,
+      maxConcurrentRequests:
+          maxConcurrentRequests ?? this.maxConcurrentRequests,
+      bodyTimeout: bodyTimeout ?? this.bodyTimeout,
+      responseTimeout: responseTimeout ?? this.responseTimeout,
+      idleTimeout: idleTimeout ?? this.idleTimeout,
+      shutdownTimeout: shutdownTimeout ?? this.shutdownTimeout,
+      drainDelay: drainDelay ?? this.drainDelay,
       host: host ?? this.host,
       port: port ?? this.port,
       exposeErrors: exposeErrors ?? this.exposeErrors,

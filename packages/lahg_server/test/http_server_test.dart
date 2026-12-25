@@ -281,8 +281,10 @@ void main() {
       );
       for (final path in ['/stream', '/write']) {
         final raw = await server.raw(path);
-        // The terminating chunk is what says "complete".
-        expect(raw, isNot(contains('0\r\n\r\n')), reason: path);
+        // The terminating chunk is what says "complete". Only the body is
+        // looked at: the last header may end with a zero, too.
+        final body = raw.substring(raw.indexOf('\r\n\r\n') + 4);
+        expect(body, isNot(contains('0\r\n\r\n')), reason: path);
         expect(raw, isNot(contains('Internal Server Error')), reason: path);
       }
       expect((await server.get('/missing')).status, 404); // still serving

@@ -349,6 +349,7 @@ class ModuleNames {
   void _node(JsxNode node) {
     switch (node) {
       case JsxTextNode():
+      case JsxStaticNode():
         break;
       case JsxExpressionContainerNode(:final expression):
         _expression(expression);

@@ -34,11 +34,14 @@
 /// executes the `data-lahg-*` contract this package emits.
 library;
 
+export 'src/assets/asset_manifest.dart' show AssetManifest;
 export 'src/compiler.dart';
 export 'src/compiler/compiler_options.dart';
+export 'src/css/css_minifier.dart' show minifyCss, rewriteCssUrls;
 export 'src/css/css_rules.dart';
 export 'src/diagnostics/diagnose.dart';
 export 'src/diagnostics/diagnostic.dart';
+export 'src/html/html_assets.dart' show rewriteHtmlAssets;
 export 'src/html/html_document.dart';
 export 'src/jsx/ast.dart';
 export 'src/jsx/interpreter.dart'
@@ -58,9 +61,16 @@ export 'src/jsx/interpreter.dart'
 export 'src/jsx/lexer.dart' show Lexer, LexerException, Token, TokenType;
 export 'src/jsx/parser.dart' show Parser, ParseException;
 export 'src/jsx/print.dart' show printExpression;
+export 'src/module_graph.dart' show ModuleGraph;
 export 'src/module_metadata.dart' show DeclaredRoute, ModuleMetadata;
+export 'src/optimizer/constant_folding.dart' show ConstantFolding;
+export 'src/optimizer/dead_code.dart' show DeadCodeElimination;
+export 'src/optimizer/optimizer.dart' show optimizeModule;
+export 'src/optimizer/static_markup.dart' show StaticMarkup;
+export 'src/optimizer/tree_shaking.dart' show ShakenModules, shakeModules;
 export 'src/packages/package_config.dart';
 export 'src/page.dart';
+export 'src/render/deferred.dart' show Deferred;
 export 'src/render/render_context.dart'
     show
         Context,

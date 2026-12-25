@@ -25,13 +25,16 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:lahg_core/lahg_core.dart' show LogLevel;
 import 'package:lahg_database/lahg_database.dart';
 
 import 'access.dart';
 import 'context.dart';
 import 'errors.dart';
+import 'log.dart';
 import 'middleware.dart' show LahgMiddleware;
 import 'security.dart';
 
@@ -539,10 +542,15 @@ class SessionManager {
       return;
     }
     _sweptAt = now;
+    final log = ServerLog.current;
     unawaited(
       // In the root zone: a transaction of the caller must not adopt it.
       Zone.root.run(() => store.deleteExpired(now)).catchError((Object error) {
-        stderr.writeln('Lahg: removing ended sessions failed: $error');
+        log.add(
+          LogLevel.error,
+          'Lahg: removing ended sessions failed: $error',
+          error: error,
+        );
       }),
     );
   }
@@ -658,10 +666,40 @@ class CsrfProtection {
 
   /// `<expiry>.<HMAC-SHA256 of it under the session identifier>`: 256 bits
   /// only this browser's cookie holds, so nothing has to be stored.
-  String _issue(String id) => _sign(
-    id,
-    _now().add(tokenLifetime).millisecondsSinceEpoch.toRadixString(36),
+  ///
+  /// It is masked with random bytes, different each time. The size of a
+  /// compressed page tells whether something in it repeats, so a page that
+  /// shows text of the request next to an unchanging token would give the
+  /// token away to someone who can watch the traffic and vary that text.
+  String _issue(String id) => _mask(
+    _sign(
+      id,
+      _now().add(tokenLifetime).millisecondsSinceEpoch.toRadixString(36),
+    ),
   );
+
+  static final Random _random = Random.secure();
+
+  static String _mask(String token) {
+    final bytes = ascii.encode(token);
+    final mask = [for (final _ in bytes) _random.nextInt(256)];
+    return '~${base64Url.encode([...mask, for (final (i, byte) in bytes.indexed) byte ^ mask[i]])}';
+  }
+
+  /// The token inside [text]; [text] itself when it is not a masked one.
+  static String _unmask(String text) {
+    if (!text.startsWith('~') || text.length > 512) return text;
+    final List<int> bytes;
+    try {
+      bytes = base64Url.decode(text.substring(1));
+    } on FormatException {
+      return text;
+    }
+    final half = bytes.length ~/ 2;
+    return String.fromCharCodes([
+      for (var i = 0; i < half; i++) bytes[i] ^ bytes[half + i],
+    ]);
+  }
 
   static String _sign(String id, String expiry) {
     final mac = Hmac(sha256, utf8.encode(id));
@@ -675,10 +713,11 @@ class CsrfProtection {
     }
     if (sessionId == null) return;
 
-    final token = await _tokenOf(context);
-    if (token == null) {
+    final sent = await _tokenOf(context);
+    if (sent == null) {
       throw _refused('csrf_missing', 'The CSRF token is missing');
     }
+    final token = _unmask(sent);
     final expiry = token.split('.').first;
     if (!_equal(token, _sign(sessionId, expiry))) {
       throw _refused('csrf_invalid', 'The CSRF token is not valid');

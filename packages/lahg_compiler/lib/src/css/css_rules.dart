@@ -7,6 +7,12 @@ library;
 /// * `import './styles.css';` in a JSX module (file contents, verbatim)
 /// * `css\`...\`` tagged templates inside JSX (CSS-in-JS)
 class CssRegistry {
+  /// [rewrite] is applied to every `css\`...\`` template, for the addresses
+  /// in it; the generated class names do not depend on it.
+  CssRegistry({this.rewrite});
+
+  final String Function(String css)? rewrite;
+
   final List<String> _blocks = <String>[];
   final Set<String> _seen = <String>{};
   final Map<String, String> _classesByDeclarations = <String, String>{};
@@ -27,7 +33,7 @@ class CssRegistry {
     if (trimmed.isEmpty) return '';
 
     if (trimmed.contains('{')) {
-      _add(trimmed);
+      _add(_rewritten(trimmed));
       return '';
     }
 
@@ -38,9 +44,11 @@ class CssRegistry {
 
     final className = 'lahg${contentHash(trimmed)}';
     _classesByDeclarations[trimmed] = className;
-    _add('.$className {$trimmed}');
+    _add('.$className {${_rewritten(trimmed)}}');
     return className;
   }
+
+  String _rewritten(String css) => rewrite?.call(css) ?? css;
 
   /// Registers file content (an imported stylesheet) verbatim.
   ///

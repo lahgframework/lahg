@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Milestone v0.7.0 — Production optimization
+
+- Modules are simplified once after parsing: constant expressions, branches
+  that are never taken, and markup that never changes. The output is the same;
+  `LahgRuntime(optimize: false)`, or `LAHG_COMPILER_OPTIMIZE=false`, turns it
+  off.
+- An edited file invalidates itself and the modules that import it, not
+  everything. `LahgRuntime(watchFiles: false)` never looks for changes.
+- `Deferred` and `<Await>`: a page can be sent before all of its data is there;
+  `PageCompiler.renderStreamed()`.
+- `shakeModules()` removes modules and declarations nothing uses.
+- `minifyCss()`, `rewriteCssUrls()`, `rewriteHtmlAssets()`, `AssetManifest`.
+- `Await` is now the name of a built-in component. A component of that name in
+  your own module takes precedence.
+
 ### Milestone v0.6.0 — CLI & Developer Experience
 
 - Errors name their module: `LexerException`, `ParseException` and

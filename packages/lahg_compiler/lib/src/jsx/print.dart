@@ -37,10 +37,17 @@ class _Printer {
   final StringBuffer out = StringBuffer();
   bool ok = true;
 
-  /// Writes [expression]; sets [ok] to `false` for anything the island subset
-  /// cannot represent (the first failure short-circuits the whole print).
-  void write(Expression expression) {
+  /// Writes [expression], in parentheses when it binds looser than [min];
+  /// sets [ok] to `false` for anything the island subset cannot represent
+  /// (the first failure short-circuits the whole print).
+  void write(Expression expression, [int min = 0]) {
     if (!ok) return;
+    if (_precedence(expression) < min) {
+      out.write('(');
+      write(expression);
+      out.write(')');
+      return;
+    }
     switch (expression) {
       case LiteralExpression(:final value):
         _literal(value);
@@ -52,7 +59,8 @@ class _Printer {
         :final computed,
         :final optional,
       ):
-        write(object);
+        // `3.toFixed()` would read the dot as part of the number.
+        write(object, object.isNumber ? _parenthesized : _postfix);
         if (optional) out.write('?.');
         if (computed) {
           out.write('[');
@@ -84,23 +92,28 @@ class _Printer {
         }
         out.write(')');
       case BinaryExpression(:final operator, :final left, :final right):
-        write(left);
-        out.write(' $operator ');
-        write(right);
       case LogicalExpression(:final operator, :final left, :final right):
-        write(left);
+        // Left-associative: `a - (b - c)` needs its parentheses.
+        final own = _precedence(expression);
+        write(left, own);
         out.write(' $operator ');
-        write(right);
+        write(right, own + 1);
       case UnaryExpression(:final operator, :final operand):
         out.write(operator);
         if (operator == 'typeof') out.write(' ');
-        write(operand);
+        // `- -a` must not become the token `--`.
+        final signed = switch (operand) {
+          UnaryExpression() => operand.operator == operator,
+          LiteralExpression(:final num value) => value.isNegative,
+          _ => false,
+        };
+        write(operand, signed && operator != '!' ? _parenthesized : _unary);
       case ConditionalExpression(
         :final condition,
         :final consequent,
         :final alternate,
       ):
-        write(condition);
+        write(condition, _conditional + 1);
         out.write(' ? ');
         write(consequent);
         out.write(' : ');
@@ -222,6 +235,50 @@ class _Printer {
         ok = false; // functions and Dart objects have no source form
     }
   }
+}
+
+// How tightly each form binds, loosest first — the levels of the grammar both
+// parsers share.
+const int _conditional = 0;
+const int _unary = 7;
+const int _postfix = 8;
+
+/// Above everything: always parenthesized.
+const int _parenthesized = 10;
+
+const Map<String, int> _operators = {
+  '||': 1,
+  '??': 1,
+  '&&': 2,
+  '==': 3,
+  '!=': 3,
+  '===': 3,
+  '!==': 3,
+  '<': 4,
+  '>': 4,
+  '<=': 4,
+  '>=': 4,
+  '+': 5,
+  '-': 5,
+  '*': 6,
+  '/': 6,
+  '%': 6,
+};
+
+int _precedence(Expression expression) => switch (expression) {
+  ConditionalExpression() => _conditional,
+  BinaryExpression(:final operator) ||
+  LogicalExpression(:final operator) => _operators[operator]!,
+  UnaryExpression() => _unary,
+  LiteralExpression(:final num value) when value.isNegative => _unary,
+  _ => _postfix,
+};
+
+extension on Expression {
+  bool get isNumber => switch (this) {
+    LiteralExpression(value: num()) => true,
+    _ => false,
+  };
 }
 
 /// A double-quoted string literal with the escapes both parsers agree on.

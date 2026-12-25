@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:lahg_core/lahg_core.dart';
 
+import 'build_assets.dart';
 import 'host.dart';
 import 'server.dart';
 
@@ -17,6 +18,7 @@ class BundleManifest {
     required this.executable,
     required this.root,
     this.clientRuntime,
+    this.assets,
     this.host,
     this.port,
   });
@@ -53,6 +55,7 @@ class BundleManifest {
         executable: executable,
         root: root,
         clientRuntime: json['clientRuntime'] as String?,
+        assets: json['assets'] as String?,
         host: json['host'] as String?,
         port: json['port'] as int?,
       );
@@ -76,6 +79,10 @@ class BundleManifest {
   /// Path of the client runtime, relative to the build output.
   final String? clientRuntime;
 
+  /// Path of the list of static files (see [BuildAssets]), relative to the
+  /// build output.
+  final String? assets;
+
   /// Address and port configured at build time, if any.
   final String? host;
   final int? port;
@@ -86,6 +93,7 @@ class BundleManifest {
     'executable': executable,
     'root': root,
     'clientRuntime': ?clientRuntime,
+    'assets': ?assets,
     'host': ?host,
     'port': ?port,
   };
@@ -128,12 +136,18 @@ class BundleHost extends LahgHost {
   BundleHost(Directory output, this.manifest, Map<String, String> environment)
     : _path = output.path,
       _environment = environment,
-      _config = ServerConfig.fromEnv(environment);
+      _config = ServerConfig.fromEnv(environment)..validate(),
+      _optimize = CompilerConfig.fromEnv(environment).optimize,
+      _assets = manifest.assets == null
+          ? null
+          : BuildAssets.read(File('${output.path}/${manifest.assets}'));
 
   final BundleManifest manifest;
   final String _path;
   final Map<String, String> _environment;
   final ServerConfig _config;
+  final bool _optimize;
+  final BuildAssets? _assets;
   final List<LahgServer> _servers = [];
   bool _created = false;
 
@@ -157,6 +171,15 @@ class BundleHost extends LahgHost {
       root: '$_path/${manifest.root}',
       clientRuntime: runtime == null ? null : '$_path/$runtime',
       exposeErrors: _config.exposeErrors,
+      // A build is replaced as a whole, never edited.
+      watchFiles: false,
+      assets: _assets,
+      optimize: _optimize,
+      environment: {
+        for (final MapEntry(:key, :value) in _environment.entries)
+          // Handled above: only the first server gets them.
+          if (key != 'LAHG_HOST' && key != 'LAHG_PORT') key: value,
+      },
     );
   }
 
@@ -164,10 +187,14 @@ class BundleHost extends LahgHost {
   void started(LahgServer server) {
     _servers.add(server);
     final http = server.server!;
-    stdout.writeln(
-      'lahg: ${manifest.name} is running at '
-      '${serverUrl(http.address, http.port)}',
-    );
+    final message =
+        'lahg: ${manifest.name} is running at '
+        '${serverUrl(http.address, http.port)}';
+    if (server.lahg.log.isJson) {
+      server.lahg.log.add(LogLevel.info, message);
+    } else {
+      stdout.writeln(message);
+    }
   }
 
   /// Stops the servers on `SIGINT`, `SIGTERM` or, under `lahg start`, when

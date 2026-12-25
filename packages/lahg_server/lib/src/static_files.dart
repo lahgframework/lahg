@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart' show LahgRuntime;
 
+import 'delivery.dart';
 import 'errors.dart';
 
 /// Whether [path] points into a private area of the app: a segment starting
@@ -126,10 +127,14 @@ ContentType contentTypeFor(String path) {
 ///
 /// [cacheControl] applies unless a middleware already set the header. Throws
 /// [NotFoundException] when the file is gone.
+///
+/// [digest] identifies the content when it is known, as it is for the files of
+/// a build; the validator is then the same on every machine that serves it.
 Future<void> sendFile(
   HttpRequest request,
   String path, {
   required String cacheControl,
+  String? digest,
 }) async {
   final RandomAccessFile handle;
   try {
@@ -142,12 +147,18 @@ Future<void> sendFile(
   try {
     final length = await handle.length();
     final modified = (await FileStat.stat(path)).modified.toUtc();
-    final etag =
-        'W/"${length.toRadixString(16)}-'
-        '${modified.microsecondsSinceEpoch.toRadixString(16)}"';
+    var etag = digest != null
+        ? '"$digest"'
+        : 'W/"${length.toRadixString(16)}-'
+              '${modified.microsecondsSinceEpoch.toRadixString(16)}"';
 
     final response = request.response;
     final headers = response.headers;
+    response.statusCode = HttpStatus.ok;
+    headers.contentType = contentTypeFor(path);
+    final delivery = Delivery.of(request);
+    final compress = delivery.compresses(request, length: length);
+    if (compress) etag = compressedEtag(etag);
     headers.set(HttpHeaders.etagHeader, etag);
     headers.set(HttpHeaders.lastModifiedHeader, HttpDate.format(modified));
     if (headers.value(HttpHeaders.cacheControlHeader) == null) {
@@ -155,16 +166,32 @@ Future<void> sendFile(
     }
 
     if (_isUnchanged(request.headers, etag, modified)) {
-      response.statusCode = HttpStatus.notModified;
-      headers.removeAll(HttpHeaders.contentTypeHeader);
-      return;
+      return writeNotModified(response);
     }
 
-    response.statusCode = HttpStatus.ok;
-    headers.contentType = contentTypeFor(path);
-    headers.contentLength = length;
-    if (request.method != 'HEAD') {
-      await response.addStream(_chunks(handle, length));
+    if (!compress) {
+      headers.contentLength = length;
+      if (request.method != 'HEAD') {
+        await response.addStream(_chunks(handle, length));
+      }
+      return;
+    }
+    headers.set(HttpHeaders.contentEncodingHeader, 'gzip');
+    if (length <= CompressedFiles.maxFileBytes) {
+      final bytes = await delivery.files.of(
+        path,
+        etag,
+        () => handle.read(length),
+      );
+      headers.contentLength = bytes.length;
+      if (request.method != 'HEAD') response.add(bytes);
+    } else {
+      headers.contentLength = -1;
+      if (request.method != 'HEAD') {
+        await response.addStream(
+          gzipStream(_chunks(handle, length), flush: false),
+        );
+      }
     }
   } finally {
     await handle.close();
@@ -186,14 +213,7 @@ Stream<List<int>> _chunks(RandomAccessFile handle, int length) async* {
 /// Conditional GET: `If-None-Match` decides alone when present, otherwise
 /// `If-Modified-Since` with its one-second resolution.
 bool _isUnchanged(HttpHeaders headers, String etag, DateTime modified) {
-  final match = headers[HttpHeaders.ifNoneMatchHeader];
-  if (match != null) {
-    String opaque(String tag) => tag.startsWith('W/') ? tag.substring(2) : tag;
-    return match
-        .expand((line) => line.split(','))
-        .map((tag) => tag.trim())
-        .any((tag) => tag == '*' || opaque(tag) == opaque(etag));
-  }
+  if (matchesEtag(headers, etag) case final matches?) return matches;
   final since = headers.ifModifiedSince;
   if (since == null) return false;
   return modified.millisecondsSinceEpoch ~/ 1000 <=

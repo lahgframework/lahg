@@ -356,6 +356,34 @@ Rules:
   `Lahg.renderPage` refuses a Future with a `LahgException` pointing at
   `renderPageAsync` — never a hang and never a map of Futures.
 
+### Streaming
+
+The browser can show a page before all of its data is there. Wrap what may come
+later in `Deferred`:
+
+```dart
+data: (page, params, query) async => {
+  'post': await posts.find(params['slug']!),            // needed at once
+  'comments': Deferred(comments.of(params['slug']!)),   // may follow
+},
+```
+
+```jsx
+<Await value={comments} error={<p>Comments are not available.</p>}>
+  {(list) => <ul>{list.map((c) => <li>{c.text}</li>)}</ul>}
+</Await>
+```
+
+Everything above `<Await>` is sent when the data takes a moment, the rest after
+it, in the order of the page. A page whose data is ready at once is sent whole.
+
+- Status and headers are fixed once the first part is out. Whatever may answer
+  `404` or redirect has to be awaited before.
+- When the data fails, `error` is shown. Without `error` the connection is cut,
+  so the browser does not take a part for the whole page.
+- Islands become interactive when the page is complete.
+- A streamed page has no `ETag`.
+
 ## Client runtime: no-reload interactions
 
 Pages can swap fragments instead of reloading — driven by
@@ -563,6 +591,66 @@ handed one, such as the page data provider.
 Wrap secrets in `ServerOnly<T>`: it prints as `[server-only]` and fails to
 encode as JSON, so it cannot slip into page props or an answer.
 
+## Production
+
+All of it is on by default, except what the table says. Settings are fields of
+`ServerConfig`; `lahg start` also reads them from the environment, durations in
+seconds.
+
+| `ServerConfig` | Environment | Default | |
+|---|---|---|---|
+| `compression` | `LAHG_COMPRESSION` | on | gzip for text of 1 KB and more |
+| `etags` | `LAHG_ETAG` | on | `ETag` and `304` for complete answers |
+| `logFormat` | `LAHG_LOG_FORMAT` | `text` | `json`: one object per line and request |
+| `logLevel` | `LAHG_LOG_LEVEL` | `info` | `debug`, `info`, `warning`, `error`, `off` |
+| `healthChecks` | `LAHG_HEALTH_CHECKS` | off | `/health/live`, `/health/ready` |
+| `maxConcurrentRequests` | `LAHG_MAX_REQUESTS` | 10000 | more get `503` at once; `0`: no limit |
+| `bodyTimeout` | `LAHG_BODY_TIMEOUT` | 30 s | longest pause while a body arrives |
+| `responseTimeout` | `LAHG_RESPONSE_TIMEOUT` | none | longest time for one answer |
+| `idleTimeout` | `LAHG_IDLE_TIMEOUT` | 2 min | how long an unused connection stays open |
+| `shutdownTimeout` | `LAHG_SHUTDOWN_TIMEOUT` | 10 s | how long `stop()` waits for open requests |
+| `drainDelay` | `LAHG_DRAIN_DELAY` | none | how long `stop()` accepts requests while already "not ready" |
+
+**Compression.** Results (`HtmlResult`, `JsonResult`, …), pages, RPC answers and
+static files are compressed; what a handler writes to `request.response` itself
+is not. Compressed pages that contain a secret and text of an attacker could
+give the secret away by their size (BREACH); that is why CSRF tokens differ in
+every answer. Do not put other secrets into pages.
+
+**Caching.** Static files with the address from `lahg.asset('/style.css')`, which
+is what built pages contain, may be kept for a year. Other static files are asked
+for again each time. Pages have no `Cache-Control` of their own; give them one
+where it fits:
+
+```dart
+lahg.get('/news', file: 'views/news.lah', middleware: [
+  cache(const CachePolicy.public(maxAge: Duration(minutes: 5))),
+]);
+```
+
+`CachePolicy.private`, `.revalidate` and `.noStore` are the others. A public
+policy becomes `private, no-cache` when the answer has to do with a session, a
+user, an `Authorization` header or a new cookie, so shared caches never keep
+it. Data that is personal for another reason needs `CachePolicy.private`.
+
+**Health checks.** `/health/live` answers `200` as long as the process does,
+`/health/ready` only while every check passes and the server is not stopping:
+
+```dart
+LahgServer(root: 'app', health: HealthChecks(checks: {
+  'database': (app) async {
+    await app.read<Database>().query('SELECT 1');
+    return true;
+  },
+}));
+```
+
+The answer says `ok` or `unavailable` and nothing else; the log names the check.
+
+**Logging.** With `json` each request is one line with time, level, request id,
+method, path, status and duration. Query strings, headers and bodies are not
+logged. `lahg.log.add(LogLevel.warning, '…')` writes to the same log.
+
 ## Error answers
 
 Clients of RPC and `lahg.api` routes, and any other request with `Accept:
@@ -748,8 +836,9 @@ routes — they are only used for error responses.
 - **Links are resolved first** — a symbolic link that leads outside the
   directory, or to a private or source file, answers `404`.
 - **Assets are revalidated** — `ETag`, `Last-Modified` and
-  `Cache-Control: no-cache`, so a changed file is never stale. With hashed file
-  names set `assetCacheControl: 'public, max-age=31536000, immutable'`.
+  `Cache-Control: no-cache`, so a changed file is never stale. `lahg build` gives
+  them addresses that can be [cached for good](#production); for file names you
+  hash yourself set `assetCacheControl: 'public, max-age=31536000, immutable'`.
 - **Dotfiles and aliased names never resolve** — `/.env`, `/.git/config`,
   `/Data/x.db`, `/page.lah.` and `/page.lah::$DATA` all answer `404`.
 - **RPC requires `Content-Type: application/json`** — anything else answers
@@ -803,5 +892,6 @@ together.
 dart analyze .
 dart run test/test.dart        # document rendering, routing, server errors
 dart test test/fullstack_test.dart test/session_test.dart test/example_test.dart
+dart test test/delivery_test.dart test/build_assets_test.dart # compression, caching, streaming, limits, logs
 dart run test/integration.dart # boots apps/todo_app/main.dart over HTTP
 ```

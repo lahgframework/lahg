@@ -30,6 +30,7 @@ jobs:
           - packages/lahg_database
           - packages/lahg_language_server
           - integration_test
+          - benchmarks
     defaults:
       run:
         working-directory: ${{ matrix.package }}
@@ -54,12 +55,16 @@ jobs:
       # `dart test -p chrome` would drag the dart:io harnesses onto Chrome,
       # so the browser files are named explicitly.)
       - name: Browser tests
-        run: dart test -p chrome test/browser_smoke_test.dart test/runtime_reactive_test.dart test/hydration_dom_test.dart test/hydration_fallback_test.dart test/runtime_blocks_test.dart test/runtime_each_test.dart test/runtime_each_dup_test.dart test/runtime_hydration_strategy_test.dart test/runtime_lifecycle_test.dart test/runtime_rpc_test.dart test/runtime_swap_test.dart
+        run: dart test -p chrome test/browser_smoke_test.dart test/island_loader_test.dart test/runtime_reactive_test.dart test/hydration_dom_test.dart test/hydration_fallback_test.dart test/runtime_blocks_test.dart test/runtime_each_test.dart test/runtime_each_dup_test.dart test/runtime_hydration_strategy_test.dart test/runtime_lifecycle_test.dart test/runtime_rpc_test.dart test/runtime_ssr_blocks_test.dart test/runtime_swap_test.dart
+        if: matrix.package == 'packages/lahg_render'
+
+      - name: Production runtime tests
+        run: dart test test/production_test.dart
         if: matrix.package == 'packages/lahg_render'
 
       - name: Unit tests
         run: dart test
-        if: matrix.package == 'packages/lahg_core' || matrix.package == 'packages/lahg_database' || matrix.package == 'packages/lahg_language_server'
+        if: matrix.package == 'packages/lahg_core' || matrix.package == 'packages/lahg_database' || matrix.package == 'packages/lahg_language_server' || matrix.package == 'benchmarks'
 
       - name: Foundation tests
         run: dart test test/foundation_test.dart
@@ -84,6 +89,18 @@ jobs:
 
       - name: End-to-end tests
         run: dart run test/e2e_test.dart
+        if: matrix.package == 'packages/lahg_compiler'
+
+      - name: Optimizer tests
+        run: dart run test/optimizer_test.dart
+        if: matrix.package == 'packages/lahg_compiler'
+
+      - name: Asset tests
+        run: dart run test/assets_test.dart
+        if: matrix.package == 'packages/lahg_compiler'
+
+      - name: Streaming tests
+        run: dart run test/streaming_test.dart
         if: matrix.package == 'packages/lahg_compiler'
 
       - name: PageCompiler tests
@@ -126,6 +143,10 @@ jobs:
         run: dart test test/fullstack_test.dart test/session_test.dart test/example_test.dart test/host_test.dart
         if: matrix.package == 'packages/lahg_server'
 
+      - name: Delivery tests
+        run: dart test test/delivery_test.dart test/build_assets_test.dart
+        if: matrix.package == 'packages/lahg_server'
+
   # ---------------------------------------------------------------------------
   # Windows resolves paths differently (case, trailing dots, `::$DATA`), and
   # checkouts there may convert line endings: run the affected suites on it.
@@ -158,12 +179,20 @@ jobs:
       - name: Package tests
         run: dart run test/test.dart
 
+      - name: Optimizer tests
+        run: dart run test/optimizer_test.dart
+        if: matrix.package == 'packages/lahg_compiler'
+
       - name: HTTP server and routing tests
         run: dart test test/http_routing_test.dart test/http_server_test.dart
         if: matrix.package == 'packages/lahg_server'
 
       - name: Fullstack tests
         run: dart test test/fullstack_test.dart test/session_test.dart test/example_test.dart test/host_test.dart
+        if: matrix.package == 'packages/lahg_server'
+
+      - name: Delivery tests
+        run: dart test test/delivery_test.dart test/build_assets_test.dart
         if: matrix.package == 'packages/lahg_server'
 
       - name: Database tests
@@ -205,6 +234,10 @@ jobs:
 
       - name: From "lahg create" to production, in the browser
         run: dart test test/cli_test.dart
+        working-directory: integration_test
+
+      - name: A production build in the browser
+        run: dart test test/production_test.dart
         working-directory: integration_test
 
   # ---------------------------------------------------------------------------
@@ -281,6 +314,7 @@ jobs:
           packages/lahg_language_server
           packages/lahg_cli
           integration_test
+          benchmarks
           apps/todo_app
           apps/fullstack_app
 

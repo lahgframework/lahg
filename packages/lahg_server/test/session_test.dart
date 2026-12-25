@@ -406,7 +406,12 @@ void main() {
 
       test('wrong, altered and foreign tokens are refused', () async {
         final good = browser.csrf!;
-        final [expiry, mac] = good.split('.');
+        // Inside the mask: `<expiry>.<mac>`.
+        final masked = base64Url.decode(good.substring(1));
+        final half = masked.length ~/ 2;
+        final [expiry, mac] = String.fromCharCodes([
+          for (var i = 0; i < half; i++) masked[i] ^ masked[half + i],
+        ]).split('.');
         final stranger = Browser(browser.server);
         await stranger.post('/login/7');
         for (final token in [
@@ -418,12 +423,30 @@ void main() {
           '${expiry}0.$mac',
           'zzzzzzzzz.$mac',
           '$good$good',
+          '~',
+          '~!',
+          good.substring(1),
+          good.substring(0, good.length - 4),
+          '~${base64Url.encode([...masked]..[half + 3] ^= 1)}',
           stranger.csrf!,
         ]) {
           expect(await attempt(headers: {csrfHeader: token}), (
             403,
             'csrf_invalid',
           ), reason: token);
+        }
+      });
+
+      test('a token looks different each time and stays valid', () async {
+        final first = browser.csrf!;
+        await browser.get('/form');
+        final page = (await browser.get('/form')).body;
+        final again = (await browser.get('/form')).body;
+        String tokenIn(String html) =>
+            RegExp('name="_csrf" value="([^"]+)"').firstMatch(html)![1]!;
+        expect({first, tokenIn(page), tokenIn(again)}, hasLength(3));
+        for (final token in [first, tokenIn(page), tokenIn(again)]) {
+          expect(await attempt(headers: {csrfHeader: token}), (200, null));
         }
       });
 

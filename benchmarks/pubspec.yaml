@@ -1,0 +1,17 @@
+name: lahg_benchmarks
+description: Measures the lahg compiler, server and browser runtime, and compares a run with a stored baseline.
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  lahg_compiler:
+    path: ../packages/lahg_compiler
+  lahg_render:
+    path: ../packages/lahg_render
+  lahg_server:
+    path: ../packages/lahg_server
+
+dev_dependencies:
+  test: ^1.25.0

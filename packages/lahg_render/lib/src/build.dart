@@ -6,6 +6,7 @@
 /// truth, and this class is what keeps the two in step.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 /// Thrown when the lahg client package cannot be found or compiled.
@@ -50,6 +51,33 @@ class BuildResult {
   @override
   String toString() =>
       'BuildResult(built: $built, bytes: $bytes, gzip: $gzipBytes)';
+}
+
+/// One script of a production build of the runtime.
+class RuntimeScript {
+  const RuntimeScript(this.file, {required this.url, this.sourceMap});
+
+  final File file;
+
+  /// File name browsers ask for, next to the server's `/_lahg/runtime.js`.
+  final String url;
+
+  /// Its source map, asked for as [url] with `.map` appended.
+  final File? sourceMap;
+}
+
+/// What [ClientRuntime.buildForProduction] wrote.
+class ProductionRuntime {
+  const ProductionRuntime({required this.main, this.islands});
+
+  /// The script pages load.
+  final RuntimeScript main;
+
+  /// The script [main] fetches for pages with islands; `null` when [main]
+  /// contains everything.
+  final RuntimeScript? islands;
+
+  List<RuntimeScript> get scripts => [main, ?islands];
 }
 
 /// The compiled lahg client runtime on disk.
@@ -165,8 +193,129 @@ class ClientRuntime {
     );
   }
 
+  /// Compiles the runtime into [directory] the way it is deployed.
+  ///
+  /// With [split], the code for islands is a script of its own that pages
+  /// without islands never fetch. [minify] shortens names and removes white
+  /// space; [sourceMaps] keeps maps next to the scripts, naming sources by
+  /// package instead of by the folders of this machine.
+  ///
+  /// [digest] makes a file's content part of its URL.
+  Future<ProductionRuntime> buildForProduction(
+    Directory directory, {
+    bool split = true,
+    bool minify = true,
+    bool sourceMaps = false,
+    String Function(List<int> bytes)? digest,
+  }) async {
+    final compiled = File('${directory.path}/$scriptName');
+    await compileForBrowser(
+      File(
+        '${packageRoot.path}/bin/'
+        '${split ? 'runtime_split.dart' : 'runtime.dart'}',
+      ),
+      output: compiled,
+      packages: packages,
+      workingDirectory: packageRoot,
+      optimization: 4,
+      dart: dart,
+      options: [
+        if (!minify) '--no-minify',
+        if (!sourceMaps) '--no-source-maps',
+      ],
+    );
+    File('${compiled.path}.deps').deleteSync();
+
+    RuntimeScript finish(File file, String text, String name, String save) {
+      final map = File('${file.path}.map');
+      final hash = digest?.call(utf8.encode(text));
+      final url = hash == null ? '$name.js' : '$name.$hash.js';
+      final target = File('${directory.path}/$save');
+      if (target.path != file.path) file.deleteSync();
+      target.writeAsStringSync(
+        sourceMaps ? '$text//# sourceMappingURL=$url.map\n' : text,
+      );
+      if (!sourceMaps) return RuntimeScript(target, url: url);
+      final targetMap = File('${target.path}.map')
+        ..writeAsStringSync(_portableMap(map.readAsStringSync(), url));
+      if (targetMap.path != map.path) map.deleteSync();
+      return RuntimeScript(target, url: url, sourceMap: targetMap);
+    }
+
+    var text = _withoutMapComment(compiled.readAsStringSync());
+    final parts = [
+      for (final file in directory.listSync().whereType<File>())
+        if (_part.hasMatch(file.path)) file,
+    ];
+    if (parts.length != (split ? 1 : 0)) {
+      throw LahgClientException(
+        'the runtime was compiled into ${parts.length} parts, expected '
+        '${split ? 1 : 0}',
+      );
+    }
+    RuntimeScript? islands;
+    if (parts.firstOrNull case final part?) {
+      islands = finish(
+        part,
+        _withoutMapComment(part.readAsStringSync()),
+        'islands',
+        islandsName,
+      );
+      // The compiler names the part in one string literal of the main script.
+      final literal = jsonEncode(part.uri.pathSegments.last);
+      if (literal.allMatches(text).length != 1) {
+        throw LahgClientException(
+          'the runtime does not refer to its part $literal once',
+        );
+      }
+      text = text.replaceFirst(literal, jsonEncode(islands.url));
+    }
+    return ProductionRuntime(
+      main: finish(compiled, text, 'runtime', scriptName),
+      islands: islands,
+    );
+  }
+
+  /// File name of the script for islands in a production build.
+  static const String islandsName = 'islands.js';
+
+  static final RegExp _part = RegExp(r'\.js_\d+\.part\.js$');
+  static final RegExp _mapComment = RegExp(
+    r'^//# sourceMappingURL=.*\n?',
+    multiLine: true,
+  );
+
+  static String _withoutMapComment(String script) {
+    final text = script.replaceAll(_mapComment, '').trimRight();
+    return '$text\n';
+  }
+
+  /// The source map [json] for the script [name], without absolute paths.
+  static String _portableMap(String json, String name) {
+    final map = jsonDecode(json) as Map<String, Object?>;
+    return jsonEncode({
+      ...map,
+      'file': name,
+      'sources': [
+        for (final source in map['sources']! as List)
+          _portableSource('$source'),
+      ],
+    });
+  }
+
+  static String _portableSource(String source) {
+    if (source.startsWith('org-dartlang')) return source;
+    final parts = Uri.parse(source).pathSegments;
+    final folder = parts.lastIndexWhere((p) => p == 'lib' || p == 'bin');
+    return folder < 1
+        ? parts.last
+        : 'package:${parts.skip(folder - 1).join('/')}';
+  }
+
   /// Compiles the Dart program [entry] to JavaScript in [output] with [dart],
   /// by default the SDK running this program.
+  ///
+  /// [options] are passed on to `dart compile js`.
   ///
   /// Throws a [LahgClientException] when it does not compile, and when it
   /// reaches a server-only package (see [serverSources]).
@@ -177,6 +326,7 @@ class ClientRuntime {
     Directory? workingDirectory,
     int optimization = 1,
     String? dart,
+    List<String> options = const [],
   }) async {
     final program = File(dart ?? Platform.resolvedExecutable);
     if (dart == null && !program.uri.pathSegments.last.startsWith('dart')) {
@@ -191,6 +341,7 @@ class ClientRuntime {
       'compile',
       'js',
       '-O$optimization',
+      ...options,
       if (packages != null) '--packages=${packages.absolute.path}',
       '-o',
       output.absolute.path,

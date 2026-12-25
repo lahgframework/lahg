@@ -494,6 +494,7 @@ class JsxElementNode extends JsxNode {
     required this.attributes,
     required this.children,
     this.selfClosing = false,
+    this.openTag,
     this.nameSpan,
     super.span,
   });
@@ -507,6 +508,32 @@ class JsxElementNode extends JsxNode {
   final List<JsxAttribute> attributes;
   final List<JsxNode> children;
   final bool selfClosing;
+
+  /// `<name attr="…"` as every render writes it, set by the optimizer when
+  /// [attributes] are constant.
+  final String? openTag;
+
+  JsxElementNode copyWith({
+    List<JsxAttribute>? attributes,
+    List<JsxNode>? children,
+    String? openTag,
+  }) => JsxElementNode(
+    name: name,
+    attributes: attributes ?? this.attributes,
+    children: children ?? this.children,
+    selfClosing: selfClosing,
+    openTag: openTag ?? this.openTag,
+    nameSpan: nameSpan,
+    span: span,
+  );
+}
+
+/// HTML computed when the module was read, in place of the nodes it came
+/// from. The optimizer creates it; the parser never does.
+class JsxStaticNode extends JsxNode {
+  const JsxStaticNode(this.html, {super.span});
+
+  final String html;
 }
 
 class JsxFragmentNode extends JsxNode {

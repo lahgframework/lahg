@@ -27,6 +27,14 @@ void main() {
     expect(config.port, isNull);
     expect(config.strict, isFalse);
     expect(config.watch, isEmpty);
+    expect([
+      config.minify,
+      config.treeShaking,
+      config.codeSplitting,
+      config.assetHashing,
+      config.compilationCache,
+    ], everyElement(isTrue));
+    expect(config.sourceMaps, isFalse);
     expect(config.declared, isEmpty);
   });
 
@@ -41,6 +49,12 @@ port: 3000
 output: dist
 strict: true
 watch: [../shared]
+minify: false
+treeShaking: false
+codeSplitting: false
+assetHashing: false
+compilationCache: false
+sourceMaps: true
 ''');
     expect(config.entry, 'bin/main.dart');
     expect(config.root, 'web');
@@ -51,7 +65,15 @@ watch: [../shared]
     expect(config.output, 'dist');
     expect(config.strict, isTrue);
     expect(config.watch, ['../shared']);
-    expect(config.declared, hasLength(9));
+    expect([
+      config.minify,
+      config.treeShaking,
+      config.codeSplitting,
+      config.assetHashing,
+      config.compilationCache,
+    ], everyElement(isFalse));
+    expect(config.sourceMaps, isTrue);
+    expect(config.declared, hasLength(15));
   });
 
   test('what is wrong is named', () {

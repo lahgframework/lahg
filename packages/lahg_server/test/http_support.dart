@@ -41,7 +41,10 @@ class Reply {
 
 /// A running server plus a client for it; both end with the test.
 class TestServer {
-  TestServer._(this.server, this.port);
+  TestServer._(LahgServer this._server, this.port);
+
+  /// A client for something else that listens on [port].
+  TestServer.forClient(this.port) : _server = null;
 
   static Future<TestServer> start(LahgServer server) async {
     final http = await server.start();
@@ -49,7 +52,8 @@ class TestServer {
     return TestServer._(server, http.port);
   }
 
-  final LahgServer server;
+  final LahgServer? _server;
+  LahgServer get server => _server!;
   final int port;
 
   Uri uri(String path) => Uri.parse('http://127.0.0.1:$port$path');

@@ -9,16 +9,23 @@
 /// repeated or interleaved renders never share state.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import '../css/css_rules.dart';
 import '../packages/package_config.dart';
+import '../render/deferred.dart';
 import '../render/render_context.dart';
 import '../render/render_result.dart';
 import '../rendering/hydration_serializer.dart';
 import '../shared/source_location.dart';
+import '../assets/asset_manifest.dart';
+import '../module_graph.dart';
+import '../optimizer/optimizer.dart';
+import '../optimizer/static_markup.dart';
 import 'ast.dart';
+import 'operators.dart';
 import 'parser.dart';
 import 'print.dart';
 
@@ -68,24 +75,27 @@ typedef LahgFunction = Object? Function(List<Object?> arguments);
 /// Escapes a value for safe interpolation into HTML text or attributes.
 String escapeHtml(Object? value) {
   final text = value.toString();
-  final buffer = StringBuffer();
-  for (final char in text.split('')) {
-    switch (char) {
-      case '&':
-        buffer.write('&amp;');
-      case '<':
-        buffer.write('&lt;');
-      case '>':
-        buffer.write('&gt;');
-      case '"':
-        buffer.write('&quot;');
-      case "'":
-        buffer.write('&#39;');
-      default:
-        buffer.write(char);
-    }
+  StringBuffer? out;
+  var copied = 0;
+  for (var i = 0; i < text.length; i++) {
+    final entity = switch (text.codeUnitAt(i)) {
+      0x26 => '&amp;',
+      0x3c => '&lt;',
+      0x3e => '&gt;',
+      0x22 => '&quot;',
+      0x27 => '&#39;',
+      _ => null,
+    };
+    if (entity == null) continue;
+    (out ??= StringBuffer())
+      ..write(text.substring(copied, i))
+      ..write(entity);
+    copied = i + 1;
   }
-  return buffer.toString();
+  // Most text needs no escaping: no copy for it.
+  if (out == null) return text;
+  out.write(text.substring(copied));
+  return out.toString();
 }
 
 // ---------------------------------------------------------------------------
@@ -98,29 +108,32 @@ class Scope {
   final Scope? parent;
   final Map<String, Object?> values = <String, Object?>{};
 
-  bool contains(String name) =>
-      values.containsKey(name) || (parent?.contains(name) ?? false);
+  bool contains(String name) => _holderOf(name) != null;
 
-  Object? lookup(String name) {
-    if (values.containsKey(name)) return values[name];
-    return parent?.lookup(name);
+  Object? lookup(String name) => _find(name, null);
+
+  /// The value of [name], or [missing] when no scope declares it.
+  Object? _find(String name, Object? missing) {
+    for (Scope? scope = this; scope != null; scope = scope.parent) {
+      final value = scope.values[name];
+      if (value != null || scope.values.containsKey(name)) return value;
+    }
+    return missing;
+  }
+
+  /// The innermost scope that declares [name], or `null`.
+  Scope? _holderOf(String name) {
+    for (Scope? scope = this; scope != null; scope = scope.parent) {
+      if (scope.values.containsKey(name)) return scope;
+    }
+    return null;
   }
 
   void define(String name, Object? value) => values[name] = value;
 
   /// Assigns to an existing binding (walks up the scope chain).
-  void assign(String name, Object? value) {
-    if (values.containsKey(name)) {
-      values[name] = value;
-      return;
-    }
-    final parentScope = parent;
-    if (parentScope != null && parentScope.contains(name)) {
-      parentScope.assign(name, value);
-      return;
-    }
-    values[name] = value;
-  }
+  void assign(String name, Object? value) =>
+      (_holderOf(name) ?? this).values[name] = value;
 }
 
 class FunctionClosure {
@@ -187,20 +200,23 @@ class BoundJsx {
   final Scope scope;
 }
 
-class _ReturnSignal {
-  const _ReturnSignal(this.value);
+/// How a statement ended when not by running to its end; what `exec` returns.
+sealed class _Completion {
+  const _Completion();
+}
+
+class _Return extends _Completion {
+  const _Return(this.value);
 
   final Object? value;
 }
 
-/// Thrown by `break` to leave the innermost loop.
-class _BreakSignal {
-  const _BreakSignal();
+class _Break extends _Completion {
+  const _Break();
 }
 
-/// Thrown by `continue` to start the next iteration of the innermost loop.
-class _ContinueSignal {
-  const _ContinueSignal();
+class _Continue extends _Completion {
+  const _Continue();
 }
 
 // ---------------------------------------------------------------------------
@@ -243,6 +259,14 @@ class LahgModule {
   }
 }
 
+class _ParsedModule {
+  const _ParsedModule(this.stamp, this.source, this.statements);
+
+  final DateTime? stamp;
+  final String source;
+  final List<Statement> statements;
+}
+
 // ---------------------------------------------------------------------------
 // Runtime
 // ---------------------------------------------------------------------------
@@ -253,8 +277,12 @@ class LahgRuntime {
     required Object root,
     CssRegistry? css,
     bool cacheModules = true,
+    this.watchFiles = true,
+    this.optimize = true,
+    AssetManifest? assets,
   }) : root = root is Directory ? root : Directory('$root'),
-       css = css ?? CssRegistry(),
+       assets = assets ?? AssetManifest(const {}),
+       css = css ?? CssRegistry(rewrite: assets?.rewriteCss),
        cacheModules = cacheModules;
 
   /// Root directory that module specifiers resolve against (usually the
@@ -264,8 +292,44 @@ class LahgRuntime {
   /// CSS collected from `import './styles.css'` and `css\`...\`` templates.
   final CssRegistry css;
 
+  /// Whether a loaded module is kept for the next load.
   final bool cacheModules;
+
+  /// Whether every load checks the files of a cached module for changes.
+  ///
+  /// With `false` nothing on disk is looked at again once it was read, until
+  /// [invalidate] or [clearCache] says so: right for a deployed application,
+  /// whose files do not change under it.
+  final bool watchFiles;
+
+  /// Whether modules go through the optimizer (see `optimizeModule`), which
+  /// changes how fast they render and nothing else.
+  final bool optimize;
+
+  /// Addresses of the static files, for the markup and styles to use.
+  final AssetManifest assets;
+
+  /// Who imports whom among the cached modules.
+  final ModuleGraph graph = ModuleGraph();
+
   final Map<String, LahgModule> _modules = <String, LahgModule>{};
+
+  /// Parsed modules with the source they came from, so that a module that is
+  /// evaluated again because of an import is not parsed again.
+  final Map<String, _ParsedModule> _parsed = <String, _ParsedModule>{};
+
+  /// Text of the stylesheets, with the modification time it was read at.
+  final Map<String, ({DateTime? stamp, String text})> _stylesheets =
+      <String, ({DateTime? stamp, String text})>{};
+
+  /// Modification times seen during the load that is running; `null` between
+  /// loads. One load sees one state of each file, however often it is
+  /// imported.
+  Map<String, DateTime?>? _loadStamps;
+
+  /// Files known to be up to date in the load that is running.
+  final Set<String> _checked = <String>{};
+
   late final Evaluator _evaluator = Evaluator(this);
 
   /// Module whose evaluation is running right now (`null` outside module
@@ -274,30 +338,60 @@ class LahgRuntime {
 
   /// Modification time of [path], or `null` when the file is missing.
   DateTime? _stampOf(String path) {
-    try {
-      return File(path).statSync().modified;
-    } on FileSystemException {
-      return null;
+    final known = _loadStamps;
+    if (known == null) return _statModified(path);
+    return known.putIfAbsent(path, () => _statModified(path));
+  }
+
+  static DateTime? _statModified(String path) {
+    final stat = File(path).statSync();
+    return stat.type == FileSystemEntityType.notFound ? null : stat.modified;
+  }
+
+  /// Drops every cached module that [path] reaches and whose files changed,
+  /// together with the modules that import those, directly or not.
+  void _dropStale(String path) {
+    final changed = <String>[];
+    final files = graph.closureOf(path);
+    _checked.addAll(files);
+    for (final file in files) {
+      final module = _modules[file];
+      if (module == null) continue;
+      final current = _stampOf(file);
+      if (current == null ||
+          current != module.selfStamp ||
+          module.depStamps.entries.any((dep) {
+            final stamp = _stampOf(dep.key);
+            return stamp == null || stamp != dep.value;
+          })) {
+        changed.add(file);
+      }
+    }
+    if (changed.isNotEmpty) _forget(graph.affectedBy(changed));
+  }
+
+  void _forget(Iterable<String> paths) {
+    for (final path in paths) {
+      _modules.remove(path);
+      graph.remove(path);
     }
   }
 
-  /// Whether [module] and everything it imported still match the files they
-  /// were evaluated from — so an edited dependency invalidates its importers.
-  bool _isFresh(LahgModule module, Set<String> visited) {
-    if (!module.evaluated) return false;
-    if (!visited.add(module.path)) return true; // cycle: already being checked
-
-    final self = _stampOf(module.path);
-    if (self == null || module.selfStamp == null || self != module.selfStamp) {
-      return false;
-    }
-    for (final entry in module.depStamps.entries) {
-      final current = _stampOf(entry.key);
-      if (current == null || current != entry.value) return false;
-      final child = _modules[entry.key];
-      if (child != null && !_isFresh(child, visited)) return false;
-    }
-    return true;
+  /// Makes the next load read [files] again and evaluate again every module
+  /// that depends on them; all other modules stay as they are.
+  ///
+  /// Returns the paths of the modules that were dropped, sorted. Only needed
+  /// without [watchFiles]; with it, loads find changes themselves.
+  List<String> invalidate(Iterable<String> files) {
+    final paths = {
+      for (final file in files) normalizePath(File(file).absolute.path),
+    };
+    final affected = graph.affectedBy(paths);
+    final dropped = affected.where(_modules.containsKey).toList();
+    _forget(affected);
+    paths.forEach(_parsed.remove);
+    paths.forEach(_stylesheets.remove);
+    return dropped;
   }
 
   Evaluator get evaluator => _evaluator;
@@ -309,43 +403,109 @@ class LahgRuntime {
         ? path
         : '${root.path}${Platform.pathSeparator}$path';
     final absolute = normalizePath(File(candidate).absolute.path);
+    return _oneLoad(() => _load(absolute));
+  }
+
+  /// Runs [load] and the loads inside it as one.
+  T _oneLoad<T>(T Function() load) {
+    if (_loadStamps != null) return load();
+    _loadStamps = <String, DateTime?>{};
+    try {
+      return load();
+    } finally {
+      _loadStamps = null;
+      _checked.clear();
+    }
+  }
+
+  LahgModule _load(String absolute) {
     if (cacheModules) {
+      if (watchFiles && !_checked.contains(absolute)) _dropStale(absolute);
       final cached = _modules[absolute];
-      if (cached != null && cached.evaluated && _isFresh(cached, <String>{})) {
-        return cached;
-      }
+      if (cached != null && cached.evaluated) return cached;
     }
     final file = File(absolute);
     if (!file.existsSync()) {
+      _parsed.remove(absolute);
       throw LahgException('module not found: $absolute');
     }
     // Captured before reading, so a file edited while it is being evaluated
     // is detected by the next request instead of passing as fresh.
     final stamp = _stampOf(absolute);
     final module = LahgModule(absolute);
-    if (cacheModules) _modules[absolute] = module;
+    if (cacheModules) {
+      _modules[absolute] = module;
+      graph.reset(absolute);
+    }
     final previousModule = _evaluatingModule;
     try {
-      final statements = Parser(
-        file.readAsStringSync(),
-        file: absolute,
-      ).parseProgram();
+      final statements = _statementsOf(file, absolute, stamp);
       // Marked before execution so a circular import receives this module
       // (partially filled) instead of recursing forever.
       module.selfStamp = stamp;
       module.evaluated = true;
       _evaluatingModule = module;
-      _evaluator.execAll(statements, module.scope, module, null);
+      _evaluator._execModule(statements, module);
     } catch (_) {
       // A module that failed to parse or evaluate must never be served from
       // the cache: the next request has to see the error (or the fixed file)
       // again instead of a half-evaluated module.
-      if (identical(_modules[absolute], module)) _modules.remove(absolute);
+      // The same goes for a module that imported it in a circle and saw only
+      // half of it.
+      if (identical(_modules[absolute], module)) {
+        _forget(graph.affectedBy([absolute]));
+      }
       rethrow;
     } finally {
       _evaluatingModule = previousModule;
     }
     return module;
+  }
+
+  /// The statements of the module at [path], parsed unless [file] still holds
+  /// what was parsed last time.
+  List<Statement> _statementsOf(File file, String path, DateTime? stamp) {
+    final known = _parsed[path];
+    if (known != null && stamp != null && known.stamp == stamp) {
+      return known.statements;
+    }
+    final source = file.readAsStringSync();
+    _parsed.remove(path);
+    final statements = known != null && known.source == source
+        ? known.statements
+        : _parse(source, path);
+    if (cacheModules) {
+      _parsed[path] = _ParsedModule(stamp, source, statements);
+    }
+    return statements;
+  }
+
+  List<Statement> _parse(String source, String path) {
+    final statements = Parser(source, file: path).parseProgram();
+    return optimize
+        ? optimizeModule(statements, staticMarkup: _staticMarkup)
+        : statements;
+  }
+
+  late final StaticMarkup _staticMarkup = StaticMarkup(
+    render: (node) => _evaluator.renderNode(node, Scope(), null),
+    renderOpenTag: _evaluator._constantOpenTag,
+    isComponent: _evaluator.isComponentName,
+  );
+
+  /// The text of the stylesheet at [path], or `null` when it is missing.
+  String? _stylesheet(String path) {
+    final known = _stylesheets[path];
+    if (known != null && !watchFiles) return known.text;
+    final stamp = _stampOf(path);
+    if (stamp == null) {
+      _stylesheets.remove(path);
+      return null;
+    }
+    if (known != null && known.stamp == stamp) return known.text;
+    final text = assets.rewriteCss(File(path).readAsStringSync());
+    if (cacheModules) _stylesheets[path] = (stamp: stamp, text: text);
+    return text;
   }
 
   /// Parses and evaluates [source] as the module at [path] — the string
@@ -356,15 +516,18 @@ class LahgRuntime {
   /// stylesheets inside [source] resolve against. The module is not
   /// file-backed — it is re-evaluated on every call (there is no mtime to
   /// validate), so a given source always produces the same result.
-  LahgModule loadModuleSource(String path, String source) {
+  LahgModule loadModuleSource(String path, String source) =>
+      _oneLoad(() => _loadSource(path, source));
+
+  LahgModule _loadSource(String path, String source) {
     final absolute = normalizePath(File(path).absolute.path);
     final module = LahgModule(absolute);
     final previousModule = _evaluatingModule;
     try {
-      final statements = Parser(source, file: absolute).parseProgram();
+      final statements = _parse(source, absolute);
       module.evaluated = true;
       _evaluatingModule = module;
-      _evaluator.execAll(statements, module.scope, module, null);
+      _evaluator._execModule(statements, module);
     } finally {
       _evaluatingModule = previousModule;
     }
@@ -478,6 +641,25 @@ class LahgRuntime {
     isolated: true,
   );
 
+  /// [renderModuleResultAsync] in pieces: [Deferred] props are left to the
+  /// place that shows them, and before anything is awaited there, [flush]
+  /// receives the markup finished so far together with the CSS collected so
+  /// far. The result holds the markup after the last flush.
+  ///
+  /// The render goes on when the Future of [flush] completes.
+  Future<RenderResult> renderModuleStreamed(
+    String path, {
+    Map<Object?, Object?> props = const {},
+    Map<Object?, Object?> globals = const {},
+    required Future<void> Function(String html, String css) flush,
+  }) => _renderModuleAsync(
+    path,
+    props: props,
+    globals: globals,
+    isolated: true,
+    flush: flush,
+  );
+
   Future<RenderResult> renderJsxResultAsync(
     String source, {
     Map<Object?, Object?> globals = const {},
@@ -545,14 +727,18 @@ class LahgRuntime {
     required Map<Object?, Object?> props,
     required Map<Object?, Object?> globals,
     required bool isolated,
+    Future<void> Function(String html, String css)? flush,
   }) async {
     final module = loadModule(path);
     final target = _exportOf(module, path, exportName);
-    final resolvedProps = await _resolveMap(props);
+    final resolvedProps = await _resolveMap(props, keepDeferred: flush != null);
     final resolvedGlobals = await _resolveMap(globals);
     final rc = _begin(globals: resolvedGlobals, isolated: isolated);
     _replayCss(module, rc);
     final scope = _scopeOf(module);
+    final send = flush == null
+        ? null
+        : (String html) => flush(html, rc.css.render());
 
     final String html;
     if (_evaluator.isCallable(target)) {
@@ -562,9 +748,10 @@ class LahgRuntime {
         scope,
         rc,
         name: _displayPath(path),
+        flush: send,
       );
     } else {
-      html = await _evaluator.renderValueAsync(target, scope, rc);
+      html = await _evaluator.renderValueAsync(target, scope, rc, send);
     }
     _drainEffects(rc);
     return _result(html, rc);
@@ -602,7 +789,10 @@ class LahgRuntime {
   RenderContext _begin({
     required Map<Object?, Object?> globals,
     required bool isolated,
-  }) => RenderContext(globals: globals, css: isolated ? CssRegistry() : css);
+  }) => RenderContext(
+    globals: globals,
+    css: isolated ? CssRegistry(rewrite: css.rewrite) : css,
+  );
 
   RenderResult _result(String html, RenderContext rc) {
     // Degraded state values are reported before the payload is built, so
@@ -662,12 +852,12 @@ class LahgRuntime {
             : display.startsWith('/') || RegExp(r'^[a-zA-Z]:').hasMatch(display)
             ? display
             : '${root.path}${Platform.pathSeparator}$display';
-        final file = File(absolute);
-        if (!file.existsSync()) {
+        final text = _stylesheet(absolute);
+        if (text == null) {
           rc.warn('stylesheet missing during replay: $display');
           continue;
         }
-        rc.css.registerFile(file.readAsStringSync(), path: display);
+        rc.css.registerFile(text, path: display);
       } catch (error) {
         rc.warn('stylesheet unreadable during replay: $display ($error)');
       }
@@ -700,28 +890,26 @@ class LahgRuntime {
 
   /// Awaits every [Future] inside [map] (recursing into maps and lists).
   static Future<Map<Object?, Object?>> _resolveMap(
-    Map<Object?, Object?> map,
-  ) async {
+    Map<Object?, Object?> map, {
+    bool keepDeferred = false,
+  }) async {
     final out = <Object?, Object?>{};
     for (final entry in map.entries) {
-      out[entry.key] = await _resolveValue(entry.value);
+      out[entry.key] = await _resolveValue(entry.value, keepDeferred);
     }
     return out;
   }
 
-  static Future<Object?> _resolveValue(Object? value) async {
-    if (value is Future) return _resolveValue(await value);
+  static Future<Object?> _resolveValue(Object? value, bool keepDeferred) async {
+    if (value is Deferred && !keepDeferred) value = value.future;
+    if (value is Future) return _resolveValue(await value, keepDeferred);
     if (value is Map) {
-      final out = <Object?, Object?>{};
-      for (final entry in value.entries) {
-        out[entry.key] = await _resolveValue(entry.value);
-      }
-      return out;
+      return _resolveMap(value, keepDeferred: keepDeferred);
     }
     if (value is List) {
       final out = <Object?>[];
       for (final item in value) {
-        out.add(await _resolveValue(item));
+        out.add(await _resolveValue(item, keepDeferred));
       }
       return out;
     }
@@ -730,7 +918,12 @@ class LahgRuntime {
 
   /// Forgets cached modules (e.g. after files change while `cacheModules` is
   /// enabled).
-  void clearCache() => _modules.clear();
+  void clearCache() {
+    _modules.clear();
+    _parsed.clear();
+    _stylesheets.clear();
+    graph.clear();
+  }
 
   // -------------------------------------------------------------------------
   // Specifier resolution
@@ -935,7 +1128,12 @@ class Evaluator {
   // Statements
   // -------------------------------------------------------------------------
 
-  void execAll(
+  /// Runs [statements] in order.
+  ///
+  /// Returns `null` when the last one was reached and ran to its end;
+  /// anything else says which `return`, `break` or `continue` ended them, for
+  /// the enclosing function or loop.
+  Object? execAll(
     List<Statement> statements,
     Scope scope,
     LahgModule? module,
@@ -943,15 +1141,31 @@ class Evaluator {
   ) {
     for (final statement in statements) {
       try {
-        exec(statement, scope, module, rc);
+        final completion = exec(statement, scope, module, rc);
+        if (completion != null) return completion;
       } on LahgException catch (error) {
         _locate(error, statement.span);
         rethrow;
       }
     }
+    return null;
   }
 
-  void exec(
+  void _execModule(List<Statement> statements, LahgModule module) =>
+      _finish(execAll(statements, module.scope, module, null));
+
+  /// The value returned by a function body that ended with [completion].
+  Object? _finish(Object? completion, {bool function = false}) =>
+      switch (completion) {
+        _Return(:final value) when function => value,
+        _Return() => throw LahgException('"return" outside of a function'),
+        _Break() => throw LahgException('"break" outside of a loop'),
+        _Continue() => throw LahgException('"continue" outside of a loop'),
+        _ => null,
+      };
+
+  /// Runs one statement; see [execAll] for the result.
+  Object? exec(
     Statement statement,
     Scope scope,
     LahgModule? module,
@@ -973,21 +1187,21 @@ class Evaluator {
       case VariableDeclaration(:final name, :final pattern, :final initializer):
         _execDeclaration(name, pattern, initializer, scope, rc);
       case ReturnStatement(:final expression):
-        throw _ReturnSignal(
+        return _Return(
           expression == null ? null : evalExpr(expression, scope, rc),
         );
       case IfStatement(:final condition, :final thenBranch, :final elseBranch):
         if (evalTruthy(evalExpr(condition, scope, rc))) {
-          execAll(thenBranch, scope, module, rc);
+          return execAll(thenBranch, scope, module, rc);
         } else if (elseBranch != null) {
-          execAll(elseBranch, scope, module, rc);
+          return execAll(elseBranch, scope, module, rc);
         }
       case ExpressionStatement(:final expression):
         evalExpr(expression, scope, rc);
       case BlockStatement(:final statements):
         // A block is its own scope: `let`/`const` declared inside do not
         // leak into the surrounding statements.
-        execAll(statements, Scope(scope), module, rc);
+        return execAll(statements, Scope(scope), module, rc);
       case ExportDefaultStatement(:final expression):
         if (module == null) {
           throw LahgException('export default outside of a module');
@@ -1013,20 +1227,21 @@ class Evaluator {
         :final update,
         :final body,
       ):
-        _execFor(init, condition, update, body, scope, module, rc);
+        return _execFor(init, condition, update, body, scope, module, rc);
       case ForInOfStatement():
-        _execForInOf(statement, scope, module, rc);
+        return _execForInOf(statement, scope, module, rc);
       case WhileStatement(:final condition, :final body):
-        _execWhile(condition, body, scope, module, rc, doWhile: false);
+        return _execWhile(condition, body, scope, module, rc, doWhile: false);
       case DoWhileStatement(:final body, :final condition):
-        _execWhile(condition, body, scope, module, rc, doWhile: true);
+        return _execWhile(condition, body, scope, module, rc, doWhile: true);
       case BreakStatement():
-        throw const _BreakSignal();
+        return const _Break();
       case ContinueStatement():
-        throw const _ContinueSignal();
+        return const _Continue();
       case TryStatement():
-        _execTry(statement, scope, module, rc);
+        return _execTry(statement, scope, module, rc);
     }
+    return null;
   }
 
   /// `const` / `let` / `var`, with and without a destructuring pattern.
@@ -1100,7 +1315,7 @@ class Evaluator {
     }
   }
 
-  void _execFor(
+  Object? _execFor(
     Statement? init,
     Expression? condition,
     Expression? update,
@@ -1112,21 +1327,17 @@ class Evaluator {
     if (init != null) exec(init, scope, module, rc);
     var iterations = 0;
     while (condition == null || evalTruthy(evalExpr(condition, scope, rc))) {
-      if (++iterations > _loopLimit) {
-        throw LahgException('loop exceeded $_loopLimit iterations');
-      }
-      try {
-        execAll(body, Scope(scope), module, rc);
-      } on _BreakSignal {
-        break;
-      } on _ContinueSignal {
-        // `continue` still runs the update expression.
-      }
+      _countIteration(++iterations);
+      final completion = execAll(body, Scope(scope), module, rc);
+      if (completion is _Break) break;
+      if (completion is _Return) return completion;
+      // `continue` still runs the update expression.
       if (update != null) evalExpr(update, scope, rc);
     }
+    return null;
   }
 
-  void _execWhile(
+  Object? _execWhile(
     Expression condition,
     List<Statement> body,
     Scope scope,
@@ -1135,37 +1346,17 @@ class Evaluator {
     required bool doWhile,
   }) {
     var iterations = 0;
-    if (doWhile) {
-      while (true) {
-        if (++iterations > _loopLimit) {
-          throw LahgException('loop exceeded $_loopLimit iterations');
-        }
-        try {
-          execAll(body, Scope(scope), module, rc);
-        } on _BreakSignal {
-          break;
-        } on _ContinueSignal {
-          // fall through to the condition check
-        }
-        if (!evalTruthy(evalExpr(condition, scope, rc))) break;
-      }
-      return;
+    while ((doWhile && iterations == 0) ||
+        evalTruthy(evalExpr(condition, scope, rc))) {
+      _countIteration(++iterations);
+      final completion = execAll(body, Scope(scope), module, rc);
+      if (completion is _Break) break;
+      if (completion is _Return) return completion;
     }
-    while (evalTruthy(evalExpr(condition, scope, rc))) {
-      if (++iterations > _loopLimit) {
-        throw LahgException('loop exceeded $_loopLimit iterations');
-      }
-      try {
-        execAll(body, Scope(scope), module, rc);
-      } on _BreakSignal {
-        break;
-      } on _ContinueSignal {
-        // the condition is re-evaluated at the top of the loop
-      }
-    }
+    return null;
   }
 
-  void _execForInOf(
+  Object? _execForInOf(
     ForInOfStatement statement,
     Scope scope,
     LahgModule? module,
@@ -1175,20 +1366,21 @@ class Evaluator {
     final values = _iterate(iterable, statement.kind);
     var iterations = 0;
     for (final value in values) {
-      if (++iterations > _loopLimit) {
-        throw LahgException('loop exceeded $_loopLimit iterations');
-      }
+      _countIteration(++iterations);
       // Each iteration gets its own binding scope, so `const` inside the
       // body does not leak and closures capture the iteration's value.
       final iteration = statement.declaration ? Scope(scope) : scope;
       iteration.define(statement.name, value);
-      try {
-        execAll(statement.body, iteration, module, rc);
-      } on _BreakSignal {
-        break;
-      } on _ContinueSignal {
-        // start the next iteration
-      }
+      final completion = execAll(statement.body, iteration, module, rc);
+      if (completion is _Break) break;
+      if (completion is _Return) return completion;
+    }
+    return null;
+  }
+
+  static void _countIteration(int iterations) {
+    if (iterations > _loopLimit) {
+      throw LahgException('loop exceeded $_loopLimit iterations');
     }
   }
 
@@ -1210,34 +1402,32 @@ class Evaluator {
     throw LahgException('for...in expects an object');
   }
 
-  void _execTry(
+  Object? _execTry(
     TryStatement statement,
     Scope scope,
     LahgModule? module,
     RenderContext? rc,
   ) {
     try {
-      try {
-        execAll(statement.body, Scope(scope), module, rc);
-      } on _ReturnSignal {
-        rethrow;
-      } on _BreakSignal {
-        rethrow;
-      } on _ContinueSignal {
-        rethrow;
-      } catch (error) {
-        // Only [LahgException] carries a thrown JS value; real Dart errors
-        // (and control-flow signals) keep propagating untouched.
-        if (error is! LahgException || statement.catchBody == null) rethrow;
-        final local = Scope(scope);
-        if (statement.catchParam != null) {
-          local.define(statement.catchParam!, error.message);
-        }
-        execAll(statement.catchBody!, local, module, rc);
+      return execAll(statement.body, Scope(scope), module, rc);
+    } on LahgException catch (error) {
+      // Only a [LahgException] carries a thrown JS value; real Dart errors
+      // keep propagating untouched.
+      final handler = statement.catchBody;
+      if (handler == null) rethrow;
+      final local = Scope(scope);
+      if (statement.catchParam != null) {
+        local.define(statement.catchParam!, error.message);
       }
+      return execAll(handler, local, module, rc);
     } finally {
-      if (statement.finallyBody != null) {
-        execAll(statement.finallyBody!, Scope(scope), module, rc);
+      final cleanup = statement.finallyBody;
+      if (cleanup != null) {
+        final completion = execAll(cleanup, Scope(scope), module, rc);
+        // As in JavaScript, `return` in `finally` wins over everything, a
+        // pending error included.
+        // ignore: control_flow_in_finally
+        if (completion != null) return completion;
       }
     }
   }
@@ -1247,11 +1437,16 @@ class Evaluator {
     final resolved = runtime._resolveSpecifier(base, statement.source);
     // Remember when the imported file last changed, so editing it later
     // invalidates this module (and every module importing it).
-    module?.depStamps[resolved] = runtime._stampOf(resolved) ?? DateTime(0);
+    if (module != null) {
+      module.depStamps[resolved] = runtime._stampOf(resolved) ?? DateTime(0);
+      if (identical(runtime._modules[module.path], module)) {
+        runtime.graph.add(module.path, resolved);
+      }
+    }
 
     if (resolved.toLowerCase().endsWith('.css')) {
-      final file = File(resolved);
-      if (!file.existsSync()) {
+      final text = runtime._stylesheet(resolved);
+      if (text == null) {
         throw LahgException(
           'stylesheet not found: ${runtime._displayPath(resolved)}',
         );
@@ -1261,7 +1456,7 @@ class Evaluator {
       // server path.
       final display = runtime._displayPath(resolved);
       module?.cssPlan.add(('file', display));
-      runtime.css.registerFile(file.readAsStringSync(), path: display);
+      runtime.css.registerFile(text, path: display);
       return;
     }
 
@@ -1330,7 +1525,7 @@ class Evaluator {
         // evaluating it standalone yields the underlying value.
         return evalExpr(target, scope, rc);
       case BinaryExpression(:final operator, :final left, :final right):
-        return _binary(
+        return binaryOperation(
           operator,
           evalExpr(left, scope, rc),
           evalExpr(right, scope, rc),
@@ -1393,7 +1588,8 @@ class Evaluator {
   }
 
   Object? _lookup(String name, Scope scope, RenderContext? rc) {
-    if (scope.contains(name)) return scope.lookup(name);
+    final found = scope._find(name, _noBuiltin);
+    if (!identical(found, _noBuiltin)) return found;
     // The render's globals reach every scope, including component bodies
     // whose closure chain stops at the (cached) module scope.
     final globals = rc?.globals;
@@ -1401,6 +1597,13 @@ class Evaluator {
     switch (name) {
       case 'css':
         return _cssTag;
+      case 'asset':
+        final LahgFunction asset = (List<Object?> args) {
+          final url = args.isEmpty ? null : args.first;
+          if (url is String) return runtime.assets.urlOf(url);
+          throw LahgException('asset() expects the URL of a file');
+        };
+        return asset;
       case 'NaN':
         return double.nan;
       case 'Infinity':
@@ -1497,7 +1700,11 @@ class Evaluator {
       case '??=':
         return current ?? value;
     }
-    return _binary(operator.substring(0, operator.length - 1), current, value);
+    return binaryOperation(
+      operator.substring(0, operator.length - 1),
+      current,
+      value,
+    );
   }
 
   Object? _update(
@@ -1512,10 +1719,10 @@ class Evaluator {
       final current = scope.contains(target.name)
           ? scope.lookup(target.name)
           : _lookup(target.name, scope, rc);
-      final after = _toNum(current) + delta;
+      final after = toNumber(current) + delta;
       scope.assign(target.name, after);
       _syncState(rc, target.name, after);
-      return prefix ? after : _toNum(current);
+      return prefix ? after : toNumber(current);
     }
     if (target is MemberExpression) {
       final object = evalExpr(target.object, scope, rc);
@@ -1523,16 +1730,16 @@ class Evaluator {
           ? evalExpr(target.property, scope, rc)
           : (target.property as LiteralExpression).value;
       if (object is Map) {
-        final after = _toNum(object['$key']) + delta;
+        final after = toNumber(object['$key']) + delta;
         object['$key'] = after;
-        return prefix ? after : _toNum(object['$key']) - delta;
+        return prefix ? after : toNumber(object['$key']) - delta;
       }
       if (object is List) {
         final index = _indexOf(object.length, key);
         if (index == null || index >= object.length) {
           throw LahgException('invalid list index "$key"');
         }
-        final after = _toNum(object[index]) + delta;
+        final after = toNumber(object[index]) + delta;
         object[index] = after;
         return prefix ? after : after - delta;
       }
@@ -1666,12 +1873,10 @@ class Evaluator {
     if (closure.isExpressionBody) {
       return evalExpr(closure.body as Expression, local, rc);
     }
-    try {
-      execAll(closure.body as List<Statement>, local, null, rc);
-    } on _ReturnSignal catch (signal) {
-      return signal.value;
-    }
-    return null;
+    return _finish(
+      execAll(closure.body as List<Statement>, local, null, rc),
+      function: true,
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -2029,131 +2234,15 @@ class Evaluator {
   }
 
   // -------------------------------------------------------------------------
-  // Operators
+  // Operators and members
   // -------------------------------------------------------------------------
 
-  bool evalTruthy(Object? value) {
-    if (value == null || value is bool) return value == true;
-    if (value is num) return value != 0 && !value.isNaN;
-    if (value is String) return value.isNotEmpty;
-    return true;
-  }
+  bool evalTruthy(Object? value) => isTruthy(value);
 
-  Object? _unary(String operator, Object? operand) {
-    switch (operator) {
-      case '!':
-        return !evalTruthy(operand);
-      case '-':
-        if (operand is num) return -operand;
-        final parsed = double.tryParse('$operand');
-        return parsed == null ? double.nan : -parsed;
-      case '+':
-        if (operand is num) return operand;
-        final parsed = double.tryParse('$operand');
-        return parsed ?? double.nan;
-      case 'typeof':
-        return switch (operand) {
-          null => 'undefined',
-          bool => 'boolean',
-          num => 'number',
-          String => 'string',
-          List || Map => 'object',
-          FunctionClosure || LahgFunction || Function => 'function',
-          _ => 'object',
-        };
-    }
-    throw LahgException('unsupported operator "$operator"');
-  }
-
-  Object? _binary(String operator, Object? left, Object? right) {
-    switch (operator) {
-      case '+':
-        if (left is String || right is String) {
-          return '${_stringify(left)}${_stringify(right)}';
-        }
-        if (left is num && right is num) return left + right;
-        if (left is List && right is List) return [...left, ...right];
-        return '${_stringify(left)}${_stringify(right)}';
-      case '-':
-      case '*':
-      case '/':
-      case '%':
-        final l = _toNum(left);
-        final r = _toNum(right);
-        return switch (operator) {
-          '-' => l - r,
-          '*' => l * r,
-          '/' => l / r,
-          // JavaScript's `%` keeps the sign of the left side; Dart's does not.
-          _ => l.remainder(r),
-        };
-      case '==':
-      case '===':
-        return _equals(left, right);
-      case '!=':
-      case '!==':
-        return !_equals(left, right);
-      case '<':
-        return _compare(left, right) < 0;
-      case '>':
-        return _compare(left, right) > 0;
-      case '<=':
-        return _compare(left, right) <= 0;
-      case '>=':
-        return _compare(left, right) >= 0;
-    }
-    throw LahgException('unsupported operator "$operator"');
-  }
-
-  double _toNum(Object? value) {
-    if (value is num) return value.toDouble();
-    if (value is bool) return value ? 1 : 0;
-    return double.tryParse('$value') ?? double.nan;
-  }
-
-  bool _equals(Object? left, Object? right) {
-    if (left is num && right is num) {
-      return left.toDouble() == right.toDouble();
-    }
-    if (left is List && right is List) {
-      if (left.length != right.length) return false;
-      for (var i = 0; i < left.length; i++) {
-        if (!_equals(left[i], right[i])) return false;
-      }
-      return true;
-    }
-    if (left is Map && right is Map) {
-      if (left.length != right.length) return false;
-      var matches = true;
-      left.forEach((key, value) {
-        if (!right.containsKey(key) || !_equals(value, right[key])) {
-          matches = false;
-        }
-      });
-      return matches;
-    }
-    return left == right;
-  }
-
-  int _compare(Object? left, Object? right) {
-    if (left is String && right is String) return left.compareTo(right);
-    return _toNum(left).compareTo(_toNum(right));
-  }
-
-  String _stringify(Object? value) {
-    if (value == null) return 'null';
-    if (value is String) return value;
-    if (value is bool) return '$value';
-    if (value is num) {
-      if (value is double && value.isNaN) return 'NaN';
-      if (value == value.roundToDouble() && value.abs() < 1e21) {
-        return value.toInt().toString();
-      }
-      return '$value';
-    }
-    if (value is List) return value.map(_stringify).join(',');
-    return '$value';
-  }
+  Object? _unary(String operator, Object? operand) =>
+      operator == 'typeof' && isCallable(operand)
+      ? 'function'
+      : unaryOperation(operator, operand);
 
   Object? _member(Object? object, Object? key) {
     if (object == null) return null;
@@ -2179,6 +2268,12 @@ class Evaluator {
       return null;
     }
     if (object is FunctionClosure) return null;
+    if (object is Deferred) {
+      throw LahgException(
+        '"$key" of a value that is not there yet: show it with '
+        '<Await value={…}>{(value) => …}</Await>',
+      );
+    }
     if (object is UICycle) return _cycleMember(object, '$key');
     if (object is CycleState) return _cycleStateMember(object, '$key');
     if (object is CycleQuery) return _cycleQueryMember(object, '$key');
@@ -2286,52 +2381,19 @@ class Evaluator {
   }
 
   // -------------------------------------------------------------------------
-  // JSX rendering (synchronous)
+  // JSX rendering
+  //
+  // One renderer writes into a sink. It works synchronously as long as it can
+  // and returns a Future only where it met one, so a page without
+  // asynchronous values costs no event loop turns — the `...Async` methods
+  // differ from the others only in accepting Futures at all.
   // -------------------------------------------------------------------------
 
-  String renderValue(Object? value, Scope scope, [RenderContext? rc]) {
-    if (value == null || value is bool) return '';
-    if (value is Future) {
-      throw LahgException(
-        'async value reached the synchronous renderer: '
-        'use renderModuleAsync or renderJsxAsync',
-      );
-    }
-    if (value is BoundJsx) return renderNode(value.node, value.scope, rc);
-    if (value is JsxNode) return renderNode(value, scope, rc);
-    if (value is ChildrenValue) return value.render(rc);
-    if (value is List) {
-      return value.map((item) => renderValue(item, scope, rc)).join();
-    }
-    // Numbers stringify like JavaScript: integral doubles print without the
-    // trailing `.0` (`5 - 3` renders `2`, not `2.0`).
-    return escapeHtml(_stringify(value));
-  }
+  String renderValue(Object? value, Scope scope, [RenderContext? rc]) =>
+      _collect((pass) => _value(value, scope, pass, pass.out), rc);
 
-  String renderNode(JsxNode node, Scope scope, [RenderContext? rc]) {
-    switch (node) {
-      case JsxTextNode(:final text):
-        return escapeHtml(text);
-      case JsxExpressionContainerNode(:final expression, :final spread):
-        if (expression == null || spread) return '';
-        final value = evalExpr(expression, scope, rc);
-        try {
-          return renderValue(value, scope, rc);
-        } catch (error) {
-          _locate(error, expression.span ?? node.span);
-          rethrow;
-        }
-      case JsxFragmentNode(:final children):
-        return children.map((child) => renderNode(child, scope, rc)).join();
-      case JsxElementNode():
-        try {
-          return _renderElement(node, scope, rc);
-        } catch (error) {
-          _locate(error, node.nameSpan ?? node.span);
-          rethrow;
-        }
-    }
-  }
+  String renderNode(JsxNode node, Scope scope, [RenderContext? rc]) =>
+      _collect((pass) => _node(node, scope, pass, pass.out), rc);
 
   /// Renders the value a callable export produced, opening an island when
   /// the call used `useState`.
@@ -2341,26 +2403,287 @@ class Evaluator {
     Scope scope,
     RenderContext rc, {
     String name = 'App',
-  }) {
-    final frame = rc.enterInstance(name);
-    final cycle = UICycle(
-      frame,
+  }) => _collect(
+    (pass) => _component(target, args, name, scope, pass, pass.out),
+    rc,
+  );
+
+  /// [renderValue], awaiting every [Future] it meets.
+  Future<String> renderValueAsync(
+    Object? value,
+    Scope scope, [
+    RenderContext? rc,
+    Future<void> Function(String html)? flush,
+  ]) =>
+      _collectAsync((pass) => _value(value, scope, pass, pass.out), rc, flush);
+
+  /// [renderNode], awaiting every [Future] it meets.
+  Future<String> renderNodeAsync(
+    JsxNode node,
+    Scope scope, [
+    RenderContext? rc,
+  ]) => _collectAsync((pass) => _node(node, scope, pass, pass.out), rc);
+
+  /// [renderRoot], awaiting every [Future] it meets. What was rendered
+  /// before one goes to [flush] first, when given.
+  Future<String> renderRootAsync(
+    Object? target,
+    List<Object?> args,
+    Scope scope,
+    RenderContext rc, {
+    String name = 'App',
+    Future<void> Function(String html)? flush,
+  }) => _collectAsync(
+    (pass) => _component(target, args, name, scope, pass, pass.out),
+    rc,
+    flush,
+  );
+
+  static String _collect(
+    FutureOr<void> Function(_Pass pass) body,
+    RenderContext? rc,
+  ) {
+    final out = StringBuffer();
+    body(_Pass(rc, out, isAsync: false));
+    return out.toString();
+  }
+
+  static Future<String> _collectAsync(
+    FutureOr<void> Function(_Pass pass) body,
+    RenderContext? rc, [
+    Future<void> Function(String html)? flush,
+  ]) async {
+    final out = StringBuffer();
+    final pass = _Pass(
       rc,
-      invoke: (fn, args) => callTarget(fn, args, scope, rc),
-    )..setFrameScope(scope);
-    Object? result;
-    try {
-      // Append cycle as the last argument for components that accept it.
-      result = callTarget(target, [...args, cycle], scope, rc);
-    } finally {
-      rc.exitInstance();
+      out,
+      isAsync: true,
+      flush: flush == null
+          ? null
+          : () {
+              final html = out.toString();
+              out.clear();
+              return flush(html);
+            },
+    );
+    await body(pass);
+    return out.toString();
+  }
+
+  FutureOr<void> _value(
+    Object? value,
+    Scope scope,
+    _Pass pass,
+    StringSink out,
+  ) {
+    if (value == null || value is bool) return null;
+    if (value is String) {
+      out.write(escapeHtml(value));
+      return null;
     }
-    if (frame.cells.isEmpty) return renderValue(result, scope, rc);
-    final island = rc.openIsland(frame, decorateRoot: isSingleElement(result));
+    if (value is Deferred) value = value.future;
+    if (value is Future) {
+      _requireAsync(pass);
+      return _awaited(value, scope, pass, out);
+    }
+    if (value is BoundJsx) return _node(value.node, value.scope, pass, out);
+    if (value is JsxNode) return _node(value, scope, pass, out);
+    if (value is ChildrenValue) {
+      return _nodes(value.children, value.scope, pass, out);
+    }
+    if (value is List) {
+      return _sequence(value, (item) => _value(item, scope, pass, out));
+    }
+    // Numbers stringify like JavaScript: integral doubles print without the
+    // trailing `.0` (`5 - 3` renders `2`, not `2.0`).
+    out.write(escapeHtml(stringify(value)));
+  }
+
+  Future<void> _awaited(
+    Future<Object?> value,
+    Scope scope,
+    _Pass pass,
+    StringSink out,
+  ) async {
+    // Without a turn of the event loop in between, or a failure of [value]
+    // would go unnoticed for that long.
+    if (pass.beforeWait(value, out) case final sent?) await sent;
+    return _value(await value, scope, pass, out);
+  }
+
+  static void _requireAsync(_Pass pass) {
+    if (pass.isAsync) return;
+    throw LahgException(
+      'async value reached the synchronous renderer: '
+      'use renderModuleAsync or renderJsxAsync',
+    );
+  }
+
+  /// `<Await value={…} error={…}>{(value) => …}</Await>`: shows a value once
+  /// it is there, or `error` — when there is one — if it fails.
+  FutureOr<void> _await(
+    JsxElementNode node,
+    Scope scope,
+    _Pass pass,
+    StringSink out,
+  ) {
+    final rc = pass.rc;
+    final props = collectProps(node.attributes, scope, rc);
+    final children = [
+      for (final child in node.children)
+        if (child is! JsxTextNode || child.text.trim().isNotEmpty) child,
+    ];
+    final show = switch (children) {
+      [JsxExpressionContainerNode(:final expression?, spread: false)] =>
+        evalExpr(expression, scope, rc),
+      _ => null,
+    };
+    if (!isCallable(show)) {
+      throw LahgException(
+        '<Await> needs one function as its child: '
+        '<Await value={notes}>{(notes) => …}</Await>',
+      );
+    }
+    FutureOr<void> render(Object? value) =>
+        _value(callTarget(show, [value], scope, rc), scope, pass, out);
+
+    var value = props['value'];
+    if (value is Deferred) value = value.future;
+    if (value is! Future) return render(value);
+    _requireAsync(pass);
+    final future = value;
+    return () async {
+      if (pass.beforeWait(future, out) case final sent?) await sent;
+      final Object? result;
+      try {
+        result = await future;
+      } catch (error) {
+        if (!props.containsKey('error')) rethrow;
+        rc?.warn('<Await> shows its error: $error');
+        return _value(props['error'], scope, pass, out);
+      }
+      await render(result);
+    }();
+  }
+
+  FutureOr<void> _nodes(
+    List<JsxNode> nodes,
+    Scope scope,
+    _Pass pass,
+    StringSink out,
+  ) => _sequence(nodes, (node) => _node(node, scope, pass, out));
+
+  FutureOr<void> _node(JsxNode node, Scope scope, _Pass pass, StringSink out) {
+    switch (node) {
+      case JsxTextNode(:final text):
+        out.write(escapeHtml(text));
+      case JsxStaticNode(:final html):
+        out.write(html);
+      case JsxExpressionContainerNode(:final expression, :final spread):
+        if (expression == null || spread) return null;
+        final value = evalExpr(expression, scope, pass.rc);
+        if (value == null || value is bool) return null;
+        return _located(
+          expression.span ?? node.span,
+          () => _value(value, scope, pass, out),
+        );
+      case JsxFragmentNode(:final children):
+        return _nodes(children, scope, pass, out);
+      case JsxElementNode():
+        return _located(
+          node.nameSpan ?? node.span,
+          () => _element(node, scope, pass, out),
+        );
+    }
+  }
+
+  // Control flow over steps that may or may not be asynchronous.
+
+  /// Runs [step] for each of [items], one after the other.
+  static FutureOr<void> _sequence<T>(
+    Iterable<T> items,
+    FutureOr<void> Function(T item) step,
+  ) {
+    final iterator = items.iterator;
+    while (iterator.moveNext()) {
+      final result = step(iterator.current);
+      if (result is Future<void>) return _resume(result, iterator, step);
+    }
+  }
+
+  static Future<void> _resume<T>(
+    Future<void> pending,
+    Iterator<T> rest,
+    FutureOr<void> Function(T item) step,
+  ) async {
+    await pending;
+    while (rest.moveNext()) {
+      final result = step(rest.current);
+      if (result is Future<void>) await result;
+    }
+  }
+
+  /// [next] once [first] is done.
+  static FutureOr<void> _then(
+    FutureOr<void> first,
+    FutureOr<void> Function() next,
+  ) => first is Future<void> ? first.then((_) => next()) : next();
+
+  /// Runs [cleanup] when [body] is done, or failed.
+  static FutureOr<void> _finally(
+    FutureOr<void> Function() body,
+    void Function() cleanup,
+  ) {
+    final FutureOr<void> result;
     try {
-      return _finishIsland(island, renderValue(result, scope, rc));
-    } finally {
-      rc.closeIsland();
+      result = body();
+    } catch (_) {
+      cleanup();
+      rethrow;
+    }
+    if (result is Future<void>) return result.whenComplete(cleanup);
+    cleanup();
+  }
+
+  /// Runs [onError] in place of whatever [body] fails with.
+  static FutureOr<void> _recover(
+    FutureOr<void> Function() body,
+    FutureOr<void> Function() onError,
+  ) {
+    final FutureOr<void> result;
+    try {
+      result = body();
+    } catch (_) {
+      return onError();
+    }
+    if (result is! Future<void>) return null;
+    return result.then<void>((_) {}, onError: (Object _) => onError());
+  }
+
+  /// Records [span] as the origin of an error in [body].
+  static FutureOr<void> _located(
+    SourceSpan? span,
+    FutureOr<void> Function() body,
+  ) {
+    final FutureOr<void> result;
+    try {
+      result = body();
+    } catch (error) {
+      _locate(error, span);
+      rethrow;
+    }
+    return result is Future<void> ? _locatedLater(span, result) : null;
+  }
+
+  static Future<void> _locatedLater(
+    SourceSpan? span,
+    Future<void> result,
+  ) async {
+    try {
+      await result;
+    } catch (error) {
+      _locate(error, span);
+      rethrow;
     }
   }
 
@@ -2385,64 +2708,84 @@ class Evaluator {
         '$inner</div>';
   }
 
-  String _renderElement(JsxElementNode node, Scope scope, RenderContext? rc) {
-    final props = collectProps(node.attributes, scope, rc);
+  FutureOr<void> _element(
+    JsxElementNode node,
+    Scope scope,
+    _Pass pass,
+    StringSink out,
+  ) {
+    if (!isComponentName(node.name)) return _host(node, scope, pass, out);
+    if (node.name == 'Await' && !scope.contains('Await')) {
+      return _await(node, scope, pass, out);
+    }
 
+    final rc = pass.rc;
+    final props = collectProps(node.attributes, scope, rc);
     final provider = _providerContext(node, scope);
     if (provider != null && rc != null) {
       final value = props.containsKey('value')
           ? props['value']
           : provider.defaultValue;
       rc.pushProvider(provider, value);
-      try {
-        final buffer = StringBuffer();
-        for (final child in node.children) {
-          buffer.write(renderNode(child, scope, rc));
-        }
-        return buffer.toString();
-      } finally {
-        rc.popProvider(provider);
-      }
+      return _finally(
+        () => _nodes(node.children, scope, pass, out),
+        () => rc.popProvider(provider),
+      );
     }
 
-    if (isComponentName(node.name)) {
-      props['children'] = ChildrenValue(
-        node.children,
-        scope,
-        renderNode,
-        renderNodeAsync,
-      );
-      final target = resolveComponent(node.name, scope, rc);
-      if (rc == null) {
-        return renderValue(callTarget(target, [props], scope, rc), scope, rc);
-      }
-      final frame = rc.enterInstance(node.name);
-      final cycle = UICycle(
-        frame,
-        rc,
-        invoke: (fn, args) => callTarget(fn, args, scope, rc),
-      )..setFrameScope(scope);
-      Object? result;
-      try {
-        // Pass cycle as second argument: `function Comp(props, cycle) { ... }`.
-        // Components that don't declare it simply ignore the extra argument.
-        result = callTarget(target, [props, cycle], scope, rc);
-      } finally {
-        rc.exitInstance();
-      }
-      if (frame.cells.isEmpty) return renderValue(result, scope, rc);
-      final island = rc.openIsland(
-        frame,
-        decorateRoot: isSingleElement(result),
-      );
-      try {
-        return _finishIsland(island, renderValue(result, scope, rc));
-      } finally {
-        rc.closeIsland();
-      }
-    }
+    props['children'] = ChildrenValue(
+      node.children,
+      scope,
+      renderNode,
+      renderNodeAsync,
+    );
+    final target = resolveComponent(node.name, scope, rc);
+    return _component(target, [props], node.name, scope, pass, out);
+  }
 
-    return _renderHost(node, props, scope, rc);
+  /// Calls component [target] and renders what it returned, as an island
+  /// when it declared state.
+  FutureOr<void> _component(
+    Object? target,
+    List<Object?> args,
+    String name,
+    Scope scope,
+    _Pass pass,
+    StringSink out,
+  ) {
+    final rc = pass.rc;
+    if (rc == null) {
+      return _value(callTarget(target, args, scope, rc), scope, pass, out);
+    }
+    final frame = rc.enterInstance(name);
+    final cycle = UICycle(
+      frame,
+      rc,
+      invoke: (fn, args) => callTarget(fn, args, scope, rc),
+    )..setFrameScope(scope);
+    final Object? result;
+    try {
+      // `function Comp(props, cycle) { ... }`: components that do not declare
+      // the last argument simply ignore it.
+      result = callTarget(target, [...args, cycle], scope, rc);
+    } finally {
+      rc.exitInstance();
+    }
+    if (frame.cells.isEmpty) return _value(result, scope, pass, out);
+
+    final island = rc.openIsland(frame, decorateRoot: isSingleElement(result));
+    return _finally(() {
+      // A host element at the root is certain to take the island's marker.
+      if (result case BoundJsx(node: JsxElementNode(:final name))
+          when !isComponentName(name)) {
+        return _value(result, scope, pass, out);
+      }
+      final inner = StringBuffer();
+      return _then(
+        _value(result, scope, pass, inner),
+        () => out.write(_finishIsland(island, inner.toString())),
+      );
+    }, rc.closeIsland);
   }
 
   /// `<Theme.Provider value={...}>` — resolves only when the qualifier is a
@@ -2511,23 +2854,35 @@ class Evaluator {
     'htmlFor': 'for',
   };
 
-  String _renderHost(
+  FutureOr<void> _host(
     JsxElementNode node,
-    Map<String, Object?> props,
     Scope scope,
-    RenderContext? rc,
+    _Pass pass,
+    StringSink out,
   ) {
-    final parts = _hostParts(node, props, scope, rc);
-    final buffer = StringBuffer()..write(parts.open);
-    if (parts.rawInnerHtml != null) {
-      buffer.write(parts.rawInnerHtml);
-    } else {
-      for (final child in node.children) {
-        buffer.write(_renderIslandChild(node, child, scope, rc));
-      }
+    final rc = pass.rc;
+    if (pass.flush != null &&
+        identical(out, pass.out) &&
+        _rawTextElements.contains(node.name)) {
+      // A <title> has to be complete to be moved into the head.
+      final whole = StringBuffer();
+      return _then(_host(node, scope, pass, whole), () => out.write(whole));
     }
-    buffer.write(parts.close);
-    return buffer.toString();
+    final rawInnerHtml = _openTag(node, scope, rc, out);
+    final island = rc?.island;
+    FutureOr<void> children;
+    if (rawInnerHtml != null) {
+      out.write(rawInnerHtml);
+    } else if (island == null) {
+      children = _nodes(node.children, scope, pass, out);
+    } else {
+      children = _sequence(
+        node.children,
+        (child) => _islandChild(node, child, scope, pass, rc!, island, out),
+      );
+    }
+    if (_voidElements.contains(node.name)) return children;
+    return _then(children, () => out.write('</${node.name}>'));
   }
 
   /// Renders [child] of host [parent], wrapping a reactive expression in
@@ -2541,127 +2896,73 @@ class Evaluator {
   /// island subset cannot re-evaluate (no state read, an identifier
   /// outside state, JSX, an arrow function) gets `null` from
   /// [_childBindingSource] and renders exactly as before.
-  String _renderIslandChild(
+  FutureOr<void> _islandChild(
     JsxElementNode parent,
     JsxNode child,
     Scope scope,
-    RenderContext? rc,
+    _Pass pass,
+    RenderContext rc,
+    Island island,
+    StringSink out,
   ) {
-    final island = rc?.island;
-    final block = island == null
-        ? null
-        : _renderConditionalBlock(parent, child, scope, rc!, island);
-    if (block != null) return block;
-    final each = island == null
-        ? null
-        : _renderEachBlock(parent, child, scope, rc!, island);
-    if (each != null) return each;
-    final source = island == null
-        ? null
-        : _childBindingSource(parent, child, island, rc);
-    final rendered = renderNode(child, scope, rc);
-    if (source == null) return rendered;
-    return '<span data-lahg-bind="${escapeHtml(source)}">$rendered</span>';
-  }
-
-  /// Async twin of [_renderIslandChild] — the binding source is derived
-  /// from the AST alone, so only the child's rendering awaits.
-  Future<String> _renderIslandChildAsync(
-    JsxElementNode parent,
-    JsxNode child,
-    Scope scope,
-    RenderContext? rc,
-  ) async {
-    final island = rc?.island;
-    final block = island == null
-        ? null
-        : await _renderConditionalBlockAsync(parent, child, scope, rc!, island);
-    if (block != null) return block;
-    final each = island == null
-        ? null
-        : await _renderEachBlockAsync(parent, child, scope, rc!, island);
-    if (each != null) return each;
-    final source = island == null
-        ? null
-        : _childBindingSource(parent, child, island, rc);
-    final rendered = await renderNodeAsync(child, scope, rc);
-    if (source == null) return rendered;
-    return '<span data-lahg-bind="${escapeHtml(source)}">$rendered</span>';
+    if (child is! JsxExpressionContainerNode) {
+      return _node(child, scope, pass, out);
+    }
+    final conditional = _conditionalPlan(parent, child, scope, rc, island);
+    if (conditional != null) {
+      return _conditionalBlock(child, conditional, scope, pass, island, out);
+    }
+    final each = _eachPlan(parent, child, scope, rc, island);
+    if (each != null) {
+      return _eachBlock(child, each, scope, pass, rc, island, out);
+    }
+    final source = _childBindingSource(parent, child, island, rc);
+    if (source == null) return _node(child, scope, pass, out);
+    out.write('<span data-lahg-bind="${escapeHtml(source)}">');
+    return _then(_node(child, scope, pass, out), () => out.write('</span>'));
   }
 
   // -------------------------------------------------------------------------
   // Structural conditional blocks (`cond && <x/>`, `cond ? <a/> : <b/>`)
   // -------------------------------------------------------------------------
 
-  String? _renderConditionalBlock(
-    JsxElementNode parent,
+  FutureOr<void> _conditionalBlock(
     JsxNode child,
+    _ConditionalPlan plan,
     Scope scope,
-    RenderContext rc,
+    _Pass pass,
     Island island,
+    StringSink out,
   ) {
-    final plan = _conditionalPlan(parent, child, scope, rc, island);
-    if (plan == null) return null;
     final id = island.nextBlockId();
     // Render templates first; if a branch can't be rendered safely in the
     // current state (e.g. `user && <b>{user.name}</b>` when user is null)
     // we fall back to static rendering rather than crashing SSR.
-    final renderedBranches = <({int index, String html})>[];
-    for (final branch in plan.branches) {
-      try {
-        renderedBranches.add((
-          index: branch.index,
-          html: _renderBlockBranch(branch.value, scope, rc),
-        ));
-      } catch (_) {
-        return null;
-      }
-    }
-    final live = _renderBlockBranch(plan.live, scope, rc);
-    final templates = renderedBranches
-        .map(
-          (branch) =>
-              '<template data-lahg-block="if" data-lahg-block-id="$id" '
-              'data-lahg-test="${escapeHtml(plan.test)}" '
-              'data-lahg-kind="${plan.kind}" '
-              'data-lahg-branch="${branch.index}">${branch.html}</template>',
-        )
-        .join();
-    return '<!--lahg:block:$id-->$live$templates<!--/lahg:block-->';
-  }
-
-  Future<String?> _renderConditionalBlockAsync(
-    JsxElementNode parent,
-    JsxNode child,
-    Scope scope,
-    RenderContext rc,
-    Island island,
-  ) async {
-    final plan = _conditionalPlan(parent, child, scope, rc, island);
-    if (plan == null) return null;
-    final id = island.nextBlockId();
-    final renderedBranches = <({int index, String html})>[];
-    for (final branch in plan.branches) {
-      try {
-        renderedBranches.add((
-          index: branch.index,
-          html: await _renderBlockBranchAsync(branch.value, scope, rc),
-        ));
-      } catch (_) {
-        return null;
-      }
-    }
-    final live = await _renderBlockBranchAsync(plan.live, scope, rc);
-    final parts = StringBuffer();
-    for (final branch in renderedBranches) {
-      parts.write(
-        '<template data-lahg-block="if" data-lahg-block-id="$id" '
-        'data-lahg-test="${escapeHtml(plan.test)}" '
-        'data-lahg-kind="${plan.kind}" '
-        'data-lahg-branch="${branch.index}">${branch.html}</template>',
-      );
-    }
-    return '<!--lahg:block:$id-->$live$parts<!--/lahg:block-->';
+    final templates = StringBuffer();
+    var failed = false;
+    final rendered = _sequence(plan.branches, (branch) {
+      if (failed) return null;
+      return _recover(() {
+        templates.write(
+          '<template data-lahg-block="if" data-lahg-block-id="$id" '
+          'data-lahg-test="${escapeHtml(plan.test)}" '
+          'data-lahg-kind="${plan.kind}" '
+          'data-lahg-branch="${branch.index}">',
+        );
+        return _then(
+          _branch(branch.value, scope, pass, templates),
+          () => templates.write('</template>'),
+        );
+      }, () => failed = true);
+    });
+    return _then(rendered, () {
+      if (failed) return _node(child, scope, pass, out);
+      out.write('<!--lahg:block:$id-->');
+      return _then(_branch(plan.live, scope, pass, out), () {
+        out.write(templates);
+        out.write('<!--/lahg:block-->');
+      });
+    });
   }
 
   _ConditionalPlan? _conditionalPlan(
@@ -2675,7 +2976,7 @@ class Evaluator {
     if (child.spread || child.expression == null) return null;
     if (_rawTextElements.contains(parent.name)) return null;
     final expression = child.expression!;
-    final keys = RenderContext.stateKeys(island);
+    final keys = island.stateKeys;
     final extra = rc.extraBindingKeys;
 
     if (expression is LogicalExpression && expression.operator == '&&') {
@@ -2741,132 +3042,75 @@ class Evaluator {
     return false;
   }
 
-  String _renderBlockBranch(Object? value, Scope scope, RenderContext rc) {
-    if (value == null || value is bool) return '';
-    if (value is Expression)
-      return renderValue(evalExpr(value, scope, rc), scope, rc);
-    return renderValue(value, scope, rc);
-  }
-
-  Future<String> _renderBlockBranchAsync(
+  FutureOr<void> _branch(
     Object? value,
     Scope scope,
-    RenderContext rc,
-  ) async {
-    if (value == null || value is bool) return '';
-    if (value is Expression) {
-      return renderValueAsync(evalExpr(value, scope, rc), scope, rc);
-    }
-    return renderValueAsync(value, scope, rc);
-  }
+    _Pass pass,
+    StringSink out,
+  ) => _value(
+    value is Expression ? evalExpr(value, scope, pass.rc) : value,
+    scope,
+    pass,
+    out,
+  );
 
   // -------------------------------------------------------------------------
   // Structural each blocks (`items.map((item, i) => <li>...</li>)`)
   // -------------------------------------------------------------------------
 
-  String? _renderEachBlock(
-    JsxElementNode parent,
+  FutureOr<void> _eachBlock(
     JsxNode child,
+    _EachPlan plan,
     Scope scope,
+    _Pass pass,
     RenderContext rc,
     Island island,
+    StringSink out,
   ) {
-    final plan = _eachPlan(parent, child, scope, rc, island);
-    if (plan == null) return null;
     final id = island.nextBlockId();
-
     final items = _evalEachItems(plan, scope, rc);
-    if (items == null) return null;
+    if (items == null) return _node(child, scope, pass, out);
 
-    final prevExtra = rc.extraBindingKeys;
-    final buffer = StringBuffer()..write('<!--lahg:each:$id-->');
-    for (var index = 0; index < items.length; index++) {
-      final item = items[index];
+    final block = StringBuffer()..write('<!--lahg:each:$id-->');
+    final outerKeys = rc.extraBindingKeys;
+    FutureOr<void> row(Object? item, int index, {Object? key}) {
       final itemScope = _eachItemScope(scope, plan, item, index);
-      rc.extraBindingKeys = {...prevExtra, ...plan.bindableNames};
-      final key = _eachKey(plan, itemScope, rc, index);
-      final html = _renderEachItem(plan, itemScope, rc);
-      buffer.write(_injectEachKey(html, key));
+      key ??= _eachKey(plan, itemScope, rc, index);
+      final html = StringBuffer();
+      return _finally(() {
+        rc.extraBindingKeys = {...outerKeys, ...plan.bindableNames};
+        return _then(
+          _value(evalExpr(plan.body, itemScope, rc), itemScope, pass, html),
+          () => block.write(_injectEachKey(html.toString(), key)),
+        );
+      }, () => rc.extraBindingKeys = outerKeys);
     }
 
-    // Template rendered with first item (or dummy) to capture bindings.
-    final templateItem = items.isNotEmpty ? items.first : _dummyEachItem();
-    final templateScope = _eachItemScope(scope, plan, templateItem, 0);
-    rc.extraBindingKeys = {...prevExtra, ...plan.bindableNames};
-    String templateHtml;
-    try {
-      templateHtml = _injectEachKey(
-        _renderEachItem(plan, templateScope, rc),
-        '__tpl__',
+    var index = 0;
+    final rows = _sequence(items, (item) => row(item, index++));
+    var failed = false;
+    return _then(rows, () {
+      block.write(
+        '<template data-lahg-block="each" data-lahg-block-id="$id" '
+        'data-lahg-each="${escapeHtml(plan.source)}" '
+        'data-lahg-item="${escapeHtml(plan.itemName)}"'
+        '${plan.indexName == null ? '' : ' data-lahg-index="${escapeHtml(plan.indexName!)}"'}'
+        '${plan.keyExpr == null ? '' : ' data-lahg-key="${escapeHtml(plan.keyExpr!)}"'}'
+        '>',
       );
-    } catch (_) {
-      rc.extraBindingKeys = prevExtra;
-      return null;
-    }
-    rc.extraBindingKeys = prevExtra;
-
-    buffer.write(
-      '<template data-lahg-block="each" data-lahg-block-id="$id" '
-      'data-lahg-each="${escapeHtml(plan.source)}" '
-      'data-lahg-item="${escapeHtml(plan.itemName)}"'
-      '${plan.indexName == null ? '' : ' data-lahg-index="${escapeHtml(plan.indexName!)}"'}'
-      '${plan.keyExpr == null ? '' : ' data-lahg-key="${escapeHtml(plan.keyExpr!)}"'}'
-      '>$templateHtml</template>',
-    );
-    buffer.write('<!--/lahg:each:$id-->');
-    return buffer.toString();
-  }
-
-  Future<String?> _renderEachBlockAsync(
-    JsxElementNode parent,
-    JsxNode child,
-    Scope scope,
-    RenderContext rc,
-    Island island,
-  ) async {
-    final plan = _eachPlan(parent, child, scope, rc, island);
-    if (plan == null) return null;
-    final id = island.nextBlockId();
-
-    final items = _evalEachItems(plan, scope, rc);
-    if (items == null) return null;
-
-    final prevExtra = rc.extraBindingKeys;
-    final buffer = StringBuffer()..write('<!--lahg:each:$id-->');
-    for (var index = 0; index < items.length; index++) {
-      final item = items[index];
-      final itemScope = _eachItemScope(scope, plan, item, index);
-      rc.extraBindingKeys = {...prevExtra, ...plan.bindableNames};
-      final key = _eachKey(plan, itemScope, rc, index);
-      final html = await _renderEachItemAsync(plan, itemScope, rc);
-      buffer.write(_injectEachKey(html, key));
-    }
-
-    final templateItem = items.isNotEmpty ? items.first : _dummyEachItem();
-    final templateScope = _eachItemScope(scope, plan, templateItem, 0);
-    rc.extraBindingKeys = {...prevExtra, ...plan.bindableNames};
-    String templateHtml;
-    try {
-      templateHtml = _injectEachKey(
-        await _renderEachItemAsync(plan, templateScope, rc),
-        '__tpl__',
+      // Rendered with the first item (or a dummy) to capture the bindings.
+      final sample = items.isNotEmpty ? items.first : _dummyEachItem();
+      final template = _recover(
+        () => row(sample, 0, key: '__tpl__'),
+        () => failed = true,
       );
-    } catch (_) {
-      rc.extraBindingKeys = prevExtra;
-      return null;
-    }
-    rc.extraBindingKeys = prevExtra;
-
-    buffer.write(
-      '<template data-lahg-block="each" data-lahg-block-id="$id" '
-      'data-lahg-each="${escapeHtml(plan.source)}" '
-      'data-lahg-item="${escapeHtml(plan.itemName)}"'
-      '${plan.indexName == null ? '' : ' data-lahg-index="${escapeHtml(plan.indexName!)}"'}'
-      '${plan.keyExpr == null ? '' : ' data-lahg-key="${escapeHtml(plan.keyExpr!)}"'}'
-      '>$templateHtml</template>',
-    );
-    buffer.write('<!--/lahg:each:$id-->');
-    return buffer.toString();
+      return _then(template, () {
+        if (failed) return _node(child, scope, pass, out);
+        out
+          ..write(block)
+          ..write('</template><!--/lahg:each:$id-->');
+      });
+    });
   }
 
   _EachPlan? _eachPlan(
@@ -2898,7 +3142,7 @@ class Evaluator {
       indexName = cb.params[1].name;
     }
 
-    final keys = RenderContext.stateKeys(island);
+    final keys = island.stateKeys;
     final extra = rc.extraBindingKeys;
     final source = _bindingSource(
       callee.object,
@@ -3001,18 +3245,6 @@ class Evaluator {
     }
   }
 
-  String _renderEachItem(_EachPlan plan, Scope itemScope, RenderContext rc) {
-    return renderValue(evalExpr(plan.body, itemScope, rc), itemScope, rc);
-  }
-
-  Future<String> _renderEachItemAsync(
-    _EachPlan plan,
-    Scope itemScope,
-    RenderContext rc,
-  ) async {
-    return renderValueAsync(evalExpr(plan.body, itemScope, rc), itemScope, rc);
-  }
-
   String _injectEachKey(String html, Object? key) {
     final k = escapeHtml('$key');
     final m = RegExp(r'^<([A-Za-z][A-Za-z0-9:-]*)').firstMatch(html);
@@ -3046,21 +3278,49 @@ class Evaluator {
     return _bindingSource(
       child.expression!,
       island,
-      RenderContext.stateKeys(island),
+      island.stateKeys,
       const {},
       extraAllowed: rc?.extraBindingKeys ?? const {},
     );
   }
 
-  /// The markup of an element without its children, shared by the sync and
-  /// async renderers (only the children differ).
-  ({String open, String? rawInnerHtml, String close}) _hostParts(
+  /// Writes the opening tag of [node]. Returns the markup given with
+  /// `dangerouslySetInnerHTML`, which replaces the children.
+  String? _openTag(
     JsxElementNode node,
-    Map<String, Object?> props,
     Scope scope,
     RenderContext? rc,
+    StringSink out,
   ) {
-    final attributes = StringBuffer();
+    final openTag = node.openTag;
+    String? rawInnerHtml;
+    if (openTag != null) {
+      out.write(openTag);
+    } else {
+      rawInnerHtml = _writeAttributes(node, scope, rc, out);
+    }
+    final island = rc?.island;
+    if (island != null) _writeIslandExtras(out, node, island, rc!, scope);
+    out.write('>');
+    return rawInnerHtml;
+  }
+
+  /// [JsxElementNode.openTag] of an element with constant attributes.
+  String _constantOpenTag(JsxElementNode node) {
+    final out = StringBuffer();
+    _writeAttributes(node, Scope(), null, out);
+    return out.toString();
+  }
+
+  /// Writes `<name` and the attributes written in the source.
+  String? _writeAttributes(
+    JsxElementNode node,
+    Scope scope,
+    RenderContext? rc,
+    StringSink out,
+  ) {
+    final props = collectProps(node.attributes, scope, rc);
+    out.write('<${node.name}');
     String? rawInnerHtml;
 
     props.forEach((name, value) {
@@ -3079,31 +3339,28 @@ class Evaluator {
       if (value == null || value == false) return;
       final attributeName = _attributeRenames[name] ?? name;
       if (value == true) {
-        attributes.write(' $attributeName=""');
+        out.write(' $attributeName=""');
         return;
       }
       if (name == 'style' && value is Map) {
-        final cssText = styleObjectToCss(value);
+        final cssText = runtime.assets.rewriteCss(styleObjectToCss(value));
         if (cssText.isNotEmpty) {
-          attributes.write(' style="${escapeHtml(cssText)}"');
+          out.write(' style="${escapeHtml(cssText)}"');
         }
         return;
       }
-      final rendered = value is List ? value.join(' ') : _stringify(value);
-      attributes.write(' $attributeName="${escapeHtml(rendered)}"');
+      var rendered = value is List ? value.join(' ') : stringify(value);
+      if (!runtime.assets.isEmpty) {
+        rendered = runtime.assets.rewriteAttribute(
+          node.name,
+          attributeName,
+          rendered,
+          rel: props['rel'] is String ? props['rel'] as String : null,
+        );
+      }
+      out.write(' $attributeName="${escapeHtml(rendered)}"');
     });
-
-    final island = rc?.island;
-    if (island != null) {
-      _writeIslandExtras(attributes, node, island, rc!, scope);
-    }
-
-    final close = _voidElements.contains(node.name) ? '' : '</${node.name}>';
-    return (
-      open: '<${node.name}$attributes>',
-      rawInnerHtml: rawInnerHtml,
-      close: close,
-    );
+    return rawInnerHtml;
   }
 
   // -------------------------------------------------------------------------
@@ -3117,13 +3374,13 @@ class Evaluator {
   ///
   /// Manual `data-lahg-*` attributes always win over the derived ones.
   void _writeIslandExtras(
-    StringBuffer out,
+    StringSink out,
     JsxElementNode node,
     Island island,
     RenderContext rc,
     Scope scope,
   ) {
-    final keys = RenderContext.stateKeys(island);
+    final keys = island.stateKeys;
     final explicit = <String>{};
     for (final attribute in node.attributes) {
       if (attribute is JsxNameAttribute &&
@@ -3218,7 +3475,7 @@ class Evaluator {
     Map<String, Map<String, String>> rpcs,
   })
   _writeIslandHandlers(
-    StringBuffer out,
+    StringSink out,
     JsxElementNode node,
     Island island,
     RenderContext rc,
@@ -3322,7 +3579,7 @@ class Evaluator {
   }
 
   void _writeIslandBindings(
-    StringBuffer out,
+    StringSink out,
     JsxElementNode node,
     Island island,
     Set<String> keys,
@@ -3825,8 +4082,17 @@ class Evaluator {
       if (target is! IdentifierExpression || !keys.contains(target.name)) {
         return;
       }
+      // `count *= a + b` updates to `count * (a + b)`.
+      final operator = expression.operator;
+      final binary = operator.substring(0, operator.length - 1);
       final source = _bindingSource(
-        expression.value,
+        switch (operator) {
+          '=' => expression.value,
+          '&&=' ||
+          '||=' ||
+          '??=' => LogicalExpression(binary, target, expression.value),
+          _ => BinaryExpression(binary, target, expression.value),
+        },
         island,
         keys,
         rename,
@@ -3837,11 +4103,7 @@ class Evaluator {
         analysis.broken = true;
         return;
       }
-      final operator = expression.operator;
-      final combined = operator == '='
-          ? source
-          : '${target.name} ${operator.substring(0, operator.length - 1)} $source';
-      _recordUpdate(analysis, target.name, combined);
+      _recordUpdate(analysis, target.name, source);
       return;
     }
 
@@ -3973,175 +4235,31 @@ class Evaluator {
     }
     return current;
   }
+}
 
-  // -------------------------------------------------------------------------
-  // JSX rendering (asynchronous: Futures are awaited at render boundaries)
-  // -------------------------------------------------------------------------
+/// What one render carries along.
+class _Pass {
+  _Pass(this.rc, this.out, {required this.isAsync, this.flush});
 
-  Future<String> renderValueAsync(
-    Object? value,
-    Scope scope, [
-    RenderContext? rc,
-  ]) async {
-    if (value == null || value is bool) return '';
-    if (value is Future) return renderValueAsync(await value, scope, rc);
-    if (value is BoundJsx) return renderNodeAsync(value.node, value.scope, rc);
-    if (value is JsxNode) return renderNodeAsync(value, scope, rc);
-    if (value is ChildrenValue) return value.renderAsync(rc);
-    if (value is List) {
-      final buffer = StringBuffer();
-      for (final item in value) {
-        buffer.write(await renderValueAsync(item, scope, rc));
-      }
-      return buffer.toString();
-    }
-    return escapeHtml(_stringify(value));
-  }
+  final RenderContext? rc;
 
-  Future<String> renderNodeAsync(
-    JsxNode node,
-    Scope scope, [
-    RenderContext? rc,
-  ]) async {
-    switch (node) {
-      case JsxTextNode(:final text):
-        return escapeHtml(text);
-      case JsxExpressionContainerNode(:final expression, :final spread):
-        if (expression == null || spread) return '';
-        final value = evalExpr(expression, scope, rc);
-        try {
-          return await renderValueAsync(value, scope, rc);
-        } catch (error) {
-          _locate(error, expression.span ?? node.span);
-          rethrow;
-        }
-      case JsxFragmentNode(:final children):
-        final buffer = StringBuffer();
-        for (final child in children) {
-          buffer.write(await renderNodeAsync(child, scope, rc));
-        }
-        return buffer.toString();
-      case JsxElementNode():
-        try {
-          return await _renderElementAsync(node, scope, rc);
-        } catch (error) {
-          _locate(error, node.nameSpan ?? node.span);
-          rethrow;
-        }
-    }
-  }
+  /// Where the finished document goes; parts are collected elsewhere first.
+  final StringSink out;
 
-  Future<String> renderRootAsync(
-    Object? target,
-    List<Object?> args,
-    Scope scope,
-    RenderContext rc, {
-    String name = 'App',
-  }) async {
-    final frame = rc.enterInstance(name);
-    final cycle = UICycle(
-      frame,
-      rc,
-      invoke: (fn, args) => callTarget(fn, args, scope, rc),
-    )..setFrameScope(scope);
-    Object? result;
-    try {
-      result = callTarget(target, [...args, cycle], scope, rc);
-    } finally {
-      rc.exitInstance();
-    }
-    if (frame.cells.isEmpty) return renderValueAsync(result, scope, rc);
-    final island = rc.openIsland(frame, decorateRoot: isSingleElement(result));
-    try {
-      return _finishIsland(island, await renderValueAsync(result, scope, rc));
-    } finally {
-      rc.closeIsland();
-    }
-  }
+  /// Whether Futures are awaited; otherwise they are errors.
+  final bool isAsync;
 
-  Future<String> _renderElementAsync(
-    JsxElementNode node,
-    Scope scope,
-    RenderContext? rc,
-  ) async {
-    final props = collectProps(node.attributes, scope, rc);
+  /// Hands over what [out] holds and empties it.
+  final Future<void> Function()? flush;
 
-    final provider = _providerContext(node, scope);
-    if (provider != null && rc != null) {
-      final value = props.containsKey('value')
-          ? props['value']
-          : provider.defaultValue;
-      rc.pushProvider(provider, value);
-      try {
-        final buffer = StringBuffer();
-        for (final child in node.children) {
-          buffer.write(await renderNodeAsync(child, scope, rc));
-        }
-        return buffer.toString();
-      } finally {
-        rc.popProvider(provider);
-      }
-    }
-
-    if (isComponentName(node.name)) {
-      props['children'] = ChildrenValue(
-        node.children,
-        scope,
-        renderNode,
-        renderNodeAsync,
-      );
-      final target = resolveComponent(node.name, scope, rc);
-      if (rc == null) {
-        return renderValueAsync(
-          callTarget(target, [props], scope, rc),
-          scope,
-          rc,
-        );
-      }
-      final frame = rc.enterInstance(node.name);
-      final cycle = UICycle(
-        frame,
-        rc,
-        invoke: (fn, args) => callTarget(fn, args, scope, rc),
-      )..setFrameScope(scope);
-      Object? result;
-      try {
-        result = callTarget(target, [props, cycle], scope, rc);
-      } finally {
-        rc.exitInstance();
-      }
-      if (frame.cells.isEmpty) return renderValueAsync(result, scope, rc);
-      final island = rc.openIsland(
-        frame,
-        decorateRoot: isSingleElement(result),
-      );
-      try {
-        return _finishIsland(island, await renderValueAsync(result, scope, rc));
-      } finally {
-        rc.closeIsland();
-      }
-    }
-
-    return _renderHostAsync(node, props, scope, rc);
-  }
-
-  Future<String> _renderHostAsync(
-    JsxElementNode node,
-    Map<String, Object?> props,
-    Scope scope,
-    RenderContext? rc,
-  ) async {
-    final parts = _hostParts(node, props, scope, rc);
-    final buffer = StringBuffer()..write(parts.open);
-    if (parts.rawInnerHtml != null) {
-      buffer.write(parts.rawInnerHtml);
-    } else {
-      for (final child in node.children) {
-        buffer.write(await _renderIslandChildAsync(node, child, scope, rc));
-      }
-    }
-    buffer.write(parts.close);
-    return buffer.toString();
+  /// Called when [out] will not grow until [value] is there. Parts that are
+  /// collected elsewhere are not finished, so nothing leaves until they are.
+  Future<void>? beforeWait(Future<Object?> value, StringSink out) {
+    final flush = this.flush;
+    if (flush == null || !identical(out, this.out)) return null;
+    // It may fail before it is awaited, which is not unhandled for that.
+    value.ignore();
+    return flush();
   }
 }
 

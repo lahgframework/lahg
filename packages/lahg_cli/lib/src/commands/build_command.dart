@@ -1,6 +1,10 @@
 library;
 
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:lahg_core/lahg_core.dart' show ConfigurationError;
+import 'package:path/path.dart' as p;
 
 import '../production/builder.dart';
 import '../exit_codes.dart';
@@ -15,7 +19,32 @@ class BuildCommand extends LahgCommand {
         valueHelp: 'folder',
         help: 'Folder to build into, relative to the project.',
       )
-      ..addFlag('strict', defaultsTo: null, help: 'Fail on warnings.');
+      ..addFlag('strict', defaultsTo: null, help: 'Fail on warnings.')
+      ..addFlag(
+        'minify',
+        defaultsTo: null,
+        help: 'Shorten styles and the browser runtime.',
+      )
+      ..addFlag(
+        'source-maps',
+        defaultsTo: null,
+        help: 'Publish source maps of the browser runtime.',
+      )
+      ..addFlag(
+        'cache',
+        defaultsTo: null,
+        help: 'Reuse what earlier builds compiled.',
+      )
+      ..addFlag(
+        'clear-cache',
+        negatable: false,
+        help: 'Delete what earlier builds compiled first.',
+      )
+      ..addOption(
+        'report',
+        valueHelp: 'file',
+        help: 'Write sizes, addresses and durations to a JSON file.',
+      );
   }
 
   @override
@@ -27,11 +56,14 @@ class BuildCommand extends LahgCommand {
   @override
   Future<int> run() async {
     expectNoArguments();
+    bool? flag(String name) =>
+        argResults!.wasParsed(name) ? argResults!.flag(name) : null;
     var project = context.project();
     var config = project.config.copyWith(
-      strict: argResults!.wasParsed('strict')
-          ? argResults!.flag('strict')
-          : null,
+      strict: flag('strict'),
+      minify: flag('minify'),
+      sourceMaps: flag('source-maps'),
+      compilationCache: flag('cache'),
     );
     if (argResults!.option('out-dir') case final output?) {
       try {
@@ -41,13 +73,31 @@ class BuildCommand extends LahgCommand {
       }
     }
     project = project.withConfig(config);
-    final report = await Builder(project, logger).run();
+    final builder = Builder(project, logger);
+    if (argResults!.flag('clear-cache')) builder.cache.clear();
+    final report = await builder.run();
+    if (argResults!.option('report') case final path?) {
+      final file = File(p.join(project.directory, path));
+      try {
+        file.parent.createSync(recursive: true);
+        file.writeAsStringSync(
+          '${const JsonEncoder.withIndent('  ').convert(report)}\n',
+        );
+      } on FileSystemException catch (error) {
+        throw CliException(
+          'the report cannot be written to ${project.display(file.path)}: '
+          '${error.osError?.message ?? error.message}',
+          ExitCode.failure,
+        );
+      }
+    }
     logger.info(
       'built ${report.pages} ${report.pages == 1 ? 'page' : 'pages'} into '
       '${project.display(project.output)}: ${report.files} files, '
       '${(report.bytes / 1024 / 1024).toStringAsFixed(1)} MB '
       '(${(report.elapsed.inMilliseconds / 1000).toStringAsFixed(1)} s)',
     );
+    report.lines.forEach(logger.info);
     logger.info('run it with "lahg start"');
     return ExitCode.success;
   }

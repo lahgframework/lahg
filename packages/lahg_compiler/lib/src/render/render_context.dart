@@ -711,6 +711,11 @@ class Island {
   Map<String, String> updates = <String, String>{};
   Map<String, Map<String, String>> rpcs = <String, Map<String, String>>{};
 
+  /// Names under which the browser knows this island's state.
+  ///
+  /// Settled once the component's body ran, which is before the island opens.
+  late final Set<String> stateKeys = RenderContext.stateKeys(this);
+
   /// Current state as a JSON-ready map (island id → state).
   Map<String, Object?> get state => <String, Object?>{
     for (final cell in frame.cells) cell.key: _jsonSafe(cell.value),

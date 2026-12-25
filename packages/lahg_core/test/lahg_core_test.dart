@@ -298,6 +298,97 @@ void main() {
         throwsA(isA<ConfigurationError>()),
       );
     });
+
+    test('fromEnv reads the delivery, logging and limit keys', () {
+      final config = ServerConfig.fromEnv({
+        'LAHG_COMPRESSION': 'false',
+        'LAHG_ETAG': 'no',
+        'LAHG_LOG_FORMAT': 'JSON',
+        'LAHG_LOG_LEVEL': 'warning',
+        'LAHG_HEALTH_CHECKS': '1',
+        'LAHG_MAX_REQUESTS': '0',
+        'LAHG_BODY_TIMEOUT': '5',
+        'LAHG_RESPONSE_TIMEOUT': '6',
+        'LAHG_IDLE_TIMEOUT': '7',
+        'LAHG_SHUTDOWN_TIMEOUT': '8',
+        'LAHG_DRAIN_DELAY': '9',
+      })..validate();
+      expect(config.compression, isFalse);
+      expect(config.etags, isFalse);
+      expect(config.logFormat, LogFormat.json);
+      expect(config.logLevel, LogLevel.warning);
+      expect(config.healthChecks, isTrue);
+      expect(config.maxConcurrentRequests, 0);
+      expect(
+        [
+          config.bodyTimeout,
+          config.responseTimeout,
+          config.idleTimeout,
+          config.shutdownTimeout,
+          config.drainDelay,
+        ].map((duration) => duration.inSeconds),
+        [5, 6, 7, 8, 9],
+      );
+    });
+
+    test('fromEnv keeps the given defaults for keys that are not set', () {
+      const defaults = ServerConfig(
+        port: 1234,
+        etags: false,
+        logLevel: LogLevel.error,
+        drainDelay: Duration(milliseconds: 1500),
+      );
+      final config = ServerConfig.fromEnv({'LAHG_ETAG': 'yes'}, defaults);
+      expect(config.etags, isTrue);
+      expect(config.port, 1234);
+      expect(config.logLevel, LogLevel.error);
+      expect(config.drainDelay, const Duration(milliseconds: 1500));
+    });
+
+    test('says which values are possible', () {
+      expect(
+        () => ServerConfig.fromEnv({'LAHG_LOG_FORMAT': 'xml'}),
+        throwsA(
+          isA<ConfigurationError>()
+              .having((e) => e.code, 'code', 'LAHG_CORE1122')
+              .having((e) => e.message, 'message', contains('text, json')),
+        ),
+      );
+      expect(
+        () => ServerConfig.fromEnv({'LAHG_BODY_TIMEOUT': '-1'}),
+        throwsA(isA<ConfigurationError>()),
+      );
+    });
+
+    test('rejects negative limits', () {
+      expect(
+        () => const ServerConfig(maxConcurrentRequests: -1).validate(),
+        throwsA(isA<ConfigurationError>()),
+      );
+      expect(
+        () => const ServerConfig().copyWith(
+          drainDelay: const Duration(seconds: -1),
+        ),
+        throwsA(
+          isA<ConfigurationError>().having(
+            (e) => e.message,
+            'message',
+            contains('drainDelay'),
+          ),
+        ),
+      );
+    });
+  });
+
+  group('CompilerConfig', () {
+    test('optimizes unless told not to', () {
+      expect(const CompilerConfig().optimize, isTrue);
+      expect(CompilerConfig.fromEnv({}).optimize, isTrue);
+      expect(
+        CompilerConfig.fromEnv({'LAHG_COMPILER_OPTIMIZE': 'false'}).optimize,
+        isFalse,
+      );
+    });
   });
 
   group('FrameworkConfiguration', () {
