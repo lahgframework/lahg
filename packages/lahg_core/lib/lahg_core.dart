@@ -10,7 +10,8 @@
 ///   ├── lahg_compiler
 ///   ├── lahg_render
 ///   ├── lahg_server ──► lahg_compiler
-///   └── lahg_cli
+///   ├── lahg_language_server ──► lahg_compiler
+///   └── lahg_cli ──► all of them
 /// ```
 ///
 /// Contents:

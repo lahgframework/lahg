@@ -1,0 +1,16 @@
+name: lahg_language_server
+description: Static analysis, completion, formatting and a language server for .lah and .jsx modules, built on the lahg compiler's own parser.
+version: 0.6.0
+repository: https://github.com/fajarbesari/lahg
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  lahg_compiler:
+    path: ../lahg_compiler
+    version: ^0.4.0
+
+dev_dependencies:
+  test: ^1.25.0

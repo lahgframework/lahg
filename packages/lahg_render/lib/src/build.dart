@@ -64,8 +64,13 @@ class BuildResult {
 /// through a monorepo `packages/lahg_render` layout (running from the repo
 /// root), so an application can simply write `ClientRuntime()`.
 class ClientRuntime {
-  ClientRuntime({Directory? packageRoot})
-    : packageRoot = packageRoot ?? findPackageRoot() {
+  ClientRuntime({
+    Directory? packageRoot,
+    File? output,
+    this.packages,
+    this.dart,
+  }) : packageRoot = packageRoot ?? findPackageRoot(),
+       _output = output {
     if (!File('${this.packageRoot.path}/bin/runtime.dart').existsSync()) {
       throw LahgClientException(
         'not a lahg_render package: ${this.packageRoot.path}',
@@ -76,6 +81,17 @@ class ClientRuntime {
   /// Directory holding `bin/runtime.dart` and `pubspec.yaml`.
   final Directory packageRoot;
 
+  final File? _output;
+
+  /// The `package_config.json` to compile with, or `null` for the one that
+  /// governs [packageRoot]. An application passes its own when this package
+  /// is one of its dependencies and was never resolved by itself.
+  final File? packages;
+
+  /// The `dart` program to compile with, or `null` for the one running this
+  /// program.
+  final String? dart;
+
   /// File name of the compiled artifact.
   static const String scriptName = 'lahg.js';
 
@@ -83,10 +99,14 @@ class ClientRuntime {
   static const String buildPath = 'build/$scriptName';
 
   /// Compiled artifact — the file `lahg_server` serves as `/_lahg/runtime.js`.
-  File get artifact => File(
-    '${packageRoot.path}${Platform.pathSeparator}'
-    '${buildPath.replaceAll('/', Platform.pathSeparator)}',
-  );
+  ///
+  /// The `output` given to the constructor, else [buildPath] in this package.
+  File get artifact =>
+      _output ??
+      File(
+        '${packageRoot.path}${Platform.pathSeparator}'
+        '${buildPath.replaceAll('/', Platform.pathSeparator)}',
+      );
 
   /// Whether the artifact exists.
   bool get isBuilt => artifact.existsSync();
@@ -126,21 +146,56 @@ class ClientRuntime {
     if (!force && !isStale) return BuildResult.fresh(this);
 
     final output = artifact;
-    output.parent.createSync(recursive: true);
-
     final watch = Stopwatch()..start();
-    final process = await Process.run(Platform.resolvedExecutable, <String>[
-      'compile',
-      'js',
-      '-O4',
-      '-o',
-      // The compiler runs in the package root; a relative path would be
-      // resolved against that.
-      output.absolute.path,
-      'bin/runtime.dart',
-    ], workingDirectory: packageRoot.path);
+    await compileForBrowser(
+      File('${packageRoot.path}/bin/runtime.dart'),
+      output: output,
+      packages: packages,
+      workingDirectory: packageRoot,
+      optimization: 4,
+      dart: dart,
+    );
     watch.stop();
 
+    return BuildResult(
+      built: true,
+      bytes: output.lengthSync(),
+      gzipBytes: gzip.encode(output.readAsBytesSync()).length,
+      elapsed: watch.elapsed,
+    );
+  }
+
+  /// Compiles the Dart program [entry] to JavaScript in [output] with [dart],
+  /// by default the SDK running this program.
+  ///
+  /// Throws a [LahgClientException] when it does not compile, and when it
+  /// reaches a server-only package (see [serverSources]).
+  static Future<void> compileForBrowser(
+    File entry, {
+    required File output,
+    File? packages,
+    Directory? workingDirectory,
+    int optimization = 1,
+    String? dart,
+  }) async {
+    final program = File(dart ?? Platform.resolvedExecutable);
+    if (dart == null && !program.uri.pathSegments.last.startsWith('dart')) {
+      throw LahgClientException(
+        'only the Dart SDK can compile the client runtime, and this program '
+        'is itself compiled: build with "lahg build", which ships it',
+      );
+    }
+    output.parent.createSync(recursive: true);
+    // Absolute paths: the compiler runs in another directory.
+    final process = await Process.run(program.path, <String>[
+      'compile',
+      'js',
+      '-O$optimization',
+      if (packages != null) '--packages=${packages.absolute.path}',
+      '-o',
+      output.absolute.path,
+      entry.absolute.path,
+    ], workingDirectory: workingDirectory?.path);
     if (process.exitCode != 0 || !output.existsSync()) {
       throw LahgClientException(
         'dart compile js failed (exit ${process.exitCode})\n'
@@ -157,13 +212,6 @@ class ClientRuntime {
         '${leaked.join('\n')}',
       );
     }
-
-    return BuildResult(
-      built: true,
-      bytes: output.lengthSync(),
-      gzipBytes: gzip.encode(output.readAsBytesSync()).length,
-      elapsed: watch.elapsed,
-    );
   }
 
   /// The entries of [deps] — the list `dart compile js` writes of every file

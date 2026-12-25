@@ -17,17 +17,49 @@ import '../packages/package_config.dart';
 import '../render/render_context.dart';
 import '../render/render_result.dart';
 import '../rendering/hydration_serializer.dart';
+import '../shared/source_location.dart';
 import 'ast.dart';
 import 'parser.dart';
 import 'print.dart';
 
 class LahgException implements Exception {
-  LahgException(this.message);
+  LahgException(this.message, {this.span, this.file});
 
   final String message;
 
+  /// The code that failed: the innermost expression, tag or statement that was
+  /// being evaluated. `null` when the failure has no place in a source file.
+  SourceSpan? span;
+
+  /// Path of the module concerned, also when no [span] is known.
+  String? file;
+
   @override
   String toString() => 'Lahg error: $message';
+}
+
+/// Where in the `.lah` source [error] came up while a page was rendered, or
+/// `null` when that is not known.
+///
+/// Also answers for errors that are not a [LahgException]: a Dart function
+/// handed to a page may throw anything.
+SourceSpan? sourceSpanOf(Object error) => switch (error) {
+  LahgException(:final span) => span,
+  Exception() || Error() => _errorSpans[error],
+  _ => null,
+};
+
+final Expando<SourceSpan> _errorSpans = Expando('lahg source');
+
+/// Records [span] as the origin of [error] unless a deeper one is known.
+void _locate(Object error, SourceSpan? span) {
+  if (span == null) return;
+  if (error is LahgException) {
+    error.span ??= span;
+    error.file ??= span.file;
+  } else if (error is Exception || error is Error) {
+    _errorSpans[error] ??= span;
+  }
 }
 
 /// A native Dart function callable from JSX (`typedef` style API).
@@ -294,7 +326,10 @@ class LahgRuntime {
     if (cacheModules) _modules[absolute] = module;
     final previousModule = _evaluatingModule;
     try {
-      final statements = Parser(file.readAsStringSync()).parseProgram();
+      final statements = Parser(
+        file.readAsStringSync(),
+        file: absolute,
+      ).parseProgram();
       // Marked before execution so a circular import receives this module
       // (partially filled) instead of recursing forever.
       module.selfStamp = stamp;
@@ -326,7 +361,7 @@ class LahgRuntime {
     final module = LahgModule(absolute);
     final previousModule = _evaluatingModule;
     try {
-      final statements = Parser(source).parseProgram();
+      final statements = Parser(source, file: absolute).parseProgram();
       module.evaluated = true;
       _evaluatingModule = module;
       _evaluator.execAll(statements, module.scope, module, null);
@@ -602,6 +637,7 @@ class LahgRuntime {
         exportName == null
             ? 'module ${_display(path)} has no default export'
             : 'module ${_display(path)} has no export "$exportName"',
+        file: module.path,
       );
     }
     return value;
@@ -748,6 +784,15 @@ class LahgRuntime {
       throw LahgException(error.message);
     }
   }
+
+  /// The absolute, normalised path [specifier] names when the module
+  /// [fromPath] imports it — for tools that follow imports without running
+  /// them.
+  ///
+  /// Throws a [LahgException] for a `package:` specifier that cannot be
+  /// resolved. Whether the file exists is not checked.
+  String resolveSpecifier(String fromPath, String specifier) =>
+      _resolveSpecifier(fromPath, specifier);
 
   /// Turns [specifier] into an absolute, normalised path.
   ///
@@ -897,7 +942,12 @@ class Evaluator {
     RenderContext? rc,
   ) {
     for (final statement in statements) {
-      exec(statement, scope, module, rc);
+      try {
+        exec(statement, scope, module, rc);
+      } on LahgException catch (error) {
+        _locate(error, statement.span);
+        rethrow;
+      }
     }
   }
 
@@ -1240,6 +1290,16 @@ class Evaluator {
   // -------------------------------------------------------------------------
 
   Object? evalExpr(Expression expression, Scope scope, [RenderContext? rc]) {
+    if (expression is LiteralExpression) return expression.value;
+    try {
+      return _evalExpr(expression, scope, rc);
+    } catch (error) {
+      _locate(error, expression.span);
+      rethrow;
+    }
+  }
+
+  Object? _evalExpr(Expression expression, Scope scope, RenderContext? rc) {
     switch (expression) {
       case LiteralExpression(:final value):
         return value;
@@ -2254,11 +2314,22 @@ class Evaluator {
         return escapeHtml(text);
       case JsxExpressionContainerNode(:final expression, :final spread):
         if (expression == null || spread) return '';
-        return renderValue(evalExpr(expression, scope, rc), scope, rc);
+        final value = evalExpr(expression, scope, rc);
+        try {
+          return renderValue(value, scope, rc);
+        } catch (error) {
+          _locate(error, expression.span ?? node.span);
+          rethrow;
+        }
       case JsxFragmentNode(:final children):
         return children.map((child) => renderNode(child, scope, rc)).join();
       case JsxElementNode():
-        return _renderElement(node, scope, rc);
+        try {
+          return _renderElement(node, scope, rc);
+        } catch (error) {
+          _locate(error, node.nameSpan ?? node.span);
+          rethrow;
+        }
     }
   }
 
@@ -3937,7 +4008,13 @@ class Evaluator {
         return escapeHtml(text);
       case JsxExpressionContainerNode(:final expression, :final spread):
         if (expression == null || spread) return '';
-        return renderValueAsync(evalExpr(expression, scope, rc), scope, rc);
+        final value = evalExpr(expression, scope, rc);
+        try {
+          return await renderValueAsync(value, scope, rc);
+        } catch (error) {
+          _locate(error, expression.span ?? node.span);
+          rethrow;
+        }
       case JsxFragmentNode(:final children):
         final buffer = StringBuffer();
         for (final child in children) {
@@ -3945,7 +4022,12 @@ class Evaluator {
         }
         return buffer.toString();
       case JsxElementNode():
-        return _renderElementAsync(node, scope, rc);
+        try {
+          return await _renderElementAsync(node, scope, rc);
+        } catch (error) {
+          _locate(error, node.nameSpan ?? node.span);
+          rethrow;
+        }
     }
   }
 

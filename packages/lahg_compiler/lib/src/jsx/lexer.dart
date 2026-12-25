@@ -34,11 +34,14 @@ class Token {
 }
 
 class LexerException implements Exception {
-  LexerException(this.message, this.line, this.column);
+  LexerException(this.message, this.line, this.column, {this.file});
 
   final String message;
   final int line;
   final int column;
+
+  /// Path of the module this was found in, when the parser was told one.
+  String? file;
 
   @override
   String toString() => 'Lexer error at $line:$column: $message';
@@ -183,6 +186,7 @@ class Lexer {
   }
 
   String _readString(String quote) {
+    final line = _line, column = _column;
     final buffer = StringBuffer();
     _advance(); // opening quote
     while (_index < source.length) {
@@ -199,10 +203,11 @@ class Lexer {
       }
       buffer.write(_advance());
     }
-    throw LexerException('unterminated string', _line, _column);
+    throw LexerException('unterminated string', line, column);
   }
 
   String _readTemplate() {
+    final line = _line, column = _column;
     final buffer = StringBuffer();
     _advance(); // opening backtick
     while (_index < source.length) {
@@ -219,7 +224,7 @@ class Lexer {
       }
       buffer.write(_advance());
     }
-    throw LexerException('unterminated template literal', _line, _column);
+    throw LexerException('unterminated template literal', line, column);
   }
 
   String _readNumber() {

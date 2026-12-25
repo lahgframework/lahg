@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Milestone v0.6.0 — CLI & Developer Experience
+
+Added:
+
+- `package:lahg_server/host.dart`: `LahgHost`, with which a program such as
+  `lahg dev` runs an application under its own settings, and `runBundle`, which
+  runs the output of `lahg build`. Applications do not need it.
+
+Changed:
+
+- Errors in `.lah` files are logged with their file, line and column.
+
+Fixed:
+
+- With `root: '.'`, or any path containing `./`, no page was found.
+
 ### Milestone v0.5.0 — Fullstack integration
 
 Added:

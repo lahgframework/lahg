@@ -50,7 +50,9 @@ lahg/
 │   ├── lahg_render/      browser runtime (Dart → JS), island engine
 │   ├── lahg_server/      HTTP server, routing, RPC, auth
 │   ├── lahg_database/    persistence, migrations (SQLite bundled)
-│   └── lahg_database_postgres/  PostgreSQL driver
+│   ├── lahg_database_postgres/  PostgreSQL driver
+│   ├── lahg_language_server/    editor support for .lah files
+│   └── lahg_cli/                the lahg command
 ├── apps/todo_app/        example application
 ├── apps/fullstack_app/   example with accounts, server functions, REST
 ├── integration_test/     cross-package and browser tests
@@ -68,7 +70,8 @@ lahg_core  (no LAHG dependencies — the graph root)
    ├── lahg_render
    ├── lahg_database ◄── lahg_database_postgres
    ├── lahg_server ──► lahg_compiler, lahg_database
-   └── lahg_cli       (planned)
+   ├── lahg_language_server ──► lahg_compiler
+   └── lahg_cli ──► lahg_server, lahg_render, lahg_language_server
 ```
 
 Rules: `lahg_core` never depends on other LAHG packages; the compiler
@@ -86,8 +89,19 @@ by an integration test.
 | `lahg_server` | Routing, middleware, server functions, validation, sessions, authorization, CSRF, `LahgServer` with lifecycle |
 | `lahg_database` | Async `Database` interface, SQLite driver, `Migrator`, `Repository` |
 | `lahg_database_postgres` | PostgreSQL driver with a connection pool |
+| `lahg_language_server` | Analysis, completion and formatting of `.lah` files; language server |
+| `lahg_cli` | `lahg create`, `dev`, `build`, `start`, `test`, `analyze`, `format`, `doctor` |
 
 ## Quick start
+
+```bash
+dart install 'lahg_cli@{git: {url: https://github.com/fajarbesari/lahg.git, path: packages/lahg_cli}}'
+lahg create shop --template fullstack
+cd shop && lahg dev
+```
+
+Commands, configuration and editor setup are in the
+[lahg_cli README](packages/lahg_cli/README.md). To work on the framework itself:
 
 ```bash
 # resolve dependencies (per package — the monorepo has no root workspace)
@@ -122,7 +136,8 @@ The handler never leaves the server. See the
 
 ```bash
 # unit tests (package:test)
-dart test                      # in lahg_core, lahg_database, integration_test
+dart test                      # in lahg_core, lahg_database, lahg_language_server,
+                               # lahg_cli, integration_test
 
 # package harnesses
 dart run test/engine.dart      # lahg_compiler engine

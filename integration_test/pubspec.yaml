@@ -7,6 +7,8 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  lahg_cli:
+    path: ../packages/lahg_cli
   lahg_core:
     path: ../packages/lahg_core
   lahg_database_postgres:

@@ -15,6 +15,7 @@ library;
 import 'jsx/ast.dart';
 import 'jsx/interpreter.dart' show LahgException;
 import 'jsx/parser.dart';
+import 'shared/source_location.dart';
 
 /// One route a module declares for itself.
 class DeclaredRoute {
@@ -40,11 +41,11 @@ class ModuleMetadata {
   /// Throws `ParseException`/`LexerException` when [source] is not valid
   /// `.lah`, and [LahgException] when a declaration is not a plain literal —
   /// routes must be known without running the module.
-  factory ModuleMetadata.parse(String source) {
+  factory ModuleMetadata.parse(String source, {String? file}) {
     // Most modules declare nothing: skip the parse for them.
     if (!_mayDeclare.hasMatch(source)) return const ModuleMetadata();
 
-    final parser = Parser(source);
+    final parser = Parser(source, file: file);
     final statements = parser.parseProgram();
     final exported = parser.exportedNames;
     final routes = <DeclaredRoute>[];
@@ -52,16 +53,16 @@ class ModuleMetadata {
       if (statement is! VariableDeclaration) continue;
       final name = statement.name;
       if (name == null || !exported.contains(name)) continue;
-      final line = statement.span?.start.line;
+      final span = statement.span;
       if (name == 'route') {
         routes.add(
           DeclaredRoute(
-            _string(statement.initializer, '"route"', line),
-            line: line,
+            _string(statement.initializer, '"route"', span),
+            line: span?.start.line,
           ),
         );
       } else if (name == 'routes') {
-        routes.addAll(_list(statement.initializer, line));
+        routes.addAll(_list(statement.initializer, span));
       }
     }
     return ModuleMetadata(routes: List.unmodifiable(routes));
@@ -73,15 +74,18 @@ class ModuleMetadata {
 
   static final RegExp _mayDeclare = RegExp(r'\broutes?\b');
 
-  static Iterable<DeclaredRoute> _list(Expression value, int? line) sync* {
+  static Iterable<DeclaredRoute> _list(
+    Expression value,
+    SourceSpan? span,
+  ) sync* {
     if (value is! ArrayExpression) {
       throw _invalid(
         '"routes" must be an array of {route, file} objects',
-        line,
+        span,
       );
     }
     for (final element in value.elements) {
-      final at = element.span?.start.line ?? line;
+      final at = element.span ?? span;
       if (element is! ObjectExpression) {
         throw _invalid(
           'every "routes" entry must be a {route, file} object',
@@ -100,18 +104,22 @@ class ModuleMetadata {
       yield DeclaredRoute(
         _string(route, '"route"', at),
         file: file == null ? null : _string(file, '"file"', at),
-        line: at,
+        line: at?.start.line,
       );
     }
   }
 
-  static String _string(Expression value, String what, int? line) {
+  static String _string(Expression value, String what, SourceSpan? span) {
     if (value case LiteralExpression(value: final String text)) return text;
     if (value case TemplateExpression(parts: [final String text])) return text;
-    throw _invalid('$what must be a string literal', line);
+    throw _invalid('$what must be a string literal', value.span ?? span);
   }
 
-  static LahgException _invalid(String message, int? line) => LahgException(
-    'invalid route declaration${line == null ? '' : ' (line $line)'}: $message',
-  );
+  static LahgException _invalid(String message, SourceSpan? span) =>
+      LahgException(
+        'invalid route declaration'
+        '${span == null ? '' : ' (line ${span.start.line})'}: $message',
+        span: span,
+        file: span?.file,
+      );
 }

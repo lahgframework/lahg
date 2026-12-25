@@ -28,6 +28,7 @@ jobs:
           - packages/lahg_render
           - packages/lahg_server
           - packages/lahg_database
+          - packages/lahg_language_server
           - integration_test
     defaults:
       run:
@@ -58,7 +59,7 @@ jobs:
 
       - name: Unit tests
         run: dart test
-        if: matrix.package == 'packages/lahg_core' || matrix.package == 'packages/lahg_database'
+        if: matrix.package == 'packages/lahg_core' || matrix.package == 'packages/lahg_database' || matrix.package == 'packages/lahg_language_server'
 
       - name: Foundation tests
         run: dart test test/foundation_test.dart
@@ -75,6 +76,10 @@ jobs:
 
       - name: Compiler feature tests
         run: dart run test/features_test.dart
+        if: matrix.package == 'packages/lahg_compiler'
+
+      - name: Source location tests
+        run: dart run test/locations_test.dart
         if: matrix.package == 'packages/lahg_compiler'
 
       - name: End-to-end tests
@@ -118,7 +123,7 @@ jobs:
         if: matrix.package == 'packages/lahg_server'
 
       - name: Fullstack tests
-        run: dart test test/fullstack_test.dart test/session_test.dart test/example_test.dart
+        run: dart test test/fullstack_test.dart test/session_test.dart test/example_test.dart test/host_test.dart
         if: matrix.package == 'packages/lahg_server'
 
   # ---------------------------------------------------------------------------
@@ -158,12 +163,49 @@ jobs:
         if: matrix.package == 'packages/lahg_server'
 
       - name: Fullstack tests
-        run: dart test test/fullstack_test.dart test/session_test.dart test/example_test.dart
+        run: dart test test/fullstack_test.dart test/session_test.dart test/example_test.dart test/host_test.dart
         if: matrix.package == 'packages/lahg_server'
 
       - name: Database tests
         run: dart test
         if: matrix.package == 'packages/lahg_database'
+
+  # ---------------------------------------------------------------------------
+  # The lahg command: watching files, processes and builds differ by system.
+  # The projects it creates use every other package.
+  # ---------------------------------------------------------------------------
+  cli:
+    name: cli (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Dart SDK
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.14.0
+
+      - name: Resolve dependencies
+        run: |
+          dart pub get --directory packages/lahg_cli
+          dart pub get --directory integration_test
+
+      - name: Static analysis
+        run: dart analyze
+        working-directory: packages/lahg_cli
+
+      - name: CLI tests
+        run: dart test
+        working-directory: packages/lahg_cli
+
+      - name: From "lahg create" to production, in the browser
+        run: dart test test/cli_test.dart
+        working-directory: integration_test
 
   # ---------------------------------------------------------------------------
   # Everything that needs a PostgreSQL server: its driver, and the example app
@@ -236,6 +278,8 @@ jobs:
           packages/lahg_server
           packages/lahg_database
           packages/lahg_database_postgres
+          packages/lahg_language_server
+          packages/lahg_cli
           integration_test
           apps/todo_app
           apps/fullstack_app
@@ -246,7 +290,7 @@ jobs:
   e2e:
     name: e2e (todo_app over HTTP)
     runs-on: ubuntu-latest
-    needs: [validate, windows, fullstack, format]
+    needs: [validate, windows, cli, fullstack, format]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

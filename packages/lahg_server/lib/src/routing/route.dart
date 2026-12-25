@@ -30,6 +30,7 @@ import 'dart:io';
 import 'package:lahg_compiler/lahg_compiler.dart' show LahgException;
 
 import '../errors.dart';
+import '../host.dart';
 import '../middleware.dart';
 import '../request.dart';
 import '../security.dart';
@@ -85,7 +86,7 @@ class HtmlResult extends RouteResult {
     request,
     status: status,
     type: ContentType.html,
-    body: utf8.encode(body),
+    body: utf8.encode(LahgHost.current?.document(request, body) ?? body),
     headers: headers,
   );
 }

@@ -27,6 +27,14 @@ void main() {
     expect((await server.get('/')).body, contains('found'));
   });
 
+  test('a root written with "./" is found', () async {
+    final root = Directory('.dart_tool').createTempSync('lahg_root_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    write(root, 'views/index.lah', page('found'));
+    final server = await serve(root: Directory('./${root.path}'));
+    expect((await server.get('/')).body, contains('found'));
+  });
+
   group('request body', () {
     late TestServer server;
     setUp(() async {

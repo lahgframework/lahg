@@ -29,6 +29,12 @@ class HtmlDocument {
   /// The raw HTML skeleton, e.g. the contents of `index.html`.
   final String source;
 
+  /// The `module` paths of this document, as written, in document order.
+  List<String> get modulePaths => [
+    for (final target in _findModuleTargets(source))
+      _modulePathFromTag(target.openTagText),
+  ];
+
   static const _voidElements = <String>{
     'area',
     'base',
