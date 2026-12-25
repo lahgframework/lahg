@@ -1,18 +1,34 @@
 {
   "name": "lahg-vscode-extension",
   "displayName": "Lahg",
-  "description": "Syntax highlighting untuk file .lah (Lahg framework)",
-  "version": "0.0.1",
+  "description": "Syntax highlighting, diagnostik, completion, go to definition, dan formatter untuk file .lah (Lahg framework)",
+  "version": "0.6.0",
   "publisher": "lahg",
   "license": "UNLICENSED",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/fajarbesari/lahg.git",
+    "directory": "tools/lahg_vs_code_extension"
+  },
   "icon": "icon.png",
   "engines": {
-    "vscode": "^1.80.0"
+    "vscode": "^1.91.0"
   },
   "categories": [
     "Programming Languages"
   ],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In an untrusted workspace .lah files are highlighted; the lahg command is not run."
+    },
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "Only syntax highlighting."
+    }
+  },
   "contributes": {
     "languages": [
       {
@@ -45,6 +61,38 @@
           "meta.embedded.expression.js": "javascriptreact"
         }
       }
-    ]
+    ],
+    "commands": [
+      {
+        "command": "lahg.restartLanguageServer",
+        "title": "Restart Language Server",
+        "category": "Lahg"
+      }
+    ],
+    "configuration": {
+      "title": "Lahg",
+      "properties": {
+        "lahg.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Path of the `lahg` command. Empty to use the one on the `PATH`."
+        },
+        "lahg.languageServer.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run the lahg language server: diagnostics, completion, go to definition, outline and formatting."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[lahg]": {
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
   }
 }
