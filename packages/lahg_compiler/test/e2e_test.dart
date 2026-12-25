@@ -171,8 +171,10 @@ void _hydration(CompilationResult page) {
   _expect('island id is island-1', island.id, 'island-1');
   _expect(
     'component key is root-relative (portable)',
-    island.component.contains(Platform.pathSeparator) ||
-        island.component.startsWith('/'),
+    // Always `/`-separated, on every platform, and never absolute.
+    island.component.contains(r'\') ||
+        island.component.startsWith('/') ||
+        island.component.contains(':'),
     false,
   );
   _expect(
