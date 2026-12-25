@@ -2023,8 +2023,9 @@ class Evaluator {
         return switch (operator) {
           '-' => l - r,
           '*' => l * r,
-          '/' => r == 0 ? double.infinity : l / r,
-          _ => r == 0 ? double.nan : l % r,
+          '/' => l / r,
+          // JavaScript's `%` keeps the sign of the left side; Dart's does not.
+          _ => l.remainder(r),
         };
       case '==':
       case '===':

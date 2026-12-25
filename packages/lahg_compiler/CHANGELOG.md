@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `%` keeps the sign of its left side and `/` by zero follows JavaScript
+  (`-1 / 0` is `-Infinity`, `0 / 0` is `NaN`).
+
 ### v0.2.0 — Compiler & Server-Side Rendering
 
 - **`CompilerOptions`** — per-call compile configuration: `lang`,
