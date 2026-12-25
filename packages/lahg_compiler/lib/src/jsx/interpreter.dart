@@ -1352,11 +1352,18 @@ class Evaluator {
             Context(args.isNotEmpty ? args.first : null);
         return createContext;
       case 'useState':
+      case 'useReducer':
       case 'useRef':
       case 'useEffect':
+      case 'useLayoutEffect':
+      case 'useInsertionEffect':
       case 'useMemo':
+      case 'useCallback':
       case 'useId':
       case 'useContext':
+      case 'useDebugValue':
+      case 'useDeferredValue':
+      case 'useTransition':
         if (rc == null) {
           throw LahgException('$name can only be called during a render');
         }
@@ -1618,6 +1625,10 @@ class Evaluator {
         final LahgFunction useState = (List<Object?> args) =>
             _useState(args, rc);
         return useState;
+      case 'useReducer':
+        final LahgFunction useReducer = (List<Object?> args) =>
+            _useReducer(args, scope, rc);
+        return useReducer;
       case 'useRef':
         final LahgFunction useRef = (List<Object?> args) => _useRef(args, rc);
         return useRef;
@@ -1625,7 +1636,13 @@ class Evaluator {
         final LahgFunction useMemo = (List<Object?> args) =>
             _useMemo(args, scope, rc);
         return useMemo;
+      case 'useCallback':
+        final LahgFunction useCallback = (List<Object?> args) =>
+            _useCallback(args, rc);
+        return useCallback;
       case 'useEffect':
+      case 'useLayoutEffect':
+      case 'useInsertionEffect':
         final LahgFunction useEffect = (List<Object?> args) =>
             _useEffect(args, scope, rc);
         return useEffect;
@@ -1636,6 +1653,19 @@ class Evaluator {
         final LahgFunction useContext = (List<Object?> args) =>
             _useContext(args, rc);
         return useContext;
+      case 'useDebugValue':
+        return (List<Object?> args) => null;
+      case 'useDeferredValue':
+        return (List<Object?> args) => args.isNotEmpty ? args.first : null;
+      case 'useTransition':
+        return (List<Object?> args) => <Object?>[
+          false,
+          (List<Object?> cbArgs) {
+            final cb = cbArgs.isNotEmpty ? cbArgs.first : null;
+            if (cb != null) return callTarget(cb, const <Object?>[], scope, rc);
+            return null;
+          },
+        ];
     }
     throw LahgException('unknown hook "$name"');
   }
@@ -1689,6 +1719,47 @@ class Evaluator {
     final value = callTarget(fn, const <Object?>[], scope, rc);
     frame.slots[slot] = HookSlot(deps, value);
     return value;
+  }
+
+  Object? _useCallback(List<Object?> args, RenderContext rc) {
+    final frame = _frameOf('useCallback', rc);
+    final slot = frame.nextSlot();
+    final fn = args.isNotEmpty ? args.first : null;
+    final deps = args.length > 1 && args[1] is List ? args[1] as List : null;
+    final existing = frame.slots[slot];
+    if (existing != null && existing.deps != null && deps != null) {
+      if (_depsEqual(existing.deps!, deps)) return existing.value;
+    }
+    frame.slots[slot] = HookSlot(deps, fn);
+    return fn;
+  }
+
+  Object? _useReducer(List<Object?> args, Scope scope, RenderContext rc) {
+    final frame = _frameOf('useReducer', rc);
+    final reducer = args.isNotEmpty ? args.first : null;
+    final initialArg = args.length > 1 ? args[1] : null;
+    final init = args.length > 2 ? args[2] : null;
+    final initial = init != null
+        ? callTarget(init, <Object?>[initialArg], scope, rc)
+        : initialArg;
+    final cell = StateCell(slot: frame.nextSlot(), initial: initial);
+    frame.cells.add(cell);
+    frame.lastCell = cell;
+
+    Object? dispatch(List<Object?> values) {
+      final action = values.isNotEmpty ? values.first : null;
+      cell.value = callTarget(
+        reducer,
+        <Object?>[cell.value, action],
+        scope,
+        rc,
+      );
+      return null;
+    }
+
+    frame.lastSetter = dispatch;
+    frame.setters.add((dispatch, cell));
+    return <Object?>[cell.value, dispatch];
   }
 
   Object? _useEffect(List<Object?> args, Scope scope, RenderContext rc) {

@@ -729,6 +729,77 @@ export default Counter;
     isolated.warnings,
     <String>[],
   );
+
+  final callbackHook = _withTempModule('use_callback.jsx', '''
+function App() {
+  const fn = useCallback(() => 42, []);
+  return <p>{fn()}</p>;
+}
+export default App;
+''', (runtime, path) => runtime.renderModule(path));
+  _expect('useCallback returns stable callable', callbackHook, '<p>42</p>');
+
+  final reducerHook = _withTempModule('use_reducer.jsx', r'''
+function App() {
+  function reducer(state, action) { return state + action; }
+  const [count, dispatch] = useReducer(reducer, 1);
+  return <p>{count}</p>;
+}
+export default App;
+''', (runtime, path) => runtime.renderModuleResult(path));
+  _expect(
+    'useReducer renders initial state',
+    reducerHook.html.contains('>1</p>'),
+    true,
+  );
+  _expect(
+    'useReducer registers island state',
+    reducerHook.state,
+    <String, Map<String, Object?>>{
+      'island-1': <String, Object?>{'count': 1},
+    },
+  );
+
+  final layoutEffect = <String>[];
+  _withTempModule(
+    'layout_effect.jsx',
+    '''
+function App() {
+  useLayoutEffect(() => { record('layout'); }, []);
+  return <p>ok</p>;
+}
+export default App;
+''',
+    (runtime, path) {
+      runtime.renderModuleResult(
+        path,
+        globals: {
+          'record': (List<Object?> args) {
+            layoutEffect.add('${args.first}');
+            return null;
+          },
+        },
+      );
+    },
+  );
+  _expect('useLayoutEffect runs like effect on SSR', layoutEffect, <String>[
+    'layout',
+  ]);
+
+  final extraHooks = _withTempModule('extra_hooks.jsx', '''
+function App() {
+  const v = useDeferredValue('hello');
+  useDebugValue(v);
+  const [pending, start] = useTransition();
+  return <p>{v}-{pending ? 'yes' : 'no'}</p>;
+}
+export default App;
+''', (runtime, path) => runtime.renderModule(path));
+  _expect(
+    'useDeferredValue/useDebugValue/useTransition work',
+    extraHooks,
+    '<p>hello-no</p>',
+  );
 }
 
 // ---------------------------------------------------------------------------
