@@ -182,6 +182,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  lahg_validation:
+    dependency: "direct main"
+    description:
+      path: "../lahg_validation"
+      relative: true
+    source: path
+    version: "0.1.0"
   logging:
     dependency: transitive
     description:

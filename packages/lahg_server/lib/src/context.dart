@@ -16,7 +16,8 @@ import 'request.dart';
 import 'routing/route.dart';
 import 'security.dart' show csrfField, randomToken;
 import 'session.dart';
-import 'validation.dart';
+
+import 'package:lahg_validation/lahg_validation.dart';
 
 final Expando<LahgContext> _contexts = Expando<LahgContext>('lahg.context');
 
@@ -219,25 +220,38 @@ class LahgContext {
         message: 'send the body as application/json',
       );
     }
-    if (!isForm) return validator.parse(await json(maxBytes: maxBytes));
+    if (!isForm) {
+      return _valid(validator, await json(maxBytes: maxBytes));
+    }
     final fields = {...await form(maxBytes: maxBytes)}
       ..remove(csrfField)
       ..remove('_method');
-    return validator.parse(fields, fromText: true);
+    return _valid(validator, fields, fromText: true);
+  }
+
+  static Future<T> _valid<T>(
+    Validator<T> validator,
+    Object? value, {
+    bool fromText = false,
+  }) async {
+    final result = await validator.validateAsync(value, fromText: fromText);
+    if (!result.isValid) throw ApiException.validation(result.errors);
+    return result.value;
   }
 
   /// The query string, checked by [validator]; see [validBody].
-  T validQuery<T>(Validator<T> validator) =>
-      validator.parse(query, fromText: true);
+  T validQuery<T>(Validator<T> validator) {
+    final result = validator.validate(query, fromText: true);
+    if (!result.isValid) throw ApiException.validation(result.errors);
+    return result.value;
+  }
 
   /// The route parameters, checked by [validator]. A value that does not fit
   /// names nothing that exists, hence `404` rather than `422`.
   T validParams<T>(Validator<T> validator) {
-    try {
-      return validator.parse(params, fromText: true);
-    } on ApiException {
-      throw ApiException.notFound();
-    }
+    final result = validator.validate(params, fromText: true);
+    if (!result.isValid) throw ApiException.notFound();
+    return result.value;
   }
 
   /// Answers the request with [result] — how a middleware short-circuits with

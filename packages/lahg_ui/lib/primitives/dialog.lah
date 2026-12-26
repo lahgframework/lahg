@@ -1,0 +1,16 @@
+import '../styles/tokens.css';
+import '../styles/content.css';
+import { named } from '../utilities/check.lah';
+
+// A modal <dialog>, open while `open` is true. The browser keeps the focus
+// inside, gives it back afterwards, and closes it on Escape; then `onClose`
+// has to make `open` false.
+function Dialog({ open, onClose, className, children, ...rest }) {
+  named('Dialog', null, rest);
+  return (
+    <dialog {...rest} className={'lahg-dialog' + (className ? ' ' + className : '')} open={open} data-lahg-modal="" onClose={onClose}>
+      {children}
+    </dialog>
+  );
+}
+export default Dialog;

@@ -1,0 +1,13 @@
+import '../styles/tokens.css';
+import '../styles/content.css';
+import { oneOf } from '../utilities/check.lah';
+
+const tones = ['neutral', 'success', 'warning', 'danger', 'info'];
+
+// A short fact about what it stands next to. The color alone says nothing to
+// many people, so put it into words.
+function Badge({ tone = 'neutral', className, children, ...rest }) {
+  oneOf('Badge', 'tone', tone, tones);
+  return <span {...rest} className={'lahg-badge lahg-badge-' + tone + (className ? ' ' + className : '')}>{children}</span>;
+}
+export default Badge;

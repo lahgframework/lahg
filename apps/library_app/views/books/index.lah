@@ -1,0 +1,17 @@
+import Layout from '../../components/layout.lah';
+import BookList from '../../components/book-list.lah';
+import Button from 'package:lahg_ui/primitives/button.lah';
+import SearchField from 'package:lahg_ui/composites/search-field.lah';
+
+function BooksPage({ user, books, page, pages, text, query, csrfToken }) {
+  return (
+    <Layout title="Your list" user={user} csrfToken={csrfToken}>
+      <div className="tools">
+        <SearchField label="Search your list" value={text} />
+        <Button href="/books/new">Add a book</Button>
+      </div>
+      <BookList books={books} page={page} pages={pages} text={text} query={query} />
+    </Layout>
+  );
+}
+export default BooksPage;

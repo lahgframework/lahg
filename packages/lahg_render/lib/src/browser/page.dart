@@ -34,6 +34,9 @@ void startPage(IslandLayer islands) {
   document.addEventListener('submit', _onSubmit.toJS);
   document.addEventListener('change', _onChange.toJS);
   document.addEventListener('input', _onInput.toJS);
+  // These do not bubble, but every event passes the document on its way down.
+  document.addEventListener('blur', _onBlur.toJS, true.toJS);
+  document.addEventListener('close', _onClose.toJS, true.toJS);
 }
 
 /// Header carried by every request issued from here, so the server can tell
@@ -134,6 +137,11 @@ void _onSubmit(Event event) => _route(event, 'submit');
 void _onChange(Event event) => _route(event, 'change');
 
 void _onInput(Event event) => _route(event, 'input');
+
+void _onBlur(Event event) => _route(event, 'blur');
+
+/// A `<dialog>` was closed: with Escape, by a form inside it or by the page.
+void _onClose(Event event) => _route(event, 'close');
 
 /// Delegated entry point: an explicit hypermedia action answers first (it
 /// always wins over an island binding on the same element), then the island

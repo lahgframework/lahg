@@ -332,6 +332,9 @@ class ModuleNames {
         _expression(alternate);
       case ObjectExpression(:final properties):
         properties.values.forEach(_expression);
+      case ComputedPropertyExpression(:final key, :final value):
+        _expression(key);
+        _expression(value);
       case ObjectWithSpreads(:final object, :final spreads):
         _expression(object);
         spreads.forEach(_expression);

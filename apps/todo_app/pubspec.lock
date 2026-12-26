@@ -100,6 +100,13 @@ packages:
       relative: true
     source: path
     version: "0.4.0"
+  lahg_validation:
+    dependency: transitive
+    description:
+      path: "../../packages/lahg_validation"
+      relative: true
+    source: path
+    version: "0.1.0"
   logging:
     dependency: transitive
     description:

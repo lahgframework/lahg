@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Milestone v0.8.0 — Ecosystem & Plugins
+
+- `CompilerPlugin` with `transformSource`, `transformModule`, `check`,
+  `transformStylesheet` and `transformDocument`; `BuildPlugin` for `lahg build`.
+  `LahgCompiler` takes a `PluginRegistry`, `LahgRuntime` a `PluginPipeline`.
+- State passed as props stays alive in components without state: in text, attributes,
+  class names, conditions, lists and handlers, through any number of components.
+- Rows of a list that never changes can have handlers.
+- Computed keys in objects. **Breaking** for exhaustive switches over `Expression`:
+  there is a `ComputedPropertyExpression`.
+- `children` is `undefined` when a component has none, and one that comes with
+  `{...rest}` is kept. It used to be an object that rendered nothing.
+- Handlers that do something the browser cannot evaluate are always reported. Some did
+  nothing without a word.
+- Fixed: `value` of `<select>` and `<textarea>` had no effect in the HTML.
+- Fixed: text over several lines lost the space next to a tag on its first or last line.
+
 ### Milestone v0.7.0 — Production optimization
 
 - Modules are simplified once after parsing: constant expressions, branches

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- `plugins` in the `lahg` section: compiler and build plugins of the application take
+  part in `build`, `dev` and `analyze`. What they made of the modules is part of the
+  build; a build machine needs no database or secret for it.
+- Handlers the browser cannot run are warnings. **With `strict` they fail the build.**
+
 ## 0.7.0
 
 - `lahg build` leaves out modules no page uses, minifies stylesheets, gives

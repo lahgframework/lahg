@@ -1,0 +1,15 @@
+import '../styles/layout.css';
+import Input from '../primitives/input.lah';
+import Button from '../primitives/button.lah';
+
+// A form to search with. `onSearch` runs when it is sent; without it, it asks
+// the page `action` for ?<name>=..., which needs no script.
+function SearchField({ label = 'Search', buttonLabel = 'Search', name = 'q', id = name, action, onSearch, busy, className, ...rest }) {
+  return (
+    <form role="search" method="get" action={action} className={'lahg-row' + (className ? ' ' + className : '')} onSubmit={onSearch}>
+      <Input {...rest} type="search" id={id} name={name} aria-label={label} />
+      <Button type="submit" busy={busy}>{buttonLabel}</Button>
+    </form>
+  );
+}
+export default SearchField;

@@ -75,13 +75,15 @@ class LahgProject {
   /// Only asked to resolve import specifiers; it never runs a module.
   final LahgRuntime _runtime;
 
-  final Map<String, String> _edited = {};
+  final Map<String, (String, SourceMapping?)> _edited = {};
   final Map<String, (DateTime, int, SourceModule)> _read = {};
   final Map<String, SourceModule> _parsed = {};
 
   /// Uses [text] for the file at [path] until [discard] is called.
-  void edit(String path, String text) {
-    _edited[LahgRuntime.normalizePath(path)] = text;
+  ///
+  /// With a [mapping], problems are reported where the text came from.
+  void edit(String path, String text, {SourceMapping? mapping}) {
+    _edited[LahgRuntime.normalizePath(path)] = (text, mapping);
   }
 
   /// Goes back to the file on disk.
@@ -94,11 +96,11 @@ class LahgProject {
   /// The module at [path], or `null` when there is no such file.
   SourceModule? module(String path) {
     final file = LahgRuntime.normalizePath(path);
-    if (_edited[file] case final text?) {
+    if (_edited[file] case (final text, final mapping)?) {
       final known = _parsed[file];
       return known != null && known.text == text
           ? known
-          : _parsed[file] = _parse(file, text);
+          : _parsed[file] = _parse(file, text, mapping);
     }
     try {
       final stat = File(file).statSync();
@@ -118,11 +120,27 @@ class LahgProject {
     }
   }
 
-  static SourceModule _parse(String path, String text) {
+  /// The text of the file at [path], a module or stylesheet; `null` when there
+  /// is no such file.
+  String? textOf(String path) {
+    final file = LahgRuntime.normalizePath(path);
+    if (_edited[file] case (final text, _)?) return text;
+    try {
+      return File(file).readAsStringSync();
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  static SourceModule _parse(
+    String path,
+    String text, [
+    SourceMapping? mapping,
+  ]) {
     if (path.toLowerCase().endsWith('.html')) {
       return SourceModule._(path, text);
     }
-    final parser = Parser(text, file: path);
+    final parser = Parser(text, file: path, mapping: mapping);
     try {
       final names = ModuleNames(parser.parseProgram());
       return SourceModule._(

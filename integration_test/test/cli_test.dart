@@ -7,13 +7,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:lahg_cli/lahg_cli.dart';
+import 'package:lahg_testing/lahg_testing.dart';
 import 'package:test/test.dart';
 
-import 'chrome.dart';
 import 'command.dart';
 
 void main() {
-  final chromePath = findChrome();
+  final chromePath = findBrowser();
   late Directory folder;
 
   setUpAll(() => folder = Directory.systemTemp.createTempSync('lahg_life_'));
@@ -70,7 +70,7 @@ void main() {
       expect(body, contains('<h1>Tasks</h1>'));
       expect(body, contains('/_lahg/dev/client.js'));
 
-      final chrome = await Chrome.launch(chromePath!);
+      final chrome = await Browser.launch(chromePath!);
       addTearDown(chrome.close);
       const overlay = "document.querySelector('lahg-dev-overlay')";
       await chrome.open('$url/');

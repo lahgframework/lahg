@@ -55,6 +55,7 @@ class LahgServer {
     HealthChecks? health,
     bool log = false,
     ServerConfig? config,
+    PluginRegistry? plugins,
   }) : this._(
          LahgHost.current,
          LahgHost.current?.settings() ?? const HostSettings(),
@@ -79,6 +80,7 @@ class LahgServer {
          onStop: onStop,
          health: health,
          log: log,
+         plugins: plugins,
        );
 
   LahgServer._(
@@ -99,6 +101,7 @@ class LahgServer {
     required FutureOr<void> Function()? onStop,
     required HealthChecks? health,
     required bool log,
+    required PluginRegistry? plugins,
   }) : this._configured(
          host,
          settings,
@@ -117,6 +120,7 @@ class LahgServer {
          onStop: onStop,
          health: health,
          log: log,
+         plugins: plugins,
        );
 
   LahgServer._configured(
@@ -137,6 +141,7 @@ class LahgServer {
     required this.onStop,
     required HealthChecks? health,
     required this.log,
+    required PluginRegistry? plugins,
   }) : port = settings.port ?? config.port,
        host = settings.host ?? config.host,
        health = health ?? (config.healthChecks ? HealthChecks() : null),
@@ -156,6 +161,8 @@ class LahgServer {
          bodyTimeout: config.bodyTimeout,
          assets: settings.assets,
          optimize: settings.optimize ?? true,
+         plugins: plugins,
+         pluginsApplied: settings.pluginsApplied,
          compression: config.compression,
          etags: config.etags,
          log: ServerLog(format: config.logFormat, level: config.logLevel),
@@ -220,8 +227,8 @@ class LahgServer {
   /// Whether [start] has been called and [stop] has not.
   bool get isRunning => _server != null;
 
-  /// Creates the services registered with `lahg.provide`, binds the port and
-  /// serves every page under the root automatically.
+  /// Starts the plugins, creates the services registered with
+  /// `lahg.provide`, binds the port and serves every page under the root automatically.
   ///
   /// Drives [lifecycle]: first call moves `created → initialized →
   /// starting → running`; a call while already running returns the live
@@ -265,6 +272,7 @@ class LahgServer {
 
   Future<HttpServer> _bind(InternetAddress? address) async {
     try {
+      await lahg.initializePlugins();
       // Without `views` the root may be any directory: leave its scan to the
       // first request rather than walking it here.
       if (lahg.views != null) {

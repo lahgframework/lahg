@@ -1,0 +1,22 @@
+import '../styles/layout.css';
+import FormField from './form-field.lah';
+import PasswordField from './password-field.lah';
+import Button from '../primitives/button.lah';
+
+// A plain form that posts to `action`, so it works without a script and the
+// password never enters the state of the page. Fits AuthPlugin of lahg_auth.
+function LoginForm({ action = '/login', csrfToken, next, problem, email, emailLabel = 'Email', passwordLabel = 'Password', submitLabel = 'Sign in', showText, showLabel, children }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <form method="post" action={action} className="lahg-stack">
+      {problem ? <p className="lahg-alert" role="alert">{problem}</p> : null}
+      {csrfToken ? <input type="hidden" name="_csrf" value={csrfToken} /> : null}
+      {next ? <input type="hidden" name="next" value={next} /> : null}
+      <FormField label={emailLabel} name="email" type="email" autocomplete="username" required={true} value={email} />
+      <PasswordField label={passwordLabel} required={true} shown={shown} onToggle={() => setShown(!shown)} showText={showText} showLabel={showLabel} />
+      {children}
+      <Button type="submit">{submitLabel}</Button>
+    </form>
+  );
+}
+export default LoginForm;

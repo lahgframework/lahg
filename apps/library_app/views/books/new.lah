@@ -1,0 +1,12 @@
+import Layout from '../../components/layout.lah';
+import NewBook from '../../components/new-book.lah';
+
+function NewBookPage({ user, book, csrfToken }) {
+  return (
+    <Layout title="Add a book" user={user} csrfToken={csrfToken}>
+      <NewBook book={book} />
+      <p><a href="/books">Back to your list</a></p>
+    </Layout>
+  );
+}
+export default NewBookPage;

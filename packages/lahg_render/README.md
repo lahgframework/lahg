@@ -71,12 +71,13 @@ bundle, no virtual DOM.
 | `data-lahg-island="id"` | island root; its id keys the live state |
 | `data-lahg-state='{"count":0}'` | serialised initial state |
 | `data-lahg-on='{"click":["count"]}'` | DOM event → the state keys that event updates |
-| `data-lahg-update='{"count":"count + 1"}'` | state key → expression evaluated on update |
+| `data-lahg-update='{"count":"count + 1"}'` | state key → expression evaluated on update; `"blur form"` as key is for `form` on `blur` only, where two events update one key |
 | `data-lahg-rpc='{"click":{"action":"todos.toggle","args":"{id: 1}"}}'` | event → RPC: POST `/_lahg/rpc/<action>` with the evaluated args, apply the returned state. `data`, `error` and `busy` name state keys for the outcome |
 | `data-lahg-bind="count"` | expression rendered as the element's text |
 | `data-lahg-value="query"` | expression rendered as the field's value |
 | `data-lahg-class="..."` | expression rendered as the element's class |
 | `data-lahg-attrs='{"placeholder":"q.length > 2 ? q : \'\'"}'` | attribute name → expression |
+| `data-lahg-modal` | on a `<dialog>` whose `open` is bound: opens it as a modal one |
 
 * The expression grammar lives in `lib/src/island.dart` — pure Dart with **no
   DOM**, so the engine runs and is tested anywhere; only `lib/src/browser/`
@@ -95,6 +96,11 @@ bundle, no virtual DOM.
   decides the state, the client never guesses.
 * Islands are re-bound after every hypermedia swap — the response carries
   fresh state and bindings.
+* `blur` and `close` reach the elements that listen, although they do not bubble. The
+  `close` of a dialog that the state itself closed is not reported.
+* Of an event, expressions can read `$event.type` and of its target `name`, `value`,
+  `checked`, `type`, `href` and `validationMessage`, what the browser has to say about a
+  field.
 * `constructor`, `prototype` and `__proto__` reads are refused: markup can
   never reach the host JavaScript object model.
 

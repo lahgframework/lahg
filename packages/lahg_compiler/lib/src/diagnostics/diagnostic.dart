@@ -46,6 +46,28 @@ class Diagnostic {
     this.suggestion,
   });
 
+  /// Reads what [toJson] wrote.
+  factory Diagnostic.fromJson(Map<String, Object?> json) => Diagnostic(
+    code: json['code']! as String,
+    message: json['message']! as String,
+    severity: DiagnosticSeverity.values.byName(json['severity']! as String),
+    line: json['line'] as int?,
+    column: json['column'] as int?,
+    file: json['file'] as String?,
+    suggestion: json['suggestion'] as String?,
+  );
+
+  /// The problem and where it is, without its [span].
+  Map<String, Object?> toJson() => {
+    'code': code,
+    'message': message,
+    'severity': severity.name,
+    'line': ?(line ?? span?.start.line),
+    'column': ?(column ?? span?.start.column),
+    'file': ?file,
+    'suggestion': ?suggestion,
+  };
+
   /// Machine-readable error code (e.g. `'LAHG1001'`).
   final String code;
 

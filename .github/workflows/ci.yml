@@ -29,6 +29,15 @@ jobs:
           - packages/lahg_server
           - packages/lahg_database
           - packages/lahg_language_server
+          - packages/lahg_validation
+          - packages/lahg_cache
+          - packages/lahg_forms
+          - packages/lahg_db
+          - packages/lahg_session
+          - packages/lahg_auth
+          - packages/lahg_testing
+          - packages/lahg_ui
+          - apps/library_app
           - integration_test
           - benchmarks
     defaults:
@@ -55,7 +64,7 @@ jobs:
       # `dart test -p chrome` would drag the dart:io harnesses onto Chrome,
       # so the browser files are named explicitly.)
       - name: Browser tests
-        run: dart test -p chrome test/browser_smoke_test.dart test/island_loader_test.dart test/runtime_reactive_test.dart test/hydration_dom_test.dart test/hydration_fallback_test.dart test/runtime_blocks_test.dart test/runtime_each_test.dart test/runtime_each_dup_test.dart test/runtime_hydration_strategy_test.dart test/runtime_lifecycle_test.dart test/runtime_rpc_test.dart test/runtime_ssr_blocks_test.dart test/runtime_swap_test.dart
+        run: dart test -p chrome test/browser_smoke_test.dart test/island_loader_test.dart test/runtime_reactive_test.dart test/hydration_dom_test.dart test/hydration_fallback_test.dart test/runtime_blocks_test.dart test/runtime_each_test.dart test/runtime_each_dup_test.dart test/runtime_dialog_test.dart test/runtime_hydration_strategy_test.dart test/runtime_lifecycle_test.dart test/runtime_rpc_test.dart test/runtime_ssr_blocks_test.dart test/runtime_swap_test.dart
         if: matrix.package == 'packages/lahg_render'
 
       - name: Production runtime tests
@@ -66,8 +75,13 @@ jobs:
         run: dart test
         if: matrix.package == 'packages/lahg_core' || matrix.package == 'packages/lahg_database' || matrix.package == 'packages/lahg_language_server' || matrix.package == 'benchmarks'
 
-      - name: Foundation tests
-        run: dart test test/foundation_test.dart
+      # Pages, forms and components are also tested in the Chrome of the runner.
+      - name: Package tests
+        run: dart test
+        if: contains(fromJSON('["packages/lahg_validation", "packages/lahg_cache", "packages/lahg_forms", "packages/lahg_db", "packages/lahg_session", "packages/lahg_auth", "packages/lahg_testing", "packages/lahg_ui", "apps/library_app"]'), matrix.package)
+
+      - name: Foundation tests, and the documentation
+        run: dart test test/foundation_test.dart test/docs_test.dart
         if: matrix.package == 'integration_test'
 
       # The rest are custom harness executables (no package:test).
@@ -101,6 +115,14 @@ jobs:
 
       - name: Streaming tests
         run: dart run test/streaming_test.dart
+        if: matrix.package == 'packages/lahg_compiler'
+
+      - name: Props and handler tests
+        run: dart run test/props_test.dart
+        if: matrix.package == 'packages/lahg_compiler'
+
+      - name: Compiler plugin tests
+        run: dart run test/plugins_test.dart
         if: matrix.package == 'packages/lahg_compiler'
 
       - name: PageCompiler tests
@@ -143,8 +165,8 @@ jobs:
         run: dart test test/fullstack_test.dart test/session_test.dart test/example_test.dart test/host_test.dart
         if: matrix.package == 'packages/lahg_server'
 
-      - name: Delivery tests
-        run: dart test test/delivery_test.dart test/build_assets_test.dart
+      - name: Delivery and plugin tests
+        run: dart test test/delivery_test.dart test/build_assets_test.dart test/server_plugin_test.dart
         if: matrix.package == 'packages/lahg_server'
 
   # ---------------------------------------------------------------------------
@@ -191,8 +213,8 @@ jobs:
         run: dart test test/fullstack_test.dart test/session_test.dart test/example_test.dart test/host_test.dart
         if: matrix.package == 'packages/lahg_server'
 
-      - name: Delivery tests
-        run: dart test test/delivery_test.dart test/build_assets_test.dart
+      - name: Delivery and plugin tests
+        run: dart test test/delivery_test.dart test/build_assets_test.dart test/server_plugin_test.dart
         if: matrix.package == 'packages/lahg_server'
 
       - name: Database tests
@@ -240,6 +262,12 @@ jobs:
         run: dart test test/production_test.dart
         working-directory: integration_test
 
+      - name: A production build with plugins and the official packages
+        run: |
+          dart pub get --directory apps/library_app
+          cd integration_test && dart test test/ecosystem_test.dart
+        shell: bash
+
   # ---------------------------------------------------------------------------
   # Everything that needs a PostgreSQL server: its driver, and the example app
   # driven in Chrome on both databases.
@@ -272,7 +300,7 @@ jobs:
 
       - name: Resolve dependencies
         run: |
-          for package in packages/lahg_render packages/lahg_database_postgres apps/fullstack_app integration_test; do
+          for package in packages/lahg_render packages/lahg_database_postgres packages/lahg_db apps/fullstack_app integration_test; do
             (cd "$package" && dart pub get)
           done
 
@@ -282,6 +310,10 @@ jobs:
       - name: PostgreSQL driver tests
         run: dart test
         working-directory: packages/lahg_database_postgres
+
+      - name: Database plugin on PostgreSQL
+        run: dart test
+        working-directory: packages/lahg_db
 
       - name: Example app in the browser
         run: dart test test/fullstack_test.dart
@@ -313,10 +345,19 @@ jobs:
           packages/lahg_database_postgres
           packages/lahg_language_server
           packages/lahg_cli
+          packages/lahg_validation
+          packages/lahg_cache
+          packages/lahg_forms
+          packages/lahg_db
+          packages/lahg_session
+          packages/lahg_auth
+          packages/lahg_testing
+          packages/lahg_ui
           integration_test
           benchmarks
           apps/todo_app
           apps/fullstack_app
+          apps/library_app
 
   # ---------------------------------------------------------------------------
   # End-to-end: boots the real example app over HTTP (server integration).

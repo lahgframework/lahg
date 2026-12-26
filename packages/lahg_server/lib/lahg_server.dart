@@ -27,6 +27,7 @@ library;
 
 export 'package:lahg_compiler/lahg_compiler.dart';
 export 'package:lahg_core/lahg_core.dart';
+export 'package:lahg_validation/lahg_validation.dart';
 
 export 'src/access.dart';
 export 'src/auth.dart';
@@ -45,7 +46,7 @@ export 'src/rpc.dart';
 export 'src/security.dart';
 export 'src/server.dart';
 export 'src/server_function.dart';
+export 'src/server_plugin.dart';
 export 'src/service.dart';
 export 'src/session.dart';
 export 'src/static_files.dart' show contentTypeFor, isWebAsset;
-export 'src/validation.dart';

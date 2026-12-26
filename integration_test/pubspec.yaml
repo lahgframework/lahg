@@ -23,4 +23,20 @@ dependencies:
     path: ../packages/lahg_server
 
 dev_dependencies:
+  lahg_auth:
+    path: ../packages/lahg_auth
+  lahg_cache:
+    path: ../packages/lahg_cache
+  lahg_db:
+    path: ../packages/lahg_db
+  lahg_forms:
+    path: ../packages/lahg_forms
+  lahg_session:
+    path: ../packages/lahg_session
+  lahg_testing:
+    path: ../packages/lahg_testing
+  lahg_ui:
+    path: ../packages/lahg_ui
+  lahg_validation:
+    path: ../packages/lahg_validation
   test: ^1.25.0

@@ -515,10 +515,12 @@ lahg.api('/api', middleware: [authorize(Access.authenticated)], (api) {
 
 ## Validation
 
-`Field.string`, `integer`, `number`, `boolean`, `list`, `object` and `nothing`
-build validators; `.optional()`, `.withDefault(v)`, `.rule(test, message)` and
-`.map(convert)` refine them. `context.validBody` (JSON or form), `validQuery` and
-`validParams` apply them. Unknown fields are refused unless `ignoreUnknown: true`.
+`Field.string`, `integer`, `object` and others build validators, see
+[lahg_validation](../lahg_validation/README.md), which this package exports.
+`context.validBody` (JSON or form), `validQuery` and `validParams` apply them and
+throw an `ApiException`; so does the input of a server function. Rules may be
+asynchronous in bodies and in server functions. A `ValidationException` of your own
+`parse()` is answered the same way:
 
 ```json
 {"error": {"code": "validation_error", "message": "Some values are not valid",
@@ -590,6 +592,17 @@ handed one, such as the page data provider.
 
 Wrap secrets in `ServerOnly<T>`: it prints as `[server-only]` and fails to
 encode as JSON, so it cannot slip into page props or an answer.
+
+## Plugins
+
+```dart
+LahgServer(root: 'app', plugins: createPlugins());   // a PluginRegistry
+```
+
+A `ServerPlugin` adds middleware, routes, services and hooks around requests. See the
+[guide](../../docs/plugins.md), [example/server_plugin.dart](example/server_plugin.dart),
+and [lahg_db](../lahg_db), [lahg_session](../lahg_session), [lahg_auth](../lahg_auth),
+which set up what this package contains.
 
 ## Production
 
@@ -882,9 +895,10 @@ routes — they are only used for error responses.
 ## Examples
 
 [server_functions.dart](example/server_functions.dart) (called from a page),
-[rest_api.dart](example/rest_api.dart) and [auth.dart](example/auth.dart) are
-complete programs. [apps/fullstack_app](../../apps/fullstack_app) puts everything
-together.
+[rest_api.dart](example/rest_api.dart), [auth.dart](example/auth.dart) and
+[server_plugin.dart](example/server_plugin.dart) are complete programs.
+[apps/fullstack_app](../../apps/fullstack_app) puts everything together,
+[apps/library_app](../../apps/library_app) does with plugins and the official packages.
 
 ## Tests
 

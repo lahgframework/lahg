@@ -1,0 +1,26 @@
+body {
+  margin: 0;
+  background: var(--lahg-color-background);
+  color: var(--lahg-color-text);
+  font-family: var(--lahg-font);
+}
+
+main {
+  display: grid;
+  gap: var(--lahg-space-6);
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: var(--lahg-space-6);
+}
+
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lahg-space-3);
+}
+
+.fields {
+  display: grid;
+  gap: var(--lahg-space-4);
+}

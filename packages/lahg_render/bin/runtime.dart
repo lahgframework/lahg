@@ -19,12 +19,13 @@
 /// | `data-lahg-loading` | `false` disables the busy state for this element |
 /// | `data-lahg-island` | island root; its id keys the live state |
 /// | `data-lahg-state` | serialised initial state of the island |
-/// | `data-lahg-update` | state key → expression evaluated on update |
+/// | `data-lahg-update` | state key → expression evaluated on update; `"blur form"` updates `form` on `blur` only |
 /// | `data-lahg-rpc` | event → `{action, args}`: POST `/_lahg/rpc/<action>`, apply the returned state; `data`, `error` and `busy` name state keys for the outcome |
 /// | `data-lahg-bind` | expression rendered as the element's text |
 /// | `data-lahg-value` | expression rendered as the field's value |
 /// | `data-lahg-class` | expression rendered as the element's class |
 /// | `data-lahg-attrs` | attribute name → expression |
+/// | `data-lahg-modal` | on a `<dialog>` with a bound `open`: modal |
 ///
 /// An explicit `data-lahg-get/post/...` action always wins over an island
 /// update on the same element: hypermedia pages keep behaving exactly as

@@ -1,0 +1,9 @@
+import MessageDialog from './message-dialog.lah';
+import Button from '../primitives/button.lah';
+
+// Something people have to know before they go on.
+function AlertDialog({ open, id, title, closeLabel = 'OK', onClose, children }) {
+  const actions = <Button autofocus onClick={onClose}>{closeLabel}</Button>;
+  return <MessageDialog component="AlertDialog" role="alertdialog" open={open} id={id} title={title} actions={actions} onClose={onClose}>{children}</MessageDialog>;
+}
+export default AlertDialog;

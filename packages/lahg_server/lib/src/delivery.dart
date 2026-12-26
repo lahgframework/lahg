@@ -39,6 +39,27 @@ class Delivery {
 
   void attach(HttpRequest request) => _byRequest[request] = this;
 
+  /// Called before an answer is sent.
+  final List<void Function(HttpRequest request)> beforeSend = [];
+
+  static final Expando<bool> _hooksFailed = Expando('lahg.delivery.hooks');
+
+  /// The answer to [request] is complete but for its body: last chance to
+  /// change its headers.
+  static void announce(HttpRequest request) {
+    final hooks = of(request).beforeSend;
+    if (hooks.isEmpty || _hooksFailed[request] == true) return;
+    try {
+      for (final hook in hooks) {
+        hook(request);
+      }
+    } catch (_) {
+      // Not again for the error page this turns into.
+      _hooksFailed[request] = true;
+      rethrow;
+    }
+  }
+
   /// Whether the answer to [request] is to be compressed. Announces with
   /// `Vary` that it depends on the request, whichever way it goes.
   ///
@@ -152,6 +173,7 @@ Future<void> sendBody(HttpRequest request, List<int> body) async {
   final headers = response.headers;
   final delivery = Delivery.of(request);
   CachePolicy.apply(request);
+  Delivery.announce(request);
   final compress = delivery.compresses(request, length: body.length);
 
   if (delivery.etags && _mayHaveEtag(request, body)) {

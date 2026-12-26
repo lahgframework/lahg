@@ -10,6 +10,7 @@ import '../production/browser_assets.dart';
 import '../diagnostics/problem.dart';
 import '../exit_codes.dart';
 import '../logging/logger.dart';
+import '../project/app_plugins.dart';
 import '../project/module_check.dart';
 import '../project/project.dart';
 import 'app_process.dart';
@@ -41,6 +42,11 @@ class DevSession {
   final Completer<int> _done = Completer();
 
   late ModuleCheck _modules;
+
+  /// The plugins that change modules, `null` when there are none — or when
+  /// they do not work, which is one of [_pluginProblems].
+  AppPlugins? _plugins;
+  List<Problem> _pluginProblems = const [];
   SourceWatcher? _watcher;
   Future<(File, File)>? _scripts;
 
@@ -83,6 +89,7 @@ class DevSession {
   /// What is wrong with the application at the moment.
   List<Problem> get problems => [
     ..._configProblems,
+    ..._pluginProblems,
     ..._appProblems,
     ..._runtimeProblems,
     ..._moduleProblems.where((problem) => problem.isError),
@@ -96,7 +103,8 @@ class DevSession {
       _project.requirePackage('lahg_cli');
       logger.info('starting ${_project.name}');
       _modules = ModuleCheck(_project);
-      _moduleProblems = _modules.run();
+      await _startPlugins();
+      _moduleProblems = await _checkModules();
       final scripts = _scripts = _buildScripts();
       scripts.ignore(); // awaited where it is needed
       await _watch();
@@ -107,6 +115,50 @@ class DevSession {
     final code = await _done.future;
     await stop();
     return code;
+  }
+
+  Future<void> _startPlugins() async {
+    final old = _plugins;
+    _plugins = null;
+    _pluginProblems = const [];
+    // Their results are not what the new ones would say.
+    if (old != null) _modules = ModuleCheck(_project);
+    await old?.close();
+    if (_stopping) return;
+    try {
+      _plugins = await AppPlugins.start(_project, logger);
+    } on CliException catch (error) {
+      _pluginProblems = [
+        Problem(
+          kind: ProblemKind.configuration,
+          message: error.message,
+          file: _project.config.plugins,
+          suggestion: error.hint,
+        ),
+      ];
+    }
+  }
+
+  /// Without plugins this does not wait for anything. What modules look like
+  /// to the compiler is not known while the plugins do not work.
+  FutureOr<List<Problem>> _checkModules() {
+    if (_pluginProblems.isNotEmpty) return const [];
+    return _plugins == null ? _modules.run() : _checkWithPlugins();
+  }
+
+  Future<List<Problem>> _checkWithPlugins() async {
+    try {
+      return await _modules.runWith(_plugins);
+    } on CliException catch (error) {
+      _pluginProblems = [
+        Problem(
+          kind: ProblemKind.compile,
+          message: error.message,
+          file: _project.config.plugins,
+        ),
+      ];
+      return const [];
+    }
   }
 
   Future<(File, File)> _buildScripts() =>
@@ -142,6 +194,8 @@ class DevSession {
     await _replacing;
     await _app?.stop();
     await _fallback?.close();
+    await _changing;
+    await _plugins?.close();
     await Future.wait(_discarding.toList());
     if (_ready) logger.info('stopped');
     if (!_done.isCompleted) _done.complete(ExitCode.success);
@@ -176,9 +230,10 @@ class DevSession {
       files: (folder) => _project.filesIn(folder),
       logger: logger,
     );
-    // One batch after the other: checking is quick, and starting the
-    // application is not waited for.
-    watcher.changes.listen(_onChanges);
+    // One batch after the other; starting the application is not waited for.
+    watcher.changes.listen((changes) {
+      _changing = _changing.then((_) => _onChanges(changes)).catchError(_end);
+    });
     await watcher.start();
     logger.debug('watching ${[_project.directory, ...extra].join(', ')}');
   }
@@ -207,7 +262,9 @@ class DevSession {
       RegExp(r'\.(tmp|temp|swp|swx|bak|crdownload)$').hasMatch(name) ||
       name == '4913'; // how vim tests whether it may write
 
-  void _onChanges(Changes changes) {
+  Future<void> _changing = Future.value();
+
+  Future<void> _onChanges(Changes changes) async {
     if (_stopping) return;
     final names = changes.entries
         .map((e) => '${e.value.name} ${_project.display(e.key)}')
@@ -239,14 +296,23 @@ class DevSession {
     }
     final watch = Stopwatch()..start();
     _runtimeProblems = const [];
+    final startPlugins =
+        restart && (_project.config.plugins != null || _plugins != null);
+    if (startPlugins) {
+      // The new application compiles meanwhile.
+      _start().catchError(_end);
+      await _startPlugins();
+    }
     final before = _moduleProblems;
-    _moduleProblems = _modules.run();
+    final checked = _checkModules();
+    _moduleProblems = checked is List<Problem> ? checked : await checked;
+    if (_stopping) return;
     for (final problem in _moduleProblems) {
       if (!problem.isError && !before.contains(problem)) problem.log(logger);
     }
     _publish();
     if (problems.isEmpty) _refresh(watch);
-    if (restart) _start().catchError(_end);
+    if (restart && !startPlugins) _start().catchError(_end);
   }
 
   bool _restartNeeded = false;

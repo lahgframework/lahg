@@ -1,0 +1,42 @@
+import '../styles/layout.css';
+import Button from '../primitives/button.lah';
+import { required } from '../utilities/check.lah';
+
+// The numbers worth showing: the first, the last, and those around `page`.
+function shownPages(page, pages) {
+  const near = [1, page - 1, page, page + 1, pages];
+  return near.filter((n, i) => n >= 1 && n <= pages && near.indexOf(n) === i);
+}
+
+// Steps through `pages` pages. With `href`, a function from a number to an
+// address, these are links. With `onPage` the page stays, and `page` may be
+// state.
+function Pagination({ page, pages, href, onPage, label = 'Pages', previousLabel = 'Previous', nextLabel = 'Next', pageLabel = 'Page' }) {
+  required('Pagination', 'pages', pages);
+  if (!href) {
+    required('Pagination', 'href or onPage', onPage);
+    return (
+      <nav aria-label={label} className="lahg-row">
+        <Button variant="outline" disabled={page <= 1} onClick={() => onPage(page - 1)}>{previousLabel}</Button>
+        <span role="status">{pageLabel} {page} / {pages}</span>
+        <Button variant="outline" disabled={page >= pages} onClick={() => onPage(page + 1)}>{nextLabel}</Button>
+      </nav>
+    );
+  }
+  const shown = shownPages(page, pages);
+  return (
+    <nav aria-label={label}>
+      <ul className="lahg-row lahg-pages">
+        <li><Button variant="outline" href={href(page - 1)} disabled={page <= 1} rel="prev">{previousLabel}</Button></li>
+        {shown.map((n, i) => (
+          <>
+            {i > 0 && n - shown[i - 1] > 1 ? <li aria-hidden="true">…</li> : null}
+            <li><Button variant={n === page ? 'primary' : 'ghost'} href={href(n)} aria-label={pageLabel + ' ' + n} aria-current={n === page ? 'page' : null}>{n}</Button></li>
+          </>
+        ))}
+        <li><Button variant="outline" href={href(page + 1)} disabled={page >= pages} rel="next">{nextLabel}</Button></li>
+      </ul>
+    </nav>
+  );
+}
+export default Pagination;

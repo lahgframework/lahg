@@ -7,11 +7,13 @@
 /// ```text
 /// lahg_core
 ///   ↑
-///   ├── lahg_compiler
-///   ├── lahg_render
-///   ├── lahg_server ──► lahg_compiler
+///   ├── lahg_compiler, lahg_render, lahg_database
+///   ├── lahg_validation, lahg_cache
+///   ├── lahg_server ──► lahg_compiler, lahg_database, lahg_validation
+///   │      ↑
+///   │      └── lahg_db, lahg_session, lahg_auth, lahg_forms, lahg_testing
 ///   ├── lahg_language_server ──► lahg_compiler
-///   └── lahg_cli ──► all of them
+///   └── lahg_cli ──► lahg_server, lahg_render, lahg_language_server
 /// ```
 ///
 /// Contents:
@@ -25,6 +27,8 @@
 ///   env > defaults precedence ([FrameworkConfiguration]).
 /// * **Contracts** — [Disposable], [FrameworkModule],
 ///   [FrameworkDiagnostic].
+/// * **Plugins** — [LahgPlugin], its [PluginInfo] and settings, and the
+///   [PluginRegistry] that starts and stops them.
 /// * **Server-only values** — [ServerOnly] keeps secrets out of pages,
 ///   answers and logs.
 library;
@@ -33,6 +37,9 @@ export 'src/config.dart';
 export 'src/contracts.dart';
 export 'src/errors.dart';
 export 'src/lifecycle.dart';
+export 'src/plugins/plugin.dart' hide attachPlugin;
+export 'src/plugins/plugin_config.dart';
+export 'src/plugins/plugin_registry.dart';
 export 'src/server_only.dart';
 
 /// Version of this package, mirrored in `pubspec.yaml`.

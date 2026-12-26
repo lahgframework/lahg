@@ -1,0 +1,20 @@
+// Mistakes in the props of a component, reported when it is rendered.
+
+export function oneOf(component, prop, value, allowed) {
+  if (!allowed.includes(value)) {
+    throw component + ': ' + prop + ' is "' + value + '", but must be one of ' + allowed.join(', ');
+  }
+}
+
+export function required(component, prop, value) {
+  if (!value) {
+    throw component + ': ' + prop + ' is missing';
+  }
+}
+
+// Whether something is there for a screen reader to call it by.
+export function named(component, children, rest) {
+  if (!children && !rest['aria-label'] && !rest['aria-labelledby'] && !rest.title) {
+    throw component + ': has no name. Give it a text, or an aria-label';
+  }
+}

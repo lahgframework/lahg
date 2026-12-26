@@ -1,0 +1,15 @@
+import MessageDialog from './message-dialog.lah';
+import Button from '../primitives/button.lah';
+
+// Asks before something is done. The focus starts on the button that does
+// nothing. Escape is a "no" as well: `onCancel` runs for both.
+function ConfirmDialog({ open, id, title, confirmLabel = 'Confirm', cancelLabel = 'Cancel', destructive, busy, onConfirm, onCancel, children }) {
+  const actions = (
+    <>
+      <Button variant="outline" autofocus onClick={onCancel}>{cancelLabel}</Button>
+      <Button variant={destructive ? 'destructive' : 'primary'} busy={busy} onClick={onConfirm}>{confirmLabel}</Button>
+    </>
+  );
+  return <MessageDialog component="ConfirmDialog" open={open} id={id} title={title} actions={actions} onClose={onCancel}>{children}</MessageDialog>;
+}
+export default ConfirmDialog;

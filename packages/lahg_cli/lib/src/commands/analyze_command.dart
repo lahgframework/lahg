@@ -2,7 +2,9 @@ library;
 
 import 'dart:convert';
 
+import '../diagnostics/problem.dart';
 import '../exit_codes.dart';
+import '../project/app_plugins.dart';
 import '../project/module_check.dart';
 import 'command.dart';
 
@@ -24,7 +26,13 @@ class AnalyzeCommand extends LahgCommand {
   Future<int> run() async {
     expectNoArguments();
     final project = context.project();
-    final problems = ModuleCheck(project).run();
+    final plugins = await AppPlugins.start(project, logger);
+    final List<Problem> problems;
+    try {
+      problems = await ModuleCheck(project).runWith(plugins);
+    } finally {
+      await plugins?.close();
+    }
     final errors = problems.where((problem) => problem.isError).length;
     if (argResults!.flag('json')) {
       logger.write(jsonEncode([for (final p in problems) p.toJson()]));

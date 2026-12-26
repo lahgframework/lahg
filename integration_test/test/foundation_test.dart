@@ -21,6 +21,21 @@ import 'package:lahg_render/lahg_render.dart';
 import 'package:lahg_server/lahg_server.dart';
 import 'package:test/test.dart';
 
+/// The LAHG packages under `dependencies` of [pubspec].
+Set<String> _dependenciesOf(File pubspec) {
+  final section = RegExp(
+    r'^dependencies:\r?\n((?:[ #].*\r?\n|\r?\n)*)',
+    multiLine: true,
+  ).firstMatch('${pubspec.readAsStringSync()}\n')?[1];
+  return {
+    for (final match in RegExp(
+      r'^  (lahg_\w+):',
+      multiLine: true,
+    ).allMatches(section ?? ''))
+      match[1]!,
+  };
+}
+
 void main() {
   group('core configuration consumed across packages', () {
     test(
@@ -279,6 +294,44 @@ export default App;
         isFalse,
         reason: 'lahg_core must not depend on lahg_render',
       );
+    });
+
+    test('no package depends on itself, however indirectly', () {
+      final graph = {
+        for (final folder in Directory(
+          '../packages',
+        ).listSync().whereType<Directory>())
+          folder.uri.pathSegments.lastWhere((part) => part.isNotEmpty):
+              _dependenciesOf(File('${folder.path}/pubspec.yaml')),
+      };
+      expect(graph, contains('lahg_auth'));
+      expect(graph['lahg_auth'], contains('lahg_server'));
+
+      Set<String> reachable(String package, [Set<String>? seen]) {
+        final found = seen ?? {};
+        for (final next in graph[package]!) {
+          if (found.add(next)) reachable(next, found);
+        }
+        return found;
+      }
+
+      for (final package in graph.keys) {
+        expect(reachable(package), isNot(contains(package)));
+      }
+
+      // Nobody has to install what they do not use.
+      const official = {
+        'lahg_auth', 'lahg_cache', 'lahg_db', 'lahg_forms', //
+        'lahg_session', 'lahg_testing', 'lahg_ui',
+      };
+      for (final package in graph.keys.toSet().difference(official)) {
+        expect(
+          reachable(package).intersection(official),
+          isEmpty,
+          reason: package,
+        );
+      }
+      expect(graph['lahg_ui'], isEmpty);
     });
   });
 }

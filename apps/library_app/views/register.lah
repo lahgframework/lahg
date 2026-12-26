@@ -1,0 +1,24 @@
+import Layout from '../components/layout.lah';
+import Button from 'package:lahg_ui/primitives/button.lah';
+import FormField from 'package:lahg_ui/composites/form-field.lah';
+import PasswordField from 'package:lahg_ui/composites/password-field.lah';
+
+const problems = {
+  email_taken: 'There is an account with this email already.',
+  validation_error: 'Enter an email and a password of at least 8 characters.',
+};
+
+function Register({ query, csrfToken }) {
+  return (
+    <Layout title="Create an account">
+      <form method="post" action="/register" className="fields">
+        {query.problem ? <p role="alert">{problems[query.problem] || 'That did not work. Try again.'}</p> : null}
+        <input type="hidden" name="_csrf" value={csrfToken} />
+        <FormField label="Email" name="email" type="email" required={true} autocomplete="username" />
+        <PasswordField required={true} minLength={8} hint="At least 8 characters." autocomplete="new-password" />
+        <Button type="submit">Create</Button>
+      </form>
+    </Layout>
+  );
+}
+export default Register;

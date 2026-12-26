@@ -347,8 +347,8 @@ void main() {
     }) {
       try {
         return field.parse(value, fromText: text);
-      } on ApiException catch (error) {
-        return (error.details! as Map)['fields'];
+      } on ValidationException catch (error) {
+        return error.errors;
       }
     }
 

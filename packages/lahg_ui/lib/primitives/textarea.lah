@@ -1,0 +1,7 @@
+import '../styles/tokens.css';
+import '../styles/controls.css';
+
+function Textarea({ error, className, type, ...rest }) {
+  return <textarea {...rest} className={'lahg-control' + (className ? ' ' + className : '')} aria-invalid={error ? 'true' : null} />;
+}
+export default Textarea;

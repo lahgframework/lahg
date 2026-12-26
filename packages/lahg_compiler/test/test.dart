@@ -280,13 +280,19 @@ Future<void> _structured() async {
   try {
     File('${dir.path}${Platform.pathSeparator}stateful.lah')
         .writeAsStringSync('''
+function sum(all) {
+  let total = 0;
+  for (const one of all) total += one;
+  return total;
+}
+
 function Page({ name }) {
   const [count, setCount] = useState(0);
   return (
     <div className={css`color: teal;`}>
       <h1>{name}</h1>
       <button onClick={() => setCount(count + 1)}>{count}</button>
-      <button onClick={() => setCount(name)}>{count}</button>
+      <button onClick={() => setCount(sum([count, 1]))}>{count}</button>
     </div>
   );
 }

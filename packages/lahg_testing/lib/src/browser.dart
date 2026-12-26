@@ -1,0 +1,326 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:test/test.dart';
+
+/// Path of an installed Chrome or Chromium (`CHROME_EXECUTABLE` first), or
+/// `null`.
+///
+/// ```dart
+/// group('in the browser', () { ... },
+///     skip: findBrowser() == null ? 'needs Chrome' : null);
+/// ```
+String? findBrowser() {
+  final named = Platform.environment['CHROME_EXECUTABLE'];
+  if (named != null) return named;
+  final candidates = [
+    if (Platform.isWindows)
+      for (final base in ['ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'])
+        '${Platform.environment[base]}\\Google\\Chrome\\Application\\chrome.exe',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    for (final name in ['google-chrome', 'chromium', 'chromium-browser'])
+      '/usr/bin/$name',
+  ];
+  return candidates.where((path) => File(path).existsSync()).firstOrNull;
+}
+
+/// Starts a [Browser] and closes it after the test, or after all tests when
+/// called in `setUpAll`.
+Future<Browser> openBrowser() async {
+  final browser = await Browser.launch();
+  addTearDown(browser.close);
+  return browser;
+}
+
+/// One tab of a real, headless Chrome, driven over its DevTools protocol; no
+/// driver program is needed.
+///
+/// Clicks and keys go through the browser's own input handling, so focus moves
+/// and default actions happen as they do for people.
+class Browser {
+  Browser._(this._process, this._profile, this._socket) {
+    _socket.listen((message) {
+      final reply = jsonDecode(message as String) as Map<String, Object?>;
+      _pending.remove(reply['id'])?.complete(reply);
+      final params = reply['params'];
+      switch (reply['method']) {
+        case 'Runtime.exceptionThrown':
+          errors.add(jsonEncode(params));
+        case 'Runtime.consoleAPICalled':
+          final call = params! as Map;
+          messages.add(
+            '${call['type']}: ${[for (final arg in call['args'] as List) (arg as Map)['value'] ?? arg['description']].join(' ')}',
+          );
+      }
+    });
+  }
+
+  final Process _process;
+  final Directory _profile;
+  final WebSocket _socket;
+  final Map<Object?, Completer<Map<String, Object?>>> _pending = {};
+  int _lastId = 0;
+
+  /// Uncaught script errors.
+  final List<String> errors = [];
+
+  /// What was written to the console, as `warning: text`.
+  final List<String> messages = [];
+
+  /// Starts [executable], by default the one [findBrowser] finds. Call [close]
+  /// in the end; [openBrowser] does.
+  static Future<Browser> launch([String? executable]) async {
+    executable ??=
+        findBrowser() ??
+        (throw StateError('no Chrome found: set CHROME_EXECUTABLE'));
+    final profile = Directory.systemTemp.createTempSync('lahg_chrome_');
+    final process = await Process.start(executable, [
+      '--headless=new',
+      '--remote-debugging-port=0',
+      '--user-data-dir=${profile.path}',
+      '--no-first-run',
+      '--disable-gpu',
+      if (Platform.environment['CI'] != null) '--no-sandbox',
+      'about:blank',
+    ]);
+    unawaited(process.stdout.drain<void>());
+    final endpoint = await process.stderr
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .map((line) => line.split('DevTools listening on ').last)
+        .firstWhere((line) => line.startsWith('ws://'))
+        .timeout(const Duration(seconds: 30));
+    final client = HttpClient();
+    final request = await client.openUrl(
+      'PUT',
+      Uri.parse(endpoint).replace(scheme: 'http', path: '/json/new'),
+    );
+    final response = await request.close();
+    final tab = jsonDecode(await utf8.decodeStream(response)) as Map;
+    client.close();
+    final browser = Browser._(
+      process,
+      profile,
+      await WebSocket.connect(tab['webSocketDebuggerUrl'] as String),
+    );
+    await browser._send('Runtime.enable');
+    await browser._send('Page.enable');
+    return browser;
+  }
+
+  Future<Map<String, Object?>> _send(
+    String method, [
+    Map<String, Object?> params = const {},
+  ]) async {
+    final id = ++_lastId;
+    final answer = _pending[id] = Completer();
+    _socket.add(jsonEncode({'id': id, 'method': method, 'params': params}));
+    final reply = await answer.future.timeout(const Duration(seconds: 20));
+    if (reply['error'] != null) throw StateError('$method: ${reply['error']}');
+    return reply['result']! as Map<String, Object?>;
+  }
+
+  /// The value of the JavaScript [expression], awaited if it is a promise.
+  Future<Object?> eval(String expression) async {
+    final reply = await _send('Runtime.evaluate', {
+      'expression': expression,
+      'awaitPromise': true,
+      'returnByValue': true,
+    });
+    if (reply['exceptionDetails'] != null) {
+      throw StateError('$expression: ${jsonEncode(reply['exceptionDetails'])}');
+    }
+    return (reply['result']! as Map)['value'];
+  }
+
+  /// Opens [url], and waits for that page, or the one it redirects to.
+  Future<void> open(String url) => navigates(() async {
+    final answer = await _send('Page.navigate', {'url': url});
+    if (answer['errorText'] case final problem?) fail('$url: $problem');
+  });
+
+  static const String _ready = "document.readyState === 'complete'";
+
+  /// Waits until [condition] holds, or fails with what the page shows.
+  Future<void> until(String condition) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 10));
+    while (DateTime.now().isBefore(deadline)) {
+      try {
+        if (await eval('!!($condition)') == true) return;
+      } on StateError {
+        // The page is just being replaced.
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    fail(
+      'never happened: $condition\n${await eval('document.body.outerHTML')}',
+    );
+  }
+
+  /// Runs [action], which leads to another page, and waits for that page.
+  Future<void> navigates(Future<void> Function() action) async {
+    await eval('window.__old = true');
+    await action();
+    await until('!window.__old && $_ready');
+  }
+
+  /// Clicks the middle of the element [selector] finds, scrolling to it
+  /// first. Fails when something else lies on top.
+  Future<void> click(String selector) async {
+    final at = await eval('''
+      (() => {
+        const e = document.querySelector(${jsonEncode(selector)});
+        if (!e) return 'there is no such element';
+        e.scrollIntoView({block: 'nearest', behavior: 'instant'});
+        const box = e.getBoundingClientRect();
+        const x = box.left + box.width / 2, y = box.top + box.height / 2;
+        const top = document.elementFromPoint(x, y);
+        if (!top || !(e.contains(top) || top.closest('label')?.control === e))
+          return 'it is hidden, or covered by ' + (top ? top.outerHTML.slice(0, 200) : 'nothing');
+        return [x, y];
+      })()''');
+    if (at is! List) fail('cannot click "$selector": $at');
+    for (final type in ['mousePressed', 'mouseReleased']) {
+      await _send('Input.dispatchMouseEvent', {
+        'type': type,
+        'x': at[0],
+        'y': at[1],
+        'button': 'left',
+        'clickCount': 1,
+      });
+    }
+  }
+
+  /// Presses and releases a key where the focus is: `Enter`, `Escape`, `Tab`,
+  /// ` `, an arrow key, or a letter.
+  Future<void> press(String key, {bool shift = false}) async {
+    final code = _keys[key] ?? key.toUpperCase().codeUnitAt(0);
+    final text = key == 'Enter' ? '\r' : (key.length == 1 ? key : null);
+    for (final type in ['keyDown', 'keyUp']) {
+      await _send('Input.dispatchKeyEvent', {
+        'type': type,
+        'key': key,
+        'code': key == ' ' ? 'Space' : key,
+        'windowsVirtualKeyCode': code,
+        'modifiers': shift ? 8 : 0,
+        if (type == 'keyDown') 'text': ?text,
+      });
+    }
+  }
+
+  static const Map<String, int> _keys = {
+    'Backspace': 8, 'Tab': 9, 'Enter': 13, 'Escape': 27, ' ': 32, //
+    'End': 35, 'Home': 36, 'ArrowLeft': 37, 'ArrowUp': 38, //
+    'ArrowRight': 39, 'ArrowDown': 40, 'Delete': 46,
+  };
+
+  /// Whether the element [selector] finds has the focus.
+  Future<bool> hasFocus(String selector) async =>
+      await eval(
+        'document.activeElement === '
+        'document.querySelector(${jsonEncode(selector)})',
+      ) ==
+      true;
+
+  /// What became different when the page turned interactive: the body now,
+  /// against what the server sent. Ask before doing anything on the page.
+  ///
+  /// Empty when hydration left the markup alone, as it should. Values people
+  /// typed are not compared, nor what the runtime keeps for itself.
+  Future<List<String>> hydrationChanges() async {
+    final tree = await _send('Page.getResourceTree');
+    final frame = (tree['frameTree']! as Map)['frame'] as Map;
+    final sent = await _send('Page.getResourceContent', {
+      'frameId': frame['id'],
+      'url': frame['url'],
+    });
+    final source = sent['base64Encoded'] == true
+        ? utf8.decode(base64Decode(sent['content']! as String))
+        : sent['content']! as String;
+    final changes = await eval('''
+      (() => {
+        const changes = [];
+        const sent = new DOMParser()
+            .parseFromString(${jsonEncode(source)}, 'text/html');
+        const name = (n) => n.nodeType === 1
+            ? n.cloneNode(false).outerHTML.replace(/<\\/[^>]*>\$/, '').slice(0, 160)
+            : JSON.stringify(n.data.slice(0, 80));
+        const nodes = (e) => [...e.childNodes].filter((n) => n.nodeType === 1
+            || n.nodeType === 3 && n.data.trim());
+        const compare = (a, b) => {
+          if (a.nodeName !== b.nodeName) {
+            changes.push(name(a) + ' became ' + name(b));
+          } else if (a.nodeType === 3) {
+            if (a.data !== b.data) changes.push(name(a) + ' became ' + name(b));
+          } else {
+            const names = new Set(
+                [...a.getAttributeNames(), ...b.getAttributeNames()]);
+            names.delete('data-lahg-hydrate-status');
+            names.delete('data-lahg-each-scope');
+            for (const n of names) {
+              if (a.getAttribute(n) !== b.getAttribute(n)) {
+                changes.push(n + ' of ' + name(a) + ' became '
+                    + JSON.stringify(b.getAttribute(n)));
+              }
+            }
+            const before = nodes(a), after = nodes(b);
+            for (let i = 0; i < Math.max(before.length, after.length); i++) {
+              if (!before[i]) changes.push('added ' + name(after[i]));
+              else if (!after[i]) changes.push('removed ' + name(before[i]));
+              else compare(before[i], after[i]);
+            }
+          }
+        };
+        compare(sent.body, document.body);
+        return changes;
+      })()''');
+    return (changes! as List).cast();
+  }
+
+  /// Replaces the content of a field through real input events.
+  Future<void> type(String selector, String text) async {
+    await eval(
+      '(() => { const e = document.querySelector(${jsonEncode(selector)});'
+      ' e.focus(); e.select(); })()',
+    );
+    if (text.isEmpty) {
+      await _send('Input.dispatchKeyEvent', {
+        'type': 'keyDown',
+        'key': 'Delete',
+        'code': 'Delete',
+        'windowsVirtualKeyCode': 46,
+      });
+    } else {
+      await _send('Input.insertText', {'text': text});
+    }
+  }
+
+  Future<String> text(String selector) async =>
+      await eval('document.querySelector(${jsonEncode(selector)}).innerText')
+          as String;
+
+  /// Every cookie of the page, those hidden from scripts included.
+  Future<List<Map<String, Object?>>> cookies() async =>
+      ((await _send('Network.getCookies'))['cookies']! as List).cast();
+
+  Future<void> close() async {
+    await _send('Browser.close').then<void>((_) {}, onError: (_) {});
+    await _socket.close();
+    await _process.exitCode.timeout(
+      const Duration(seconds: 10),
+      onTimeout: () {
+        _process.kill();
+        return _process.exitCode;
+      },
+    );
+    // Windows releases the profile a moment after the process is gone.
+    for (var i = 0; i < 20; i++) {
+      try {
+        return _profile.deleteSync(recursive: true);
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+    }
+  }
+}

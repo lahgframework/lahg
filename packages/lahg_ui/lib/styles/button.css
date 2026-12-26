@@ -1,0 +1,68 @@
+.lahg-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lahg-space-2);
+  padding: 0 var(--lahg-space-4);
+  border-color: transparent;
+  font-weight: var(--lahg-weight-strong);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.lahg-button-small {
+  min-height: var(--lahg-size-small);
+  padding: 0 var(--lahg-space-3);
+  font-size: var(--lahg-text-small);
+}
+
+.lahg-button-large {
+  min-height: var(--lahg-size-large);
+  padding: 0 var(--lahg-space-6);
+  font-size: var(--lahg-text-large);
+}
+
+.lahg-button-primary {
+  background: var(--lahg-color-primary);
+  color: var(--lahg-color-on-primary);
+}
+
+.lahg-button-secondary {
+  background: var(--lahg-color-secondary);
+  color: var(--lahg-color-on-secondary);
+}
+
+.lahg-button-destructive {
+  background: var(--lahg-color-danger);
+  color: var(--lahg-color-on-danger);
+}
+
+.lahg-button-outline {
+  border-color: var(--lahg-color-border);
+}
+
+.lahg-button-ghost {
+  background: transparent;
+}
+
+.lahg-button[aria-pressed='true'] {
+  border-color: var(--lahg-color-primary);
+  box-shadow: inset 0 0 0 1px var(--lahg-color-primary);
+}
+
+.lahg-button-primary:hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--lahg-color-primary-hover);
+}
+
+.lahg-button-secondary:hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--lahg-color-secondary-hover);
+}
+
+.lahg-button-destructive:hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--lahg-color-danger-hover);
+}
+
+.lahg-button-outline:hover:not(:disabled, [aria-disabled='true']),
+.lahg-button-ghost:hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--lahg-color-hover);
+}

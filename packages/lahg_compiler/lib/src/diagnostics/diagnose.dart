@@ -3,7 +3,8 @@
 /// and the editor.
 library;
 
-import '../jsx/interpreter.dart' show LahgException, sourceSpanOf;
+import '../jsx/interpreter.dart'
+    show LahgException, ModuleRejected, sourceSpanOf;
 import '../jsx/lexer.dart' show LexerException;
 import '../jsx/parser.dart' show ParseException;
 import 'diagnostic.dart';
@@ -18,6 +19,8 @@ Diagnostic? diagnosticOf(Object error, {String? file}) {
       return _lexerDiagnostic(error, file);
     case ParseException():
       return _parseDiagnostic(error, file);
+    case ModuleRejected():
+      return error.diagnostic;
     case LahgException():
       return _runtimeDiagnostic(error, file);
   }

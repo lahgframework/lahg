@@ -207,6 +207,7 @@ class EmptyResult extends RouteResult {
     headers.forEach(response.headers.set);
     // A 204 must not carry Content-Length; everything else says "0".
     if (status != HttpStatus.noContent) response.headers.contentLength = 0;
+    Delivery.announce(request);
   }
 }
 
@@ -244,6 +245,7 @@ class StreamResult extends RouteResult {
     headers.forEach(response.headers.set);
     response.headers.contentLength = contentLength ?? -1;
     CachePolicy.apply(request);
+    Delivery.announce(request);
     final compress =
         contentLength == null && Delivery.of(request).compresses(request);
     if (compress) {
@@ -300,6 +302,7 @@ class RedirectResult extends RouteResult {
       Uri.parse(location).toString(),
     );
     response.headers.contentLength = 0;
+    Delivery.announce(request);
   }
 }
 

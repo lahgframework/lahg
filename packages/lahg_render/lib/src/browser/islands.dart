@@ -2,6 +2,7 @@
 /// life: state, hydration, bindings, blocks, `rpc()` calls.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 
@@ -1312,6 +1313,9 @@ Element? _islandElementOf(Element target) {
 /// update expressions the server derived from the handler run locally and
 /// re-bind immediately.
 void _islandEvent(Element target, String type, Event event) {
+  // Not news to the state that closed it.
+  if (type == 'close' && _closedByState.remove(target)) return;
+
   final element = _islandElementOf(target);
   if (element == null) return;
   final root = element.closest('[data-lahg-island]');
@@ -1365,10 +1369,7 @@ void _islandEvent(Element target, String type, Event event) {
   final eventValue = _eventOf(event);
   try {
     applyIslandUpdates(
-      {
-        for (final key in keys)
-          if (updates.containsKey(key)) key: updates[key]!,
-      },
+      islandUpdatesOf(type, keys, updates),
       scope,
       event: eventValue,
     );
@@ -1536,7 +1537,16 @@ void _applyBindings(Element element, Map<String, Object?> state) {
     try {
       islandAttributes(attributes).forEach((name, source) {
         final value = evaluateIsland(source, state: state);
-        if (islandDropsAttribute(value)) {
+        final set = !islandDropsAttribute(value);
+        if (name == 'open' && element.hasAttribute('${_prefix}modal')) {
+          _showModal(element as HTMLDialogElement, set);
+          return;
+        }
+        // Once touched, a box no longer follows its attribute.
+        if (name == 'checked' && element.tagName == 'INPUT') {
+          (element as HTMLInputElement).checked = set;
+        }
+        if (!set) {
           element.removeAttribute(name);
         } else {
           element.setAttribute(name, islandAttributeValue(value));
@@ -1545,6 +1555,31 @@ void _applyBindings(Element element, Map<String, Object?> state) {
     } catch (error) {
       console.warn('lahg: attribute binding failed: $error'.toJS);
     }
+  }
+}
+
+/// Dialogs the state closed, whose `close` event is still to come.
+final Set<Element> _closedByState = <Element>{};
+
+/// Opens or closes [dialog] as a modal one. The browser then keeps the rest
+/// of the page out of reach, moves the focus in, closes on Escape and gives
+/// the focus back to where it was.
+void _showModal(HTMLDialogElement dialog, bool open) {
+  if (open && !dialog.isConnected) {
+    // Part of a block that is about to go into the page.
+    scheduleMicrotask(() {
+      if (dialog.isConnected) _showModal(dialog, true);
+    });
+    return;
+  }
+  if (open == dialog.matches(':modal')) return;
+  if (open) {
+    // The server rendered it open, for a page without scripts.
+    dialog.removeAttribute('open');
+    dialog.showModal();
+  } else if (dialog.open) {
+    _closedByState.add(dialog);
+    dialog.close();
   }
 }
 
@@ -1587,10 +1622,15 @@ Map<String, Object?> _elementState(Element element) {
       map['value'] = input.value;
       map['checked'] = input.checked;
       map['type'] = (input.getAttribute('type') ?? 'text').toLowerCase();
+      map['validationMessage'] = input.validationMessage;
     case 'textarea':
-      map['value'] = (element as HTMLTextAreaElement).value;
+      final area = element as HTMLTextAreaElement;
+      map['value'] = area.value;
+      map['validationMessage'] = area.validationMessage;
     case 'select':
-      map['value'] = (element as HTMLSelectElement).value;
+      final select = element as HTMLSelectElement;
+      map['value'] = select.value;
+      map['validationMessage'] = select.validationMessage;
     default:
       map['value'] = element.getAttribute('value') ?? '';
       map['textContent'] = element.textContent ?? '';

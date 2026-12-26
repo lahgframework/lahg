@@ -1,0 +1,30 @@
+import '../styles/tokens.css';
+import '../styles/controls.css';
+import '../styles/button.css';
+import Spinner from './spinner.lah';
+import { named, oneOf } from '../utilities/check.lah';
+
+const variants = ['primary', 'secondary', 'outline', 'ghost', 'destructive'];
+const sizes = ['small', 'medium', 'large'];
+
+// A <button>, or with `href` a link that looks like one. Not `type="submit"`
+// unless you say so.
+function Button({ variant = 'primary', size = 'medium', type = 'button', href, busy, disabled, className, children, ...rest }) {
+  oneOf('Button', 'variant', variant, variants);
+  oneOf('Button', 'size', size, sizes);
+  named('Button', children, rest);
+  const look = 'lahg-button lahg-button-' + variant + ' lahg-button-' + size + (className ? ' ' + className : '');
+  if (href) {
+    // HTML has no disabled links: one without an address is the closest.
+    return disabled
+      ? <a {...rest} className={look} role="link" aria-disabled="true">{children}</a>
+      : <a {...rest} className={look} href={href}>{children}</a>;
+  }
+  return (
+    <button {...rest} type={type} className={look} disabled={disabled || busy} aria-busy={busy ? 'true' : null}>
+      {busy && <Spinner label="" />}
+      {children}
+    </button>
+  );
+}
+export default Button;

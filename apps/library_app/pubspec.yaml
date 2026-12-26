@@ -1,0 +1,37 @@
+name: lahg_library_app
+description: Reading lists with accounts — the packages of the ecosystem working together.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  lahg_auth:
+    path: ../../packages/lahg_auth
+  lahg_cache:
+    path: ../../packages/lahg_cache
+  lahg_db:
+    path: ../../packages/lahg_db
+  lahg_forms:
+    path: ../../packages/lahg_forms
+  lahg_server:
+    path: ../../packages/lahg_server
+  lahg_session:
+    path: ../../packages/lahg_session
+  lahg_ui:
+    path: ../../packages/lahg_ui
+
+dev_dependencies:
+  lahg_cli:
+    path: ../../packages/lahg_cli
+  lahg_testing:
+    path: ../../packages/lahg_testing
+  test: ^1.25.0
+
+lahg:
+  entry: bin/server.dart
+  views: views
+  public: public
+  plugins: lib/plugins.dart
+  port: 8080
