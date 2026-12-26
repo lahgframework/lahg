@@ -1,0 +1,22 @@
+import '../styles/tokens.css';
+import '../styles/content.css';
+import { oneOf } from '../utilities/check.lah';
+
+// A box with an optional heading and footer. `level` is that of the heading,
+// 2 to 4, to fit into the page.
+function Card({ title, titleId, level = 2, footer, className, children, ...rest }) {
+  oneOf('Card', 'level', level, [2, 3, 4]);
+  const heading = level === 2
+    ? <h2 className="lahg-card-title" id={titleId}>{title}</h2>
+    : level === 3
+      ? <h3 className="lahg-card-title" id={titleId}>{title}</h3>
+      : <h4 className="lahg-card-title" id={titleId}>{title}</h4>;
+  return (
+    <div {...rest} className={'lahg-card' + (className ? ' ' + className : '')}>
+      {title ? heading : null}
+      {children}
+      {footer ? <div className="lahg-card-footer">{footer}</div> : null}
+    </div>
+  );
+}
+export default Card;

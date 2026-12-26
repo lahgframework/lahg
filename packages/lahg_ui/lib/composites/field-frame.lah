@@ -1,0 +1,19 @@
+import '../styles/layout.css';
+import Label from '../primitives/label.lah';
+import { required as needed } from '../utilities/check.lah';
+
+// What fields have around them: a label, a hint, and what is wrong. The field
+// itself is inside; see `describedBy` for what it has to refer to.
+function FieldFrame({ id, label, hint, error, required, className, children }) {
+  needed('Field', 'label', label);
+  needed('Field "' + label + '"', 'id or name', id);
+  return (
+    <div className={'lahg-field' + (className ? ' ' + className : '')}>
+      <Label htmlFor={id} required={required}>{label}</Label>
+      {children}
+      {hint ? <p className="lahg-field-hint" id={id + '-hint'}>{hint}</p> : null}
+      {error && <p className="lahg-field-error" id={id + '-error'}>{error}</p>}
+    </div>
+  );
+}
+export default FieldFrame;

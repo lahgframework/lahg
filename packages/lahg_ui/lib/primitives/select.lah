@@ -1,0 +1,17 @@
+import '../styles/tokens.css';
+import '../styles/controls.css';
+
+// A <select> with `options`, texts or {value, label, disabled}, or with
+// <option> elements inside.
+function Select({ options, error, className, type, children, ...rest }) {
+  return (
+    <select {...rest} className={'lahg-control' + (className ? ' ' + className : '')} aria-invalid={error ? 'true' : null}>
+      {options
+        ? options.map((option) => typeof option === 'string'
+            ? <option value={option}>{option}</option>
+            : <option value={option.value} disabled={option.disabled}>{option.label}</option>)
+        : children}
+    </select>
+  );
+}
+export default Select;

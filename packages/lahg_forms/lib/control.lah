@@ -1,0 +1,63 @@
+// The fields of a form, bound to its state (see lahg_forms.dart).
+//
+//   <Control name="email" type="email" form={form} setForm={setForm} />
+//   <Control name="email" as={TextField} label="Email" form={form} setForm={setForm} />
+//
+// `as` is a component to show instead of a plain field. It gets the same
+// props, and `error` with what is wrong. Everything else is passed on.
+
+// These take the steps FormState.enter, leave and reset take in Dart.
+
+export function enter(form, setForm, name, value) {
+  setForm({
+    ...form,
+    values: { ...form.values, [name]: value },
+    dirty: { ...form.dirty, [name]: value !== form.initial[name] },
+    changes: form.changes - (form.dirty[name] ? 1 : 0) + (value !== form.initial[name] ? 1 : 0),
+    errors: { ...form.errors, [name]: '' },
+    status: 'idle',
+    message: null,
+  });
+}
+
+export function leave(form, setForm, name, problem) {
+  setForm({
+    ...form,
+    touched: { ...form.touched, [name]: true },
+    errors: { ...form.errors, [name]: problem || form.errors[name] },
+  });
+}
+
+export function reset(form, setForm) {
+  setForm({
+    ...form,
+    values: form.initial,
+    touched: {},
+    dirty: {},
+    changes: 0,
+    errors: {},
+    status: 'idle',
+    message: null,
+  });
+}
+
+function Control({ as: Component, form, setForm, name, type, value, id = type === 'radio' ? name + '-' + value : name, ...rest }) {
+  if (type === 'radio') {
+    const chosen = (e) => enter(form, setForm, name, value);
+    return Component
+      ? <Component {...rest} type="radio" id={id} name={name} value={value} checked={form.values[name] === value} onChange={chosen} />
+      : <input {...rest} type="radio" id={id} name={name} value={value} checked={form.values[name] === value} onChange={chosen} />;
+  }
+  if (type === 'checkbox') {
+    const switched = (e) => enter(form, setForm, name, e.target.checked);
+    return Component
+      ? <Component {...rest} type="checkbox" id={id} name={name} checked={form.values[name]} error={form.errors[name]} onChange={switched} />
+      : <input {...rest} type="checkbox" id={id} name={name} checked={form.values[name]} onChange={switched} />;
+  }
+  const entered = (e) => enter(form, setForm, name, e.target.value);
+  const left = (e) => leave(form, setForm, name, e.target.validationMessage);
+  return Component
+    ? <Component {...rest} type={type} id={id} name={name} value={form.values[name]} error={form.errors[name]} onInput={entered} onBlur={left} />
+    : <input {...rest} type={type} id={id} name={name} value={form.values[name]} aria-invalid={form.errors[name] ? 'true' : 'false'} aria-describedby={form.errors[name] ? id + '-error' : null} onInput={entered} onBlur={left} />;
+}
+export default Control;

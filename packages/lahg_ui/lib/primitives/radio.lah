@@ -1,0 +1,7 @@
+import Choice from './choice.lah';
+
+// One of several with the same `name`: <Radio name="size" value="s">Small</Radio>
+function Radio({ type, ...rest }) {
+  return <Choice {...rest} type="radio" />;
+}
+export default Radio;

@@ -1,0 +1,19 @@
+import Dialog from '../primitives/dialog.lah';
+import Card from '../primitives/card.lah';
+import { required } from '../utilities/check.lah';
+
+// What ConfirmDialog and AlertDialog share: a Dialog that shows a Card and is
+// named by its title.
+function MessageDialog({ component, open, id, title, role, actions, onClose, children }) {
+  required(component, 'title', title);
+  const own = useId();
+  const name = id || own;
+  return (
+    <Dialog id={name} role={role} open={open} onClose={onClose} aria-labelledby={name + '-title'} aria-describedby={name + '-text'}>
+      <Card title={title} titleId={name + '-title'} footer={actions}>
+        <div id={name + '-text'}>{children}</div>
+      </Card>
+    </Dialog>
+  );
+}
+export default MessageDialog;

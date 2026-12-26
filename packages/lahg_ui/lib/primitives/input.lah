@@ -1,0 +1,8 @@
+import '../styles/tokens.css';
+import '../styles/controls.css';
+
+// An <input>. `error` marks it as invalid; saying why is up to FormField.
+function Input({ type = 'text', error, className, ...rest }) {
+  return <input {...rest} type={type} className={'lahg-control' + (className ? ' ' + className : '')} aria-invalid={error ? 'true' : null} />;
+}
+export default Input;

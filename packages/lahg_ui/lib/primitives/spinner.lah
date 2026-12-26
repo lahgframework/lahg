@@ -1,0 +1,12 @@
+import '../styles/tokens.css';
+import '../styles/content.css';
+
+// Something is going on. An empty label leaves it to what stands around it to
+// say so.
+function Spinner({ label = 'Loading', className, ...rest }) {
+  const look = 'lahg-spinner' + (className ? ' ' + className : '');
+  return label
+    ? <span {...rest} role="status"><span className={look} aria-hidden="true" /><span className="lahg-hidden">{label}</span></span>
+    : <span {...rest} className={look} aria-hidden="true" />;
+}
+export default Spinner;

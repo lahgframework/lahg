@@ -1,0 +1,119 @@
+/* What one reads: labels, cards, badges, spinners, dialogs. */
+.lahg-label {
+  color: var(--lahg-color-text);
+  font-family: var(--lahg-font);
+  font-weight: var(--lahg-weight-strong);
+}
+
+.lahg-required {
+  margin-inline-start: var(--lahg-space-1);
+  color: var(--lahg-color-danger);
+}
+
+.lahg-card {
+  box-sizing: border-box;
+  padding: var(--lahg-space-6);
+  border: 1px solid var(--lahg-color-line);
+  border-radius: var(--lahg-radius-large);
+  background: var(--lahg-color-surface);
+  box-shadow: var(--lahg-shadow);
+  color: var(--lahg-color-text);
+  font-family: var(--lahg-font);
+  line-height: var(--lahg-line-height);
+}
+
+.lahg-card-title {
+  margin: 0 0 var(--lahg-space-3);
+  font-size: var(--lahg-text-large);
+  font-weight: var(--lahg-weight-strong);
+}
+
+.lahg-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--lahg-space-2);
+  margin-top: var(--lahg-space-6);
+}
+
+.lahg-badge {
+  display: inline-block;
+  padding: 0 var(--lahg-space-2);
+  border-radius: 999px;
+  font-family: var(--lahg-font);
+  font-size: var(--lahg-text-small);
+  font-weight: var(--lahg-weight-strong);
+  line-height: 1.6;
+}
+
+.lahg-badge-neutral {
+  background: var(--lahg-color-secondary);
+  color: var(--lahg-color-on-secondary);
+}
+
+.lahg-badge-success {
+  background: var(--lahg-color-success-surface);
+  color: var(--lahg-color-on-success);
+}
+
+.lahg-badge-warning {
+  background: var(--lahg-color-warning-surface);
+  color: var(--lahg-color-on-warning);
+}
+
+.lahg-badge-danger {
+  background: var(--lahg-color-danger-surface);
+  color: var(--lahg-color-on-danger-surface);
+}
+
+.lahg-badge-info {
+  background: var(--lahg-color-info-surface);
+  color: var(--lahg-color-on-info);
+}
+
+.lahg-spinner {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 1.25em;
+  height: 1.25em;
+  border: 0.15em solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: lahg-turn 0.8s linear infinite;
+}
+
+@keyframes lahg-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lahg-spinner {
+    animation-duration: 4s;
+  }
+}
+
+.lahg-dialog {
+  width: min(32rem, calc(100vw - 2 * var(--lahg-space-4)));
+  max-height: calc(100vh - 2 * var(--lahg-space-4));
+  padding: 0;
+  border: 0;
+  border-radius: var(--lahg-radius-large);
+  background: transparent;
+  box-shadow: var(--lahg-shadow-large);
+}
+
+.lahg-dialog::backdrop {
+  background: var(--lahg-color-backdrop);
+}
+
+.lahg-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

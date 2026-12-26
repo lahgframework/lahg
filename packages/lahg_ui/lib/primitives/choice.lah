@@ -1,0 +1,9 @@
+import '../styles/tokens.css';
+import '../styles/controls.css';
+
+// What Checkbox and Radio share.
+function Choice({ type, error, className, children, ...rest }) {
+  const box = <input {...rest} type={type} className={'lahg-choice' + (className ? ' ' + className : '')} aria-invalid={error ? 'true' : null} />;
+  return children ? <label className="lahg-choice-label">{box}<span>{children}</span></label> : box;
+}
+export default Choice;

@@ -1,0 +1,14 @@
+import '../styles/tokens.css';
+import '../styles/content.css';
+
+// The label of the field with the id `htmlFor`. The star for `required` is for
+// the eye only; the field itself needs the attribute.
+function Label({ required, className, children, ...rest }) {
+  return (
+    <label {...rest} className={'lahg-label' + (className ? ' ' + className : '')}>
+      {children}
+      {required ? <span className="lahg-required" aria-hidden="true">*</span> : null}
+    </label>
+  );
+}
+export default Label;

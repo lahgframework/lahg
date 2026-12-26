@@ -1,0 +1,48 @@
+/* How composites arrange primitives. How those look is decided elsewhere. */
+.lahg-field {
+  display: grid;
+  gap: var(--lahg-space-1);
+  font-family: var(--lahg-font);
+}
+
+.lahg-field-hint,
+.lahg-field-error {
+  margin: 0;
+  font-size: var(--lahg-text-small);
+}
+
+.lahg-field-hint {
+  color: var(--lahg-color-muted);
+}
+
+.lahg-field-error {
+  color: var(--lahg-color-danger);
+}
+
+.lahg-row {
+  display: flex;
+  align-items: center;
+  gap: var(--lahg-space-2);
+}
+
+.lahg-stack {
+  display: grid;
+  gap: var(--lahg-space-4);
+}
+
+.lahg-pages {
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--lahg-color-text);
+  font-family: var(--lahg-font);
+}
+
+.lahg-alert {
+  margin: 0;
+  padding: var(--lahg-space-2) var(--lahg-space-3);
+  border-radius: var(--lahg-radius);
+  background: var(--lahg-color-danger-surface);
+  color: var(--lahg-color-on-danger-surface);
+}

@@ -1,0 +1,7 @@
+import Choice from './choice.lah';
+
+// Its label is what stands inside: <Checkbox name="news">Send me news</Checkbox>
+function Checkbox({ type, ...rest }) {
+  return <Choice {...rest} type="checkbox" />;
+}
+export default Checkbox;

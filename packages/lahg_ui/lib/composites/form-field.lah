@@ -1,0 +1,14 @@
+import FieldFrame from './field-frame.lah';
+import Input from '../primitives/input.lah';
+import Textarea from '../primitives/textarea.lah';
+
+// A labelled Input, or with `multiline` a Textarea.
+function FormField({ label, name, id = name, hint, error, className, multiline, ...rest }) {
+  const Field = multiline ? Textarea : Input;
+  return (
+    <FieldFrame id={id} label={label} hint={hint} error={error} required={rest.required} className={className}>
+      <Field {...rest} id={id} name={name} error={error} aria-describedby={error ? (hint ? id + '-hint ' : '') + id + '-error' : (hint ? id + '-hint' : null)} />
+    </FieldFrame>
+  );
+}
+export default FormField;

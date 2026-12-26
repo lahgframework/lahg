@@ -1,0 +1,97 @@
+/* What an application may change. The selector has no weight, so any `:root`
+   rule of yours wins, wherever it stands. */
+:where(:root) {
+  color-scheme: light dark;
+
+  --lahg-color-background: #ffffff;
+  --lahg-color-surface: #ffffff;
+  --lahg-color-text: #1b1f27;
+  --lahg-color-muted: #565e6c;
+  --lahg-color-border: #7b8494;
+  --lahg-color-line: #d8dce3;
+  --lahg-color-hover: #eef0f4;
+
+  --lahg-color-primary: #2456c7;
+  --lahg-color-primary-hover: #1c449e;
+  --lahg-color-on-primary: #ffffff;
+  --lahg-color-secondary: #e4e7ee;
+  --lahg-color-secondary-hover: #d3d8e2;
+  --lahg-color-on-secondary: #1b1f27;
+  --lahg-color-danger: #b3261e;
+  --lahg-color-danger-hover: #8c1d17;
+  --lahg-color-on-danger: #ffffff;
+
+  --lahg-color-success-surface: #dff3e4;
+  --lahg-color-on-success: #14532d;
+  --lahg-color-warning-surface: #fdf0cf;
+  --lahg-color-on-warning: #693d00;
+  --lahg-color-danger-surface: #fbe3e1;
+  --lahg-color-on-danger-surface: #8c1d17;
+  --lahg-color-info-surface: #e0eafc;
+  --lahg-color-on-info: #1c3f94;
+
+  --lahg-color-focus: #2456c7;
+  --lahg-color-backdrop: rgb(15 18 24 / 55%);
+
+  --lahg-font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --lahg-text-small: 0.875rem;
+  --lahg-text-medium: 1rem;
+  --lahg-text-large: 1.125rem;
+  --lahg-line-height: 1.5;
+  --lahg-weight-strong: 600;
+
+  --lahg-space-1: 0.25rem;
+  --lahg-space-2: 0.5rem;
+  --lahg-space-3: 0.75rem;
+  --lahg-space-4: 1rem;
+  --lahg-space-6: 1.5rem;
+
+  --lahg-size-small: 2rem;
+  --lahg-size-medium: 2.5rem;
+  --lahg-size-large: 3rem;
+
+  --lahg-radius: 0.375rem;
+  --lahg-radius-large: 0.625rem;
+  --lahg-shadow: 0 1px 2px rgb(15 18 24 / 12%);
+  --lahg-shadow-large: 0 12px 32px rgb(15 18 24 / 28%);
+
+  --lahg-focus-width: 3px;
+  --lahg-disabled-opacity: 0.55;
+}
+
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme='light'])) {
+    --lahg-color-background: #14171d;
+    --lahg-color-surface: #1d2129;
+    --lahg-color-text: #eceef2;
+    --lahg-color-muted: #a9b1bf;
+    --lahg-color-border: #7f899a;
+    --lahg-color-line: #373d49;
+    --lahg-color-hover: #2a2f3a;
+
+    --lahg-color-primary: #8fb1ff;
+    --lahg-color-primary-hover: #b3caff;
+    --lahg-color-on-primary: #0d1c42;
+    --lahg-color-secondary: #343b48;
+    --lahg-color-secondary-hover: #434b5b;
+    --lahg-color-on-secondary: #eceef2;
+    --lahg-color-danger: #ffaaa3;
+    --lahg-color-danger-hover: #ffc9c4;
+    --lahg-color-on-danger: #4a0f0b;
+
+    --lahg-color-success-surface: #173d26;
+    --lahg-color-on-success: #b8ecc8;
+    --lahg-color-warning-surface: #45300a;
+    --lahg-color-on-warning: #fbdf9c;
+    --lahg-color-danger-surface: #4f1a16;
+    --lahg-color-on-danger-surface: #ffd0cc;
+    --lahg-color-info-surface: #1b2f5c;
+    --lahg-color-on-info: #cbdbff;
+
+    --lahg-color-focus: #8fb1ff;
+  }
+}
+
+:where(:root[data-theme='light']) {
+  color-scheme: light;
+}

@@ -1,0 +1,88 @@
+import Badge from 'package:lahg_ui/primitives/badge.lah';
+import Button from 'package:lahg_ui/primitives/button.lah';
+import Card from 'package:lahg_ui/primitives/card.lah';
+import Checkbox from 'package:lahg_ui/primitives/checkbox.lah';
+import Radio from 'package:lahg_ui/primitives/radio.lah';
+import Spinner from 'package:lahg_ui/primitives/spinner.lah';
+import AlertDialog from 'package:lahg_ui/composites/alert-dialog.lah';
+import ConfirmDialog from 'package:lahg_ui/composites/confirm-dialog.lah';
+import DropdownField from 'package:lahg_ui/composites/dropdown-field.lah';
+import FormField from 'package:lahg_ui/composites/form-field.lah';
+import Pagination from 'package:lahg_ui/composites/pagination.lah';
+import PasswordField from 'package:lahg_ui/composites/password-field.lah';
+import SearchField from 'package:lahg_ui/composites/search-field.lah';
+import './gallery.css';
+
+function Gallery({ page, found }) {
+  const [asking, setAsking] = useState(false);
+  const [telling, setTelling] = useState(false);
+  const [drafts, setDrafts] = useState(3);
+  const [saving, setSaving] = useState(false);
+  const [shown, setShown] = useState(false);
+  const [name, setName] = useState('');
+  const [step, setStep] = useState(1);
+  return (
+    <main>
+      <h1>lahg_ui</h1>
+
+      <Card title="Buttons">
+        <p className="examples">
+          <Button>Primary</Button>
+          <Button variant="secondary">Secondary</Button>
+          <Button variant="outline">Outline</Button>
+          <Button variant="ghost">Ghost</Button>
+          <Button variant="destructive">Destructive</Button>
+        </p>
+        <p className="examples">
+          <Button size="small">Small</Button>
+          <Button size="large">Large</Button>
+          <Button disabled={true}>Disabled</Button>
+          <Button id="save" busy={saving} onClick={() => setSaving(true)}>Save</Button>
+          <Button href="https://github.com/fajarbesari/lahg" variant="outline">A link</Button>
+        </p>
+      </Card>
+
+      <Card title="Fields">
+        <div className="fields">
+          <FormField label="Name" name="name" hint="As it should appear." value={name} onInput={(e) => setName(e.target.value)} error={name.length > 10 ? 'At most 10 characters.' : ''} />
+          <FormField label="Note" name="note" multiline={true} />
+          <PasswordField autocomplete="new-password" shown={shown} onToggle={() => setShown(!shown)} />
+          <DropdownField label="Size" name="size" value="m" options={[{ value: 's', label: 'Small' }, { value: 'm', label: 'Medium' }]} />
+          <Checkbox name="news">Send me news</Checkbox>
+          <fieldset>
+            <legend>Delivery</legend>
+            <Radio name="delivery" value="post" checked={true}>Post</Radio>
+            <Radio name="delivery" value="pickup">Pickup</Radio>
+          </fieldset>
+        </div>
+      </Card>
+
+      <Card title="Searching and paging">
+        <div className="fields">
+          <SearchField value={found} />
+          {found ? <p id="found">You searched for “{found}”.</p> : null}
+          <Pagination page={page} pages={12} href={(n) => '/?page=' + n} />
+          <Pagination label="Steps" pageLabel="Step" page={step} pages={3} onPage={setStep} />
+        </div>
+      </Card>
+
+      <Card title="Dialogs">
+        <p className="examples">
+          <Badge tone={'info'}>{drafts} drafts</Badge>
+          <Button id="ask" variant="destructive" disabled={drafts === 0} onClick={() => setAsking(true)}>Delete a draft</Button>
+          <Button id="tell" variant="outline" onClick={() => setTelling(true)}>About</Button>
+          <Spinner label="Looking for more" />
+        </p>
+      </Card>
+
+      <ConfirmDialog id="delete" open={asking} title="Delete the draft?" confirmLabel="Delete" destructive={true}
+        onConfirm={() => { setDrafts(drafts - 1); setAsking(false); }} onCancel={() => setAsking(false)}>
+        It cannot be brought back.
+      </ConfirmDialog>
+      <AlertDialog id="about" open={telling} title="About this page" onClose={() => setTelling(false)}>
+        It shows every component once.
+      </AlertDialog>
+    </main>
+  );
+}
+export default Gallery;
