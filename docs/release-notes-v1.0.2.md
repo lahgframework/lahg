@@ -27,5 +27,9 @@ Install the new SDK, write `ref: v1.0.2` and the new address in `pubspec.yaml` a
 
 ## Known limitations
 
+This version was not tested on macOS or in Safari before its release. The
+[release page](https://github.com/lahgframework/lahg/releases/tag/v1.0.2) says whether there
+is an archive for macOS by now; without one, install from git there.
+
 What [v1.0.1](release-notes-v1.0.1.md#known-limitations) says about the browser and the time
 rendering takes remains true.
