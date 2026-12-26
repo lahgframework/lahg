@@ -558,12 +558,14 @@ Future<_Outcome> _sdk(Directory root, IOSink log) async {
       );
       if (outcome.status != _Status.passed) return outcome;
     }
-    final files = kept.listSync().whereType<File>().toList();
+    final files = kept.listSync().whereType<File>().toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
     for (final file in files) {
       final name = file.uri.pathSegments.last;
       final other = File('${again.path}/$name');
       if (!other.existsSync() ||
           !_same(file.readAsBytesSync(), other.readAsBytesSync())) {
+        if (name.endsWith('.tar.gz')) await _explain(file, other, again, log);
         return _failed('$name differs');
       }
     }
@@ -572,6 +574,69 @@ Future<_Outcome> _sdk(Directory root, IOSink log) async {
         : _failed('expected an archive and its checksum');
   } finally {
     again.deleteSync(recursive: true);
+  }
+}
+
+/// Logs which files in two archives differ, where, and the texts only one has.
+Future<void> _explain(File a, File b, Directory work, IOSink log) async {
+  final contents = <Map<String, List<int>>>[];
+  for (final (i, archive) in [a, b].indexed) {
+    final folder = Directory('${work.path}/unpacked_$i')..createSync();
+    archive.copySync('${folder.path}/archive');
+    // A relative name: some programs take `C:` for the name of a computer.
+    final result = await Process.run('tar', [
+      '-xzf',
+      'archive',
+    ], workingDirectory: folder.path);
+    if (result.exitCode != 0) return log.writeln('tar: ${result.stderr}');
+    contents.add({
+      for (final file in folder.listSync(recursive: true).whereType<File>())
+        if (!file.path.endsWith('archive'))
+          file.path.substring(folder.path.length + 1): file.readAsBytesSync(),
+    });
+  }
+  final [first, second] = contents;
+  for (final name in {...first.keys, ...second.keys}) {
+    final (one, two) = (first[name], second[name]);
+    if (_same(one, two)) continue;
+    log.writeln('$name: ${one?.length} and ${two?.length} bytes');
+    if (one == null || two == null) continue;
+    final at = [
+      for (var i = 0; i < one.length && i < two.length; i++)
+        if (one[i] != two[i]) i,
+    ];
+    log.writeln('  ${at.length} bytes differ, from ${at.firstOrNull}');
+    // Where each run of differences begins; bytes close together are one run.
+    final places = <int>[];
+    var last = -100;
+    for (final i in at) {
+      if (i - last > 32) places.add(i);
+      last = i;
+    }
+    String hex(List<int> bytes, int from) => bytes
+        .skip(from)
+        .take(16)
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join(' ');
+    for (final i in places.take(6)) {
+      log.writeln(
+        '  at $i: ${hex(one, i)}\n  ${' ' * '$i'.length}    ${hex(two, i)}',
+      );
+    }
+    Set<String> texts(List<int> bytes) => {
+      for (final match in RegExp('[ -~]{8,}').allMatches(latin1.decode(bytes)))
+        match[0]!,
+    };
+    final (these, those) = (texts(one), texts(two));
+    for (final (sign, only) in [
+      ('<', these.difference(those)),
+      ('>', those.difference(these)),
+    ]) {
+      for (final text in only.take(6)) {
+        final end = text.length < 160 ? text.length : 160;
+        log.writeln('  $sign ${text.substring(0, end)}');
+      }
+    }
   }
 }
 
