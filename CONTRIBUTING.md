@@ -46,8 +46,8 @@ Before a pull request:
 dart run tools/check_release.dart --quick   # analysis, formatting, tests
 ```
 
-Without `--quick` it checks what a [release](#release) needs. `--only compiler,server`
-runs a part.
+Without `--quick` it checks what a [release](#release) needs. `--only
+lahg_compiler,tests` runs a part.
 
 When you change exports, update their record and say why:
 
@@ -63,7 +63,7 @@ a doc comment. Comments say why, not what.
 Branch from `master`. Begin the subject with `feat:`, `fix:`, `docs:`, `test:` or
 `refactor:`. Describe in the pull request what was wrong, how to see it, and what changes
 for applications. Add a line to `CHANGELOG.md` of the package, and to the
-[migration guide](docs/migration-v0.9.md) if somebody has to change code.
+[migration guide](docs/migration-v1.0.md) if somebody has to change code.
 
 ## Performance
 
@@ -76,7 +76,15 @@ an improvement without numbers from there.
    the same steps on Linux and Windows and tests browsers on Linux and macOS.
 2. Compare the benchmarks with the last baseline and store a new one.
 3. Versions, changelogs and release notes agree. All packages have the same version.
-4. Tag the commit `v<version>`. Packages are used from git; nothing is published to
-   pub.dev.
+4. Tag the commit `v<version>`: projects made with the SDK name this tag.
+5. Attach the SDK archives and their checksums to the release on GitHub. The CI run of the
+   tagged commit has them, built and tested on each platform (job `sdk`). Nothing is
+   published to pub.dev.
+
+Build an SDK for the platform you are on with
+
+```bash
+cd packages/lahg_cli && dart run tool/build_sdk.dart   # into build/sdk/
+```
 
 A failed check blocks the release. It is fixed, not skipped.

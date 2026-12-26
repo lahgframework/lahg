@@ -26,7 +26,7 @@ usage: dart run tools/check_release.dart [options]
 
   --quick              only resolve, analyze, format and test
   --only <a,b>         only these steps (resolve, versions, format, analyze,
-                       runtime, tests, build, audit) or packages
+                       runtime, tests, build, sdk, audit) or packages
   --browsers <a,b>     browsers for the tests of the runtime: chrome (default),
                        firefox, safari
   --jobs <n>           steps at the same time (default: a third of the cores)
@@ -40,6 +40,7 @@ const Set<String> _groups = {
   'runtime',
   'tests',
   'build',
+  'sdk',
   'audit',
 };
 
@@ -106,7 +107,7 @@ Future<void> main(List<String> arguments) async {
   final browsers = (options['--browsers'] ?? 'chrome').split(',');
   final steps = _stepsFor(root, packages, browsers).where((step) {
     if (options.containsKey('--quick') &&
-        const {'versions', 'build', 'audit'}.contains(step.group)) {
+        const {'versions', 'build', 'sdk', 'audit'}.contains(step.group)) {
       return false;
     }
     if (only == null) return true;
@@ -352,6 +353,12 @@ Iterable<_Step> _stepsFor(
     (log) => _reproducible(root, log),
   );
   yield _Step(
+    'sdk',
+    null,
+    'the SDK is the same twice',
+    (log) => _sdk(root, log),
+  );
+  yield _Step(
     'audit',
     null,
     'known vulnerabilities',
@@ -533,6 +540,38 @@ Future<_Outcome> _reproducible(Directory root, IOSink log) async {
       final folder = Directory('${app.path}/$output');
       if (folder.existsSync()) folder.deleteSync(recursive: true);
     }
+  }
+}
+
+/// Packs the SDK of this platform twice; the archive stays in `build/sdk/`.
+/// That it works is up to `integration_test/test/sdk_test.dart`.
+Future<_Outcome> _sdk(Directory root, IOSink log) async {
+  final kept = Directory('${root.path}/build/sdk');
+  if (kept.existsSync()) kept.deleteSync(recursive: true);
+  final again = Directory.systemTemp.createTempSync('lahg_sdk_again_');
+  try {
+    for (final out in [kept, again]) {
+      final outcome = await _run(
+        log,
+        Directory('${root.path}/packages/lahg_cli'),
+        ['run', 'tool/build_sdk.dart', '--out', out.absolute.path],
+      );
+      if (outcome.status != _Status.passed) return outcome;
+    }
+    final files = kept.listSync().whereType<File>().toList();
+    for (final file in files) {
+      final name = file.uri.pathSegments.last;
+      final other = File('${again.path}/$name');
+      if (!other.existsSync() ||
+          !_same(file.readAsBytesSync(), other.readAsBytesSync())) {
+        return _failed('$name differs');
+      }
+    }
+    return files.length == 2
+        ? _passed
+        : _failed('expected an archive and its checksum');
+  } finally {
+    again.deleteSync(recursive: true);
   }
 }
 
