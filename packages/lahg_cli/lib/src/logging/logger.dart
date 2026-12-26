@@ -3,6 +3,8 @@ library;
 
 import 'dart:io';
 
+/// How important a line of output is. A [Logger] leaves out what is below its
+/// level.
 enum LogLevel { debug, info, warn, error }
 
 /// Writes leveled messages: warnings and errors to stderr, the rest to stdout.

@@ -27,8 +27,8 @@ lose the space after `</b>`. Pages may show spaces that were missing.
 It used to be an attribute browsers ignore.
 
 **Warnings.** The compiler reports handlers that do something the browser cannot run,
-such as a loop or a condition around a setter. They did nothing before. With `strict`,
-`lahg build` fails for them.
+such as a loop or a condition around a setter. They did nothing before. The warning is
+logged when the page is rendered; `lahg analyze` and `lahg build` do not see it.
 
 **The syntax tree** has a new expression, `ComputedPropertyExpression`. A `switch` over
 all expressions has to handle it. Subclasses of `AstRewriter` keep working.

@@ -42,10 +42,10 @@ void _parseErrors() {
     22,
   );
   _at(
-    'with escapes, the template itself is reported',
+    'the same after an escape',
     'function P() {\n  return <p>{`\\n \${1 +} b`}</p>;\n}\nexport default P;',
     2,
-    14,
+    23,
   );
 }
 

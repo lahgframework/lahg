@@ -1,6 +1,6 @@
 # LAHG Framework Architecture
 
-> **Milestone:** v0.8.0 ecosystem and plugins (sections below
+> **Milestone:** v0.9.0 release candidate (sections below
 > describe the v0.1.0 Foundation unless they say otherwise)
 > **Status legend:** ✅ Implemented · 🟡 Partially implemented · 📋 Planned
 
@@ -53,7 +53,7 @@ lahg/
 ├── integration_test/      ✅ cross-package and browser tests
 ├── benchmarks/            ✅ measurements and their baselines
 ├── docs/                  ✅ this document and the guides
-├── tools/                 ✅ VS Code extension
+├── tools/                 ✅ release check, VS Code extension
 └── .github/workflows/     ✅ CI pipeline
 ```
 
@@ -77,6 +77,7 @@ Zero LAHG dependencies (Dart SDK only). Contains:
 | `src/contracts.dart` | `Disposable`, `FrameworkModule`, `FrameworkDiagnostic` |
 | `src/server_only.dart` | `ServerOnly<T>`, a value that refuses to be serialized |
 | `src/plugins/` | `LahgPlugin`, settings, `PluginRegistry` |
+| `language.dart` | operators, methods, attributes and styles of `.lah` expressions, used by the compiler on the server and by the runtime in the browser |
 
 ### lahg_compiler ✅
 
@@ -255,6 +256,28 @@ unknown. Bindings and handlers are printed in terms of the island's state, howev
 components lie between. What cannot be expressed becomes a fixed value where that is
 right, and a warning where something would silently not work.
 
+### One language, two evaluators (v0.9.0)
+
+An expression that reads state is evaluated on the server for the first page and in the
+browser after that. The interpreter works on the syntax tree, the runtime on the text the
+compiler printed (`src/jsx/print.dart`). What operators, methods, conversions and
+attributes mean is in `package:lahg_core/language.dart`, which both use. Tests compare
+several thousand expressions in both.
+
+### Blocks (v0.9.0)
+
+Conditions and lists are markup between comments, followed by `<template>`s for branches
+that are not shown and for new rows. `_islandChild` in the interpreter decides for each
+child of an island whether it becomes a bound text, a condition, a list or stays as it is;
+branches and rows go through it again, so blocks nest in any way. Templates are rendered
+as examples, where a method of a missing value gives nothing.
+
+In the browser each island, shown branch and row is a *part*: it owns its effects and the
+parts inside, and ending one ends all of them. Effects run oldest first, so a condition
+ends what it shows before that would read values that are gone. `blocks_test.dart` does
+random things to a page with many combinations and compares it with what the server
+renders for the same state.
+
 ---
 
 ## 5. Public API contracts ✅
@@ -406,7 +429,7 @@ the whole application, belongs to the build.
 **Correctness.** Each pass has to give the same document as no pass at all;
 the compiler tests render every sample both ways. A pass leaves alone what it
 cannot decide. Constant folding calls the operators of the interpreter
-(`src/jsx/operators.dart`) instead of having its own.
+(`lahg_core/language.dart`) instead of having its own.
 
 **Incremental compilation.** `ModuleGraph` knows the importers of each module. A
 changed file drops itself and them from the cache. In production files are not
@@ -540,15 +563,20 @@ the middle layer; plain constructors carry defaults (lowest). There is
 
 | Layer | Location | Runner | Coverage |
 | --- | --- | --- | --- |
-| Unit (core) | `packages/lahg_core/test` | `dart test` | errors, both lifecycles, all config domains, helpers (43 tests) |
-| Unit (compiler) | `packages/lahg_compiler/test` | harness executables | engine 150, facade 59, PageCompiler 42 |
-| Unit (render) | `packages/lahg_render/test` | harness + `dart test` | island/runtime 81, ServiceStub 16 |
-| Unit (server) | `packages/lahg_server/test` | harness executables + `dart test` | server 232, auth 48, HTTP server and routing 72 |
+| Unit (core) | `packages/lahg_core/test` | `dart test` | errors, both lifecycles, all config domains, the language, plugins |
+| Unit (compiler) | `packages/lahg_compiler/test` | harness executables | engine, facade, page assembly |
+| Security (compiler) | `packages/lahg_compiler/test/security_test.dart` | harness executable | hostile data in every place of a page, recursion, size, broken source |
+| Unit (render) | `packages/lahg_render/test` | harness executables | expressions, reactive core, reconciliation, building the runtime |
+| Browser runtime | `packages/lahg_render/test/{runtime,hydration}_*_test.dart` | `dart test -p chrome`, `firefox`, `safari` | binding, events, swaps, RPC, focus, dialogs; memory (Chrome) |
+| Unit (server) | `packages/lahg_server/test` | harness executables + `dart test` | server, accounts, HTTP and routing, what stays in memory |
+| Same result | `integration_test/test/{expressions,blocks}_test.dart` | `dart test` | server and browser agree on expressions, and on a page after random actions |
+| Browsers | `integration_test/test/browsers_test.dart` | `dart test` | a production build of `apps/library_app` in every installed browser |
+| Public API | `integration_test/test/api_test.dart` | `dart test` | exports are those recorded in `integration_test/api/`, and documented |
 | Fullstack (server) | `packages/lahg_server/test/{fullstack,session,example}_test.dart` | `dart test` | server functions, REST, validation, access, sessions, CSRF, services, examples |
 | Unit (database) | `packages/lahg_database/test` | harness + `dart test` | driver contract, migrations, repositories |
 | Unit (PostgreSQL) | `packages/lahg_database_postgres/test` | `dart test` | the same contract against a real server, pool, TLS settings |
 | Browser | `integration_test/test/fullstack_test.dart` | `dart test` | `apps/fullstack_app` in Chrome on SQLite and PostgreSQL, user isolation, nothing of the server in the browser |
-| Integration (server e2e) | `packages/lahg_server/test/integration.dart` | harness | boots `apps/todo_app` over HTTP (51 checks) |
+| Integration (server e2e) | `packages/lahg_server/test/integration.dart` | harness | boots `apps/todo_app` over HTTP |
 | Unit (language server) | `packages/lahg_language_server/test` | `dart test` | analysis, completion, formatting, the protocol |
 | Unit (CLI) | `packages/lahg_cli/test` | `dart test` | exit codes, configuration, watcher, browser channel, `dev`, `build`, `start`, every template |
 | Browser (CLI) | `integration_test/test/cli_test.dart` | `dart test` | from `lahg create` through `dev`, `build` and `start` to `test`, in Chrome |
@@ -561,7 +589,7 @@ the middle layer; plain constructors carry defaults (lowest). There is
 | Documentation | `integration_test/test/docs_test.dart` | `dart test` | links, pages and programs in `docs/` |
 | Performance | `benchmarks/` | `bin/benchmark.dart` | compared with a stored baseline by hand; CI only tests the arithmetic |
 | Editor | `tools/lahg_vs_code_extension/test` | `node test/run.js` | the extension in VS Code; not part of CI |
-| Integration (cross-package) | `integration_test/test` | `dart test` | config→server, compiler↔server, lifecycle, error propagation, API surface, acyclic canary (13 tests) |
+| Integration (cross-package) | `integration_test/test` | `dart test` | config→server, compiler↔server, lifecycle, error propagation, API surface, acyclic canary |
 
 Principles applied: deterministic (no network beyond loopback), no
 execution-order dependence, real package interaction in integration
@@ -572,28 +600,15 @@ tests (no excessive mocking).
 ## 11. Development workflow ✅
 
 ```bash
-# per-package validation (no root workspace)
-cd packages/<pkg>
-dart pub get
-dart analyze
-dart test            # or: dart run test/<harness>.dart
-
-# formatting gate (repo-wide)
-dart format --output=none --set-exit-if-changed \
-  packages/lahg_core packages/lahg_compiler packages/lahg_render \
-  packages/lahg_server packages/lahg_database packages/lahg_database_postgres \
-  packages/lahg_language_server packages/lahg_cli \
-  packages/lahg_{validation,cache,forms,db,session,auth,ui,testing} \
-  integration_test benchmarks apps/todo_app apps/fullstack_app apps/library_app
-
-# end-to-end
-cd packages/lahg_server && dart run test/integration.dart
+dart run tools/check_release.dart --only lahg_server   # one package
+dart run tools/check_release.dart --quick              # analysis, formatting, all tests
+dart run tools/check_release.dart                      # what a release needs
 ```
 
-CI (`.github/workflows/ci.yml`): a matrix over the packages
-(`pub get` → `analyze` → tests), a format job, a `fullstack` job with a
-PostgreSQL server and Chrome, and an e2e job that runs the server integration
-suite. Dart SDK pinned to `3.14.0`.
+The program finds packages and test files by itself. It ends with 0 when everything
+passed, 1 when something failed and 3 when something could not be checked on this
+computer. CI runs it for each package; [CONTRIBUTING.md](../CONTRIBUTING.md) has the
+rules. The Dart SDK is pinned to `3.14.0`.
 
 ---
 
@@ -616,11 +631,10 @@ suite. Dart SDK pinned to `3.14.0`.
 
 ---
 
-## 13. What is deliberately NOT in v0.1.0
+## 13. What is deliberately not there
 
-* DOM reconciliation / reactive rendering engine (component lifecycle
-  *contracts* exist; the engine is a later milestone).
-* Dependency injection container (composition is enough today).
-* CLI (`lahg_cli`) scaffolding and dev server commands (added in v0.6.0).
-* Deployment pipelines.
-* Browser end-to-end tests (added in v0.5.0).
+* JavaScript of the application in the browser: components are evaluated on the server,
+  and the runtime carries out what the compiler wrote into the page.
+* Hot module replacement: `lahg dev` reloads pages.
+* A dependency injection container and an ORM.
+* Sessions, caches or limits shared between processes, except sessions in a database.

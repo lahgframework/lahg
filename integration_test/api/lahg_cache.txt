@@ -1,0 +1,50 @@
+library package:lahg_cache/lahg_cache.dart
+
+class Cache
+  Cache(CacheStore store, {Duration? defaultTtl = const Duration(minutes: 5), void Function(CacheException)? onError, DateTime Function()? clock})
+  Future<T> getOrLoad<T>(String key, FutureOr<T> Function() load, {Duration? ttl, Set<String> tags = const {}, Object? Function(T)? encode, T Function(Object?)? decode})
+  Future<T?> get<T extends Object>(String key, {T Function(Object)? decode})
+  Future<void> clear()
+  Future<void> close()
+  Future<void> delete(String key)
+  Future<void> invalidatePrefix(String prefix)
+  Future<void> invalidateTag(String tag)
+  Future<void> set(String key, Object? value, {Duration? ttl, Set<String> tags = const {}})
+  final CacheStore store
+  final Duration? defaultTtl
+  final void Function(CacheException)? onError
+final class CacheEntry
+  CacheEntry(String value, {DateTime? expiresAt, Set<String> tags = const {}})
+  bool isExpired(DateTime now)
+  final DateTime? expiresAt
+  final Set<String> tags
+  final String value
+class CacheException extends FrameworkException
+  CacheException(String message, {Object? cause, StackTrace? stackTrace})
+abstract interface class CacheStore
+  CacheStore()
+  Future<CacheEntry?> read(String key)
+  Future<void> clear()
+  Future<void> close()
+  Future<void> delete(String key)
+  Future<void> deletePrefix(String prefix)
+  Future<void> deleteTagged(String tag)
+  Future<void> write(String key, CacheEntry entry)
+class MemoryCacheStore implements CacheStore
+  Future<CacheEntry?> read(String key)
+  Future<void> clear()
+  Future<void> close()
+  Future<void> delete(String key)
+  Future<void> deletePrefix(String prefix)
+  Future<void> deleteTagged(String tag)
+  Future<void> write(String key, CacheEntry entry)
+  MemoryCacheStore({int maxEntries = 10000, int maxCharacters = 32 * 1024 * 1024, DateTime Function()? clock})
+  final int maxCharacters
+  final int maxEntries
+  int get characters
+  int get length
+
+library package:lahg_cache/store_check.dart
+
+Future<void> checkCacheStore(CacheStore store)
+

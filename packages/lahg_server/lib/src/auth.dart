@@ -591,6 +591,11 @@ class AuthSchema {
 /// });
 /// ```
 ///
+/// The cookie is for applications that set one of that name themselves. A
+/// browser sends it with requests other sites cause, too, and nothing here
+/// tells those apart: for people in browsers use sessions (`useSessions`),
+/// which check it.
+///
 /// When the token is invalid the middleware answers `401` directly and
 /// never calls `next()`. Use [optionalAuth] when a route works both with
 /// and without a user.

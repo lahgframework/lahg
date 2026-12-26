@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
+
+- Lists inside of conditions, conditions inside of rows and lists inside of lists are bound,
+  with the values of their row. Rows may consist of several elements.
+- Rows whose item has not changed are left alone.
+- What leaves the page is let go of: a branch that was shown and hidden stayed in memory,
+  and islands in it stayed active.
+- A condition is updated before what it shows, which no longer reads values that are gone.
+- Operators, methods and attributes are the same as on the server. `aria-*` get `true` and
+  `false` as words, and a `javascript:` address is made harmless.
+- The browser runtime is built in one step: a server never sees half a file, and builds at
+  the same time do not disturb each other.
+- **Deprecated:** `islandDropsAttribute`. Will be removed in 2.0.0.
+- Tested in Chrome, Firefox and WebKit.
+
+## 0.8.0
 
 ### Milestone v0.8.0 — Ecosystem & Plugins
 

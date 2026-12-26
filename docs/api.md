@@ -1,10 +1,50 @@
 # API reference
 
-The public API of the plugin system and the official packages. Doc comments in the
-source say more; `dart doc` in a package turns them into HTML. The API of the framework
-itself is in the READMEs of [lahg_server](../packages/lahg_server/README.md),
-[lahg_compiler](../packages/lahg_compiler/README.md) and
-[lahg_cli](../packages/lahg_cli/README.md).
+What the packages export, and what you can rely on. Doc comments in the source say more;
+`dart doc` in a package turns them into HTML. Guides with examples:
+
+| | |
+|---|---|
+| language of `.lah` files | [language.md](language.md) |
+| compiler | [lahg_compiler](../packages/lahg_compiler/README.md) |
+| rendering, streaming, browser runtime | [lahg_compiler](../packages/lahg_compiler/README.md#structured-and-async-rendering), [lahg_render](../packages/lahg_render/README.md) |
+| HTTP server, routing, sessions, RPC | [lahg_server](../packages/lahg_server/README.md) |
+| command | [lahg_cli](../packages/lahg_cli/README.md) |
+
+Every exported name with its signature is recorded in
+[integration_test/api](../integration_test/api), one file per package. A test fails when
+code and record differ, or when an exported name has no doc comment.
+
+## Stability
+
+All packages have the same version and are released together; use them from the same
+commit. Versions follow [semantic versioning](https://semver.org). Until 1.0.0 a minor
+version (0.9 → 0.10) may break something, a patch version (0.9.0 → 0.9.1) does not. From
+1.0.0 on only a major version may.
+
+| | What | Changes |
+|---|---|---|
+| **Stable** | the language and its attributes; `lahg_server`, `lahg_database`, `lahg_database_postgres`, `lahg_core` and the official packages, except as listed below; from `lahg_compiler` `LahgCompiler`, `CompilerOptions`, `CompilationResult`, `PageCompiler`, `RenderResult`, `Diagnostic`, `LahgErrorCodes`, `Deferred`, `HydrationPayload`, `CompilerPlugin`, `BuildPlugin`; from `lahg_render` `ClientRuntime`; commands, options, exit codes and settings of `lahg`; environment variables | as above, after a deprecation |
+| **Advanced** | the syntax tree, `Lexer`, `Parser`, `Evaluator`, `LahgRuntime`, `RenderContext`, `AstRewriter`, `shakeModules`, `ModuleGraph`, the minifiers and other parts of the compiler; `lahg_language_server`; the island functions of `lahg_render` | in any minor version, listed in the changelog. A plugin should not list all kinds of nodes in a `switch` without a default |
+| **Internal** | `lahg_core/language.dart`, `lahg_compiler/plugin_host.dart`, `lahg_server/host.dart`, `lahg_cli/dev_host.dart`, everything under `src/`, `/_lahg/` addresses, the format of `lahg.json` and `assets.json` and of the hydration payload, generated class names, comments and `data-lahg-each`, `-block`, `-bind` and other attributes the compiler writes | at any time |
+
+`lahg_server` exports `lahg_core` and `lahg_compiler`, so an application needs one import.
+The tier of a name is the same there.
+
+The version in `PluginInfo` is not that of the package. It says which contract a plugin
+keeps for others that name it in `requires`, and changes only with that: `lahg.db`,
+`lahg.session` and `lahg.auth` are still at 0.1.0.
+
+**Deprecation.** Something stable is not removed at once. It keeps working for at least one
+minor version, is marked `@Deprecated` with what to use instead and when it goes, and is
+listed in the changelog and the migration guide. Something insecure may go sooner; the
+release notes say so then.
+
+Deprecated now:
+
+| | Instead | Goes in |
+|---|---|---|
+| `islandDropsAttribute` (`lahg_render`) | `attributeText` answers `null` | 2.0.0 |
 
 ## Plugins
 

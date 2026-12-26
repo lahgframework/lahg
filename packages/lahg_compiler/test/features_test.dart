@@ -31,11 +31,111 @@ void main() {
   _section('Page assembly injection');
   _pageAssembly();
 
+  _section('Statements');
+  _statements();
+
+  _section('What follows the state');
+  _following();
+
   stdout.writeln('');
   stdout.writeln('$_checks checks, $_failures failed');
   if (_failures > 0) {
     exitCode = 1;
   }
+}
+
+/// Assignments and loops, with what Node.js answers.
+void _statements() {
+  const programs = {
+    'const o = {a: 1}; o.a = 5; o["b"] = 2; o.a += 1; return [o.a, o.b]': '6,2',
+    'const o = {a: 1}; return [o.a++, ++o.a, o.a--, --o.a, o.a]': '1,3,3,1,1',
+    'const o = [1, 2]; o[0]++; o[1] -= 5; o[3] = 9; return o': '2,-3,,9',
+    'const o = {}; o.a ??= 1; o.a ??= 2; o.b ||= 3; o.a &&= 4; return [o.a, o.b]':
+        '4,3',
+    'let s = 0; for (let i = 0; i < 9; i++) { if (i === 2) continue; if (i > 4) break; s += i; } return s':
+        '8',
+    'let s = ""; for (const c of "a😀b") { s += c + "."; } return s': 'a.😀.b.',
+    'let s = ""; for (const k in {a: 1, b: 2}) { s += k; } return s': 'ab',
+    'let s = ""; for (const x of [1, [2]]) { s += x; } return s': '12',
+    'let i = 0; do { i++; } while (i < 3); return i': '3',
+    'let s = ""; try { throw "a"; } catch (e) { s += e; } finally { s += "b"; } return s':
+        'ab',
+    'return [1, 2, 3].reduce((a, b) => a + b, 10)': '16',
+    'return [[1, 2].some((x) => x > 1), [1, 2].every((x) => x > 1)].join()':
+        'true,false',
+  };
+  programs.forEach((program, expected) {
+    final result = LahgCompiler().compile(
+      '(() => { const f = () => { $program }; return <p>{`\${f()}`}</p>; })()',
+    );
+    _expect(program, result.html, '<p>$expected</p>');
+  });
+}
+
+/// Markup that the browser keeps up to date, and what is reported because it
+/// cannot. What the browser makes of it is tested in
+/// `integration_test/test/blocks_test.dart`.
+void _following() {
+  CompilationResult inIsland(String child) => LahgCompiler().compileDocument(
+    '''
+const Row = ({ item, big = false }) => <li>{item.name}{big}</li>;
+const pick = (item) => <li>{item.name}</li>;
+function Box({ onClose, title, children }) {
+  return <div>{onClose ? <b>{title}</b> : null}{children}</div>;
+}
+function P(props) {
+  const [items, setItems] = useState([{ name: 'a', done: true }]);
+  const [user, setUser] = useState(null);
+  return <ul onClick={() => setItems([])}>$child</ul>;
+}
+export default P;''',
+    props: {
+      'fixed': [1, 2],
+      'format': (List<Object?> _) => 'x',
+    },
+  );
+
+  const follows = {
+    '{items.map((item) => { return <li>{item.name}</li>; })}': 'lahg:each',
+    '{items.map(({ name }, i) => <li key={name}>{i}</li>)}': 'lahg:each',
+    '{items.map((item) => <Row item={item} />)}': 'lahg:each',
+    '{items.map((item) => item.done && <li>{item.name}</li>)}': 'lahg:row',
+    '{items.map((item) => <><li>1</li><li>2</li></>)}': 'lahg:row',
+    '{items.length > 0 && items.map((i) => <li>{i.name}</li>)}': 'lahg:each',
+    '{user && <li>{user.name.toUpperCase()}</li>}': 'lahg:block',
+    '{user || <li>nobody</li>}': 'lahg:block',
+    '{user ?? <li>nobody</li>}': 'lahg:block',
+    '{user ? 1 : items.length ? <li>1</li> : <li>2</li>}': 'lahg:block',
+    '<><li>1</li>{user && <li>2</li>}</>': 'lahg:block',
+    '<Box onClose={() => setUser(1)} title={items.length} />':
+        'data-lahg-bind="items.length"',
+    '<li style={{ width: items.length }}>1</li>': 'data-lahg-attrs',
+    '{props.fixed.map((i) => <li>{i}</li>)}': '<li>1</li><li>2</li>',
+  };
+  follows.forEach((child, marker) {
+    final result = inIsland(child);
+    _expect('$child has $marker', result.html.contains(marker), true);
+    _expect('$child has no warning', result.warnings, const <String>[]);
+  });
+
+  const stays = {
+    '{items.filter((i) => i.done).map((i) => <li>{i.name}</li>)}':
+        'items.filter(…).map(…)',
+    '{items.filter((i) => i.done).length} done': 'items.filter(…).length',
+    '{items.map(pick)}': 'items.map(…)',
+    '{items.map((i) => { const n = i.name; return <li>{n}</li>; })}':
+        'items.map(…)',
+    '<li title={items.map((i) => i.name).join()}>1</li>': 'items.map(…).join()',
+  };
+  stays.forEach((child, name) {
+    final warnings = inIsland(child).warnings;
+    _expect('$child has one warning', warnings.length, 1);
+    _expect(
+      '$child is named',
+      warnings.join().contains('{$name} does not follow the state'),
+      true,
+    );
+  });
 }
 
 // ---------------------------------------------------------------------------

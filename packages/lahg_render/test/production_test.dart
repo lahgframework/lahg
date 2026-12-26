@@ -79,4 +79,44 @@ void main() {
     expect(sources, everyElement(isNot(contains('..'))));
     expect(sources, everyElement(matches('^(package:|org-dartlang-sdk:)')));
   });
+
+  test('the script is there complete or not at all', () async {
+    final output = File('${folder.path}/shared/lahg.js');
+    ClientRuntime runtime() => ClientRuntime(output: output);
+    // Two servers that start together, and a browser that keeps asking.
+    var done = false;
+    final builds = Future.wait([
+      runtime().build(force: true),
+      runtime().build(force: true),
+    ]).whenComplete(() => done = true);
+    final sizes = <int>{};
+    while (!done) {
+      try {
+        sizes.add(output.readAsBytesSync().length);
+      } on FileSystemException {
+        // Not there yet, or being replaced.
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    final results = await builds;
+    expect(results.map((result) => result.bytes).toSet(), hasLength(1));
+    expect(sizes.difference({results.first.bytes}), isEmpty);
+    expect(files(output.parent), ['lahg.js', 'lahg.js.deps', 'lahg.js.map']);
+  });
+
+  test('a failed compilation leaves what was there', () async {
+    final folder = Directory.systemTemp.createTempSync('lahg_broken_');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final output = File('${folder.path}/out/app.js')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('old');
+    final entry = File('${folder.path}/app.dart')
+      ..writeAsStringSync('void main() { nope(); }');
+    await expectLater(
+      ClientRuntime.compileForBrowser(entry, output: output),
+      throwsA(isA<LahgClientException>()),
+    );
+    expect(output.readAsStringSync(), 'old');
+    expect(files(output.parent), ['app.js']);
+  });
 }

@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
-First version, 0.1.0: `renderComponent`, `isAccessible`, `serveFiles`, `TestClient`,
+- `renderComponent` fails for components with lists or conditions that do not follow the
+  state in the browser, as for every warning.
+
+## 0.1.0
+
+First version: `renderComponent`, `isAccessible`, `serveFiles`, `TestClient`,
 `Browser`, `startPlugins` and `checkPluginLifecycle`.

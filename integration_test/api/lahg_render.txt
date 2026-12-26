@@ -1,0 +1,224 @@
+library package:lahg_render/lahg_render.dart
+
+class BuildResult
+  BuildResult({required bool built, required int bytes, required int gzipBytes, required Duration elapsed})
+  BuildResult.fresh(ClientRuntime runtime)
+  String toString()
+  final Duration elapsed
+  final bool built
+  final int bytes
+  final int gzipBytes
+class ClientPayload
+  IslandRecord? [](String id)
+  String toString()
+  bool get isEmpty
+  final List<IslandRecord> islands
+  static ClientPayload parse(String source)
+  static const String scriptId
+  static const int schemaVersion
+class ClientRuntime
+  ClientRuntime({Directory? packageRoot, File? output, File? packages, String? dart})
+  File get artifact
+  Future<BuildResult> build({bool force = false})
+  Future<BuildResult> ensureBuilt()
+  Future<ProductionRuntime> buildForProduction(Directory directory, {bool split = true, bool minify = true, bool sourceMaps = false, String Function(List<int>)? digest})
+  bool get isBuilt
+  bool get isStale
+  final Directory packageRoot
+  final File? packages
+  final String? dart
+  int get gzipBytes
+  int get sizeBytes
+  static Directory findPackageRoot()
+  static Future<void> compileForBrowser(File entry, {required File output, File? packages, Directory? workingDirectory, int optimization = 1, String? dart, List<String> options = const []})
+  static List<String> serverSources(String deps)
+  static const String buildPath
+  static const String islandsName
+  static const String scriptName
+class Effect
+  Effect(ReactiveState state, void Function() _body, {String? label})
+  Set<String> get dependencies
+  bool get disposed
+  bool get failed
+  bool get running
+  final ReactiveState state
+  final String? label
+  int runs
+  void dispose()
+  void run()
+  void schedule()
+abstract class HydrationDocument
+  HydrationDocument()
+  Iterable<String> get islandIds
+  String? stateJson(String id)
+class HydrationErrorCodes
+  static const String invalidPayload
+  static const String missingIsland
+  static const String orphanIsland
+  static const String stateMismatch
+  static const String stateMissing
+  static const String stateUnparseable
+  static const String unresolvableBinding
+  static const String unsupportedVersion
+class HydrationException implements Exception
+  HydrationException(String code, String message)
+  String toString()
+  final String code
+  final String message
+class HydrationMismatch
+  HydrationMismatch({required HydrationMismatchKind kind, required String code, required String islandId, required String message})
+  String toString()
+  final HydrationMismatchKind kind
+  final String code
+  final String islandId
+  final String message
+enum HydrationMismatchKind
+  HydrationMismatchKind()
+  value HydrationMismatchKind missingIsland
+  value HydrationMismatchKind orphanIsland
+  value HydrationMismatchKind stateMismatch
+  value HydrationMismatchKind stateMissing
+  value HydrationMismatchKind stateUnparseable
+  value HydrationMismatchKind unresolvableBinding
+class HydrationPlan
+  HydrationPlan({required List<IslandHydration> islands, required List<HydrationMismatch> mismatches})
+  String toString()
+  bool get clean
+  final List<HydrationMismatch> mismatches
+  final List<IslandHydration> islands
+class IslandException implements Exception
+  IslandException(String message)
+  String toString()
+  final String message
+class IslandHydration
+  IslandHydration({required String id, required Map<String, Object?> state, IslandRecord? record, bool markMismatch = false})
+  String toString()
+  final IslandRecord? record
+  final Map<String, Object?> state
+  final String id
+  final bool markMismatch
+class IslandRecord
+  IslandRecord({required String id, required String component, required Map<String, Object?> state, required Map<String, List<String>> events, required Map<String, String> updates, required Map<String, Map<String, String>> rpcs, required List<Map<String, Object?>> queries})
+  String toString()
+  final List<Map<String, Object?>> queries
+  final Map<String, List<String>> events
+  final Map<String, Map<String, String>> rpcs
+  final Map<String, Object?> state
+  final Map<String, String> updates
+  final String component
+  final String id
+class LahgClientException implements Exception
+  LahgClientException(String message)
+  String toString()
+  final String message
+class MapHydrationDocument implements HydrationDocument
+  Iterable<String> get islandIds
+  MapHydrationDocument([Map<String, String?>? states])
+  String? stateJson(String id)
+  void putIsland(String id, [String? stateJson])
+class ProductionRuntime
+  List<RuntimeScript> get scripts
+  ProductionRuntime({required RuntimeScript main, RuntimeScript? islands})
+  final RuntimeScript main
+  final RuntimeScript? islands
+class ReactiveContext
+  Future<void> tick()
+  ReactiveContext({void Function(Object, StackTrace, String?)? onError, int maxFlushPasses = 100})
+  bool get hasPending
+  final int maxFlushPasses
+  int get pendingCount
+  int runs
+  void dispose()
+  void flushNow()
+  void report(Object error, StackTrace stack, String? label)
+  void schedule(Effect effect)
+typedef ReactiveErrorHandler = void Function(Object, StackTrace, String?)
+class ReactiveLoopException implements Exception
+  ReactiveLoopException(String message, List<String> pendingLabels)
+  String toString()
+  final List<String> pendingLabels
+  final String message
+class ReactiveState extends MapBase<String, Object?>
+  Iterable<String> get keys
+  Map<String, Object?> toPlain()
+  Object? [](Object? key)
+  Object? remove(Object? key)
+  ReactiveState(ReactiveContext context, [Map<String, Object?>? initial])
+  Set<String> get subscribedKeys
+  bool containsKey(Object? key)
+  final ReactiveContext context
+  int subscriberCount(String key)
+  void []=(Object? key, Object? value)
+  void clear()
+  void write(String key, Object? value)
+abstract class ReconcileHost<N>
+  N? nextSibling(N node)
+  N? previousSibling(N node)
+  ReconcileHost<N>()
+  void insertBefore(N node, N? reference)
+  void remove(N node)
+class ReconcileResult<N>
+  ReconcileResult<N>({List<N> created = const [], List<N> removed = const [], List<N> reused = const [], int moves = 0})
+  final List<N> created
+  final List<N> removed
+  final List<N> reused
+  final int moves
+class RuntimeScript
+  RuntimeScript(File file, {required String url, File? sourceMap})
+  final File file
+  final File? sourceMap
+  final String url
+class ScopedState extends MapBase<String, Object?>
+  Iterable<String> get keys
+  Object? [](Object? key)
+  Object? remove(Object? key)
+  ScopedState(Map<String, Object?> locals, ReactiveState base)
+  bool containsKey(Object? key)
+  final Map<String, Object?> locals
+  final ReactiveState base
+  void []=(Object? key, Object? value)
+  void clear()
+class ServiceStub
+  Future<Map<String, Object?>> call(String method, [Map<String, Object?> args = const <String, Object?>{}])
+  Future<Object?> invoke(String method, [Map<String, Object?> args = const <String, Object?>{}])
+  ServiceStub(String _name, {ServiceStubConfig? config})
+  String get name
+  String? methodError(String method)
+  bool get hasError
+  bool get isBusy
+  bool methodIsBusy(String method)
+  void addListener(void Function() fn)
+  void removeListener(void Function() fn)
+class ServiceStubConfig
+  ServiceStubConfig({String endpoint = '/_lahg/rpc/', Map<String, String> headers = const {}})
+  final Map<String, String> headers
+  final String endpoint
+class ServiceStubException extends FrameworkException
+  ServiceStubException(int status, String message)
+  String toString()
+  final Map<String, Object?>? error
+  final int status
+Set<String> applyIslandUpdates(Map<String, String> updates, Map<String, Object?> state, {Object? event})
+void clearStubs()
+Object? evaluateIsland(String source, {required Map<String, Object?> state, Object? event})
+bool isIslandTruthy(Object? value)
+String islandAttributeValue(Object? value)
+Map<String, String> islandAttributes(String source)
+bool islandDropsAttribute(Object? value)
+Map<String, List<String>> islandEvents(String source)
+Set<String> islandExpressionIdentifiers(String source)
+String islandInputValue(Object? value)
+List<({String args, String key, String method, String service, String slot})> islandQueries(String source)
+Map<String, ({String action, String args})> islandRpc(String source)
+Map<String, Map<String, String>> islandRpcTargets(String source)
+Map<String, Object?> islandState(String source)
+String islandText(Object? value)
+Map<String, String> islandUpdates(String source)
+Map<String, String> islandUpdatesOf(String event, Iterable<String> keys, Map<String, String> updates)
+HydrationPlan planHydration({required ClientPayload payload, required HydrationDocument document})
+ReconcileResult<N> reconcileList<N>(ReconcileHost<N> host, List<({Object? key, N node})> current, List<Object?> newKeys, N Function(Object?, int) create)
+Map<String, Object?>? rpcError(String body)
+Map<String, Object?> rpcFailure(int status, String body)
+ServiceStub service(String name, {ServiceStubConfig? config})
+void setFetchImpl(Future<Map<String, Object>> Function(String, Map<String, Object>) impl)
+

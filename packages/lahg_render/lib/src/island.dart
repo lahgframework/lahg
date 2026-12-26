@@ -27,6 +27,8 @@ library;
 
 import 'dart:convert';
 
+import 'package:lahg_core/language.dart';
+
 /// A binding the browser runtime cannot evaluate (unknown identifier, method
 /// outside the whitelist, syntax the subset does not cover).
 class IslandException implements Exception {
@@ -221,42 +223,45 @@ Set<String> applyIslandUpdates(
 }
 
 /// Text a binding produces — what the server's `{expression}` rendered:
-/// `null` and booleans are empty, numbers print without a trailing `.0`.
+/// `null` and booleans are empty, numbers print without a trailing `.0`, and
+/// the items of a list follow each other.
 String islandText(Object? value) {
   if (value == null || value is bool) return '';
-  return _stringify(value);
+  if (value is List) return value.map(islandText).join();
+  return stringify(value);
 }
 
 /// Value for a `data-lahg-attrs` expression: `true` renders as `''`
 /// (a bare attribute), `false`/`null` drop it (see [islandDropsAttribute]).
 String islandAttributeValue(Object? value) {
-  if (value is bool) return '';
-  return islandText(value);
+  if (value == null || value is bool) return '';
+  if (value is List) return value.map(stringify).join(' ');
+  return stringify(value);
 }
 
 /// Whether an attribute expression's value means "do not render this
 /// attribute" — mirroring the server's `value == null || value == false`.
+@Deprecated(
+  'Not true for attributes like aria-expanded, where false is a value. '
+  'Use attributeText of package:lahg_core/language.dart. '
+  'Will be removed in 2.0.0.',
+)
 bool islandDropsAttribute(Object? value) => value == null || value == false;
 
 /// `data-lahg-value` target value; `null` becomes `''` (an empty field,
 /// never the string "null").
 String islandInputValue(Object? value) =>
-    value == null || value is bool ? '' : _stringify(value);
+    value == null || value is bool ? '' : stringify(value);
 
 // ---------------------------------------------------------------------------
 // Expression evaluation
 // ---------------------------------------------------------------------------
 
+/// JavaScript-like truthiness used by island expression evaluation.
+bool isIslandTruthy(Object? value) => isTruthy(value);
+
 /// Evaluates [source] — one island binding or update expression — against
 /// the island [state], with [event] available as `$event`.
-/// JavaScript-like truthiness used by island expression evaluation.
-bool isIslandTruthy(Object? value) {
-  if (value == null || value is bool) return value == true;
-  if (value is num) return value != 0 && !value.isNaN;
-  if (value is String) return value.isNotEmpty;
-  return true;
-}
-
 Object? evaluateIsland(
   String source, {
   required Map<String, Object?> state,
@@ -477,9 +482,43 @@ int _templateEnd(String source, int start) {
       continue;
     }
     if (char == '`') return i + 1;
+    if (char == r'$' && source.startsWith('{', i + 1)) {
+      i = _substitutionEnd(source, i + 1) + 1;
+      continue;
+    }
     i++;
   }
   _fail('unterminated template literal in expression');
+}
+
+/// Index of the `}` closing the substitution that starts at [start]
+/// (the `{`), skipping nested braces and string literals.
+int _substitutionEnd(String text, int start) {
+  var depth = 0;
+  var i = start;
+  while (i < text.length) {
+    final char = text[i];
+    if (char == '\\') {
+      i += 2;
+      continue;
+    }
+    if (char == '"' || char == "'") {
+      i = _stringEnd(text, i);
+      continue;
+    }
+    if (char == '`') {
+      i = _templateEnd(text, i);
+      continue;
+    }
+    if (char == '{') {
+      depth++;
+    } else if (char == '}') {
+      depth--;
+      if (depth == 0) return i;
+    }
+    i++;
+  }
+  _fail('unterminated \${...} in template literal');
 }
 
 String _unescape(String text) {
@@ -915,32 +954,6 @@ class _Parser {
     if (buffer.isNotEmpty) parts.add(buffer.toString());
     return parts;
   }
-
-  /// Index of the `}` closing the substitution that starts at [start]
-  /// (the `{`), skipping nested braces and string literals.
-  int _substitutionEnd(String text, int start) {
-    var depth = 0;
-    var i = start;
-    while (i < text.length) {
-      final char = text[i];
-      if (char == '\\') {
-        i += 2;
-        continue;
-      }
-      if (char == '"' || char == "'" || char == '`') {
-        i = _stringEnd(text, i);
-        continue;
-      }
-      if (char == '{') {
-        depth++;
-      } else if (char == '}') {
-        depth--;
-        if (depth == 0) return i;
-      }
-      i++;
-    }
-    _fail('unterminated \${...} in template literal');
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -981,15 +994,15 @@ class _Evaluator {
         // Short-circuit: the right side of `name && name.trim()` must not
         // even be evaluated when the left side already decides.
         return switch (operator) {
-          '&&' => _truthy(value) ? eval(right) : value,
-          '||' => _truthy(value) ? value : eval(right),
+          '&&' => isTruthy(value) ? eval(right) : value,
+          '||' => isTruthy(value) ? value : eval(right),
           '??' => value ?? eval(right),
-          _ => _binary(operator, value, eval(right)),
+          _ => _checked(() => binaryOperation(operator, value, eval(right))),
         };
       case _Unary(:final operator, :final operand):
-        return _unary(operator, eval(operand));
+        return unaryOperation(operator, eval(operand));
       case _Conditional(:final condition, :final consequent, :final alternate):
-        return _truthy(eval(condition)) ? eval(consequent) : eval(alternate);
+        return isTruthy(eval(condition)) ? eval(consequent) : eval(alternate);
       case _Array(:final elements):
         final out = <Object?>[];
         for (final element in elements) {
@@ -1026,7 +1039,7 @@ class _Evaluator {
           buffer.write(
             part is String
                 ? _unescapeTemplate(part)
-                : _stringify(eval(part as _Node)),
+                : stringify(eval(part as _Node)),
           );
         }
         return buffer.toString();
@@ -1050,15 +1063,13 @@ class _Evaluator {
     }
     if (object is String) {
       if (key == 'length') return object.length;
-      final index = _indexOf(key);
-      if (index == null || index < 0) return null;
-      return index < object.length ? object[index] : null;
+      final index = listIndex(key);
+      return index != null && index < object.length ? object[index] : null;
     }
     if (object is List) {
       if (key == 'length') return object.length;
-      final index = _indexOf(key);
-      if (index == null || index < 0) return null;
-      return index < object.length ? object[index] : null;
+      final index = listIndex(key);
+      return index != null && index < object.length ? object[index] : null;
     }
     // Numbers, strings and booleans have no readable properties in the
     // subset — except `.value`, which unwraps a UICycle state cell
@@ -1067,333 +1078,29 @@ class _Evaluator {
     return null;
   }
 
-  int? _indexOf(Object? key) {
-    if (key is num) return key.toInt();
-    return int.tryParse('$key');
-  }
-
   Object? _invoke(Object? target, String name, List<Object?> args) {
-    if (target is String) return _stringMethod(target, name, args);
-    if (target is List) return _listMethod(target, name, args);
-    if (target is num) return _numberMethod(target, name, args);
-    _fail('"$name" is not available on ${_typeName(target)}');
+    final result = _checked(() => callMethod(target, name, args));
+    if (identical(result, noSuchMethodResult)) {
+      _fail(
+        '"$name" is not available on ${_describe(target)} in the browser '
+        'runtime',
+      );
+    }
+    return result;
   }
+}
 
-  Object? _stringMethod(String target, String name, List<Object?> args) {
-    if (!_stringMethods.contains(name)) {
-      _fail('String.$name is not available in the browser runtime');
-    }
-    Object? arg(int i, [Object? fallback]) =>
-        i < args.length ? args[i] : fallback;
-    switch (name) {
-      case 'toUpperCase':
-        return target.toUpperCase();
-      case 'toLowerCase':
-        return target.toLowerCase();
-      case 'trim':
-        return target.trim();
-      case 'trimStart':
-        return target.trimLeft();
-      case 'trimEnd':
-        return target.trimRight();
-      case 'includes':
-        return target.contains(_str(arg(0)));
-      case 'startsWith':
-        return target.startsWith(_str(arg(0)));
-      case 'endsWith':
-        return target.endsWith(_str(arg(0)));
-      case 'indexOf':
-        return target.indexOf(_str(arg(0)));
-      case 'lastIndexOf':
-        return target.lastIndexOf(_str(arg(0)));
-      case 'slice':
-        return _slice(target, arg(0), arg(1));
-      case 'substring':
-        final start = _clamp(_int(arg(0), 0), 0, target.length);
-        final end = _clamp(
-          _int(arg(1, target.length), target.length),
-          0,
-          target.length,
-        );
-        return start <= end
-            ? target.substring(start, end)
-            : target.substring(end, start);
-      case 'split':
-        return target.split(_str(arg(0)));
-      case 'replace':
-        return target.replaceFirst(_str(arg(0)), _str(arg(1)));
-      case 'replaceAll':
-        return target.replaceAll(_str(arg(0)), _str(arg(1)));
-      case 'repeat':
-        final count = _int(arg(0), 0);
-        final buffer = StringBuffer();
-        for (var i = 0; i < count && i < 10000; i++) {
-          buffer.write(target);
-        }
-        return buffer.toString();
-      case 'padStart':
-        return target.padLeft(_int(arg(0), 0), _str(arg(1, ' ')));
-      case 'padEnd':
-        return target.padRight(_int(arg(0), 0), _str(arg(1, ' ')));
-      case 'charAt':
-        final index = _int(arg(0), 0);
-        return index >= 0 && index < target.length ? target[index] : '';
-      case 'charCodeAt':
-        final index = _int(arg(0), 0);
-        return index >= 0 && index < target.length
-            ? target.codeUnitAt(index)
-            : double.nan;
-      case 'at':
-        var index = _int(arg(0), 0);
-        if (index < 0) index += target.length;
-        return index >= 0 && index < target.length ? target[index] : null;
-      case 'toString':
-        return target;
-    }
-    _fail('String.$name is not available in the browser runtime');
-  }
-
-  Object? _listMethod(List<Object?> target, String name, List<Object?> args) {
-    if (!_listMethods.contains(name)) {
-      _fail('Array.$name is not available in the browser runtime');
-    }
-    Object? arg(int i, [Object? fallback]) =>
-        i < args.length ? args[i] : fallback;
-    switch (name) {
-      case 'includes':
-        return target.contains(arg(0));
-      case 'indexOf':
-        return target.indexOf(arg(0));
-      case 'slice':
-        return _slice(target, arg(0), arg(1));
-      case 'join':
-        return target
-            .map((item) => item == null ? '' : _stringify(item))
-            .join(_str(arg(0, ',')));
-      case 'concat':
-        final out = List<Object?>.from(target);
-        for (final value in args) {
-          if (value is List) {
-            out.addAll(value);
-          } else {
-            out.add(value);
-          }
-        }
-        return out;
-      case 'reverse':
-        return target.reversed.toList();
-      case 'at':
-        var index = _int(arg(0), 0);
-        if (index < 0) index += target.length;
-        return index >= 0 && index < target.length ? target[index] : null;
-      case 'toString':
-        return target
-            .map((item) => item == null ? 'null' : _stringify(item))
-            .join(', ');
-    }
-    _fail('Array.$name is not available in the browser runtime');
-  }
-
-  Object? _numberMethod(num target, String name, List<Object?> args) {
-    if (!_numberMethods.contains(name)) {
-      _fail('Number.$name is not available in the browser runtime');
-    }
-    switch (name) {
-      case 'toFixed':
-        final digits = args.isNotEmpty && args.first is num
-            ? (args.first as num).toInt()
-            : 0;
-        return target.toStringAsFixed(_clamp(digits, 0, 20));
-      case 'toPrecision':
-        final digits = args.isNotEmpty && args.first is num
-            ? (args.first as num).toInt()
-            : 0;
-        return target.toStringAsPrecision(_clamp(digits, 1, 21));
-      case 'toString':
-        return _stringify(target);
-    }
-    _fail('Number.$name is not available in the browser runtime');
-  }
-
-  Object? _slice(Object target, Object? from, Object? to) {
-    final int length;
-    if (target is String) {
-      length = target.length;
-    } else if (target is List) {
-      length = target.length;
-    } else {
-      _fail('"${_typeName(target)}" has no slice()');
-    }
-    var start = _int(from, 0);
-    var end = _int(to, length);
-    if (start < 0) start += length;
-    if (end < 0) end += length;
-    start = _clamp(start, 0, length);
-    end = _clamp(end, 0, length);
-    if (start > end) return target is String ? '' : <Object?>[];
-    return target is String
-        ? target.substring(start, end)
-        : (target as List).sublist(start, end);
-  }
-
-  // -- operators ------------------------------------------------------------
-
-  Object? _binary(String operator, Object? left, Object? right) {
-    switch (operator) {
-      case '+':
-        if (left is String || right is String) {
-          return '${_stringify(left)}${_stringify(right)}';
-        }
-        if (left is List && right is List) {
-          return <Object?>[...left, ...right];
-        }
-        return _num(left) + _num(right);
-      case '-':
-        return _num(left) - _num(right);
-      case '*':
-        return _num(left) * _num(right);
-      case '/':
-        return _num(left) / _num(right);
-      case '%':
-        // JavaScript's `%` keeps the sign of the left side; Dart's does not.
-        return _num(left).remainder(_num(right));
-      case '==':
-        return _looseEquals(left, right);
-      case '!=':
-        return !_looseEquals(left, right);
-      case '===':
-        return _strictEquals(left, right);
-      case '!==':
-        return !_strictEquals(left, right);
-      case '<':
-        return _compare(left, right) < 0;
-      case '>':
-        return _compare(left, right) > 0;
-      case '<=':
-        return _compare(left, right) <= 0;
-      case '>=':
-        return _compare(left, right) >= 0;
-    }
-    _fail('unsupported operator "$operator"');
-  }
-
-  Object? _unary(String operator, Object? operand) {
-    switch (operator) {
-      case '!':
-        return !_truthy(operand);
-      case '-':
-        return -_num(operand);
-      case '+':
-        return _num(operand);
-      case 'typeof':
-        return switch (operand) {
-          null => 'undefined',
-          bool => 'boolean',
-          num => 'number',
-          String => 'string',
-          List || Map => 'object',
-          _ => 'object',
-        };
-    }
-    _fail('unsupported operator "$operator"');
-  }
-
-  bool _truthy(Object? value) {
-    if (value == null || value is bool) return value == true;
-    if (value is num) return value != 0 && !value.isNaN;
-    if (value is String) return value.isNotEmpty;
-    return true;
-  }
-
-  bool _looseEquals(Object? left, Object? right) {
-    if (left is num && right is num) {
-      return left.toDouble() == right.toDouble();
-    }
-    if (left is List && right is List) {
-      if (left.length != right.length) return false;
-      for (var i = 0; i < left.length; i++) {
-        if (!_looseEquals(left[i], right[i])) return false;
-      }
-      return true;
-    }
-    if (left is Map && right is Map) {
-      if (left.length != right.length) return false;
-      for (final key in left.keys) {
-        if (!right.containsKey(key) || !_looseEquals(left[key], right[key])) {
-          return false;
-        }
-      }
-      return true;
-    }
-    // `null == undefined` — both arrive here as null.
-    if (left == null || right == null) return left == right;
-    return left == right;
-  }
-
-  bool _strictEquals(Object? left, Object? right) {
-    if (left is num && right is num) {
-      return left.toDouble() == right.toDouble();
-    }
-    if (left == null || right == null) return left == null && right == null;
-    if (left is String || left is bool) return left == right;
-    return identical(left, right);
-  }
-
-  int _compare(Object? left, Object? right) {
-    if (left is String && right is String) return left.compareTo(right);
-    final a = _num(left);
-    final b = _num(right);
-    return a.compareTo(b);
+T _checked<T>(T Function() work) {
+  try {
+    return work();
+  } on ArgumentError catch (error) {
+    _fail('${error.message}');
   }
 }
 
 // ---------------------------------------------------------------------------
-// Whitelists and conversions
+// Names and texts
 // ---------------------------------------------------------------------------
-
-/// Methods the browser runtime may call. Everything else (free functions,
-/// `eval`, anything invented) stays on the server.
-const Set<String> _stringMethods = <String>{
-  'toUpperCase',
-  'toLowerCase',
-  'trim',
-  'trimStart',
-  'trimEnd',
-  'includes',
-  'startsWith',
-  'endsWith',
-  'indexOf',
-  'lastIndexOf',
-  'slice',
-  'substring',
-  'split',
-  'replace',
-  'replaceAll',
-  'repeat',
-  'padStart',
-  'padEnd',
-  'charAt',
-  'charCodeAt',
-  'at',
-  'toString',
-};
-
-const Set<String> _listMethods = <String>{
-  'includes',
-  'indexOf',
-  'slice',
-  'join',
-  'concat',
-  'reverse',
-  'at',
-  'toString',
-};
-
-const Set<String> _numberMethods = <String>{
-  'toFixed',
-  'toPrecision',
-  'toString',
-};
 
 /// Properties no binding may read — they would expose the host JavaScript
 /// object model instead of island state.
@@ -1403,65 +1110,10 @@ const Set<String> _blockedProperties = <String>{
   '__proto__',
 };
 
-String _typeName(Object? value) => switch (value) {
-  null => 'undefined',
-  bool => 'boolean',
-  num => 'number',
-  String => 'string',
-  List => 'Array',
-  Map => 'object',
-  _ => 'object',
+String _describe(Object? value) => switch (value) {
+  List() => 'a list',
+  _ => typeName(value),
 };
-
-double _num(Object? value) {
-  if (value is num) return value.toDouble();
-  if (value is bool) return value ? 1 : 0;
-  final parsed = double.tryParse('$value');
-  if (parsed == null) _fail('"$value" is not a number');
-  return parsed;
-}
-
-int _int(Object? value, int fallback) {
-  if (value is num) return value.toInt();
-  final parsed = int.tryParse('$value') ?? double.tryParse('$value')?.toInt();
-  return parsed ?? fallback;
-}
-
-int _clamp(int value, int low, int high) =>
-    value < low ? low : (value > high ? high : value);
-
-String _str(Object? value, [String fallback = '']) =>
-    value == null ? fallback : _stringify(value);
-
-/// JavaScript-flavoured stringification: integral numbers lose the `.0`,
-/// `null` prints as `null`.
-String _stringify(Object? value) {
-  if (value == null) return 'null';
-  if (value is String) return value;
-  if (value is bool) return value ? 'true' : 'false';
-  if (value is num) {
-    if (value is double && value.isNaN) return 'NaN';
-    if (value == value.roundToDouble() && value.abs() < 1e21) {
-      return value.toInt().toString();
-    }
-    return '$value';
-  }
-  if (value is List) {
-    return value
-        .map((item) => item == null ? 'null' : _stringify(item))
-        .join(',');
-  }
-  if (value is Map) {
-    final parts = <String>[];
-    value.forEach((key, entry) {
-      parts.add(
-        '${_stringify(key)}: ${entry == null ? 'null' : _stringify(entry)}',
-      );
-    });
-    return '{${parts.join(', ')}}';
-  }
-  return '$value';
-}
 
 /// Template-literal text: only the escapes `printExpression` writes.
 String _unescapeTemplate(String text) {

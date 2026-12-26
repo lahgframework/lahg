@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0
+
+- No changes. All packages have the same version from now on.
+
 ## 0.8.0
 
 - Knows computed keys (`{[name]: value}`).

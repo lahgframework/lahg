@@ -391,10 +391,19 @@ Stream<List<int>> _limited(HttpRequest request, int maxBytes) async* {
             )
             ..close(),
         );
-  await for (final chunk in body) {
-    total += chunk.length;
-    if (total > maxBytes + _drainSlack) break; // hostile: stop reading
-    if (total <= maxBytes) yield chunk;
+  try {
+    await for (final chunk in body) {
+      total += chunk.length;
+      if (total > maxBytes + _drainSlack) break; // hostile: stop reading
+      if (total <= maxBytes) yield chunk;
+    }
+  } on HttpException {
+    // The client left, or sent something that is no HTTP. That is its doing,
+    // not an error of the application, and nobody is left to read an answer.
+    throw ApiException(
+      code: 'incomplete_body',
+      message: 'the request body ended early',
+    );
   }
   if (total > maxBytes) throw _tooLarge(maxBytes);
 }

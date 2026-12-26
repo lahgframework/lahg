@@ -1,0 +1,45 @@
+library package:lahg_auth/lahg_auth.dart
+
+class Auth
+  Auth(Iterable<AuthProvider> providers, {int maxAttempts = 10, Duration attemptWindow = const Duration(minutes: 15)})
+  Auth.later(Iterable<AuthProvider> Function() _make, {int maxAttempts = 10, Duration attemptWindow = const Duration(minutes: 15)})
+  Future<Principal> login(LahgContext context, Object? credentials, {String? provider, bool fromText = false})
+  Future<void> logout(LahgContext context)
+  final Duration attemptWindow
+  final List<AuthProvider> providers
+  final int maxAttempts
+class AuthPlugin extends LahgPlugin with ServerPlugin
+  AuthPlugin({required Iterable<AuthProvider> Function(Lahg) providers})
+  PluginConfigSchema get configSchema
+  PluginInfo get info
+  final Iterable<AuthProvider> Function(Lahg) providers
+  static const String id
+  void dispose()
+  void initialize(PluginContext context)
+  void install(ServerExtensions server)
+  void onStart(Lahg app)
+abstract interface class AuthProvider
+  AuthProvider()
+  FutureOr<Principal?> verify(LahgContext context, Map<String, Object?> credentials)
+  String get id
+  String? accountOf(Map<String, Object?> credentials)
+  Validator<Map<String, Object?>> get credentials
+class CheckedBy implements AuthProvider
+  CheckedBy(String id, {required Validator<Map<String, Object?>> credentials, required String account, required FutureOr<Principal?> Function(LahgContext, Map<String, Object?>) verify})
+  FutureOr<Principal?> verify(LahgContext context, Map<String, Object?> credentials)
+  String accountOf(Map<String, Object?> credentials)
+  final String account
+  final String id
+  final Validator<Map<String, Object?>> credentials
+class PasswordProvider implements AuthProvider
+  Future<Principal> verify(LahgContext context, Map<String, Object?> credentials)
+  PasswordProvider(AuthService service)
+  String get id
+  String? accountOf(Map<String, Object?> credentials)
+  Validator<Map<String, Object?>> get credentials
+  final AuthService service
+String addressOf(LahgContext context)
+FutureOr<void> Function(HttpRequest, Future<void> Function()) requireSignIn({Access access = Access.authenticated, String loginPage = '/login'})
+String safeNext(String? address, {String fallback = '/'})
+from lahg_server: Access, ApiException, AuthSchema, AuthService, Principal, authenticate, authorize
+

@@ -26,9 +26,9 @@ Future<void> main() async {
 
 ## Status
 
-The compiler, render and server packages are at **0.4.0**, the command and the
-language server at **0.8.0**; `lahg_core`, the database packages and the official
-packages at **0.1.0**. Framework milestones reached so far:
+**0.9.0, release candidate.** All packages have this version; use them from the same
+commit. What you can rely on is in [docs/api.md](docs/api.md#stability), what changed in the
+[release notes](docs/release-notes-v0.9.0.md). Milestones so far:
 
 * **v0.1.0 — Foundation:** shared contracts, configuration, lifecycle, CI.
 * **v0.2.0 — Compiler & server-side rendering.**
@@ -41,9 +41,12 @@ packages at **0.1.0**. Framework milestones reached so far:
 * **v0.7.0 — Production optimization:** optimizing and incremental compilation,
   hashed and minified assets, compression, caching, streaming, health checks,
   structured logs, benchmarks.
-* **v0.8.0 — Ecosystem & plugins (current, unreleased):** plugins for the server,
+* **v0.8.0 — Ecosystem & plugins:** plugins for the server,
   the compiler and the build; official packages for components, forms, validation,
   databases, sessions, sign-in, caching and testing.
+* **v0.9.0 — Release candidate:** security review, one definition of the language for
+  server and browser, tests in Chrome, Firefox and WebKit, a recorded public API, a
+  repeatable release check.
 
 See
 [docs/architecture.md](docs/architecture.md) for what is *implemented* vs
@@ -70,7 +73,7 @@ lahg/
 ├── integration_test/     cross-package and browser tests
 ├── benchmarks/           measurements, compared with stored baselines
 ├── docs/                 guides, API reference, architecture
-├── tools/                developer tooling (VS Code extension)
+├── tools/                release check, VS Code extension
 └── .github/workflows/    CI pipeline
 ```
 
@@ -126,8 +129,9 @@ lahg create shop --template fullstack
 cd shop && lahg dev
 ```
 
-Commands, configuration and editor setup are in the
-[lahg_cli README](packages/lahg_cli/README.md). To work on the framework itself:
+[docs/getting-started.md](docs/getting-started.md) goes on from here. Commands and editor
+setup are in the [lahg_cli README](packages/lahg_cli/README.md). To work on the framework
+itself, see [CONTRIBUTING.md](CONTRIBUTING.md):
 
 ```bash
 # resolve dependencies (per package — the monorepo has no root workspace)
@@ -161,6 +165,10 @@ The handler never leaves the server. See the
 ## Testing
 
 ```bash
+# everything, the way a release is checked
+dart run tools/check_release.dart           # --quick for analysis and tests only
+dart run tools/check_release.dart --only lahg_compiler
+
 # unit tests (package:test)
 dart test                      # in lahg_core, lahg_database, lahg_language_server,
                                # lahg_cli, the official packages, integration_test
@@ -172,7 +180,10 @@ dart run test/test.dart        # per-package harness
 dart run test/auth_test.dart   # lahg_server auth
 dart run test/integration.dart # lahg_server end-to-end (todo_app over HTTP)
 dart run test/optimizer_test.dart  # lahg_compiler; also assets_test, streaming_test,
-                               # props_test, plugins_test
+                               # props_test, plugins_test, security_test
+
+# the browser runtime, in lahg_render
+dart test -p chrome test/runtime_blocks_test.dart   # or -p firefox, -p safari
 
 # cross-package Foundation tests
 cd integration_test && dart test
@@ -187,19 +198,28 @@ How fast it is, and whether that got worse, is measured by
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs, per package: `dart
-pub get` → `dart analyze` → tests, plus a repo-wide `dart format` gate,
-a job with a PostgreSQL server and Chrome, and an end-to-end job that boots
-`apps/todo_app` over HTTP. The Dart SDK is pinned to `3.14.0`.
+GitHub Actions (`.github/workflows/ci.yml`) runs `tools/check_release.dart` for each
+package, the command on Linux and Windows, the browser runtime in Chrome, Firefox and
+Safari, everything that needs PostgreSQL, a production build that has to come out the
+same twice, and a check for known vulnerabilities. The Dart SDK is pinned to `3.14.0`.
 
 ## Documentation
 
-* [docs/ecosystem.md](docs/ecosystem.md) — official packages, plugins, components,
-  testing, migration, API reference.
-* [docs/architecture.md](docs/architecture.md) — framework overview,
-  contracts, lifecycle, errors, configuration, testing strategy.
-* Package READMEs under `packages/*/README.md`.
+| | |
+|---|---|
+| [Getting started](docs/getting-started.md) | from nothing to a page that calls the server |
+| [The language](docs/language.md) | what `.lah` files can contain, and what works in the browser |
+| [Server](packages/lahg_server/README.md) | routes, middleware, data, server functions, sessions, security |
+| [Compiler](packages/lahg_compiler/README.md), [browser runtime](packages/lahg_render/README.md) | using them directly |
+| [Command](packages/lahg_cli/README.md) | `lahg create`, `dev`, `build`, `start` … |
+| [Ecosystem](docs/ecosystem.md) | official packages; [components](docs/components.md), [plugins](docs/plugins.md), [testing](docs/testing.md) |
+| [Configuration](docs/configuration.md) | every setting |
+| [Deployment](docs/deployment.md) | proxies, services, containers, more than one server |
+| [Troubleshooting](docs/troubleshooting.md) | |
+| [API and stability](docs/api.md) | what may change, and how |
+| [Migration](docs/migration-v0.9.md), [release notes](docs/release-notes-v0.9.0.md) | |
+| [Architecture](docs/architecture.md), [contributing](CONTRIBUTING.md) | for work on LAHG itself |
 
 ## License
 
-See repository.
+There is no license file yet.

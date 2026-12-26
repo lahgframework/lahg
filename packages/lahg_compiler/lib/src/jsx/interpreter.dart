@@ -27,11 +27,17 @@ import '../module_graph.dart';
 import '../optimizer/optimizer.dart';
 import '../optimizer/static_markup.dart';
 import 'ast.dart';
+
+import 'package:lahg_core/language.dart'
+    show attributeText, isAttributeName, isScriptAttribute, safeAttribute;
+
 import 'operators.dart';
 import 'origin.dart';
 import 'parser.dart';
 import 'print.dart';
 
+/// Something a page did wrong: an unknown name, a method that does not exist,
+/// an endless loop. [span] says where.
 class LahgException implements Exception {
   LahgException(this.message, {this.span, this.file});
 
@@ -63,6 +69,15 @@ final Expando<SourceSpan> _errorSpans = Expando('lahg source');
 
 /// Records [span] as the origin of [error] unless a deeper one is known.
 void _locate(Object error, SourceSpan? span) {
+  if (error is StackOverflowError) {
+    // One object stands for all of them, and the stack is of no use.
+    throw LahgException(
+      'too much recursion: a component or function that uses itself has to '
+      'stop at some point',
+      span: span,
+      file: span?.file,
+    );
+  }
   if (span == null) return;
   if (error is LahgException) {
     error.span ??= span;
@@ -105,6 +120,7 @@ String escapeHtml(Object? value) {
 // Scopes and closures
 // ---------------------------------------------------------------------------
 
+/// The names visible in a block, over those of the blocks around it.
 class Scope {
   Scope([this.parent]);
 
@@ -167,6 +183,7 @@ class Scope {
   }
 }
 
+/// A function of the language, with the names it can see.
 class FunctionClosure {
   const FunctionClosure({
     required this.params,
@@ -263,6 +280,7 @@ class _Continue extends _Completion {
 // Modules
 // ---------------------------------------------------------------------------
 
+/// A loaded `.lah` file with what it exports.
 class LahgModule {
   LahgModule(this.path);
 
@@ -542,9 +560,12 @@ class LahgRuntime {
         plugins.onWarning?.call(problem);
       }
     }
-    return optimize
-        ? optimizeModule(statements, staticMarkup: _staticMarkup)
-        : statements;
+    if (!optimize) return statements;
+    try {
+      return optimizeModule(statements, staticMarkup: _staticMarkup);
+    } on StackOverflowError {
+      throw ParseException('nested too deeply', 1, 1, file: path);
+    }
   }
 
   late final StaticMarkup _staticMarkup = StaticMarkup(
@@ -1194,6 +1215,9 @@ class LahgRuntime {
 // Evaluator
 // ---------------------------------------------------------------------------
 
+/// Runs the statements and expressions of a module, and renders its markup.
+///
+/// A [LahgRuntime] has one; use that to render.
 class Evaluator {
   Evaluator(this.runtime);
 
@@ -1509,7 +1533,7 @@ class Evaluator {
   List<Object?> _iterate(Object? value, String kind) {
     if (kind == 'of') {
       if (value is List) return List<Object?>.of(value);
-      if (value is String) return value.split('');
+      if (value is String) return [...value.runes.map(String.fromCharCode)];
       if (value == null) return const <Object?>[];
       throw LahgException('for...of expects a list or string');
     }
@@ -1702,7 +1726,9 @@ class Evaluator {
         final buffer = StringBuffer();
         for (final part in parts) {
           buffer.write(
-            part is String ? part : evalExpr(part as Expression, scope, rc),
+            part is String
+                ? part
+                : stringify(evalExpr(part as Expression, scope, rc)),
           );
         }
         return buffer.toString();
@@ -1790,24 +1816,29 @@ class Evaluator {
       if (object is Map) {
         final current = object['$key'];
         final next = _assignValue(current, operator, value);
-        object['$key'] = next;
+        _write(() => object['$key'] = next);
         return next;
       }
       if (object is List) {
-        final index = _indexOf(object.length, key);
+        final index = listIndex(key);
         if (index == null) {
           throw LahgException('invalid list index "$key"');
         }
         final current = index < object.length ? object[index] : null;
         final next = _assignValue(current, operator, value);
-        while (object.length <= index) {
-          object.add(null);
+        if (index - object.length > _loopLimit) {
+          throw LahgException('list index "$key" is far beyond the end');
         }
-        object[index] = next;
+        _write(() {
+          while (object.length <= index) {
+            object.add(null);
+          }
+          object[index] = next;
+        });
         return next;
       }
       throw LahgException(
-        'cannot assign to a property of ${object.runtimeType}',
+        'cannot assign to a property of ${_describe(object)}',
       );
     }
     throw LahgException('invalid assignment target');
@@ -1855,29 +1886,35 @@ class Evaluator {
           : (target.property as LiteralExpression).value;
       if (object is Map) {
         final after = toNumber(object['$key']) + delta;
-        object['$key'] = after;
-        return prefix ? after : toNumber(object['$key']) - delta;
+        _write(() => object['$key'] = after);
+        return prefix ? after : after - delta;
       }
       if (object is List) {
-        final index = _indexOf(object.length, key);
+        final index = listIndex(key);
         if (index == null || index >= object.length) {
           throw LahgException('invalid list index "$key"');
         }
         final after = toNumber(object[index]) + delta;
-        object[index] = after;
+        _write(() => object[index] = after);
         return prefix ? after : after - delta;
       }
-      throw LahgException('cannot update a property of ${object.runtimeType}');
+      throw LahgException('cannot update a property of ${_describe(object)}');
     }
     throw LahgException('invalid ${operator} target');
   }
 
-  int? _indexOf(int length, Object? key) {
-    if (key is num) {
-      final index = key.toInt();
-      return index >= 0 ? index : null;
+  /// Changes a value that may have come from outside: Dart lets nobody change
+  /// some of those, and a `List<int>` takes no text.
+  static void _write(void Function() change) {
+    try {
+      change();
+    } on UnsupportedError {
+      throw LahgException('cannot change this value: it is read-only');
+    } on TypeError {
+      throw LahgException(
+        'cannot change this value: what holds it takes another type',
+      );
     }
-    return int.tryParse('$key');
   }
 
   /// Writes an assignment back into the state cell it names, so island
@@ -1917,11 +1954,21 @@ class Evaluator {
           ];
         }
       }
+      if (target == null && (rc?.isExample ?? false)) return null;
       final builtin = _listBuiltin(target, key, args, scope, rc);
       if (builtin != _noBuiltin) return builtin;
-      final stringBuiltin = _stringBuiltin(target, key, args);
-      if (stringBuiltin != _noBuiltin) return stringBuiltin;
-      return callTarget(_member(target, key), args, scope, rc);
+      final result = callMethod(target, '$key', args);
+      if (!identical(result, noSuchMethodResult)) return result;
+      final method = _member(target, key);
+      if (method == null) {
+        if (expression.optional) return null;
+        throw LahgException(
+          target == null
+              ? 'cannot call "$key" of null'
+              : '${_describe(target)} has no method "$key"',
+        );
+      }
+      return callTarget(method, args, scope, rc);
     }
 
     final fn = evalExpr(callee, scope, rc);
@@ -1978,8 +2025,20 @@ class Evaluator {
       // Plain Dart function: called with the arguments list.
       return Function.apply(target, [args]);
     }
-    throw LahgException('value is not callable: ${target.runtimeType}');
+    throw LahgException('${_describe(target)} is not a function');
   }
+
+  /// [value] as an error message names it, never with its content.
+  static String _describe(Object? value) => switch (value) {
+    null => 'null',
+    bool() => 'a boolean',
+    num() => 'a number',
+    String() => 'a text',
+    List() => 'a list',
+    Map() => 'an object',
+    BoundJsx() || JsxNode() || ChildrenValue() => 'markup',
+    _ => 'a ${value.runtimeType}',
+  };
 
   /// Calls [closure]; [props] says where the props of a component rendered
   /// within an island come from, [fixed] that no state goes into [args].
@@ -2250,38 +2309,17 @@ class Evaluator {
           callTarget(fn, [target[i], i], scope, rc);
         }
         return null;
-      case 'join':
-        final separator = args.isNotEmpty ? '${args.first}' : ',';
-        return target.map((item) => '${item ?? ''}').join(separator);
-      case 'includes':
-        return target.contains(args.isNotEmpty ? args.first : null);
-      case 'indexOf':
-        return target.indexOf(args.isNotEmpty ? args.first : null);
-      case 'slice':
-        final start = args.isNotEmpty && args.first is num
-            ? (args.first as num).toInt()
-            : 0;
-        final end = args.length > 1 && args[1] is num
-            ? (args[1] as num).toInt()
-            : target.length;
-        final s = _clamp(
-          start < 0 ? target.length + start : start,
-          0,
-          target.length,
-        );
-        final e = _clamp(end < 0 ? target.length + end : end, 0, target.length);
-        return s <= e ? target.sublist(s, e) : <Object?>[];
-      case 'reverse':
-        return target.reversed.toList();
       case 'some':
         final fn = args.isNotEmpty ? args.first : null;
+        var index = 0;
         return target.any(
-          (item) => evalTruthy(callTarget(fn, [item], scope, rc)),
+          (item) => evalTruthy(callTarget(fn, [item, index++], scope, rc)),
         );
       case 'every':
         final fn = args.isNotEmpty ? args.first : null;
+        var index = 0;
         return target.every(
-          (item) => evalTruthy(callTarget(fn, [item], scope, rc)),
+          (item) => evalTruthy(callTarget(fn, [item, index++], scope, rc)),
         );
       case 'reduce':
         final fn = args.isNotEmpty ? args.first : null;
@@ -2296,101 +2334,6 @@ class Evaluator {
           acc = callTarget(fn, [acc, item], scope, rc);
         }
         return acc;
-      case 'concat':
-        final result = List<Object?>.from(target);
-        for (final arg in args) {
-          if (arg is List) {
-            result.addAll(arg);
-          } else {
-            result.add(arg);
-          }
-        }
-        return result;
-      case 'fill':
-        return List<Object?>.filled(
-          target.length,
-          args.isNotEmpty ? args.first : null,
-        );
-      case 'at':
-        final index = args.isNotEmpty && args.first is num
-            ? (args.first as num).toInt()
-            : 0;
-        final real = index < 0 ? target.length + index : index;
-        return (real >= 0 && real < target.length) ? target[real] : null;
-    }
-    return _noBuiltin;
-  }
-
-  Object? _stringBuiltin(Object? target, Object? key, List<Object?> args) {
-    if (target is! String) return _noBuiltin;
-    final name = '$key';
-    String arg(int i, [String fallback = '']) =>
-        i < args.length && args[i] != null ? '${args[i]}' : fallback;
-    switch (name) {
-      case 'toUpperCase':
-        return target.toUpperCase();
-      case 'toLowerCase':
-        return target.toLowerCase();
-      case 'trim':
-        return target.trim();
-      case 'trimStart':
-        return target.trimLeft();
-      case 'trimEnd':
-        return target.trimRight();
-      case 'split':
-        return target.split(arg(0));
-      case 'replace':
-        return target.replaceFirst(arg(0), arg(1));
-      case 'replaceAll':
-        return target.replaceAll(arg(0), arg(1));
-      case 'contains':
-        return target.contains(arg(0));
-      case 'startsWith':
-        return target.startsWith(arg(0));
-      case 'endsWith':
-        return target.endsWith(arg(0));
-      case 'indexOf':
-        return target.indexOf(arg(0));
-      case 'substring':
-        final start = args.isNotEmpty && args.first is num
-            ? (args.first as num).toInt()
-            : 0;
-        final end = args.length > 1 && args[1] is num
-            ? (args[1] as num).toInt()
-            : target.length;
-        final s = _clamp(start, 0, target.length);
-        final e = _clamp(end, 0, target.length);
-        return s <= e ? target.substring(s, e) : target.substring(s);
-      case 'padStart':
-        return target.padLeft(
-          args.isNotEmpty && args.first is num
-              ? (args.first as num).toInt()
-              : 0,
-          arg(1, ' '),
-        );
-      case 'padEnd':
-        return target.padRight(
-          args.isNotEmpty && args.first is num
-              ? (args.first as num).toInt()
-              : 0,
-          arg(1, ' '),
-        );
-      case 'repeat':
-        final count = args.isNotEmpty && args.first is num
-            ? (args.first as num).toInt()
-            : 0;
-        final buffer = StringBuffer();
-        for (var i = 0; i < count; i++) {
-          buffer.write(target);
-        }
-        return buffer.toString();
-      case 'charAt':
-        final index = args.isNotEmpty && args.first is num
-            ? (args.first as num).toInt()
-            : 0;
-        return (index >= 0 && index < target.length) ? target[index] : '';
-      case 'toString':
-        return target;
     }
     return _noBuiltin;
   }
@@ -2411,23 +2354,13 @@ class Evaluator {
     if (object is Map) return object['$key'];
     if (object is List) {
       if (key == 'length') return object.length;
-      if (key is num) {
-        final index = key.toInt();
-        return index >= 0 && index < object.length ? object[index] : null;
-      }
-      final parsed = int.tryParse('$key');
-      if (parsed != null) {
-        return parsed >= 0 && parsed < object.length ? object[parsed] : null;
-      }
-      return null;
+      final index = listIndex(key);
+      return index != null && index < object.length ? object[index] : null;
     }
     if (object is String) {
       if (key == 'length') return object.length;
-      final parsed = int.tryParse('$key');
-      if (parsed != null) {
-        return parsed >= 0 && parsed < object.length ? object[parsed] : null;
-      }
-      return null;
+      final index = listIndex(key);
+      return index != null && index < object.length ? object[index] : null;
     }
     if (object is FunctionClosure) return null;
     if (object is Deferred) {
@@ -2651,16 +2584,7 @@ class Evaluator {
     if (value is BoundJsx) return _node(value.node, value.scope, pass, out);
     if (value is JsxNode) return _node(value, scope, pass, out);
     if (value is ChildrenValue) {
-      final ChildrenValue(:children, scope: written) = value;
-      final rc = pass.rc;
-      final island = rc?.island;
-      if (island == null || rc!.inRawText) {
-        return _nodes(children, written, pass, out);
-      }
-      return _sequence(
-        children,
-        (child) => _islandChild(null, child, written, pass, rc, island, out),
-      );
+      return _passed(value.children, value.scope, pass, out);
     }
     if (value is List) {
       return _sequence(value, (item) => _value(item, scope, pass, out));
@@ -2668,6 +2592,25 @@ class Evaluator {
     // Numbers stringify like JavaScript: integral doubles print without the
     // trailing `.0` (`5 - 3` renders `2`, not `2.0`).
     out.write(escapeHtml(stringify(value)));
+  }
+
+  /// Children without an element of their own around them: those of a
+  /// fragment, or passed to a component.
+  FutureOr<void> _passed(
+    List<JsxNode> children,
+    Scope scope,
+    _Pass pass,
+    StringSink out,
+  ) {
+    final rc = pass.rc;
+    final island = rc?.island;
+    if (island == null || rc!.inRawText) {
+      return _nodes(children, scope, pass, out);
+    }
+    return _sequence(
+      children,
+      (child) => _islandChild(null, child, scope, pass, rc, island, out),
+    );
   }
 
   Future<void> _awaited(
@@ -2759,7 +2702,7 @@ class Evaluator {
           () => _value(value, scope, pass, out),
         );
       case JsxFragmentNode(:final children):
-        return _nodes(children, scope, pass, out);
+        return _passed(children, scope, pass, out);
       case JsxElementNode():
         return _located(
           node.nameSpan ?? node.span,
@@ -2819,16 +2762,16 @@ class Evaluator {
   /// Runs [onError] in place of whatever [body] fails with.
   static FutureOr<void> _recover(
     FutureOr<void> Function() body,
-    FutureOr<void> Function() onError,
+    FutureOr<void> Function(Object error) onError,
   ) {
     final FutureOr<void> result;
     try {
       result = body();
-    } catch (_) {
-      return onError();
+    } catch (error) {
+      return onError(error);
     }
     if (result is! Future<void>) return null;
-    return result.then<void>((_) {}, onError: (Object _) => onError());
+    return result.then<void>((_) {}, onError: onError);
   }
 
   /// Records [span] as the origin of an error in [body].
@@ -2987,11 +2930,14 @@ class Evaluator {
     return value is Context ? value : null;
   }
 
+  /// The attributes as one map. Names that came with a spread are added to
+  /// [spread].
   Map<String, Object?> collectProps(
     List<JsxAttribute> attributes,
     Scope scope, [
     RenderContext? rc,
     Map<String, Origin>? origins,
+    Set<String>? spread,
   ]) {
     final props = <String, Object?>{};
     for (final attribute in attributes) {
@@ -3004,6 +2950,7 @@ class Evaluator {
                 : rc!.resolver(this)!.propsOf(expression, scope)?.props;
             value.forEach((key, entry) {
               props['$key'] = entry;
+              spread?.add('$key');
               origins?['$key'] = from == null
                   ? const UnknownOrigin()
                   : from['$key'] ?? const FixedOrigin();
@@ -3011,6 +2958,7 @@ class Evaluator {
           }
         case JsxNameAttribute(:final name, :final value):
           props[name] = value == null ? true : evalExpr(value, scope, rc);
+          spread?.remove(name);
           origins?[name] = value == null
               ? const FixedOrigin()
               : ExpressionOrigin(value, scope, rc!.island);
@@ -3166,14 +3114,32 @@ class Evaluator {
     }
     final conditional = _conditionalPlan(parent, child, scope, rc, island);
     if (conditional != null) {
-      return _conditionalBlock(child, conditional, scope, pass, island, out);
+      return _conditionalBlock(
+        child,
+        conditional,
+        scope,
+        pass,
+        rc,
+        island,
+        out,
+      );
     }
     final each = _eachPlan(parent, child, scope, rc, island);
     if (each != null) {
       return _eachBlock(child, each, scope, pass, rc, island, out);
     }
     final source = _childBindingSource(parent, child, scope, island, rc);
-    if (source == null) return _node(child, scope, pass, out);
+    if (source == null) {
+      final expression = child.expression;
+      if (expression != null && !child.spread && !rc.inRawText) {
+        final decided = _decidedBranch(expression, scope, rc);
+        if (decided != null) {
+          return _branch(decided, scope, pass, rc, island, out);
+        }
+        _checkFollows(expression, scope, rc);
+      }
+      return _node(child, scope, pass, out);
+    }
     out.write('<span data-lahg-bind="${escapeHtml(source)}">');
     return _then(_node(child, scope, pass, out), () => out.write('</span>'));
   }
@@ -3183,21 +3149,21 @@ class Evaluator {
   // -------------------------------------------------------------------------
 
   FutureOr<void> _conditionalBlock(
-    JsxNode child,
+    JsxExpressionContainerNode child,
     _ConditionalPlan plan,
     Scope scope,
     _Pass pass,
+    RenderContext rc,
     Island island,
     StringSink out,
   ) {
     final id = island.nextBlockId();
-    // Render templates first; if a branch can't be rendered safely in the
-    // current state (e.g. `user && <b>{user.name}</b>` when user is null)
-    // we fall back to static rendering rather than crashing SSR.
+    // Render templates first; if a branch cannot be rendered in the current
+    // state the block stays what the server shows rather than failing.
     final templates = StringBuffer();
-    var failed = false;
+    Object? problem;
     final rendered = _sequence(plan.branches, (branch) {
-      if (failed) return null;
+      if (problem != null) return null;
       return _recover(() {
         templates.write(
           '<template data-lahg-block="if" data-lahg-block-id="$id" '
@@ -3206,20 +3172,121 @@ class Evaluator {
           'data-lahg-branch="${branch.index}">',
         );
         return _then(
-          _branch(branch.value, scope, pass, templates),
+          _asExample(
+            rc,
+            () => _branch(branch.value, scope, pass, rc, island, templates),
+          ),
           () => templates.write('</template>'),
         );
-      }, () => failed = true);
+      }, (error) => problem = error);
     });
     return _then(rendered, () {
-      if (failed) return _node(child, scope, pass, out);
+      if (problem != null) {
+        _warnStays(child.expression!, rc, problem);
+        return _node(child, scope, pass, out);
+      }
       out.write('<!--lahg:block:$id-->');
-      return _then(_branch(plan.live, scope, pass, out), () {
-        out.write(templates);
-        out.write('<!--/lahg:block-->');
-      });
+      final live = plan.live;
+      return _then(
+        live == null ? null : _branch(live, scope, pass, rc, island, out),
+        () {
+          out.write(templates);
+          out.write('<!--/lahg:block-->');
+        },
+      );
     });
   }
+
+  /// What [expression] comes down to when its condition cannot change:
+  /// `title ? <b /> : <i />` with a prop no state goes into, or
+  /// `onClose && <button />`, which asks whether there is a function.
+  Expression? _decidedBranch(
+    Expression expression,
+    Scope scope,
+    RenderContext rc,
+  ) {
+    final condition = switch (expression) {
+      ConditionalExpression(:final condition) => condition,
+      LogicalExpression(:final left) => left,
+      _ => null,
+    };
+    if (condition == null) return null;
+    final value = evalExpr(condition, scope, rc);
+    if (!isCallable(value) && !rc.resolver(this)!.isFixed(condition, scope)) {
+      return null;
+    }
+    return switch (expression) {
+      ConditionalExpression(:final consequent, :final alternate) =>
+        evalTruthy(value) ? consequent : alternate,
+      LogicalExpression(:final operator, :final right) =>
+        switch (operator) {
+              '&&' => evalTruthy(value),
+              '||' => !evalTruthy(value),
+              _ => value == null,
+            }
+            ? right
+            : condition,
+      _ => null,
+    };
+  }
+
+  /// Reports [expression], which could not be bound, when state goes into it.
+  void _checkFollows(Expression expression, Scope scope, RenderContext rc) {
+    if (_isComputed(expression) &&
+        _decidedBranch(expression, scope, rc) == null &&
+        !rc.resolver(this)!.isFixed(expression, scope) &&
+        _bindingSource(expression, scope, rc, requireState: false) == null) {
+      _warnStays(expression, rc);
+    }
+  }
+
+  /// Whether [expression] is more than markup or the name of a value.
+  static bool _isComputed(Expression expression) => switch (expression) {
+    CallExpression() ||
+    ConditionalExpression() ||
+    LogicalExpression() ||
+    BinaryExpression() ||
+    TemplateExpression() => true,
+    MemberExpression(:final object) => _isComputed(object),
+    ObjectExpression(:final properties) => properties.values.any(_isComputed),
+    _ => false,
+  };
+
+  /// Runs [body], which renders markup for the browser to copy: with values
+  /// that may not be there yet, so that a method of nothing gives nothing.
+  FutureOr<void> _asExample(RenderContext rc, FutureOr<void> Function() body) {
+    final outer = rc.isExample;
+    rc.isExample = true;
+    return _finally(body, () => rc.isExample = outer);
+  }
+
+  /// Says that [expression] is shown as the server rendered it, although the
+  /// state it reads may change.
+  void _warnStays(Expression expression, RenderContext rc, [Object? problem]) {
+    rc.warn(
+      '{${_sketch(expression)}} does not follow the state in the browser, which cannot '
+      'evaluate it${problem == null ? '' : ' ($problem)'}',
+    );
+  }
+
+  /// Enough of [expression] to find it in the source.
+  static String _sketch(Expression expression) => switch (expression) {
+    CallExpression(:final callee, :final arguments) =>
+      '${_sketch(callee)}(${arguments.isEmpty ? '' : '…'})',
+    MemberExpression(
+      :final object,
+      property: LiteralExpression(value: final String name),
+      computed: false,
+    ) =>
+      '${_sketch(object)}.$name',
+    LogicalExpression(:final operator, :final left) =>
+      '${_sketch(left)} $operator …',
+    ConditionalExpression(:final condition) => '${_sketch(condition)} ? … : …',
+    _ => switch (printExpression(expression)) {
+      final source? when source.length <= 60 => source,
+      _ => '…',
+    },
+  };
 
   _ConditionalPlan? _conditionalPlan(
     JsxElementNode? parent,
@@ -3233,43 +3300,62 @@ class Evaluator {
     if (_rawTextElements.contains(parent?.name)) return null;
     final expression = child.expression!;
 
-    if (expression is LogicalExpression && expression.operator == '&&') {
-      if (!_containsJsx(expression.right)) return null;
-      final test = _bindingSource(expression.left, scope, rc);
-      if (test == null) return null;
-      final live = evalTruthy(evalExpr(expression.left, scope, rc))
-          ? evalExpr(expression.right, scope, rc)
-          : null;
-      return _ConditionalPlan(
-        test: test,
-        kind: 'show',
-        live: live,
-        branches: [(index: 1, value: expression.right)],
-      );
-    }
+    // Whether a branch is more than a value the browser can compute.
+    bool isBlock(Expression branch) =>
+        _containsJsx(branch) ||
+        _bindingSource(branch, scope, rc, requireState: false) == null;
 
-    if (expression is ConditionalExpression) {
-      if (!_containsJsx(expression.consequent) &&
-          !_containsJsx(expression.alternate)) {
+    switch (expression) {
+      case LogicalExpression(operator: '&&', :final left, :final right):
+        if (!isBlock(right)) return null;
+        final test = _bindingSource(left, scope, rc);
+        if (test == null) return null;
+        return _ConditionalPlan(
+          test: test,
+          kind: 'show',
+          live: evalTruthy(evalExpr(left, scope, rc)) ? right : null,
+          branches: [(index: 1, value: right)],
+        );
+      case LogicalExpression(:final operator, :final left, :final right):
+        // `a || <B />` shows `a`, or <B />.
+        if (!isBlock(right)) return null;
+        return _ternaryPlan(
+          operator == '||'
+              ? left
+              : BinaryExpression('!=', left, const LiteralExpression(null)),
+          left,
+          right,
+          scope,
+          rc,
+        );
+      case ConditionalExpression(
+        :final condition,
+        :final consequent,
+        :final alternate,
+      ):
+        if (!isBlock(consequent) && !isBlock(alternate)) return null;
+        return _ternaryPlan(condition, consequent, alternate, scope, rc);
+      default:
         return null;
-      }
-      final test = _bindingSource(expression.condition, scope, rc);
-      if (test == null) return null;
-      final live = evalTruthy(evalExpr(expression.condition, scope, rc))
-          ? evalExpr(expression.consequent, scope, rc)
-          : evalExpr(expression.alternate, scope, rc);
-      return _ConditionalPlan(
-        test: test,
-        kind: 'ternary',
-        live: live,
-        branches: [
-          (index: 0, value: expression.consequent),
-          (index: 1, value: expression.alternate),
-        ],
-      );
     }
+  }
 
-    return null;
+  _ConditionalPlan? _ternaryPlan(
+    Expression condition,
+    Expression consequent,
+    Expression alternate,
+    Scope scope,
+    RenderContext rc,
+  ) {
+    final test = _bindingSource(condition, scope, rc);
+    if (test == null) return null;
+    final holds = evalTruthy(evalExpr(condition, scope, rc));
+    return _ConditionalPlan(
+      test: test,
+      kind: 'ternary',
+      live: holds ? consequent : alternate,
+      branches: [(index: 0, value: consequent), (index: 1, value: alternate)],
+    );
   }
 
   bool _containsJsx(Expression expression) {
@@ -3285,14 +3371,19 @@ class Evaluator {
   }
 
   FutureOr<void> _branch(
-    Object? value,
+    Expression branch,
     Scope scope,
     _Pass pass,
+    RenderContext rc,
+    Island island,
     StringSink out,
-  ) => _value(
-    value is Expression ? evalExpr(value, scope, pass.rc) : value,
+  ) => _islandChild(
+    null,
+    JsxExpressionContainerNode(branch, span: branch.span),
     scope,
     pass,
+    rc,
+    island,
     out,
   );
 
@@ -3301,7 +3392,7 @@ class Evaluator {
   // -------------------------------------------------------------------------
 
   FutureOr<void> _eachBlock(
-    JsxNode child,
+    JsxExpressionContainerNode child,
     _EachPlan plan,
     Scope scope,
     _Pass pass,
@@ -3316,21 +3407,29 @@ class Evaluator {
     final block = StringBuffer()..write('<!--lahg:each:$id-->');
     final outerKeys = rc.extraBindingKeys;
     FutureOr<void> row(Object? item, int index, {Object? key}) {
-      final itemScope = _eachItemScope(scope, plan, item, index);
+      final itemScope = _rowScope(
+        scope,
+        rc,
+        itemName: plan.itemName,
+        indexName: plan.indexName,
+        pattern: plan.pattern,
+        item: item,
+        index: index,
+      );
       key ??= _eachKey(plan, itemScope, rc, index);
       final html = StringBuffer();
       return _finally(() {
         rc.extraBindingKeys = {...outerKeys, ...plan.bindableNames};
         return _then(
-          _value(evalExpr(plan.body, itemScope, rc), itemScope, pass, html),
-          () => block.write(_injectEachKey(html.toString(), key)),
+          _branch(plan.body, itemScope, pass, rc, island, html),
+          () => block.write(_eachRow(plan.body, html.toString(), key)),
         );
       }, () => rc.extraBindingKeys = outerKeys);
     }
 
     var index = 0;
     final rows = _sequence(items, (item) => row(item, index++));
-    var failed = false;
+    Object? problem;
     return _then(rows, () {
       block.write(
         '<template data-lahg-block="each" data-lahg-block-id="$id" '
@@ -3343,11 +3442,14 @@ class Evaluator {
       // Rendered with the first item (or a dummy) to capture the bindings.
       final sample = items.isNotEmpty ? items.first : _dummyEachItem();
       final template = _recover(
-        () => row(sample, 0, key: '__tpl__'),
-        () => failed = true,
+        () => _asExample(rc, () => row(sample, 0, key: '__tpl__')),
+        (error) => problem = error,
       );
       return _then(template, () {
-        if (failed) return _node(child, scope, pass, out);
+        if (problem != null) {
+          _warnStays(child.expression!, rc, problem);
+          return _node(child, scope, pass, out);
+        }
         out
           ..write(block)
           ..write('</template><!--/lahg:each:$id-->');
@@ -3377,54 +3479,49 @@ class Evaluator {
     if (cb is! ArrowFunctionExpression) return null;
     if (cb.params.isEmpty) return null;
 
-    final itemParam = cb.params.first;
-    final itemName = itemParam.name;
+    // A pattern takes the names it binds out of a row without a name.
+    final pattern = <Param>[];
+    var itemName = '\$row${rc.extraBindingKeys.length}';
     String? indexName;
-    if (cb.params.length > 1) {
-      indexName = cb.params[1].name;
+    for (final param in cb.params) {
+      if (param.rest || param.argIndex > 1) return null;
+      if (param.argIndex == 1) {
+        if (param.binding != null || param.defaultValue != null) return null;
+        indexName = param.name;
+      } else if (param.binding != null) {
+        pattern.add(param);
+      } else {
+        if (param.defaultValue != null) return null;
+        itemName = param.name;
+      }
     }
 
     final source = _bindingSource(callee.object, scope, rc);
     if (source == null) return null;
 
-    Expression? bodyExpr;
-    if (cb.isExpressionBody && cb.body is Expression) {
-      bodyExpr = cb.body as Expression;
-    } else if (cb.body is BlockStatement) {
-      final stmts = (cb.body as BlockStatement).statements;
-      for (final s in stmts) {
-        if (s is ReturnStatement && s.expression != null) {
-          bodyExpr = s.expression;
-          break;
-        }
-      }
-    }
+    final bodyExpr = switch (cb.body) {
+      final Expression body => body,
+      [ReturnStatement(:final expression?)] => expression,
+      // With variables or conditions of its own.
+      _ => null,
+    };
     if (bodyExpr == null) return null;
-    if (!_containsJsx(bodyExpr)) return null;
 
     String? keyExpr;
-    Expression? keyExprAst;
-    if (bodyExpr is JsxExpression) {
-      final el = bodyExpr.element;
-      if (el is JsxElementNode) {
-        for (final attr in el.attributes) {
-          if (attr is JsxNameAttribute &&
-              attr.name == 'key' &&
-              attr.value != null) {
-            final outer = rc.extraBindingKeys;
-            final row = Scope(scope)..define(itemName, null);
-            if (indexName != null) row.define(indexName, null);
-            rc.extraBindingKeys = {...outer, itemName, ?indexName};
-            final k = _bindingSource(attr.value!, row, rc, requireState: false);
-            rc.extraBindingKeys = outer;
-            if (k != null) {
-              keyExpr = k;
-              keyExprAst = attr.value;
-            }
-            break;
-          }
-        }
-      }
+    var keyExprAst = _keyOf(bodyExpr);
+    if (keyExprAst != null) {
+      final outer = rc.extraBindingKeys;
+      final row = _rowScope(
+        scope,
+        rc,
+        itemName: itemName,
+        indexName: indexName,
+        pattern: pattern,
+      );
+      rc.extraBindingKeys = {...outer, itemName, ?indexName};
+      keyExpr = _bindingSource(keyExprAst, row, rc, requireState: false);
+      rc.extraBindingKeys = outer;
+      if (keyExpr == null) keyExprAst = null;
     }
 
     return _EachPlan(
@@ -3432,11 +3529,36 @@ class Evaluator {
       sourceExpr: callee.object,
       itemName: itemName,
       indexName: indexName,
+      pattern: pattern,
       body: bodyExpr,
       keyExpr: keyExpr,
       keyExprAst: keyExprAst,
       bindableNames: {itemName, if (indexName != null) indexName},
     );
+  }
+
+  /// The `key` of the element that [body] shows for a row.
+  static Expression? _keyOf(Expression body) {
+    switch (body) {
+      case JsxExpression(element: JsxElementNode(:final attributes)):
+        for (final attribute in attributes) {
+          if (attribute case JsxNameAttribute(name: 'key', :final value)) {
+            return value;
+          }
+        }
+        return null;
+      case ConditionalExpression(:final consequent, :final alternate):
+        final key = _keyOf(consequent);
+        final other = _keyOf(alternate);
+        if (key == null || other == null) return key ?? other;
+        return printExpression(key) == printExpression(other)
+            ? key
+            : ConditionalExpression(body.condition, key, other);
+      case LogicalExpression(:final right):
+        return _keyOf(right);
+      default:
+        return null;
+    }
   }
 
   List<Object?>? _evalEachItems(_EachPlan plan, Scope scope, RenderContext rc) {
@@ -3450,10 +3572,39 @@ class Evaluator {
     }
   }
 
-  Scope _eachItemScope(Scope parent, _EachPlan plan, Object? item, int index) {
-    final scope = Scope(parent);
-    scope.define(plan.itemName, item);
-    if (plan.indexName != null) scope.define(plan.indexName!, index);
+  /// What the body of a list sees for one [item].
+  Scope _rowScope(
+    Scope parent,
+    RenderContext rc, {
+    required String itemName,
+    required String? indexName,
+    required List<Param> pattern,
+    Object? item,
+    int index = 0,
+  }) {
+    final scope = Scope(parent)..define(itemName, item);
+    if (indexName != null) scope.define(indexName, index);
+    for (final Param(:name, :binding, :defaultValue) in pattern) {
+      final source = item == null && defaultValue != null
+          ? evalExpr(defaultValue, scope, rc)
+          : item;
+      _track(
+        scope,
+        name,
+        defaultValue != null
+            ? const UnknownOrigin()
+            : originOfBinding(
+                binding!,
+                ExpressionOrigin(
+                  IdentifierExpression(itemName),
+                  scope,
+                  rc.island,
+                ),
+                scope,
+              ),
+      );
+      scope.define(name, _extract(binding!, source, scope, rc));
+    }
     return scope;
   }
 
@@ -3473,13 +3624,46 @@ class Evaluator {
     }
   }
 
-  String _injectEachKey(String html, Object? key) {
-    final k = escapeHtml('$key');
-    final m = RegExp(r'^<([A-Za-z][A-Za-z0-9:-]*)').firstMatch(html);
-    if (m == null) return '<span data-lahg-k="$k">$html</span>';
-    final tag = m.group(1)!;
-    return '<$tag data-lahg-k="$k"${html.substring(m.end)}';
+  /// The row [html] of a list, marked with its [key]: on its element, or with
+  /// comments around it when it may be something else than one element.
+  static String _eachRow(Expression body, String html, Object? key) {
+    final name = switch (body) {
+      JsxExpression(element: JsxElementNode(:final name)) => name,
+      _ => null,
+    };
+    if (name != null) {
+      final tag = _firstTag.firstMatch(html);
+      if (tag != null && (tag[1] == name || _isOneElement(html))) {
+        return '${tag[0]} data-lahg-k="${escapeHtml('$key')}"'
+            '${html.substring(tag.end)}';
+      }
+    }
+    // Encoded, a key cannot end the comment.
+    return '<!--lahg:row:${Uri.encodeComponent('$key')}-->$html'
+        '<!--/lahg:row-->';
   }
+
+  static final RegExp _firstTag = RegExp(r'^<([A-Za-z][A-Za-z0-9:-]*)');
+
+  /// Whether [html], written by this class, is one element and nothing else.
+  static bool _isOneElement(String html) {
+    var depth = 0;
+    for (final match in _tags.allMatches(html)) {
+      final name = match[1];
+      if (name == null) continue; // a comment
+      if (match[0]!.startsWith('</')) {
+        depth--;
+      } else if (!_voidElements.contains(name)) {
+        depth++;
+      }
+      if (depth <= 0) return depth == 0 && match.end == html.length;
+    }
+    return false;
+  }
+
+  static final RegExp _tags = RegExp(
+    r'<!--[^]*?-->|</?([A-Za-z][A-Za-z0-9:-]*)(?:[^>"]|"[^"]*")*>',
+  );
 
   Object? _dummyEachItem() => <String, Object?>{};
 
@@ -3548,7 +3732,10 @@ class Evaluator {
     RenderContext? rc,
     StringSink out,
   ) {
-    final props = collectProps(node.attributes, scope, rc);
+    final spread = node.attributes.any((a) => a is JsxSpreadAttributeNode)
+        ? <String>{}
+        : null;
+    final props = collectProps(node.attributes, scope, rc, null, spread);
     out.write('<${node.name}');
     String? rawInnerHtml;
     Set<String>? chosen;
@@ -3566,11 +3753,29 @@ class Evaluator {
       // Event handlers are client-side only; string attributes are kept.
       if (name.startsWith('on') && isCallable(value)) return;
 
-      if (value == null || value == false) return;
+      if (spread != null && spread.contains(name)) {
+        if (!isAttributeName(name)) {
+          rc?.warn(
+            '<${node.name} {...}> left out an attribute with a name '
+            'that HTML does not allow',
+          );
+          return;
+        }
+        if (isScriptAttribute(name)) {
+          rc?.warn(
+            '<${node.name} {...}> left out "$name": a text runs as a '
+            'script only where the page itself says so',
+          );
+          return;
+        }
+      }
+      final attributeName = _attributeRenames[name] ?? name;
+      final text = attributeText(attributeName, value);
+      if (text == null) return;
       if (name == 'value' && node.name == 'textarea') {
-        final text = escapeHtml(stringify(value));
+        final content = escapeHtml(stringify(value));
         // The parser drops a line break right after the tag.
-        rawInnerHtml ??= text.startsWith('\n') ? '\n$text' : text;
+        rawInnerHtml ??= content.startsWith('\n') ? '\n$content' : content;
         return;
       }
       if (name == 'value' && node.name == 'select') {
@@ -3580,19 +3785,34 @@ class Evaluator {
         };
         return;
       }
-      final attributeName = _attributeRenames[name] ?? name;
-      if (value == true) {
-        out.write(' $attributeName=""');
+      if (value is bool) {
+        out.write(' $attributeName="$text"');
         return;
       }
       if (name == 'style' && value is Map) {
-        final cssText = runtime.assets.rewriteCss(styleObjectToCss(value));
+        final cssText = runtime.assets.rewriteCss(text);
         if (cssText.isNotEmpty) {
           out.write(' style="${escapeHtml(cssText)}"');
         }
         return;
       }
-      var rendered = value is List ? value.join(' ') : stringify(value);
+      var rendered = safeAttribute(attributeName, text);
+      if (!identical(rendered, text)) {
+        final written = node.attributes.any(
+          (a) =>
+              a is JsxNameAttribute &&
+              a.name == name &&
+              a.value is LiteralExpression,
+        );
+        if (written && !(spread?.contains(name) ?? false)) {
+          rendered = text; // what the page itself says is meant
+        } else {
+          rc?.warn(
+            '<${node.name} $name={...}> got a "javascript:" address, '
+            'which was made harmless',
+          );
+        }
+      }
       if (!runtime.assets.isEmpty) {
         rendered = runtime.assets.rewriteAttribute(
           node.name,
@@ -3834,12 +4054,14 @@ class Evaluator {
       if (name == 'children' ||
           name == 'key' ||
           name == 'ref' ||
-          name == 'style' ||
           name == 'dangerouslySetInnerHTML') {
         continue;
       }
       final source = _bindingSource(expression, attribute.scope, rc);
-      if (source == null) continue;
+      if (source == null) {
+        _checkFollows(expression, attribute.scope, rc);
+        continue;
+      }
       if (name == 'value') {
         valueSource ??= source;
       } else if (name == 'className' || name == 'class') {
@@ -4163,9 +4385,6 @@ class Evaluator {
   bool isCallable(Object? value) =>
       value is FunctionClosure || value is LahgFunction || value is Function;
 
-  static int _clamp(int value, int low, int high) =>
-      value < low ? low : (value > high ? high : value);
-
   bool isComponentName(String name) {
     if (name.isEmpty) return false;
     if (name.contains('.')) return true;
@@ -4220,8 +4439,10 @@ class _ConditionalPlan {
 
   final String test;
   final String kind;
-  final Object? live;
-  final List<({int index, Object? value})> branches;
+
+  /// The branch to show, `null` for none.
+  final Expression? live;
+  final List<({int index, Expression value})> branches;
 }
 
 class _EachPlan {
@@ -4230,6 +4451,7 @@ class _EachPlan {
     required this.sourceExpr,
     required this.itemName,
     required this.indexName,
+    required this.pattern,
     required this.body,
     required this.keyExpr,
     required this.keyExprAst,
@@ -4240,6 +4462,9 @@ class _EachPlan {
   final Expression sourceExpr;
   final String itemName;
   final String? indexName;
+
+  /// The names taken out of an item, for `({ id, name }) => …`.
+  final List<Param> pattern;
   final Expression body;
   final String? keyExpr;
   final Expression? keyExprAst;

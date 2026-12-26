@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
-First version, 0.1.0. `Field`, `Validator` and `Validation` come from
+- No changes. All packages have the same version from now on.
+
+## 0.1.0
+
+First version. `Field`, `Validator` and `Validation` come from
 `lahg_server`, which now exports this package.
 
 - `validate()` returns a `ValidationResult` instead of throwing.

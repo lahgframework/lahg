@@ -8,7 +8,7 @@ cd benchmarks
 dart pub get
 (cd ../packages/lahg_render && dart run bin/build.dart)   # for "hydration"
 dart build cli --target bin/benchmark.dart --output build
-build/bundle/bin/benchmark --baseline baselines/v0.7.0.json --json out.json
+build/bundle/bin/benchmark --baseline baselines/v0.9.0.json --json out.json
 ```
 
 Compile it: a program started with `dart run` warms up for longer than most
@@ -40,7 +40,10 @@ regression. The exit code is 1 then.
 The speed of a computer drifts, so whole runs differ by more than the noise
 within them: the same code was once 1.8 times slower half an hour later. To
 compare two versions properly, run them alternately (old, new, new, old) and
-take the better value of each. The baselines here were made like that, one right
+take the better value of each. If the two runs of one version differ by more than
+what you look for, alternate single suites eight times instead (`benchmark ssr`) and
+compare the medians. A suite whose code did not change, such as `asset`, shows what
+drift alone does. The baselines here were made like that, one right
 after the other.
 
 `--json` writes all metrics with their noise and percentiles, the environment

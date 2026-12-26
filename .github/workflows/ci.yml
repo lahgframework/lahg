@@ -13,8 +13,9 @@ concurrency:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # Package-aware validation: every package is analyzed and unit-tested on its
-  # own (the monorepo has no root workspace, so commands must run per package).
+  # Every package on its own: dependencies, analysis, all of its tests. The
+  # program finds test files by itself, and is what one runs locally too.
+  # Packages that need PostgreSQL are in the job "fullstack".
   # ---------------------------------------------------------------------------
   validate:
     name: validate (${{ matrix.package }})
@@ -23,26 +24,23 @@ jobs:
       fail-fast: false
       matrix:
         package:
-          - packages/lahg_core
-          - packages/lahg_compiler
-          - packages/lahg_render
-          - packages/lahg_server
-          - packages/lahg_database
-          - packages/lahg_language_server
-          - packages/lahg_validation
-          - packages/lahg_cache
-          - packages/lahg_forms
-          - packages/lahg_db
-          - packages/lahg_session
-          - packages/lahg_auth
-          - packages/lahg_testing
-          - packages/lahg_ui
-          - apps/library_app
-          - integration_test
+          - lahg_core
+          - lahg_compiler
+          - lahg_render
+          - lahg_server
+          - lahg_database
+          - lahg_language_server
+          - lahg_cli
+          - lahg_validation
+          - lahg_cache
+          - lahg_forms
+          - lahg_session
+          - lahg_auth
+          - lahg_testing
+          - lahg_ui
+          - library_app
+          - todo_app
           - benchmarks
-    defaults:
-      run:
-        working-directory: ${{ matrix.package }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -52,122 +50,48 @@ jobs:
         with:
           sdk: 3.14.0 # pinned for reproducibility (matches pubspec ^3.14.0)
 
-      - name: Resolve dependencies
-        run: dart pub get
+      - name: Dependencies, analysis, tests
+        run: dart run tools/check_release.dart --only ${{ matrix.package }}
 
-      - name: Static analysis
-        run: dart analyze
+  # ---------------------------------------------------------------------------
+  # The browser runtime in the other engines, and a production build of
+  # apps/library_app with sign-in, forms, dialogs and navigation. Chrome is part
+  # of the job above.
+  # ---------------------------------------------------------------------------
+  browsers:
+    name: browsers (${{ matrix.browser }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: firefox
+            os: ubuntu-latest
+          - browser: safari
+            os: macos-latest
+    env:
+      MOZ_HEADLESS: "1"
+      # The browser has to be there: without it the test fails.
+      LAHG_TEST_BROWSERS: ${{ matrix.browser }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
 
-      # lahg_render's package:test surface is browser-only (the runtime
-      # rebind tests drive the real DOM through bin/runtime.dart); the rest
-      # of its suites are the custom harness executables below. (A bare
-      # `dart test -p chrome` would drag the dart:io harnesses onto Chrome,
-      # so the browser files are named explicitly.)
-      - name: Browser tests
-        run: dart test -p chrome test/browser_smoke_test.dart test/island_loader_test.dart test/runtime_reactive_test.dart test/hydration_dom_test.dart test/hydration_fallback_test.dart test/runtime_blocks_test.dart test/runtime_each_test.dart test/runtime_each_dup_test.dart test/runtime_dialog_test.dart test/runtime_hydration_strategy_test.dart test/runtime_lifecycle_test.dart test/runtime_rpc_test.dart test/runtime_ssr_blocks_test.dart test/runtime_swap_test.dart
-        if: matrix.package == 'packages/lahg_render'
+      - name: Install Dart SDK
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.14.0
 
-      - name: Production runtime tests
-        run: dart test test/production_test.dart
-        if: matrix.package == 'packages/lahg_render'
+      - name: Allow Safari to be driven
+        run: sudo safaridriver --enable
+        if: matrix.browser == 'safari'
 
-      - name: Unit tests
-        run: dart test
-        if: matrix.package == 'packages/lahg_core' || matrix.package == 'packages/lahg_database' || matrix.package == 'packages/lahg_language_server' || matrix.package == 'benchmarks'
+      - name: Browser runtime
+        run: dart run tools/check_release.dart --only lahg_render,tests --browsers ${{ matrix.browser }}
 
-      # Pages, forms and components are also tested in the Chrome of the runner.
-      - name: Package tests
-        run: dart test
-        if: contains(fromJSON('["packages/lahg_validation", "packages/lahg_cache", "packages/lahg_forms", "packages/lahg_db", "packages/lahg_session", "packages/lahg_auth", "packages/lahg_testing", "packages/lahg_ui", "apps/library_app"]'), matrix.package)
-
-      - name: Foundation tests, and the documentation
-        run: dart test test/foundation_test.dart test/docs_test.dart
-        if: matrix.package == 'integration_test'
-
-      # The rest are custom harness executables (no package:test).
-      - name: Engine tests
-        run: dart run test/engine.dart
-        if: matrix.package == 'packages/lahg_compiler'
-
-      - name: Compiler facade tests
-        run: dart run test/compiler_test.dart
-        if: matrix.package == 'packages/lahg_compiler'
-
-      - name: Compiler feature tests
-        run: dart run test/features_test.dart
-        if: matrix.package == 'packages/lahg_compiler'
-
-      - name: Source location tests
-        run: dart run test/locations_test.dart
-        if: matrix.package == 'packages/lahg_compiler'
-
-      - name: End-to-end tests
-        run: dart run test/e2e_test.dart
-        if: matrix.package == 'packages/lahg_compiler'
-
-      - name: Optimizer tests
-        run: dart run test/optimizer_test.dart
-        if: matrix.package == 'packages/lahg_compiler'
-
-      - name: Asset tests
-        run: dart run test/assets_test.dart
-        if: matrix.package == 'packages/lahg_compiler'
-
-      - name: Streaming tests
-        run: dart run test/streaming_test.dart
-        if: matrix.package == 'packages/lahg_compiler'
-
-      - name: Props and handler tests
-        run: dart run test/props_test.dart
-        if: matrix.package == 'packages/lahg_compiler'
-
-      - name: Compiler plugin tests
-        run: dart run test/plugins_test.dart
-        if: matrix.package == 'packages/lahg_compiler'
-
-      - name: PageCompiler tests
-        run: dart run test/test.dart
-        if: matrix.package == 'packages/lahg_compiler' || matrix.package == 'packages/lahg_render' || matrix.package == 'packages/lahg_database'
-
-      - name: ServiceStub tests
-        run: dart run test/service_stub_test.dart
-        if: matrix.package == 'packages/lahg_render'
-
-      - name: Reactive core tests
-        run: dart run test/reactive_test.dart
-        if: matrix.package == 'packages/lahg_render'
-
-      - name: Reconciliation tests
-        run: dart run test/reconcile_test.dart
-        if: matrix.package == 'packages/lahg_render'
-
-      - name: Hydration tests
-        run: dart run test/hydration_test.dart
-        if: matrix.package == 'packages/lahg_render'
-
-      - name: Milestone tests (reactive rendering & hydration)
-        run: dart run test/milestone_test.dart
-        if: matrix.package == 'packages/lahg_render'
-
-      - name: Server tests
-        run: dart run test/test.dart
-        if: matrix.package == 'packages/lahg_server'
-
-      - name: Auth tests
-        run: dart run test/auth_test.dart
-        if: matrix.package == 'packages/lahg_server'
-
-      - name: HTTP server and routing tests
-        run: dart test test/http_routing_test.dart test/http_server_test.dart
-        if: matrix.package == 'packages/lahg_server'
-
-      - name: Fullstack tests
-        run: dart test test/fullstack_test.dart test/session_test.dart test/example_test.dart test/host_test.dart
-        if: matrix.package == 'packages/lahg_server'
-
-      - name: Delivery and plugin tests
-        run: dart test test/delivery_test.dart test/build_assets_test.dart test/server_plugin_test.dart
-        if: matrix.package == 'packages/lahg_server'
+      - name: A production build
+        run: dart test test/browsers_test.dart
+        working-directory: integration_test
 
   # ---------------------------------------------------------------------------
   # Windows resolves paths differently (case, trailing dots, `::$DATA`), and
@@ -223,15 +147,12 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # The lahg command: watching files, processes and builds differ by system.
-  # The projects it creates use every other package.
+  # The projects it creates use every other package. On Linux the same tests
+  # are in the jobs "validate" and "fullstack".
   # ---------------------------------------------------------------------------
   cli:
-    name: cli (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
+    name: cli (windows-latest)
+    runs-on: windows-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -241,36 +162,16 @@ jobs:
         with:
           sdk: 3.14.0
 
-      - name: Resolve dependencies
-        run: |
-          dart pub get --directory packages/lahg_cli
-          dart pub get --directory integration_test
-
-      - name: Static analysis
-        run: dart analyze
-        working-directory: packages/lahg_cli
-
       - name: CLI tests
-        run: dart test
-        working-directory: packages/lahg_cli
+        run: dart run tools/check_release.dart --only lahg_cli
 
       - name: From "lahg create" to production, in the browser
-        run: dart test test/cli_test.dart
+        run: dart test test/cli_test.dart test/production_test.dart test/ecosystem_test.dart
         working-directory: integration_test
-
-      - name: A production build in the browser
-        run: dart test test/production_test.dart
-        working-directory: integration_test
-
-      - name: A production build with plugins and the official packages
-        run: |
-          dart pub get --directory apps/library_app
-          cd integration_test && dart test test/ecosystem_test.dart
-        shell: bash
 
   # ---------------------------------------------------------------------------
-  # Everything that needs a PostgreSQL server: its driver, and the example app
-  # driven in Chrome on both databases.
+  # Everything that needs a PostgreSQL server: its driver, and the packages
+  # together, driven in Chrome on both databases.
   # ---------------------------------------------------------------------------
   fullstack:
     name: fullstack (PostgreSQL and Chrome)
@@ -298,32 +199,15 @@ jobs:
         with:
           sdk: 3.14.0
 
-      - name: Resolve dependencies
-        run: |
-          for package in packages/lahg_render packages/lahg_database_postgres packages/lahg_db apps/fullstack_app integration_test; do
-            (cd "$package" && dart pub get)
-          done
-
-      - name: Static analysis
-        run: dart analyze packages/lahg_database_postgres apps/fullstack_app
-
-      - name: PostgreSQL driver tests
-        run: dart test
-        working-directory: packages/lahg_database_postgres
-
-      - name: Database plugin on PostgreSQL
-        run: dart test
-        working-directory: packages/lahg_db
-
-      - name: Example app in the browser
-        run: dart test test/fullstack_test.dart
-        working-directory: integration_test
+      - name: Dependencies, analysis, tests
+        run: dart run tools/check_release.dart --only lahg_database_postgres,lahg_db,fullstack_app,integration_test
 
   # ---------------------------------------------------------------------------
-  # Repo-wide formatting gate (runs once; only the first job would duplicate it).
+  # What is left for a release: versions and changelogs agree, formatting, a
+  # production build that comes out the same twice, known vulnerabilities.
   # ---------------------------------------------------------------------------
-  format:
-    name: format
+  release:
+    name: release checks
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -334,60 +218,5 @@ jobs:
         with:
           sdk: 3.14.0
 
-      - name: Check formatting
-        run: >
-          dart format --output=none --set-exit-if-changed
-          packages/lahg_core
-          packages/lahg_compiler
-          packages/lahg_render
-          packages/lahg_server
-          packages/lahg_database
-          packages/lahg_database_postgres
-          packages/lahg_language_server
-          packages/lahg_cli
-          packages/lahg_validation
-          packages/lahg_cache
-          packages/lahg_forms
-          packages/lahg_db
-          packages/lahg_session
-          packages/lahg_auth
-          packages/lahg_testing
-          packages/lahg_ui
-          integration_test
-          benchmarks
-          apps/todo_app
-          apps/fullstack_app
-          apps/library_app
-
-  # ---------------------------------------------------------------------------
-  # End-to-end: boots the real example app over HTTP (server integration).
-  # ---------------------------------------------------------------------------
-  e2e:
-    name: e2e (todo_app over HTTP)
-    runs-on: ubuntu-latest
-    needs: [validate, windows, cli, fullstack, format]
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Install Dart SDK
-        uses: dart-lang/setup-dart@v1
-        with:
-          sdk: 3.14.0
-
-      - name: Resolve example app dependencies
-        run: dart pub get
-        working-directory: apps/todo_app
-
-      - name: Resolve server dependencies
-        run: dart pub get
-        working-directory: packages/lahg_server
-
-      - name: Build client runtime
-        run: dart run bin/build.dart
-        working-directory: packages/lahg_render
-        continue-on-error: true # tests that need it report a clear 404
-
-      - name: Server integration tests
-        run: dart run test/integration.dart
-        working-directory: packages/lahg_server
+      - name: Versions, formatting, production build, vulnerabilities
+        run: dart run tools/check_release.dart --only versions,format,build,audit

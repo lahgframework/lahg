@@ -444,6 +444,19 @@ Future<void> _build() async {
 
   final fifth = await runtime.build(force: true);
   _expect('force rebuilds even when fresh', fifth.built, true);
+
+  // Files of other packages, which the compiler listed.
+  final listed = File('${runtime.artifact.path}.deps');
+  final deps = listed.readAsStringSync();
+  _expect(
+    'code of other packages is part of the runtime',
+    deps.contains('lahg_core/lib/src/language/operators.dart'),
+    true,
+  );
+  listed.writeAsStringSync('$deps\nfile:///gone/lahg_core/lib/a.dart\n');
+  _expect('one that is gone makes it stale', runtime.isStale, true);
+  listed.writeAsStringSync(deps);
+  _expect('... and only that', runtime.isStale, false);
 }
 
 // ---------------------------------------------------------------------------

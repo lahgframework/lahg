@@ -56,6 +56,7 @@ Diagnostic _lexerDiagnostic(LexerException e, String? file) {
         'close the string with a matching quote',
       LahgErrorCodes.unterminatedTemplate =>
         'close the template literal with a backtick',
+      _ when e.message.contains('comment') => 'end the comment with */',
       _ => 'remove the unexpected character',
     },
   );
@@ -71,6 +72,19 @@ Diagnostic _parseDiagnostic(ParseException e, String? file) {
   if (e.message.contains('duplicate export')) {
     code = LahgErrorCodes.duplicateExport;
     suggestion = 'remove the second export of the same name';
+  } else if (e.message.contains('missing closing tag')) {
+    code = LahgErrorCodes.missingClosingTag;
+    expected = e.message.replaceFirst('missing closing tag ', '');
+    suggestion = 'add the closing tag $expected';
+  } else if (e.message.contains('unexpected closing tag')) {
+    code = LahgErrorCodes.unexpectedClosingTag;
+    received = e.message.replaceFirst('unexpected closing tag, ', '');
+    suggestion = 'check that opening and closing tags match';
+  } else if (e.message.contains('unexpected')) {
+    code = LahgErrorCodes.unexpectedToken;
+    received = e.message.replaceFirst('unexpected ', '');
+  } else if (e.message.contains('not supported')) {
+    code = LahgErrorCodes.unsupportedFeature;
   } else if (e.message.contains('expected')) {
     code = LahgErrorCodes.expectedToken;
     // Extract "expected X, found Y" if present.
@@ -83,17 +97,6 @@ Diagnostic _parseDiagnostic(ParseException e, String? file) {
     suggestion = expected == null
         ? null
         : 'insert the missing "$expected" before "${received ?? ''}"';
-  } else if (e.message.contains('missing closing tag')) {
-    code = LahgErrorCodes.missingClosingTag;
-    expected = e.message.replaceFirst('missing closing tag ', '');
-    suggestion = 'add a closing tag </$expected>';
-  } else if (e.message.contains('unexpected closing tag')) {
-    code = LahgErrorCodes.unexpectedClosingTag;
-    received = e.message.replaceFirst('unexpected closing tag, ', '');
-    suggestion = 'check that opening and closing tags match';
-  } else if (e.message.contains('unexpected')) {
-    code = LahgErrorCodes.unexpectedToken;
-    received = e.message.replaceFirst('unexpected ', '');
   } else {
     code = LahgErrorCodes.unexpectedToken;
   }
@@ -121,7 +124,9 @@ Diagnostic _runtimeDiagnostic(LahgException e, String? file) {
   } else if (e.message.contains('undefined variable')) {
     code = LahgErrorCodes.undefinedVariable;
     suggestion = 'declare the variable before using it';
-  } else if (e.message.contains('not a function')) {
+  } else if (e.message.contains('not a function') ||
+      e.message.contains('has no method') ||
+      e.message.contains('cannot call')) {
     code = LahgErrorCodes.notAFunction;
   } else if (e.message.contains('default export')) {
     code = LahgErrorCodes.missingDefaultExport;

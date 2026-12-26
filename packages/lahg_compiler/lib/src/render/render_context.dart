@@ -13,7 +13,7 @@ library;
 import 'dart:convert';
 
 import '../css/css_rules.dart';
-import '../jsx/interpreter.dart' show Evaluator;
+import '../jsx/interpreter.dart' show Evaluator, LahgException;
 import '../jsx/origin.dart' show BindingResolver;
 
 /// A context object created by `createContext(defaultValue)` inside JSX.
@@ -323,8 +323,13 @@ class UICycle {
       } else {
         result = CycleQuery.success(value);
       }
+    } on LahgException catch (error) {
+      result = CycleQuery.failure(error.message);
     } catch (error) {
-      result = CycleQuery.failure(error);
+      // Goes into the page as state: what a Dart function threw may tell
+      // about the server.
+      result = CycleQuery.failure('the query failed');
+      _rc.warn('a query failed: $error');
     }
 
     // Create a StateCell so the query result is part of island state and
@@ -780,6 +785,10 @@ class RenderContext {
   /// Whether what is being rendered lies in an element whose content is raw
   /// text, where markup would show up as such.
   bool inRawText = false;
+
+  /// Whether what is being rendered is an example for the browser to copy,
+  /// not something the page shows.
+  bool isExample = false;
 
   BindingResolver? _resolver;
 

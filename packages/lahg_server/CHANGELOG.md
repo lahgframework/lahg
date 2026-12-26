@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
+
+- A request whose body ends early is answered `400 incomplete_body` and logged in one line.
+  It filled the log with an error of the server before.
+- The documentation says that Safari refuses the session cookie on `http://localhost`, and
+  that the `token` cookie of `AuthService` has no protection against forged requests of its
+  own.
+
+## 0.8.0
 
 ### Milestone v0.8.0 — Ecosystem & Plugins
 

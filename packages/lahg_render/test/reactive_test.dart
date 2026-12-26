@@ -196,6 +196,29 @@ Future<void> _conditional() async {
 // ---------------------------------------------------------------------------
 
 Future<void> _batching() async {
+  {
+    // A condition subscribes after what it shows, but ends that first.
+    final ctx = ReactiveContext(onError: _capture());
+    final state = ReactiveState(ctx, {
+      'user': {'name': 'a'},
+    });
+    final seen = <Object?>[];
+    Effect? inner;
+    final outer = Effect(state, () {
+      final user = state['user'];
+      if (user == null) {
+        inner?.dispose();
+      } else {
+        inner ??= Effect(state, () => seen.add(state['user']))..run();
+      }
+    })..run();
+    state['user'] = null;
+    await ctx.tick();
+    _expect('nothing inside sees the value go', seen, [
+      {'name': 'a'},
+    ]);
+    outer.dispose();
+  }
   final ctx = ReactiveContext(onError: _capture());
   final state = ReactiveState(ctx, {'x': 0, 'y': 0});
 

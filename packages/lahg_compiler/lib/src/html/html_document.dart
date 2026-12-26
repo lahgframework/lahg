@@ -2,6 +2,8 @@
 /// skeleton and swaps their contents for rendered JSX, plus `<style>` injection.
 library;
 
+import '../css/css_rules.dart' show styleElement;
+
 class _ModuleTarget {
   _ModuleTarget({
     required this.name,
@@ -251,7 +253,7 @@ class HtmlDocument {
   }
 
   String _injectStyle(String html, String css) {
-    final styleTag = '<style>\n$css\n</style>';
+    final styleTag = styleElement(css);
     final headClose = _indexOfIgnoreCase(html, '</head>');
     if (headClose >= 0) {
       return html.replaceRange(headClose, headClose, styleTag);

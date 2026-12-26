@@ -1,6 +1,42 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
+
+**Security**
+
+- `{...values}` leaves out names that are scripts (`onclick`) or no attribute names. Such a
+  name could end the tag and start a script.
+- A value in `` css`…` `` or a stylesheet can no longer end the `<style>` element.
+- A `javascript:` address that comes from a value is made harmless.
+- Endless recursion, a list index out of all proportion and other faults of a page are
+  errors with a position. Some ended the request, or the process, before.
+
+**Fixed: what follows the state in the browser**
+
+- Lists and conditions directly inside a condition, `||` and `??` around markup, and
+  `children` in a condition.
+- Rows that are no single element: a condition, `<>…</>`, a text, another list.
+- Callbacks of `map` written with `{ return … }` or with a pattern, `({ id }) => …`.
+- Conditions and lists whose content calls a method of a value that is not there yet.
+- What is inside of `<>…</>`, and `style={{…}}`.
+- Handlers with `?.`.
+- What still cannot follow is reported as a warning.
+
+**Fixed: the language**
+
+- `({ a, b }) => …` as an arrow function.
+- Operators, methods, conversions and attributes are those of JavaScript, and the same in
+  server and browser. Entities, escapes in texts, nested templates and `for…of` over a text
+  with emoji are read correctly.
+- Texts between tags may contain any character. `me@example.com` and `#1` were errors.
+- `(255).toString(16)` is `ff`; the base was ignored.
+- Parsing no longer takes quadratic time for long texts.
+- Diagnostics have the right code and position.
+
+**Added:** `Lexer.unescape`, `substitutionEnd`, `numberOf` and `seekToken`; the parameter
+`spread` of `Evaluator.collectProps`.
+
+## 0.8.0
 
 ### Milestone v0.8.0 — Ecosystem & Plugins
 

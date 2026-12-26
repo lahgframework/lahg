@@ -1,0 +1,49 @@
+library package:lahg_cli/dev_host.dart
+
+Future<void> runDevelopment(Function main, List<String> arguments)
+
+library package:lahg_cli/lahg_cli.dart
+
+class CliContext
+  CliContext({required Logger logger, String? directory, Map<String, String>? environment, Stream<void>? interrupts})
+  Project project()
+  Stream<void> get interrupts
+  final Logger logger
+  final Map<String, String> environment
+  final String directory
+class CliException implements Exception
+  CliException(String message, int exitCode, {String? hint})
+  String toString()
+  final String message
+  final String? hint
+  final int exitCode
+abstract final class ExitCode
+  ExitCode()
+  static const int compilation
+  static const int configuration
+  static const int environment
+  static const int failure
+  static const int success
+  static const int usage
+enum LogLevel
+  LogLevel()
+  value LogLevel debug
+  value LogLevel error
+  value LogLevel info
+  value LogLevel warn
+class Logger
+  LogLevel level
+  Logger({LogLevel level = LogLevel.info, void Function(String)? out, void Function(String)? err, bool? color})
+  String paint(String text, int code)
+  bool get isQuiet
+  bool get isVerbose
+  void debug(String message)
+  void error(String message)
+  void info(String message)
+  void log(LogLevel level, String message)
+  void passThrough(String line, {bool error = false})
+  void warn(String message)
+  void write(String text)
+String lahgCliVersion
+Future<int> runLahg(List<String> arguments, {CliContext? context})
+

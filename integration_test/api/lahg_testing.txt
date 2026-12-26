@@ -1,0 +1,76 @@
+library package:lahg_testing/lahg_testing.dart
+
+class Browser
+  Future<List<Map<String, Object?>>> cookies()
+  Future<List<String>> hydrationChanges()
+  Future<Object?> eval(String expression)
+  Future<String> text(String selector)
+  Future<bool> hasFocus(String selector)
+  Future<void> click(String selector)
+  Future<void> close()
+  Future<void> navigates(Future<void> Function() action)
+  Future<void> open(String url)
+  Future<void> press(String key, {bool shift = false})
+  Future<void> type(String selector, String text)
+  Future<void> until(String condition)
+  final List<String> errors
+  final List<String> messages
+  static Future<Browser> launch([String? executable])
+class Rendered
+  Element field(String label)
+  Element find(String selector)
+  Element get body
+  Element role(String role, {String? name})
+  List<Element> all(String selector)
+  Rendered(String html, {String css = '', List<String> warnings = const []})
+  String get text
+  String toString()
+  final Document document
+  final List<String> warnings
+  final String css
+  final String html
+class TestClient
+  Future<TestResponse> call(String name, [Map<String, Object?> input = const {}])
+  Future<TestResponse> get(String path, {Map<String, String> headers = const {}})
+  Future<TestResponse> send(String method, String path, {Map<String, String> headers = const {}, String? body, bool csrf = true})
+  Future<TestResponse> sendJson(String method, String path, Object? body, {Map<String, String> headers = const {}})
+  Future<TestResponse> submit(String path, Map<String, String> fields, {Map<String, String> headers = const {}})
+  String? csrfToken
+  TestClient(Uri base)
+  final Map<String, Cookie> cookies
+  final Uri base
+  void close()
+class TestResponse
+  Object? get data
+  Object? get json
+  String toString()
+  String? header(String name)
+  final HttpHeaders headers
+  final List<int> bytes
+  final Rendered page
+  final String body
+  final int status
+class TestServer
+  TestClient client()
+  Uri uri([String path = '/'])
+  final LahgServer server
+  final int port
+List<String> accessibilityProblems(Node root)
+String accessibleName(Element element)
+Future<String> buildClientRuntime()
+Future<void> checkPluginLifecycle(LahgPlugin Function() create, {Map<String, Object?> config = const {}, List<LahgPlugin> Function()? companions})
+String? findBrowser()
+Matcher isAccessible
+TypeMatcher<PluginException> isPluginException(String code)
+Future<Browser> openBrowser()
+Document parseDocument(String source)
+Directory projectWith(Map<String, String> files)
+Rendered renderComponent(String source, {Map<String, Object?> props = const {}, Directory? root, String filename = 'component_under_test.lah', bool allowWarnings = false})
+Rendered renderFile(String path, {Map<String, Object?> props = const {}, Directory? root, bool allowWarnings = false})
+String? roleOf(Element element)
+Future<TestServer> serveFiles(Map<String, String> files, {void Function(Lahg)? routes, PluginRegistry? plugins, FutureOr<Map<String, Object?>> Function(String, Map<String, String>, Map<String, String>)? data, String? clientRuntime})
+Future<PluginRegistry> startPlugins(Map<LahgPlugin, Map<String, Object?>> plugins, {Map<String, String> environment = const {}, bool isProduction = false, void Function(String)? log})
+Future<TestServer> startServer(LahgServer server)
+String textOf(Element element)
+File writeFile(Directory root, String path, String content)
+

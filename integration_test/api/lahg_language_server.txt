@@ -1,0 +1,99 @@
+library package:lahg_language_server/analysis.dart
+
+class Declaration
+  Declaration(String name, DeclarationKind kind, SourceSpan? span, {ImportStatement? import, String? exported})
+  bool used
+  final DeclarationKind kind
+  final ImportStatement? import
+  final SourceSpan? span
+  final String name
+  final String? exported
+enum DeclarationKind
+  DeclarationKind()
+  value DeclarationKind function
+  value DeclarationKind import
+  value DeclarationKind parameter
+  value DeclarationKind variable
+class LahgProject
+  LahgProject(Directory root)
+  List<Diagnostic> check(String path, {bool page = false})
+  Set<String> closureOf(String path)
+  Set<String> importsOf(String path)
+  SourceModule? module(String path)
+  String resolve(String from, String specifier)
+  String? textOf(String path)
+  final String root
+  void discard(String path)
+  void edit(String path, String text, {SourceMapping? mapping})
+class LexicalScope
+  Declaration? lookup(String name)
+  LexicalScope(LexicalScope? parent, SourceSpan? span)
+  final LexicalScope? parent
+  final Map<String, Declaration> declarations
+  final SourceSpan? span
+class ModuleNames
+  Declaration? declarationAt(int offset)
+  Iterable<ImportStatement> get imports
+  Map<String, Declaration> visibleAt(int offset)
+  ModuleNames(List<Statement> statements)
+  Reference? referenceAt(int offset)
+  final LexicalScope module
+  final List<LexicalScope> scopes
+  final List<Reference> references
+  final List<Statement> statements
+  static bool isComponent(String name)
+class Reference
+  Reference(String name, SourceSpan span, Declaration? declaration, {bool live = false})
+  final Declaration? declaration
+  final SourceSpan span
+  final String name
+  final bool live
+class SourceModule
+  final Diagnostic? error
+  final ModuleNames? names
+  final String path
+  final String text
+  final bool hasDefault
+class Suggestion
+  Suggestion(String label, SuggestionKind kind, {String? detail, String? insert})
+  final String insert
+  final String label
+  final String? detail
+  final SuggestionKind kind
+enum SuggestionKind
+  SuggestionKind()
+  value SuggestionKind attribute
+  value SuggestionKind component
+  value SuggestionKind event
+  value SuggestionKind file
+  value SuggestionKind function
+  value SuggestionKind keyword
+  value SuggestionKind tag
+  value SuggestionKind variable
+Set<String> builtinNames
+List<Suggestion> completionsAt(LahgProject project, String path, String text, int offset, {ModuleNames? names})
+({String? name, String path, SourceSpan? span}) definitionOf(LahgProject project, String path, Declaration declaration)
+String formatSource(String source, {int indent = 2})
+Set<String> hookNames
+
+library package:lahg_language_server/language_server.dart
+
+class LanguageServer
+  Future<int> run()
+  LanguageServer(RpcConnection _connection, {String version = '0.9.0'})
+  final String version
+class RpcConnection
+  Future<void> listen(FutureOr<Object?> Function(String, Object?, {Object? id}) handle)
+  RpcConnection(Stream<List<int>> _input, void Function(List<int>) _output)
+  static const int maxMessageBytes
+  void notify(String method, Object? params)
+class RpcError implements Exception
+  RpcError(int code, String message)
+  final String message
+  final int code
+  static const int internalError
+  static const int invalidParams
+  static const int methodNotFound
+  static const int notInitialized
+  static const int parseError
+

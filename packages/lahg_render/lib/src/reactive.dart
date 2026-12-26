@@ -111,6 +111,15 @@ class ReactiveContext {
     scheduleMicrotask(_flush);
   }
 
+  /// What is to run now, the oldest first: a condition is older than what it
+  /// shows, and ends that before it would read state that is gone.
+  List<Effect> _takePending() {
+    final batch = List<Effect>.of(_pending)
+      ..sort((a, b) => a._number.compareTo(b._number));
+    _pending.clear();
+    return batch;
+  }
+
   void _flush() {
     _scheduled = false;
     if (_disposed) return;
@@ -133,8 +142,7 @@ class ReactiveContext {
           _pending.clear();
           break;
         }
-        final batch = List<Effect>.of(_pending);
-        _pending.clear();
+        final batch = _takePending();
         for (final effect in batch) {
           if (effect.disposed || _disposed) continue;
           effect.run();
@@ -169,8 +177,7 @@ class ReactiveContext {
           _pending.clear();
           break;
         }
-        final batch = List<Effect>.of(_pending);
-        _pending.clear();
+        final batch = _takePending();
         for (final effect in batch) {
           if (effect.disposed) continue;
           effect.run();
@@ -339,6 +346,9 @@ class Effect {
   final String? label;
 
   final Set<String> _deps = <String>{};
+
+  static int _count = 0;
+  final int _number = _count++;
 
   bool _disposed = false;
   bool _running = false;

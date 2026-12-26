@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
+
+- No changes. All packages have the same version from now on.
+
+## 0.1.0
 
 - `Migrator` and `Migration`: tracked, transactional schema changes.
 - `Repository<T>`.
