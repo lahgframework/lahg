@@ -7,9 +7,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:lahg_cli/lahg_cli.dart';
+import 'package:lahg_testing/lahg_testing.dart';
 import 'package:test/test.dart';
 
-import 'chrome.dart';
 import 'command.dart';
 
 /// Pages added to the `ssr` template.
@@ -104,12 +104,12 @@ export default Story;
 };
 
 void main() {
-  final chromePath = findChrome();
+  final chromePath = findBrowser();
   late Directory folder;
   late Directory project;
   late Command server;
   late String url;
-  late Chrome chrome;
+  late Browser chrome;
   late Map<String, Object?> report;
 
   setUpAll(() async {
@@ -158,7 +158,7 @@ void main() {
       },
     );
     url = addressIn(await server.says('http://'));
-    chrome = await Chrome.launch(chromePath);
+    chrome = await Browser.launch(chromePath);
   });
 
   tearDownAll(() async {

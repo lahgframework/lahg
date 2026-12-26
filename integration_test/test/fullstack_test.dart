@@ -12,16 +12,16 @@ import 'package:lahg_database_postgres/lahg_database_postgres.dart';
 import 'package:lahg_fullstack_app/app.dart';
 import 'package:lahg_render/lahg_render.dart';
 import 'package:lahg_server/lahg_server.dart';
+import 'package:lahg_testing/lahg_testing.dart';
 import 'package:test/test.dart';
 
 import '../../packages/lahg_database_postgres/test/support.dart';
-import 'chrome.dart';
 
 const _root = '../apps/fullstack_app';
 const _secret = 'app-secret-that-must-stay-on-the-server';
 
 void main() {
-  final chromePath = findChrome();
+  final chromePath = findBrowser();
   final postgresUrl = Platform.environment['LAHG_TEST_POSTGRES_URL'];
   final runtime = ClientRuntime(
     packageRoot: Directory('../packages/lahg_render'),
@@ -59,7 +59,7 @@ void main() {
       '$name: from sign-up to sign-out',
       () async {
         final (server, url, database) = await start(open);
-        final chrome = await Chrome.launch(chromePath!);
+        final chrome = await Browser.launch(chromePath!);
         addTearDown(chrome.close);
         Future<List<Object?>> stored() async => [
           for (final row in await database.select(

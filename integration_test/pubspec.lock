@@ -113,6 +113,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.8"
+  csslib:
+    dependency: transitive
+    description:
+      name: csslib
+      sha256: "09bad715f418841f976c77db72d5398dc1253c21fb9c0c7f0b0b985860b2d58e"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.2"
   ffi:
     dependency: transitive
     description:
@@ -153,6 +161,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  html:
+    dependency: transitive
+    description:
+      name: html
+      sha256: "14b94413ed6af755e3df5780fb148bb3280e2062fbe68864a9b7ca5f88bc89c8"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.15.8"
   http_multi_server:
     dependency: transitive
     description:
@@ -177,13 +193,27 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.0"
+  lahg_auth:
+    dependency: "direct dev"
+    description:
+      path: "../packages/lahg_auth"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lahg_cache:
+    dependency: "direct dev"
+    description:
+      path: "../packages/lahg_cache"
+      relative: true
+    source: path
+    version: "0.1.0"
   lahg_cli:
     dependency: "direct main"
     description:
       path: "../packages/lahg_cli"
       relative: true
     source: path
-    version: "0.7.0"
+    version: "0.8.0"
   lahg_compiler:
     dependency: "direct main"
     description:
@@ -212,6 +242,20 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  lahg_db:
+    dependency: "direct dev"
+    description:
+      path: "../packages/lahg_db"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lahg_forms:
+    dependency: "direct dev"
+    description:
+      path: "../packages/lahg_forms"
+      relative: true
+    source: path
+    version: "0.1.0"
   lahg_fullstack_app:
     dependency: "direct main"
     description:
@@ -225,7 +269,7 @@ packages:
       path: "../packages/lahg_language_server"
       relative: true
     source: path
-    version: "0.7.0"
+    version: "0.8.0"
   lahg_render:
     dependency: "direct main"
     description:
@@ -240,6 +284,34 @@ packages:
       relative: true
     source: path
     version: "0.4.0"
+  lahg_session:
+    dependency: "direct dev"
+    description:
+      path: "../packages/lahg_session"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lahg_testing:
+    dependency: "direct dev"
+    description:
+      path: "../packages/lahg_testing"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lahg_ui:
+    dependency: "direct dev"
+    description:
+      path: "../packages/lahg_ui"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lahg_validation:
+    dependency: "direct dev"
+    description:
+      path: "../packages/lahg_validation"
+      relative: true
+    source: path
+    version: "0.1.0"
   logging:
     dependency: transitive
     description:
