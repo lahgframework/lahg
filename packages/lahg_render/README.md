@@ -133,8 +133,8 @@ print('${result.bytes} raw / ${result.gzipBytes} gzip');
 await LahgServer(root: 'app', clientRuntime: runtime.artifact.path).start();
 ```
 
-* **Staleness** is mtime-based: the artifact is rebuilt when any `bin/`,
-  `lib/` or pubspec file is newer than `build/lahg.js`.
+* **Staleness**: the artifact is rebuilt when a source is newer than
+  `build/lahg.js`, has another content or comes from another folder.
 * `build/lahg.js` is **git-ignored** — sources are the truth, the artifact is
   reproducible on any machine with the Dart SDK.
 * The size gate (enforced in tests) is **150 KB gzipped**; the current build

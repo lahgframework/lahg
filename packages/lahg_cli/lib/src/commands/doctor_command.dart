@@ -153,7 +153,10 @@ class DoctorCommand extends LahgCommand {
       return false;
     }
     final pubspec = File(project.path('pubspec.yaml'));
-    if (pubspec.lastModifiedSync().isAfter(config.lastModifiedSync())) {
+    // Clocks get set back a little, in virtual machines all the time, and some
+    // file systems only keep every other second.
+    final installed = config.lastModifiedSync().add(const Duration(seconds: 3));
+    if (pubspec.lastModifiedSync().isAfter(installed)) {
       _say(
         _Status.warn,
         'pubspec.yaml changed after the dependencies were installed',

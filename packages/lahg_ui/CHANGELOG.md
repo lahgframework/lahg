@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2
+
+- `ConfirmDialog` no longer calls `onCancel` once more when it is confirmed, opened again
+  and cancelled in quick succession. The correction is in `lahg_render`.
+
 ## 1.0.1
 
 - No changes since 1.0.0.

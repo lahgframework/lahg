@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.2
+
+- After an update, `lahg dev` compiles the browser runtime and its own client again. It kept
+  those of the version before when both came from an SDK. `lahg build` was not affected.
+- `lahg doctor` no longer says that `pubspec.yaml` changed when the clock was set back a
+  little, as happens in virtual machines and containers.
+- New projects take the packages from `github.com/lahgframework/lahg`.
+
 ## 1.0.1
 
 - `lahg analyze` and `lahg build` report what does nothing in the browser, as LAHG2001 with

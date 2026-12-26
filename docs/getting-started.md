@@ -10,18 +10,18 @@ this documentation. Take the one for your platform from the
 [releases](https://github.com/lahgframework/lahg/releases), and the `.sha256` next to it:
 
 ```console
-sha256sum -c lahg-sdk-1.0.1-linux-x64.tar.gz.sha256
-tar -xzf lahg-sdk-1.0.1-linux-x64.tar.gz
-export PATH="$PATH:$PWD/lahg-sdk-1.0.1/bin"
+sha256sum -c lahg-sdk-1.0.2-linux-x64.tar.gz.sha256
+tar -xzf lahg-sdk-1.0.2-linux-x64.tar.gz
+export PATH="$PATH:$PWD/lahg-sdk-1.0.2/bin"
 lahg sdk verify
 ```
 
 On macOS `shasum -a 256 -c` does the first step. In PowerShell:
 
 ```powershell
-(Get-FileHash lahg-sdk-1.0.1-windows-x64.tar.gz).Hash   # compare with the .sha256 file
-tar -xzf lahg-sdk-1.0.1-windows-x64.tar.gz
-$env:PATH += ";$PWD\lahg-sdk-1.0.1\bin"
+(Get-FileHash lahg-sdk-1.0.2-windows-x64.tar.gz).Hash   # compare with the .sha256 file
+tar -xzf lahg-sdk-1.0.2-windows-x64.tar.gz
+$env:PATH += ";$PWD\lahg-sdk-1.0.2\bin"
 lahg sdk verify
 ```
 
@@ -34,8 +34,7 @@ downloaded.
 | `windows-x64` | Windows 11, Windows Server |
 | `macos-arm64` | macOS on Apple silicon |
 
-**From git,** on these and other platforms Dart compiles for, with access to the
-repository:
+**From git,** on these and other platforms Dart compiles for:
 
 ```console
 dart install 'lahg_cli@{git: {url: https://github.com/lahgframework/lahg.git, path: packages/lahg_cli}}'

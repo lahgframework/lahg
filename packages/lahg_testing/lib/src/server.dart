@@ -52,21 +52,13 @@ Future<String> buildClientRuntime() async {
   final packages = File.fromUri((await Isolate.packageConfig)!);
   final folder = Directory('.dart_tool/lahg_testing')
     ..createSync(recursive: true);
-  ClientRuntime into(File output) =>
-      ClientRuntime(packageRoot: package, packages: packages, output: output);
-
   final script = File('${folder.path}/lahg.js').absolute;
-  if (into(script).isStale) {
-    // Test files run at the same time: none may see a half-written script.
-    final own = folder.createTempSync('runtime_');
-    try {
-      final built = File('${own.path}/lahg.js').absolute;
-      await into(built).build();
-      built.renameSync(script.path);
-    } finally {
-      own.deleteSync(recursive: true);
-    }
-  }
+  // Test files run at the same time; the script appears complete.
+  await ClientRuntime(
+    packageRoot: package,
+    packages: packages,
+    output: script,
+  ).ensureBuilt();
   return script.path;
 }
 

@@ -146,11 +146,20 @@ class ClientRuntime {
   int get gzipBytes =>
       isBuilt ? gzip.encode(artifact.readAsBytesSync()).length : 0;
 
-  /// Whether the artifact is missing or older than any of its sources.
+  /// Whether the artifact is missing or not made of the current sources.
   ///
-  /// Mtime-based, exactly like the module cache in `lahg_compiler`: edit a
-  /// source and the next check notices, with no timestamps to maintain.
+  /// A source that is newer makes it stale, and so does one with another
+  /// content or in another folder: what was unpacked from an SDK has the same
+  /// old date in every version.
   bool get isStale {
+    try {
+      return _isStale;
+    } on FileSystemException {
+      return true; // another process is replacing what was read
+    }
+  }
+
+  bool get _isStale {
     if (!isBuilt) return true;
     final built = artifact.lastModifiedSync();
     for (final source in _sources) {
@@ -158,25 +167,92 @@ class ClientRuntime {
     }
     final compiled = File('${artifact.path}.deps');
     if (!compiled.existsSync()) return true;
-    for (final line in compiled.readAsLinesSync()) {
-      final uri = Uri.tryParse(line);
-      if (uri == null || !uri.isScheme('file') || !line.endsWith('.dart')) {
-        continue;
-      }
-      final stat = File.fromUri(uri).statSync();
+    final lines = compiled.readAsLinesSync();
+    for (final file in _listed(lines)) {
+      final stat = file.statSync();
       if (stat.type == FileSystemEntityType.notFound ||
           stat.modified.isAfter(built)) {
         return true;
       }
     }
-    return false;
+    final record = lines.where((line) => line.startsWith(_recordMark));
+    if (record.isEmpty) return true; // by a version that wrote none
+    final [_, _, fingerprint, ...names] = record.last.split(' ');
+    return fingerprint != _fingerprint(artifact, lines, names);
+  }
+
+  /// Begins the line of `.deps` that says what the artifact was made of: a
+  /// fingerprint, and the names of the packages with code in it.
+  static const String _recordMark = '# lahg ';
+
+  /// That line for [compiled], which the compiler made of the files in [deps].
+  String _recordOf(File compiled, List<String> deps) {
+    final files = [
+      for (final file in _listed(deps)) '${file.absolute.uri}'.toLowerCase(),
+    ];
+    final names = [
+      for (final MapEntry(key: name, value: root) in _packageRoots().entries)
+        if (files.any((file) => file.startsWith(root.toLowerCase()))) name,
+    ]..sort();
+    return [
+      _recordMark.trim(),
+      _fingerprint(compiled, deps, names),
+      ...names,
+    ].join(' ');
+  }
+
+  /// Fingerprint of [compiled], the sources of this package, the files in
+  /// [deps] and the folders the packages [names] are in.
+  String _fingerprint(File compiled, List<String> deps, List<String> names) {
+    // FNV-1a: this tells versions apart and protects nothing.
+    var hash = 0xcbf29ce484222325;
+    void add(List<int> bytes) {
+      for (final byte in bytes) {
+        hash = (hash ^ byte) * 0x100000001b3;
+      }
+      hash = (hash ^ 0x100) * 0x100000001b3; // where it ends
+    }
+
+    add(compiled.readAsBytesSync());
+    for (final file in _sources.followedBy(_listed(deps))) {
+      add(file.readAsBytesSync());
+    }
+    final roots = _packageRoots();
+    for (final name in names) {
+      add(utf8.encode('$name ${roots[name]}'));
+    }
+    return hash.toRadixString(16);
+  }
+
+  /// The Dart files among the lines of a `.deps` file.
+  static Iterable<File> _listed(List<String> deps) sync* {
+    for (final line in deps) {
+      final uri = Uri.tryParse(line);
+      if (uri != null && uri.isScheme('file') && line.endsWith('.dart')) {
+        yield File.fromUri(uri);
+      }
+    }
+  }
+
+  /// Folders of the packages in [packages], by name.
+  Map<String, String> _packageRoots() {
+    final file = packages?.absolute;
+    if (file == null || !file.existsSync()) return const {};
+    final config = jsonDecode(file.readAsStringSync()) as Map;
+    return {
+      for (final package in (config['packages'] as List).cast<Map>())
+        '${package['name']}': () {
+          final root = '${file.uri.resolve('${package['rootUri']}')}';
+          return root.endsWith('/') ? root : '$root/';
+        }(),
+    };
   }
 
   /// Compiles the runtime unless it is already fresh, and reports what
   /// happened.
   ///
-  /// Safe to call on every server start: a fresh artifact costs one mtime
-  /// comparison per source file.
+  /// Safe to call on every server start: a fresh artifact costs reading its
+  /// sources once, which takes about a tenth of a second.
   Future<BuildResult> ensureBuilt() => build();
 
   /// Compiles `bin/runtime.dart` to `build/lahg.js`.
@@ -188,13 +264,14 @@ class ClientRuntime {
 
     final output = artifact;
     final watch = Stopwatch()..start();
-    await compileForBrowser(
+    await _compileForBrowser(
       File('${packageRoot.path}/bin/runtime.dart'),
       output: output,
       packages: packages,
       workingDirectory: packageRoot,
       optimization: 4,
       dart: dart,
+      recordOf: _recordOf,
     );
     watch.stop();
 
@@ -343,6 +420,26 @@ class ClientRuntime {
     int optimization = 1,
     String? dart,
     List<String> options = const [],
+  }) => _compileForBrowser(
+    entry,
+    output: output,
+    packages: packages,
+    workingDirectory: workingDirectory,
+    optimization: optimization,
+    dart: dart,
+    options: options,
+  );
+
+  /// [recordOf] gives a line to add to the list of compiled files.
+  static Future<void> _compileForBrowser(
+    File entry, {
+    required File output,
+    File? packages,
+    Directory? workingDirectory,
+    int optimization = 1,
+    String? dart,
+    List<String> options = const [],
+    String Function(File compiled, List<String> deps)? recordOf,
   }) async {
     final program = File(dart ?? Platform.resolvedExecutable);
     if (dart == null && !program.uri.pathSegments.last.startsWith('dart')) {
@@ -365,6 +462,11 @@ class ClientRuntime {
         optimization: optimization,
         options: options,
       );
+      if (recordOf != null) {
+        final deps = File('${compiled.path}.deps');
+        final record = recordOf(compiled, deps.readAsLinesSync());
+        deps.writeAsStringSync('\n$record\n', mode: FileMode.append);
+      }
       // A source edited meanwhile is newer than what was made of it.
       compiled.setLastModifiedSync(started);
       final name = compiled.uri.pathSegments.last;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2
+
+- `buildClientRuntime` compiles the script once and not again for every test file, which took
+  some seconds each.
+
 ## 1.0.1
 
 - `renderComponent` and `renderFile` fail for the new warnings of the compiler, too.

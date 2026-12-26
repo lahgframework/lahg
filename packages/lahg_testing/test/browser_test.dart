@@ -1,6 +1,8 @@
 @Timeout(Duration(minutes: 3))
 library;
 
+import 'dart:io';
+
 import 'package:lahg_server/lahg_server.dart';
 import 'package:lahg_testing/lahg_testing.dart';
 import 'package:test/test.dart';
@@ -34,6 +36,12 @@ void main() {
     setUpAll(() async {
       runtime = await buildClientRuntime();
       browser = await openBrowser();
+    });
+
+    test('the script is compiled once, not by every test file', () async {
+      final built = File(runtime).lastModifiedSync();
+      expect(await buildClientRuntime(), runtime);
+      expect(File(runtime).lastModifiedSync(), built);
     });
 
     test('hydrates, clicks, types and presses keys', () async {
