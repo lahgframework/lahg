@@ -5,14 +5,48 @@ and no JavaScript package involved.
 
 ## Install the command
 
+**With the SDK.** An archive for Linux, macOS or Windows with the command, all packages and
+this documentation. Take the one for your platform from the
+[releases](https://github.com/fajarbesari/lahg/releases), and the `.sha256` next to it:
+
+```console
+sha256sum -c lahg-sdk-1.0.0-linux-x64.tar.gz.sha256
+tar -xzf lahg-sdk-1.0.0-linux-x64.tar.gz
+export PATH="$PATH:$PWD/lahg-sdk-1.0.0/bin"
+lahg sdk verify
+```
+
+On macOS `shasum -a 256 -c` does the first step. In PowerShell:
+
+```powershell
+(Get-FileHash lahg-sdk-1.0.0-windows-x64.tar.gz).Hash   # compare with the .sha256 file
+tar -xzf lahg-sdk-1.0.0-windows-x64.tar.gz
+$env:PATH += ";$PWD\lahg-sdk-1.0.0\bin"
+lahg sdk verify
+```
+
+The programs are not signed. macOS and Windows may ask before they run one that a browser
+downloaded.
+
+| Archive | Tested on |
+|---|---|
+| `linux-x64` | Ubuntu, Debian |
+| `windows-x64` | Windows 11, Windows Server |
+| `macos-arm64` | macOS on Apple silicon |
+
+**From git,** on these and other platforms Dart compiles for, with access to the
+repository:
+
 ```console
 dart install 'lahg_cli@{git: {url: https://github.com/fajarbesari/lahg.git, path: packages/lahg_cli}}'
 lahg doctor
 ```
 
-`dart install` prints a folder to add to the `PATH`, unless it is there. `lahg doctor`
-says what is missing. The packages are not on pub.dev; projects get them from the same
-place as the command.
+`dart install` prints a folder to add to the `PATH`, unless it is there.
+
+Either way `lahg doctor` says what is missing. The packages are not on pub.dev; projects
+get them from the same place as the command. With the SDK, somebody who clones your
+project runs `lahg sdk use` in it once.
 
 ## Create an application
 

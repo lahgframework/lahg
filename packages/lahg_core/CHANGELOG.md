@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0
+
+- The version of the framework is 1.0.0; the interfaces are stable from here on. See
+  `docs/api.md`.
+
 ## 0.9.0
 
 - `package:lahg_core/language.dart`: operators, methods, attributes and styles of `.lah`

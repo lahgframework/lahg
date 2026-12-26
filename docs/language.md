@@ -111,6 +111,7 @@ Further limits:
 - A component with state of its own is an island of its own. It cannot change the state of
   the one around it; inside the rows of a list, new rows start with the state the first
   row was sent with.
+- `useEffect` and `useMemo` run on the server, once per render, and never in the browser.
 - State is sent to the browser. Never put anything secret into it.
 - All tags are `.lah` and Dart; there is no way to run JavaScript of your own from a
   component. Scripts in `public/` work as in any page.

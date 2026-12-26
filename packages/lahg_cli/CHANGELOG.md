@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0
+
+- `lahg sdk info`, `verify` and `use`, for the SDK: the command, all packages and the
+  documentation in one archive. `lahg create` of an SDK writes projects that take their
+  packages from it.
+- `lahg dev`, `build` and `doctor` stop when the lahg packages of a project have different
+  minor versions, or not that of the command. Such a mix failed later, with errors of the
+  Dart compiler.
+- New projects keep `pubspec_overrides.yaml` out of version control.
+
 ## 0.9.0
 
 - The terminal of `lahg dev` shows warnings for lists and conditions that do not follow the

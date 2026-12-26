@@ -1,6 +1,6 @@
 # LAHG Framework Architecture
 
-> **Milestone:** v0.9.0 release candidate (sections below
+> **Milestone:** v1.0.0 (sections below
 > describe the v0.1.0 Foundation unless they say otherwise)
 > **Status legend:** ✅ Implemented · 🟡 Partially implemented · 📋 Planned
 
@@ -169,6 +169,7 @@ The `lahg` command. User documentation is in its
 | `config/`, `project/` | the `lahg:` section of `pubspec.yaml`, project files, templates |
 | `development/` | `lahg dev`: session, watcher, app process, browser channel, overlay |
 | `production/` | `lahg build` |
+| `sdk/`, `tool/build_sdk.dart` | the SDK: its manifest, finding it, packing it |
 | `diagnostics/` | one `Problem` type for terminal, overlay and `--json` |
 
 **Applications run in a process of their own.** `lahg dev` and `lahg build`
@@ -184,6 +185,17 @@ connection between the server and the tools:
 
 The command and the application talk over standard input and output. When the
 command ends, however it does, the application's input closes and it stops too.
+
+**The SDK** is a folder: `bin/lahg` with the libraries it loads, `packages/`, `docs/` and
+`sdk.json`, which has the version, the platform and a SHA-256 of every file. The program
+finds the folder from its own place; there is no variable to set. A project made with it
+names the release in git in `pubspec.yaml`, the same for everybody, and the folder in
+`pubspec_overrides.yaml`, which is not committed. The archive is the same for the same
+source, Dart and platform.
+
+**Versions are compared** before anything is compiled: generated programs use internal
+interfaces of `lahg_server` and `lahg_cli`, so these and the command have to be of one
+minor version.
 
 **Dart code changes** start a new process next to the running one. It replaces
 the old one only after it compiled. A change meanwhile drops the attempt. All
@@ -476,9 +488,10 @@ created → initialized → mounted ⇄ updated
 `ComponentLifecycle` enforces the same "invalid transition throws,
 state unchanged" rule as the application lifecycle.
 
-**Scope note (v0.1.0):** this establishes *contracts only*. DOM
-reconciliation, hooks scheduling, hydration and partial hydration are
-**planned** for later milestones and will map onto these states.
+This is a vocabulary for tools that host components. The framework does not use it: on the
+server a component is a function that is called once, and in the browser an island is bound
+when it is hydrated and ended when its element leaves the page
+(`lahg_render/lib/src/browser/islands.dart`).
 
 ---
 
@@ -582,6 +595,7 @@ the middle layer; plain constructors carry defaults (lowest). There is
 | Browser (CLI) | `integration_test/test/cli_test.dart` | `dart test` | from `lahg create` through `dev`, `build` and `start` to `test`, in Chrome |
 | Unit (optimizer, assets, streaming) | `packages/lahg_compiler/test/{optimizer,assets,streaming}_test.dart` | harness executables | each pass, output with and without, invalidation, CSS minifier, deferred content |
 | Delivery (server) | `packages/lahg_server/test/{delivery,build_assets}_test.dart` | `dart test` | gzip, `ETag`, `Cache-Control`, streaming, limits, health, JSON log |
+| SDK | `integration_test/test/sdk_test.dart` | `dart test` | the packed SDK, through its program alone: verify, create, dev, build, start, in Chrome |
 | Browser (production) | `integration_test/test/production_test.dart` | `dart test` | the output of `lahg build` in Chrome: split runtime, islands, streaming, caching, graceful stop |
 | Unit (official packages) | `packages/lahg_{validation,cache,forms,db,session,auth,ui,testing}/test` | `dart test` | behavior, plugin lifecycle, settings, failures; forms and components also in Chrome |
 | Compiler plugins, props | `packages/lahg_compiler/test/{plugins,props}_test.dart` | harness executables | every hook, positions in changed text, state behind props |
@@ -620,14 +634,15 @@ rules. The Dart SDK is pinned to `3.14.0`.
 | Inter-package contracts | ✅ (`Disposable`, `FrameworkModule`, `FrameworkDiagnostic`) |
 | Standardized error handling | ✅ (`FrameworkException` hierarchy + codes) |
 | Application lifecycle | ✅ (state machine + `LahgServer` integration) |
-| Component lifecycle | ✅ contracts (rendering engine later) |
+| Component lifecycle | ✅ contracts; islands in the browser have their own |
 | Configuration system | ✅ typed domains, validation, precedence |
 | Unit testing | ✅ all packages |
 | Integration testing | ✅ `integration_test/` + server e2e |
 | CI/CD | ✅ GitHub Actions (no deployment — per scope) |
 | Architecture documentation | ✅ this file + root README |
 | `lahg_cli` package | ✅ since v0.6.0 |
-| Deployment automation | 📋 out of scope for Foundation |
+| SDK archives with checksums | ✅ since v1.0.0 |
+| Deployment automation | not part of the framework; see [deployment](deployment.md) |
 
 ---
 
