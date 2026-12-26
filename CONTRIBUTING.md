@@ -1,0 +1,82 @@
+# Contributing
+
+## Set up
+
+Dart 3.14 or newer, Chrome for tests in the browser, Docker if you want to test PostgreSQL.
+There is no workspace: resolve each package you work on.
+
+```bash
+git clone https://github.com/fajarbesari/lahg.git
+cd lahg/packages/lahg_compiler
+dart pub get
+```
+
+[docs/architecture.md](docs/architecture.md) explains what is where.
+
+## Rules
+
+- **Independent.** No React, Vue, Angular, Svelte or other frontend framework, and no
+  JavaScript written by hand: what runs in the browser is Dart. A new dependency needs a
+  reason.
+- **One direction.** `lahg_core` depends on no other package, the compiler not on the
+  server, the browser runtime not on server code. A test checks this.
+- **Server and browser agree.** Both evaluate expressions; operators, methods and
+  attributes live in `lahg_core/lib/language.dart` for that reason. Change them there.
+- **A fix comes with the test that failed before it.** For a security fix that is without
+  exception.
+- **Say it when something cannot work.** A warning or an error that names the place, not
+  silence.
+- **Do not break the public API** without need; see
+  [stability](docs/api.md#stability). `integration_test/api/` records it, and a change shows
+  up in the diff.
+
+## Test
+
+| Where | How |
+|---|---|
+| `lahg_compiler` | `dart run test/engine.dart` and the other files in `test/` |
+| `lahg_render` | `dart run test/test.dart`; in browsers `dart test -p chrome test/runtime_*_test.dart`, also with `-p firefox` |
+| `lahg_server` | `dart run test/test.dart`, `dart test test/<name>_test.dart` |
+| `integration_test` | `dart test`: every package together, in real browsers |
+| everything else | `dart test` |
+
+Before a pull request:
+
+```bash
+dart run tools/check_release.dart --quick   # analysis, formatting, tests
+```
+
+Without `--quick` it checks what a [release](#release) needs. `--only compiler,server`
+runs a part.
+
+When you change exports, update their record and say why:
+
+```bash
+cd integration_test && LAHG_UPDATE_API=1 dart test test/api_test.dart
+```
+
+Code is formatted with `dart format` and free of analyzer messages. Every exported name has
+a doc comment. Comments say why, not what.
+
+## Commits and pull requests
+
+Branch from `master`. Begin the subject with `feat:`, `fix:`, `docs:`, `test:` or
+`refactor:`. Describe in the pull request what was wrong, how to see it, and what changes
+for applications. Add a line to `CHANGELOG.md` of the package, and to the
+[migration guide](docs/migration-v0.9.md) if somebody has to change code.
+
+## Performance
+
+[benchmarks/README.md](benchmarks/README.md) shows how to compare two versions. Do not claim
+an improvement without numbers from there.
+
+## Release
+
+1. `dart run tools/check_release.dart` ends with exit code 0, on a clean checkout. CI runs
+   the same steps on Linux and Windows and tests browsers on Linux and macOS.
+2. Compare the benchmarks with the last baseline and store a new one.
+3. Versions, changelogs and release notes agree. All packages have the same version.
+4. Tag the commit `v<version>`. Packages are used from git; nothing is published to
+   pub.dev.
+
+A failed check blocks the release. It is fixed, not skipped.
