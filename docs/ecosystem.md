@@ -20,9 +20,9 @@ their folder, or the git repository, like `lahg create` does for `lahg_server`:
 # pubspec.yaml
 dependencies:
   lahg_server:
-    git: {url: https://github.com/fajarbesari/lahg.git, path: packages/lahg_server}
+    git: {url: https://github.com/lahgframework/lahg.git, path: packages/lahg_server}
   lahg_ui:
-    git: {url: https://github.com/fajarbesari/lahg.git, path: packages/lahg_ui}
+    git: {url: https://github.com/lahgframework/lahg.git, path: packages/lahg_ui}
 ```
 
 Then import what they contain. In a page:

@@ -1,7 +1,7 @@
 name: lahg_forms
 description: Forms for LAHG applications — state, validation and submission on top of islands and server functions.
 version: 1.0.1
-repository: https://github.com/fajarbesari/lahg
+repository: https://github.com/lahgframework/lahg
 publish_to: none
 
 environment:

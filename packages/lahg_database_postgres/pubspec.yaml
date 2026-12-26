@@ -1,7 +1,7 @@
 name: lahg_database_postgres
 description: PostgreSQL driver for lahg_database — pooled connections, parameterized queries, transactions with savepoints and normalized errors.
 version: 1.0.1
-repository: https://github.com/fajarbesari/lahg
+repository: https://github.com/lahgframework/lahg
 publish_to: none
 
 environment:

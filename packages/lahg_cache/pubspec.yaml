@@ -1,7 +1,7 @@
 name: lahg_cache
 description: Caching for LAHG applications — expiration, tags and an in-memory store behind an interface other stores can implement.
 version: 1.0.1
-repository: https://github.com/fajarbesari/lahg
+repository: https://github.com/lahgframework/lahg
 publish_to: none
 
 environment:

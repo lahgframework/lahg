@@ -2,7 +2,7 @@ name: lahg_database
 description: Pluggable persistence for lahg apps — a thin async Database interface with a bundled SQLite driver; Postgres and others plug in as separate drivers.
 version: 1.0.1
 publish_to: none
-repository: https://github.com/fajarbesari/lahg
+repository: https://github.com/lahgframework/lahg
 
 environment:
   sdk: ^3.14.0

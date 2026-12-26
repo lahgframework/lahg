@@ -1,7 +1,7 @@
 name: lahg_cli
 description: The lahg command line — create, develop, build, run, test and check lahg applications.
 version: 1.0.1
-repository: https://github.com/fajarbesari/lahg
+repository: https://github.com/lahgframework/lahg
 publish_to: none
 
 environment:

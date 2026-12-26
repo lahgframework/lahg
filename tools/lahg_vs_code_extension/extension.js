@@ -4,7 +4,7 @@
 const vscode = require('vscode');
 const { LanguageClient } = require('vscode-languageclient/node');
 
-const install = 'https://github.com/fajarbesari/lahg/tree/master/packages/lahg_cli#installation';
+const install = 'https://github.com/lahgframework/lahg/tree/master/packages/lahg_cli#installation';
 
 let client;
 let output;
