@@ -726,7 +726,8 @@ Both answer `{"state": {...}}`; failures reuse the `ApiException` envelope —
 Rules:
 
 * an `rpc()` event wins over a local update in the same handler: one event,
-  one mechanism, the server decides the result;
+  one mechanism, the server decides the result. The compiler warns about the setters
+  next to it, which do nothing; `{data: setNote, busy: setBusy}` is the way;
 * the round trip rides the runtime's serial queue, so it can never interleave
   with a hypermedia swap;
 * on failure the runtime logs, marks the element with `lahg-error` and leaves
@@ -798,7 +799,7 @@ LahgServer(root: 'app', clientRuntime: 'packages/lahg_render/build/lahg.js');
 clientRuntimeUrl;                       // '/_lahg/runtime.js'
 clientRuntimeMarker;                    // 'data-lahg-'
 clientRuntimeTag;                       // the injected <script defer> tag
-lahgServerVersion;                      // '1.0.0' — sent as X-Lahg-Version
+lahgServerVersion;                      // '1.0.1' — sent as X-Lahg-Version
 
 // Server lifecycle:
 final server = LahgServer(root: 'app', port: 1234, log: true);
@@ -812,7 +813,7 @@ LahgServer(root: 'app', shutdownTimeout: ..., onStop: () => database.close());
 lahg.runtime.renderModule('app.jsx');   // just the JSX output
 lahg.runtime.renderJsx('<b>hi</b>');    // a raw JSX snippet
 lahg.css.render();                      // collected CSS body
-lahgCompilerVersion;                    // '1.0.0' — framework version
+lahgCompilerVersion;                    // '1.0.1' — framework version
 contentHash(declarations);              // the CSS class hash helper
 
 // Structured results (document + CSS + warnings + island metadata):

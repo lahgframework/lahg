@@ -53,7 +53,7 @@ function Page({ items, ...rest }, cycle) {
     <Theme.Provider value={rest}>
       <title>{`Total \${total}`}</title>
       <C title={box} />
-      <button onClick={(e) => { setOpen(!open); rpc('a', { id: event.id }); }}>x</button>
+      <button onClick={() => setOpen(!open)} onDoubleClick={(e) => rpc('a', { id: open })}>x</button>
       {items.map((item, i) => <li key={i}>{item.name}</li>)}
     </Theme.Provider>
   );
@@ -137,6 +137,110 @@ export default P;
         'module not found: gone.jsx',
       ]);
       expect(project.importsOf(page), hasLength(2));
+    });
+  });
+
+  group('tries a page', () {
+    const early =
+        'what a component returns depends on {n > 2}, which is decided once, '
+        'on the server: return one element, and put the condition into it';
+
+    test('and tells what will do nothing in the browser', () {
+      expect(
+        check('''
+function Page() {
+  const [n, setN] = useState(0);
+  useEffect(() => { setN(n + 1); }, [n]);
+  if (n > 2) return <b>done</b>;
+  return <button onClick={() => { for (const x of [1]) setN(x); }}>{n}</button>;
+}
+export default Page;
+'''),
+        [
+          startsWith('3:3 LAHG2001 useEffect(…) changes the state on the'),
+          '4:7 LAHG2001 $early',
+          startsWith('5:27 LAHG2001 event handler onClick does something'),
+        ],
+      );
+    });
+
+    test('although its data is missing', () {
+      write('card.lah', '''
+function Card({ of }) {
+  const [n, setN] = useState(of.count);
+  if (n > 2) return <b/>;
+  return <i onClick={() => setN(3)}>{of.name.toUpperCase()} {n}</i>;
+}
+export default Card;
+''');
+      final card = '${LahgRuntime.normalizePath(root.absolute.path)}/card.lah';
+      Matcher finds(String page) => isA<String>().having(
+        (body) => project
+            .check(
+              write(
+                'views/p.lah',
+                "import Card from '../card.lah';\n"
+                    "const fail = () => { throw 'no data'; };\n"
+                    'function Fails() { return fail(); }\n'
+                    'function Page({ data, all, user }) { return $body; }\n'
+                    'export default Page;',
+              ),
+            )
+            .map((d) => '${d.file} ${d.message}'),
+        page,
+        ['$card $early'],
+      );
+      expect('<p><Card of={data} /></p>', finds('used directly'));
+      expect('<p>{all.map((x) => <Card of={x} />)}</p>', finds('in a list'));
+      expect('<p>{user && <Card of={user} />}</p>', finds('when there is'));
+      expect(
+        '<p>{user ? <b>{user.name}</b> : <Card of={1} />}</p>',
+        finds('or not'),
+      );
+      expect('<p><Fails /><Card of={1} /></p>', finds('next to a failure'));
+      expect(project.check(card).map((d) => d.message), [early]);
+    });
+
+    test('that uses itself without an end', () {
+      expect(
+        check('''
+function Tree({ node }) {
+  return <ul>{node.left.map((n) => <Tree node={n} />)}{node.right.map((n) => <Tree node={n} />)}</ul>;
+}
+export default Tree;
+'''),
+        isEmpty,
+      );
+    });
+
+    test('as it is in the editor', () {
+      const before = 'export default () => <p>1</p>;';
+      final card = write('card.lah', before);
+      final page = write(
+        'views/p.lah',
+        "import Card from '../card.lah';\n"
+            'export default () => <div><Card /></div>;',
+      );
+      expect(project.check(page), isEmpty);
+      project.edit(
+        card,
+        'export default () => { const [n, setN] = useState(0); '
+        'if (n > 2) return <b/>; return <i onClick={() => setN(1)}>{n}</i>; };',
+      );
+      expect(project.check(page).single.message, early);
+      project.discard(card);
+      expect(project.check(page), isEmpty);
+    });
+
+    test('only when it can be loaded', () {
+      expect(
+        check(
+          "import X from './gone.lah';\n"
+          'function Page() { const [n] = useState(0); '
+          'if (n > 2) return <X/>; return <b/>; }\nexport default Page;',
+        ).single,
+        contains('module not found'),
+      );
     });
   });
 

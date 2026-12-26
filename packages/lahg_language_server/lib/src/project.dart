@@ -68,11 +68,14 @@ class SourceModule {
 class LahgProject {
   LahgProject(Directory root)
     : root = LahgRuntime.normalizePath(root.absolute.path),
-      _runtime = LahgRuntime(root: root.absolute);
+      _runtime = LahgRuntime(root: root.absolute) {
+    _runtime.textOf = (path) => _edited[path];
+  }
 
   final String root;
 
-  /// Only asked to resolve import specifiers; it never runs a module.
+  /// Resolves import specifiers, and tries pages without their data. It has
+  /// no access to the Dart code of the application.
   final LahgRuntime _runtime;
 
   final Map<String, (String, SourceMapping?)> _edited = {};
@@ -83,14 +86,16 @@ class LahgProject {
   ///
   /// With a [mapping], problems are reported where the text came from.
   void edit(String path, String text, {SourceMapping? mapping}) {
-    _edited[LahgRuntime.normalizePath(path)] = (text, mapping);
+    final file = LahgRuntime.normalizePath(path);
+    _edited[file] = (text, mapping);
+    _runtime.invalidate([file]);
   }
 
   /// Goes back to the file on disk.
   void discard(String path) {
     final file = LahgRuntime.normalizePath(path);
-    _edited.remove(file);
     _parsed.remove(file);
+    if (_edited.remove(file) != null) _runtime.invalidate([file]);
   }
 
   /// The module at [path], or `null` when there is no such file.
@@ -198,11 +203,15 @@ class LahgProject {
     return seen;
   }
 
-  /// Problems of the file at [path] itself, in source order; those of the
-  /// modules it imports are theirs.
+  /// Problems of the file at [path], in source order; those of the modules it
+  /// imports are theirs.
   ///
   /// Errors are what would keep it from being served; warnings are code that
   /// fails if it runs, or does nothing. A [page] also needs a default export.
+  ///
+  /// Without errors, its default export is also tried (see
+  /// [LahgRuntime.tryPage]). What that finds in other modules, given what this
+  /// one passes to them, comes last: [Diagnostic.file] tells.
   List<Diagnostic> check(String path, {bool page = false}) {
     final file = LahgRuntime.normalizePath(path);
     final module = this.module(file);
@@ -265,10 +274,12 @@ class LahgProject {
         );
       }
     }
-    return found..sort(
-      (a, b) =>
-          (a.span?.start.offset ?? 0).compareTo(b.span?.start.offset ?? 0),
-    );
+    if (module.hasDefault && !found.any((d) => d.isError)) {
+      found.addAll(_runtime.tryPage(file));
+    }
+    int place(Diagnostic diagnostic) =>
+        diagnostic.file == file ? diagnostic.span?.start.offset ?? 0 : 1 << 52;
+    return found..sort((a, b) => place(a).compareTo(place(b)));
   }
 
   Iterable<Diagnostic> _checkImport(String file, ImportStatement import) sync* {

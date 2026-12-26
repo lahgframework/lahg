@@ -1,6 +1,6 @@
 name: lahg_server
 description: Serve lahg pages — .lah page modules and .html skeletons — over HTTP with automatic file-based routing.
-version: 1.0.0
+version: 1.0.1
 publish_to: none
 environment:
   sdk: ^3.14.0
@@ -8,15 +8,15 @@ dependencies:
   crypto: ^3.0.6
   lahg_compiler:
     path: ../lahg_compiler
-    version: ^1.0.0
+    version: ^1.0.1
   lahg_core:
     path: ../lahg_core
-    version: ^1.0.0
+    version: ^1.0.1
   lahg_database:
     path: ../lahg_database
-    version: ^1.0.0
+    version: ^1.0.1
   lahg_validation:
     path: ../lahg_validation
-    version: ^1.0.0
+    version: ^1.0.1
 dev_dependencies:
   test: ^1.25.0

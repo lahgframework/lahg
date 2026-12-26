@@ -1,5 +1,6 @@
-/// Lists and conditionals in every combination: whatever a visitor does, the
-/// page shows what the server would render for the same state.
+/// Lists and conditionals in every combination, and state that takes a detour
+/// through constants, hooks and contexts: whatever a visitor does, the page
+/// shows what the server would render for the same state.
 @Timeout(Duration(minutes: 2))
 library;
 
@@ -65,6 +66,101 @@ function Page({ start }) {
 export default Page;
 ''';
 
+const _hooks = r'''
+const LIMIT = 3;
+const EMPTY = { next: 1, items: [], note: { by: ['nobody'] } };
+const Settings = createContext({ dark: false });
+const Size = createContext('small');
+
+function useCounter(first, step) {
+  const [n, setN] = useState(first);
+  const twice = n * 2;
+  const add = () => setN(n + step);
+  return { n, twice, add, lessen: () => setN((value) => value - 1) };
+}
+
+function usePair(a, b) {
+  const [left, setLeft] = useState(a);
+  const [right, setRight] = useState(b);
+  return [left, right, () => { setLeft(right); setRight(left); }];
+}
+
+function useSettings() {
+  return useContext(Settings);
+}
+
+function change(state, { type, name }) {
+  if (type === 'add') {
+    const next = { id: state.next, name, done: false };
+    return { ...state, next: state.next + 1, items: [...state.items, next] };
+  }
+  if (type === 'drop') return { ...state, items: state.items.slice(1) };
+  else if (type === 'clear') return { ...state, items: [] };
+  if (type === 'reset') { return EMPTY; }
+  return state;
+}
+
+function Switch() {
+  const { dark, setDark } = useSettings();
+  const size = useContext(Size);
+  const label = dark ? 'dark' : 'light';
+  return <p className={label}>{label} {size} <button id="dark" onClick={() => setDark(!dark)}>switch</button></p>;
+}
+
+function row(item, mark) {
+  const text = `${mark}${item.name}`;
+  return <b>{text}</b>;
+}
+
+function Cells({ line }) {
+  return <tr>{line.cells.map((item, i) => <td key={i}>{line.name}/{item}/{i}</td>)}</tr>;
+}
+
+function Page({ start }) {
+  const [dark, setDark] = useState(start.dark);
+  const [state, dispatch] = useReducer(change, start.state);
+  const first = useCounter(start.n, 1);
+  const second = useCounter(start.n_2, 5);
+  const [left, right, swap] = usePair(start.left, start.right);
+  const { items } = state;
+  const [head, tail = 'no second'] = items;
+  const count = items.length;
+  const many = count > LIMIT;
+  const sum = useMemo(() => first.n + second.n, [first.n, second.n]);
+  const words = useMemo(() => { const w = many ? 'many' : 'few'; return `${w} (${sum})`; }, [many, sum]);
+  const list = items.map((item, i) => <li key={item.id}>{i + first.n}: {row(item, left)}</li>);
+  const note = many && <em>more than {LIMIT}</em>;
+  const both = <u>{first.twice} and {second.twice}</u>;
+  const add = useCallback(() => dispatch({ type: 'add', name: words }), [words]);
+  const lines = [{ name: 'one', cells: [1, 2] }, { name: 'two', cells: [3] }];
+  return (
+    <Settings.Provider value={{ dark, setDark }}>
+      <main>
+        <section id="show">
+          <Size.Provider value={many ? 'large' : 'small'}><Switch /></Size.Provider>
+          <p>{sum}</p><p>{words}</p><p>{count} {many ? 'many' : 'few'}</p>
+          <ul>{list}</ul><div>{note}</div><div>{both}</div>
+          <p>{head ? head.name : 'nothing'}, {tail.name}</p>
+          <p title={left + right}>{left}{right}</p>
+          <table>{lines.map((item) => <Cells line={item} />)}</table>
+          <ul>{items.map((state) => <li key={state.id}>{state.name} {count} {first.n}</li>)}</ul>
+        </section>
+        <button id="add" onClick={add}>add</button>
+        <button id="drop" onClick={() => dispatch({ type: 'drop' })}>drop</button>
+        <button id="clear" onClick={() => dispatch({ type: 'clear' })}>clear</button>
+        <button id="reset" onClick={() => dispatch({ type: 'reset' })}>reset</button>
+        <button id="other" onClick={() => dispatch({ type: 'other' })}>other</button>
+        <button id="first" onClick={first.add}>first</button>
+        <button id="second" onClick={second.add}>second</button>
+        <button id="less" onClick={() => second.lessen()}>less</button>
+        <button id="swap" onClick={swap}>swap</button>
+      </main>
+    </Settings.Provider>
+  );
+}
+export default Page;
+''';
+
 /// What `#show` displays: tags, classes and text, without what is only there
 /// for the runtime.
 const _shown = r'''
@@ -81,7 +177,74 @@ const _shown = r'''
   return print(root.querySelector('#show'));
 })''';
 
+/// Clicks at random on [page] for each of [starts], a state it can begin with,
+/// and compares it with what the server renders for the state it is in.
+Future<void> _compare(
+  String page, {
+  required List<Map<String, Object?>> starts,
+  required List<String> buttons,
+}) async {
+  final server = await serveFiles(
+    {'views/index.lah': page},
+    clientRuntime: await buildClientRuntime(),
+    data: (page, params, query) => {
+      'start': jsonDecode(query['state'] ?? jsonEncode(starts.first)),
+    },
+  );
+  final browser = await openBrowser();
+
+  Future<void> compare(List<String> done) async {
+    final difference = await browser.eval('''
+(async () => {
+  const shown = $_shown;
+  // The browser renders after the event that changed the state.
+  await new Promise((done) => setTimeout(done, 0));
+  const state = document.querySelector('[data-lahg-state]').dataset.lahgState;
+  const answer = await fetch('/?state=' + encodeURIComponent(state));
+  const page = new DOMParser().parseFromString(await answer.text(), 'text/html');
+  const here = shown(document), there = shown(page);
+  return here === there ? null : 'state ' + state + '\\nbrowser ' + here + '\\nserver  ' + there;
+})()''');
+    if (difference != null) {
+      fail('after ${done.join(', ')}:\n$difference');
+    }
+  }
+
+  for (final (index, state) in starts.indexed) {
+    final random = Random(index + 1);
+    await browser.open(
+      '${server.uri('/?state=${Uri.encodeQueryComponent(jsonEncode(state))}')}',
+    );
+    expect(await browser.hydrationChanges(), isEmpty);
+    // A button that does nothing would never show a difference.
+    expect(
+      await browser.eval(
+        '[...document.querySelectorAll("button:not([data-lahg-on])")]'
+        '.map((button) => button.outerHTML).join()',
+      ),
+      '',
+    );
+    final done = <String>[];
+    await compare(done);
+    for (var i = 0; i < 40; i++) {
+      final id = buttons[random.nextInt(buttons.length)];
+      done.add(id);
+      await browser.eval(
+        id == 'pick'
+            ? '(() => { const all = document.querySelectorAll(".pick"); '
+                  'all[${random.nextInt(1000)} % (all.length || 1)]?.click(); })()'
+            : 'document.querySelector("#$id").click()',
+      );
+      await compare(done);
+    }
+  }
+  expect(browser.errors, isEmpty);
+  expect(browser.messages, isEmpty);
+}
+
 void main() {
+  final skip = findBrowser() == null ? 'needs Chrome' : null;
+
   test('the browser shows what the server renders', () async {
     const start = {
       'items': <Object?>[
@@ -98,61 +261,97 @@ void main() {
       'open': false,
       'pick': null,
     };
-    final server = await serveFiles(
-      {'views/index.lah': _page},
-      clientRuntime: await buildClientRuntime(),
-      data: (page, params, query) => {
-        'start': jsonDecode(query['state'] ?? jsonEncode(start)),
+    await _compare(
+      _page,
+      starts: [
+        start,
+        {...start, 'items': <Object?>[]},
+        {...start, 'open': true},
+        {'items': <Object?>[], 'open': true, 'pick': 'x'},
+      ],
+      buttons: const [
+        ...['add', 'first', 'drop', 'turn', 'tag', 'change', 'open'],
+        ...['open', 'add', 'pick', 'pick', 'clear'],
+      ],
+    );
+  }, skip: skip);
+
+  test('also through constants, hooks and contexts', () async {
+    const start = {
+      'dark': false,
+      'state': {
+        'next': 3,
+        'items': [
+          {'id': 1, 'name': 'a', 'done': false},
+          {'id': 2, 'name': 'b', 'done': false},
+        ],
       },
+      'n': 1,
+      'n_2': 10,
+      'left': 'l',
+      'right': 'r',
+    };
+    await _compare(
+      _hooks,
+      starts: [
+        start,
+        {
+          ...start,
+          'dark': true,
+          'state': {'next': 1, 'items': <Object?>[]},
+        },
+      ],
+      buttons: const [
+        ...['add', 'add', 'add', 'drop', 'clear', 'reset', 'other', 'dark'],
+        ...['first', 'second', 'less', 'swap'],
+      ],
+    );
+  }, skip: skip);
+
+  test('a query, once it is answered', () async {
+    final server = await serveFiles(
+      {
+        'views/index.lah': r'''
+function Todos({ method }, cycle) {
+  const stub = cycle.service('todos');
+  const todos = cycle.query(() => stub.call(method, {}), []);
+  return (
+    <div id="show">
+      {todos.isBusy
+        ? <p>wait</p>
+        : todos.isError
+          ? <p>failed</p>
+          : <ul>{todos.data.items.map((todo) => <li key={todo.id}>{todo.title}</li>)}</ul>}
+      {todos.isSuccess && <b>{todos.data.items.length}</b>}
+    </div>
+  );
+}
+export default Todos;
+''',
+      },
+      clientRuntime: await buildClientRuntime(),
+      data: (page, params, query) => {'method': query['method'] ?? 'list'},
+      routes: (app) => app.service('todos', (todos) {
+        todos.method(
+          'list',
+          (call) => {
+            'items': [
+              {'id': 1, 'title': 'Tea'},
+              {'id': 2, 'title': 'Milk'},
+            ],
+          },
+        );
+      }),
     );
     final browser = await openBrowser();
-
-    Future<void> compare(List<String> done) async {
-      final difference = await browser.eval('''
-(async () => {
-  const shown = $_shown;
-  // The browser renders after the event that changed the state.
-  await new Promise((done) => setTimeout(done, 0));
-  const state = document.querySelector('[data-lahg-state]').dataset.lahgState;
-  const answer = await fetch('/?state=' + encodeURIComponent(state));
-  const page = new DOMParser().parseFromString(await answer.text(), 'text/html');
-  const here = shown(document), there = shown(page);
-  return here === there ? null : 'state ' + state + '\\nbrowser ' + here + '\\nserver  ' + there;
-})()''');
-      if (difference != null) {
-        fail('after ${done.join(', ')}:\n$difference');
-      }
-    }
-
-    for (final (seed, state) in [
-      (1, start),
-      (2, {...start, 'items': <Object?>[]}),
-      (3, {...start, 'open': true}),
-      (4, {'items': <Object?>[], 'open': true, 'pick': 'x'}),
+    const text = 'document.querySelector("#show").textContent.trim()';
+    for (final (method, expected) in [
+      ('list', 'TeaMilk2'),
+      ('gone', 'failed'),
     ]) {
-      final random = Random(seed);
-      await browser.open(
-        '${server.uri('/?state=${Uri.encodeQueryComponent(jsonEncode(state))}')}',
-      );
-      expect(await browser.hydrationChanges(), isEmpty);
-      final done = <String>[];
-      await compare(done);
-      for (var i = 0; i < 40; i++) {
-        final id = const [
-          ...['add', 'first', 'drop', 'turn', 'tag', 'change', 'open'],
-          ...['open', 'add', 'pick', 'pick', 'clear'],
-        ][random.nextInt(12)];
-        done.add(id);
-        await browser.eval(
-          id == 'pick'
-              ? '(() => { const all = document.querySelectorAll(".pick"); '
-                    'all[${random.nextInt(1000)} % (all.length || 1)]?.click(); })()'
-              : 'document.querySelector("#$id").click()',
-        );
-        await compare(done);
-      }
+      await browser.open('${server.uri('/?method=$method')}');
+      await browser.until('$text !== "wait"');
+      expect(await browser.eval(text), expected);
     }
-    expect(browser.errors, isEmpty);
-    expect(browser.messages, isEmpty);
-  }, skip: findBrowser() == null ? 'needs Chrome' : null);
+  }, skip: skip);
 }

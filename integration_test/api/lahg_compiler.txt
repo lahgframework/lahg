@@ -325,12 +325,15 @@ class InstanceFrame
   StateCell? lastCell
   String nextId()
   String nextSlot()
+  final List<(Expression, Scope)> decisions
+  final List<(Expression, Scope)> effectCalls
   final List<(Object, StateCell)> setters
   final List<PendingQuery> pendingQueries
   final List<StateCell> cells
   final Map<String, HookSlot> slots
   final Map<String, int> childCounts
   final String key
+  int contextReads
   int hookIndex
   void addEffect(Object? Function() fn, Object? scope)
 class Island
@@ -440,6 +443,7 @@ class LahgModule
   final Scope scope
   final String path
 class LahgRuntime
+  (String, SourceMapping?)? Function(String)? textOf
   Evaluator get evaluator
   Future<RenderResult> renderJsxResultAsync(String source, {Map<Object?, Object?> globals = const {}})
   Future<RenderResult> renderModuleResultAsync(String path, {String? exportName, Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
@@ -448,7 +452,8 @@ class LahgRuntime
   Future<String> renderModuleAsync(String path, {String? exportName, Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
   LahgModule loadModule(String path)
   LahgModule loadModuleSource(String path, String source)
-  LahgRuntime({required Object root, CssRegistry? css, bool cacheModules = true, bool watchFiles = true, bool optimize = true, AssetManifest? assets, PluginPipeline? plugins})
+  LahgRuntime({required Object root, CssRegistry? css, bool cacheModules = true, bool watchFiles = true, bool optimize = true, AssetManifest? assets, PluginPipeline? plugins, (String, SourceMapping?)? Function(String)? textOf})
+  List<Diagnostic> tryPage(String path)
   List<String> invalidate(Iterable<String> files)
   PackageConfig? get packageConfig
   RenderResult renderJsxResult(String source, {Map<Object?, Object?> globals = const {}})
@@ -591,33 +596,43 @@ class PluginPipeline
   final bool prepared
   void Function(Diagnostic)? onWarning
 class RenderContext
+  (FunctionClosure, Scope)? lastCall
   BindingResolver? resolver(Evaluator evaluator)
   InstanceFrame enterInstance(String name)
   InstanceFrame? get currentFrame
   Island openIsland(InstanceFrame frame, {required bool decorateRoot})
   Island? get island
   List<(Object, Object?)> takeEffects()
+  Map<String, ({Island island, Scope row})> items
   Map<String, Map<String, Object?>> get islandState
   Object? readProvider(Context context)
+  Origin originOfProvider(Context context)
   RenderContext({Map<Object?, Object?> globals = const {}, CssRegistry? css})
   Set<String> extraBindingKeys
   String nextId()
   bool get hasEffects
+  bool get isNested
   bool inRawText
   bool isExample
+  bool isReported
   final CssRegistry css
   final List<String> warnings
   final Map<Object?, Object?> globals
   final Map<String, Island> islands
+  final Set<(String, SourceSpan?)> withoutEffect
+  int? samples
   static Set<String> stateKeys(Island island)
   static StateCell? cellOfSetter(Island island, Object setter)
+  static StateCell? cellSetBy(Object setter)
   static String encodeState(Map<String, Object?> state)
+  static void addSetter(InstanceFrame frame, Object setter, StateCell cell)
   void addEffect(Object fn, Object? scope)
   void closeIsland()
   void exitInstance()
   void popProvider(Context context)
-  void pushProvider(Context context, Object? value)
+  void pushProvider(Context context, Object? value, [Origin origin = const FixedOrigin()])
   void warn(String message)
+  void warnWithoutEffect(String message, SourceSpan? span, {bool nested = false})
 class RenderResult
   HydrationPayload get hydrationOrEmpty
   RenderResult({required String html, required String css, required Map<String, Map<String, Object?>> state, required List<String> warnings, HydrationPayload? hydration})
@@ -632,9 +647,13 @@ class ReturnStatement extends Statement
   ReturnStatement(Expression? expression, {SourceSpan? span})
   final Expression? expression
 class Scope
+  InstanceFrame? component
+  Map<Expression, Origin>? calls
   Map<String, Expression?>? given
   Map<String, Origin>? origins
   Object? lookup(String name)
+  Origin? originOf(String name)
+  Origin? originOfCall(Expression call)
   Scope([Scope? parent])
   Scope? holderOf(String name)
   bool contains(String name)
@@ -644,6 +663,7 @@ class Scope
   final Scope? parent
   void assign(String name, Object? value)
   void define(String name, Object? value)
+  void mix(String name, Iterable<Origin> more)
 class ShakenModules
   ShakenModules({required Map<String, String> sources, required List<String> removedFiles, required Map<String, List<String>> removedNames})
   final List<String> removedFiles
@@ -688,10 +708,12 @@ class SpreadExpression extends Expression
   SpreadExpression(Expression target, {SourceSpan? span})
   final Expression target
 class StateCell
+  FunctionClosure? reducer
   Object? value
   StateCell({required String slot, required Object? initial})
   String get key
   String? name
+  bool isQuery
   final Object? initial
   final String slot
 sealed class Statement

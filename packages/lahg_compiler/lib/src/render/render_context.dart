@@ -13,8 +13,11 @@ library;
 import 'dart:convert';
 
 import '../css/css_rules.dart';
-import '../jsx/interpreter.dart' show Evaluator, LahgException;
-import '../jsx/origin.dart' show BindingResolver;
+import '../jsx/ast.dart' show Expression;
+import '../jsx/interpreter.dart'
+    show Evaluator, FunctionClosure, LahgException, Scope;
+import '../jsx/origin.dart' show BindingResolver, FixedOrigin, Origin;
+import '../shared/source_location.dart' show SourceSpan;
 
 /// A context object created by `createContext(defaultValue)` inside JSX.
 ///
@@ -44,6 +47,13 @@ class StateCell {
 
   final Object? initial;
   Object? value;
+
+  /// With `useReducer`, what turns the state and an action into the next
+  /// state.
+  FunctionClosure? reducer;
+
+  /// Whether this holds the outcome of `cycle.query()`.
+  bool isQuery = false;
 
   /// The key used in `data-lahg-state` and every derived binding.
   String get key => name ?? slot;
@@ -287,9 +297,9 @@ class UICycle {
   ///     []  // run once on mount
   ///   );
   ///
-  ///   if (todos.isBusy) return <Spinner/>;
-  ///   if (todos.isError) return <p>{todos.error}</p>;
-  ///   return <ul>{todos.data.map(t => <li>{t.title}</li>)}</ul>;
+  ///   return <div>{todos.isBusy ? <Spinner/>
+  ///     : todos.isError ? <p>{todos.error}</p>
+  ///     : <ul>{todos.data.map(t => <li>{t.title}</li>)}</ul>}</div>;
   /// }
   /// ```
   ///
@@ -335,7 +345,9 @@ class UICycle {
     // Create a StateCell so the query result is part of island state and
     // the browser can update it via data-lahg-query resolution.
     final cell = StateCell(slot: slot, initial: _queryToState(result));
-    cell.name = 'query_$slot';
+    cell
+      ..name = 'query_$slot'
+      ..isQuery = true;
     _frame.cells.add(cell);
     _frame.lastCell = cell;
 
@@ -644,6 +656,16 @@ class InstanceFrame {
   /// Child instance counters per component name, for deterministic keys.
   final Map<String, int> childCounts = {};
 
+  /// Conditions that decide what the component returns, and the scope they are
+  /// read in.
+  final List<(Expression, Scope)> decisions = [];
+
+  /// Calls of `useEffect` and `cycle.effect`, and the scope they are in.
+  final List<(Expression, Scope)> effectCalls = [];
+
+  /// How many contexts were read, by hooks of its own too.
+  int contextReads = 0;
+
   /// The most recent `useState` call — used to pair a
   /// `const [value, set] = useState(...)` declaration with its cell.
   StateCell? lastCell;
@@ -790,6 +812,10 @@ class RenderContext {
   /// not something the page shows.
   bool isExample = false;
 
+  /// How many more missing lists get an item while a page is tried without
+  /// data (see `LahgRuntime.tryPage`); `null` in every other render.
+  int? samples;
+
   BindingResolver? _resolver;
 
   /// Follows expressions back to the state of [island]; `null` outside one.
@@ -801,6 +827,14 @@ class RenderContext {
     return _resolver = BindingResolver(evaluator, this, current);
   }
 
+  /// The names of [extraBindingKeys] with the row that declares each, and the
+  /// island the list is part of.
+  Map<String, ({Scope row, Island island})> items = const {};
+
+  /// The function of the language that returned last, with the names inside of
+  /// it.
+  (FunctionClosure, Scope)? lastCall;
+
   /// Extra identifiers (e.g. each-item params) treated as bindable by
   /// island binding source extraction.
   Set<String> extraBindingKeys = const <String>{};
@@ -810,15 +844,27 @@ class RenderContext {
   // -------------------------------------------------------------------------
 
   final Map<int, List<Object?>> _providers = <int, List<Object?>>{};
+  final Map<int, List<Origin>> _providerOrigins = {};
 
-  void pushProvider(Context context, Object? value) {
+  void pushProvider(
+    Context context,
+    Object? value, [
+    Origin origin = const FixedOrigin(),
+  ]) {
     (_providers[context.id] ??= <Object?>[]).add(value);
+    (_providerOrigins[context.id] ??= []).add(origin);
   }
 
   void popProvider(Context context) {
     final stack = _providers[context.id];
     if (stack != null && stack.isNotEmpty) stack.removeLast();
+    final origins = _providerOrigins[context.id];
+    if (origins != null && origins.isNotEmpty) origins.removeLast();
   }
+
+  /// Where what [readProvider] gives comes from.
+  Origin originOfProvider(Context context) =>
+      _providerOrigins[context.id]?.lastOrNull ?? const FixedOrigin();
 
   /// Innermost provided value of [context], or its default.
   Object? readProvider(Context context) {
@@ -917,6 +963,9 @@ class RenderContext {
 
   /// Closes the innermost island; bindings written afterwards belong to the
   /// island that encloses it (if any).
+  /// Whether an island is being rendered inside of another one.
+  bool get isNested => _islandStack.length > 1;
+
   void closeIsland() {
     if (_islandStack.isNotEmpty) _islandStack.removeLast();
   }
@@ -926,6 +975,19 @@ class RenderContext {
   static Set<String> stateKeys(Island island) => <String>{
     for (final cell in island.frame.cells) cell.key,
   };
+
+  /// The cell [setter] writes to, of whatever island, or `null`.
+  static StateCell? cellSetBy(Object setter) =>
+      setter is Function ? _cells[setter] : null;
+
+  static final Expando<StateCell> _cells = Expando('cells');
+
+  /// Remembers that [setter] writes to [cell], a piece of state of [frame].
+  static void addSetter(InstanceFrame frame, Object setter, StateCell cell) {
+    frame.lastSetter = setter;
+    frame.setters.add((setter, cell));
+    _cells[setter] = cell;
+  }
 
   /// The setter paired with [name] inside [island], or `null`.
   static StateCell? cellOfSetter(Island island, Object setter) {
@@ -961,6 +1023,26 @@ class RenderContext {
   /// 100 warnings.
   void warn(String message) {
     if (!warnings.contains(message)) warnings.add(message);
+  }
+
+  /// What of [warnings] is about markup or handlers that do nothing in the
+  /// browser, with the place in the source.
+  final Set<(String, SourceSpan?)> withoutEffect = {};
+
+  /// Whether what is being rendered lies inside of something that was reported
+  /// already.
+  bool isReported = false;
+
+  /// [warn] about something at [span] that does nothing in the browser; also
+  /// inside of something reported when it is a problem of its own, [nested].
+  void warnWithoutEffect(
+    String message,
+    SourceSpan? span, {
+    bool nested = false,
+  }) {
+    if (isReported && !nested) return;
+    warn(message);
+    withoutEffect.add((message, span));
   }
 
   // -------------------------------------------------------------------------

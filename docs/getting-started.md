@@ -10,18 +10,18 @@ this documentation. Take the one for your platform from the
 [releases](https://github.com/fajarbesari/lahg/releases), and the `.sha256` next to it:
 
 ```console
-sha256sum -c lahg-sdk-1.0.0-linux-x64.tar.gz.sha256
-tar -xzf lahg-sdk-1.0.0-linux-x64.tar.gz
-export PATH="$PATH:$PWD/lahg-sdk-1.0.0/bin"
+sha256sum -c lahg-sdk-1.0.1-linux-x64.tar.gz.sha256
+tar -xzf lahg-sdk-1.0.1-linux-x64.tar.gz
+export PATH="$PATH:$PWD/lahg-sdk-1.0.1/bin"
 lahg sdk verify
 ```
 
 On macOS `shasum -a 256 -c` does the first step. In PowerShell:
 
 ```powershell
-(Get-FileHash lahg-sdk-1.0.0-windows-x64.tar.gz).Hash   # compare with the .sha256 file
-tar -xzf lahg-sdk-1.0.0-windows-x64.tar.gz
-$env:PATH += ";$PWD\lahg-sdk-1.0.0\bin"
+(Get-FileHash lahg-sdk-1.0.1-windows-x64.tar.gz).Hash   # compare with the .sha256 file
+tar -xzf lahg-sdk-1.0.1-windows-x64.tar.gz
+$env:PATH += ";$PWD\lahg-sdk-1.0.1\bin"
 lahg sdk verify
 ```
 
@@ -124,7 +124,8 @@ export default Basket;
 No code of yours is compiled for the browser. The server sends what has to happen as data,
 and one runtime, shared by all pages, carries it out. What it can do is therefore a part
 of the language; [language.md](language.md#in-the-browser) has the rules. When a page has
-something the browser cannot do, a warning appears in the terminal of `lahg dev`.
+something the browser cannot do, a warning appears in the terminal of `lahg dev`, and
+`lahg build --strict` fails.
 
 ## Calling the server
 

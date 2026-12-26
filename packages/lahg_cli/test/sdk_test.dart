@@ -142,6 +142,25 @@ void main() {
     expect(of({}).problem, isNull);
   });
 
+  test('the version in pubspec.yaml, which everybody else gets', () {
+    Compatibility named(String release, {bool isOverridden = true}) =>
+        Compatibility(
+          {'lahg_server': '1.2.0', 'lahg_cli': '1.2.0'},
+          tool: '1.2.0',
+          releases: {'lahg_server': release, 'lahg_ui': '0.1.0'},
+          isOverridden: isOverridden,
+        );
+
+    expect((named('1.2.0').problem, named('1.2.0').remark), (null, null));
+    const said = 'pubspec.yaml names lahg 1.1.3 (lahg_server), and 1.2.0';
+    expect(named('1.1.3').problem, startsWith(said));
+    expect(named('1.1.3').remark, isNull);
+    expect(named('1.1.3').hint, contains('"ref: v1.2.0"'));
+    expect(named('1.3.0', isOverridden: false).hint, 'run "dart pub get"');
+    expect(named('1.2.1').problem, isNull);
+    expect(named('1.2.1').remark, contains('names lahg 1.2.1'));
+  });
+
   test('a build stops before it compiles something that cannot work', () async {
     final version = lahgCliVersion.split('.');
     final next = '${version[0]}.${int.parse(version[1]) + 1}.0';
@@ -163,11 +182,25 @@ void main() {
       }),
     });
     final app = Directory('${folder.path}/app');
-    for (final command in ['build', 'dev', 'doctor']) {
-      final (code, text) = await lahg(app, [command]);
-      expect(code, ExitCode.environment, reason: '$command: $text');
-      expect(text, contains('$next (lahg_server)'), reason: command);
+    Future<void> stops(String why) async {
+      for (final command in ['build', 'dev', 'doctor']) {
+        final (code, text) = await lahg(app, [command]);
+        expect(code, ExitCode.environment, reason: '$command: $text');
+        expect(text, contains(why), reason: command);
+      }
     }
+
+    await stops('$next (lahg_server)');
+
+    // What an SDK installs fits, but the project asks for something else.
+    writeFiles(folder, {
+      'server/pubspec.yaml': 'name: lahg_server\nversion: $lahgCliVersion\n',
+      'app/pubspec.yaml':
+          'name: app\ndependencies:\n  lahg_server:\n    git:\n'
+          '      url: ${FrameworkSource.repository}\n      ref: v0.9.0\n'
+          '      path: packages/lahg_server\n',
+    });
+    await stops('pubspec.yaml names lahg 0.9.0 (lahg_server)');
   });
 
   test('"lahg sdk" without an SDK says so', () async {

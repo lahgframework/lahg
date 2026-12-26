@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- No changes since 1.0.0.
+
 ## 1.0.0
 
 - No changes since 0.9.0. The interfaces are stable from here on.

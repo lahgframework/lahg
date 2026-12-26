@@ -26,9 +26,9 @@ Future<void> main() async {
 
 ## Status
 
-**1.0.0.** All packages have this version; use them from the same
+**1.0.1.** All packages have this version; use them from the same
 release. What you can rely on is in [docs/api.md](docs/api.md#stability), what changed in the
-[release notes](docs/release-notes-v1.0.0.md). Milestones so far:
+[release notes](docs/release-notes-v1.0.1.md). Milestones so far:
 
 * **v0.1.0 — Foundation:** shared contracts, configuration, lifecycle, CI.
 * **v0.2.0 — Compiler & server-side rendering.**
@@ -49,6 +49,8 @@ release. What you can rely on is in [docs/api.md](docs/api.md#stability), what c
   repeatable release check.
 * **v1.0.0 — Stable:** an SDK with checksums for each platform, versions that are checked,
   stable interfaces.
+* **v1.0.1 — Corrections:** state behind hooks, constants and contexts in the browser;
+  what cannot work there fails a strict build.
 
 See
 [docs/architecture.md](docs/architecture.md) for what is *implemented* vs
@@ -185,7 +187,7 @@ dart run test/test.dart        # per-package harness
 dart run test/auth_test.dart   # lahg_server auth
 dart run test/integration.dart # lahg_server end-to-end (todo_app over HTTP)
 dart run test/optimizer_test.dart  # lahg_compiler; also assets_test, streaming_test,
-                               # props_test, plugins_test, security_test
+                               # props_test, hooks_test, plugins_test, security_test
 
 # the browser runtime, in lahg_render
 dart test -p chrome test/runtime_blocks_test.dart   # or -p firefox, -p safari
@@ -222,7 +224,7 @@ same twice, and a check for known vulnerabilities. The Dart SDK is pinned to `3.
 | [Deployment](docs/deployment.md) | proxies, services, containers, more than one server |
 | [Troubleshooting](docs/troubleshooting.md) | |
 | [API and stability](docs/api.md) | what may change, and how |
-| [Migration](docs/migration-v1.0.md), [release notes](docs/release-notes-v1.0.0.md) | |
+| [Migration](docs/migration-v1.0.md), [release notes](docs/release-notes-v1.0.1.md) | |
 | [Architecture](docs/architecture.md), [contributing](CONTRIBUTING.md) | for work on LAHG itself |
 
 ## License

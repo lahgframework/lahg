@@ -105,8 +105,20 @@ cannot use the state or the handlers of that one; the compiler warns about it. V
 that come from `useState` stay alive through any number of components without state,
 also when they go through expressions, class names or `{...rest}`.
 
-Handlers call setters and `rpc()`, one after the other. Loops, variables and conditions
+Handlers call setters one after the other, or `rpc()`. Loops, variables and conditions
 around them cannot run in the browser, which the compiler reports as well.
+
+Logic that several components share goes into a function whose name begins with `use`:
+
+```jsx
+export function useCounter(first) {
+  const [count, setCount] = useState(first);
+  return { count, isMany: count > 9, add: () => setCount(count + 1) };
+}
+```
+
+Each use has state of its own. What such a function returns follows the state like what
+is written in the component itself; [language.md](language.md#in-the-browser) has the rules.
 
 ## Styling and theming
 

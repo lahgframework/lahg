@@ -14,8 +14,8 @@
 /// }
 /// ```
 ///
-/// While an island renders, every prop and local constant of the components
-/// inside it remembers the expression it was given ([Origin]). A
+/// While a component runs, every prop and local constant remembers the
+/// expression it was given ([Origin]), and every state variable its cell. A
 /// [BindingResolver] follows those back until only state is left — `busy`
 /// becomes `count > 9` — which is what the browser runtime can evaluate.
 library;
@@ -33,22 +33,27 @@ sealed class Origin {
   const Origin();
 }
 
-/// The value of [expression], read in [scope] while [island] rendered.
+/// A piece of state.
+class StateOrigin extends Origin {
+  const StateOrigin(this.cell);
+
+  final StateCell cell;
+}
+
+/// The value of [expression], read in [scope].
 ///
 /// With [fallback], what a missing value is replaced by (read in
 /// [fallbackScope]).
 class ExpressionOrigin extends Origin {
   const ExpressionOrigin(
     this.expression,
-    this.scope,
-    this.island, {
+    this.scope, {
     this.fallback,
     this.fallbackScope,
   });
 
   final Expression expression;
   final Scope scope;
-  final Island? island;
   final Expression? fallback;
   final Scope? fallbackScope;
 }
@@ -58,6 +63,13 @@ class PropsOrigin extends Origin {
   const PropsOrigin(this.props);
 
   final Map<String, Origin> props;
+}
+
+/// A list of known length, such as the pair `useState` returns.
+class TupleOrigin extends Origin {
+  const TupleOrigin(this.items);
+
+  final List<Origin> items;
 }
 
 /// The event a handler receives.
@@ -70,9 +82,85 @@ class FixedOrigin extends Origin {
   const FixedOrigin();
 }
 
+/// A value made of [parts] in a way that is not followed, such as a variable
+/// that was assigned to. As long as no state goes into them it is fixed.
+class MixedOrigin extends Origin {
+  const MixedOrigin(this.parts);
+
+  final List<Origin> parts;
+}
+
 /// A value that may depend on state in a way that cannot be followed.
 class UnknownOrigin extends Origin {
   const UnknownOrigin();
+}
+
+/// The origin of [expression] in [scope] when it is a name, a property of
+/// something known, or the call of a hook; else [UnknownOrigin].
+Origin follow(Expression expression, Scope scope) {
+  switch (expression) {
+    case IdentifierExpression(:final name):
+      return scope.holderOf(name)?.originOf(name) ?? const UnknownOrigin();
+    case CallExpression():
+      return scope.originOfCall(expression) ?? const UnknownOrigin();
+    case MemberExpression(
+      :final object,
+      property: LiteralExpression(value: final Object key),
+    ):
+      return _memberOf(object, scope, key);
+    default:
+      return const UnknownOrigin();
+  }
+}
+
+/// [origin], or what it is only another name of.
+Origin settle(Origin origin) {
+  var current = origin;
+  while (current is ExpressionOrigin && current.fallback == null) {
+    final next = follow(current.expression, current.scope);
+    if (next is UnknownOrigin) break;
+    current = next;
+  }
+  return current;
+}
+
+/// The origin of property or item [key] of what [object] gives in [scope].
+Origin _memberOf(Expression object, Scope scope, Object key) {
+  switch (object) {
+    case ObjectExpression(:final properties):
+      final value = properties['$key'];
+      return value == null
+          ? const FixedOrigin()
+          : ExpressionOrigin(value, scope);
+    case ObjectWithSpreads(object: ObjectExpression(:final properties)):
+      final value = properties['$key'];
+      return value == null
+          ? const UnknownOrigin()
+          : ExpressionOrigin(value, scope);
+    case ArrayExpression(:final elements)
+        when key is int &&
+            key >= 0 &&
+            !elements.take(key + 1).any((e) => e is SpreadExpression):
+      return key < elements.length
+          ? ExpressionOrigin(elements[key], scope)
+          : const FixedOrigin();
+    case IdentifierExpression() || MemberExpression() || CallExpression():
+      return switch (follow(object, scope)) {
+        PropsOrigin(:final props) => props['$key'] ?? const FixedOrigin(),
+        TupleOrigin(:final items) when key is int && key >= 0 =>
+          key < items.length ? items[key] : const FixedOrigin(),
+        ExpressionOrigin(
+          fallback: null,
+          :final expression,
+          scope: final from,
+        ) =>
+          _memberOf(expression, from, key),
+        FixedOrigin() => const FixedOrigin(),
+        _ => const UnknownOrigin(),
+      };
+    default:
+      return const UnknownOrigin();
+  }
 }
 
 /// The origin of what [binding] takes out of a pattern whose value has
@@ -97,25 +185,42 @@ Origin originOfBinding(Binding binding, Origin origin, Scope scope) {
       return ExpressionOrigin(
         prop.expression,
         prop.scope,
-        prop.island,
         fallback: fallback,
         fallbackScope: scope,
       );
-    case ExpressionOrigin(:final expression, scope: final from, :final island)
+    case TupleOrigin(:final items) when binding.rest == null:
+      final index = binding.index ?? 0;
+      return fallback == null && index < items.length
+          ? items[index]
+          : MixedOrigin(items);
+    case ExpressionOrigin(:final expression, scope: final from)
         when binding.rest == null && origin.fallback == null:
+      final member = MemberExpression(
+        expression,
+        LiteralExpression(key ?? binding.index),
+        computed: key == null,
+      );
+      final known = follow(member, from);
+      if (known is! UnknownOrigin && fallback == null) return known;
       return ExpressionOrigin(
-        MemberExpression(
-          expression,
-          LiteralExpression(key ?? binding.index),
-          computed: key == null,
-        ),
+        member,
         from,
-        island,
         fallback: fallback,
         fallbackScope: scope,
       );
+    case StateOrigin(:final cell) when binding.rest == null:
+      final names = Scope()
+        ..define('state', cell.value)
+        ..origins = {'state': origin};
+      return originOfBinding(
+        binding,
+        ExpressionOrigin(const IdentifierExpression('state'), names),
+        scope,
+      );
+    case FixedOrigin():
+      return origin;
     default:
-      return const UnknownOrigin();
+      return MixedOrigin([origin]);
   }
 }
 
@@ -151,16 +256,17 @@ class BindingResolver {
   /// How deep handlers may call each other before it counts as recursion.
   static const _maxDepth = 8;
 
-  Set<String> get _items => _rc.extraBindingKeys;
-
   /// [expression] with every name replaced by what it stands for, or `null`
   /// when something in it has no meaning outside the server.
   ///
-  /// With [requireState], also `null` when nothing in it can change.
+  /// With [requireState], also `null` when nothing in it can change. With
+  /// [isNewState], the result becomes state, all of which the page holds
+  /// anyway: only then may it include whole objects and lists.
   Expression? resolve(
     Expression expression,
     Scope scope, {
     bool requireState = true,
+    bool isNewState = false,
   }) {
     if (requireState && expression is LiteralExpression) return null;
     // Most of what cannot be resolved is markup. Throwing for that, on every
@@ -170,20 +276,57 @@ class BindingResolver {
     try {
       _depth = 0;
       _replaced = false;
+      _wholeValues = isNewState;
       resolved = _resolve(expression, scope);
     } on _Unresolvable {
       return null;
+    } finally {
+      _wholeValues = false;
     }
     if (requireState && !_readsItself(resolved)) return null;
     return _replaced ? const ConstantFolding().expression(resolved) : resolved;
   }
 
   /// The props behind [expression] (`props`, `rest`), or `null`.
-  PropsOrigin? propsOf(Expression expression, Scope scope) =>
-      switch (_follow(expression, scope)) {
+  static PropsOrigin? propsOf(Expression expression, Scope scope) =>
+      switch (follow(expression, scope)) {
         final PropsOrigin origin => origin,
         _ => null,
       };
+
+  /// [expression] and its scope or, when it is the name of markup that was
+  /// put into a constant, that markup.
+  static (Expression, Scope) unfold(Expression expression, Scope scope) {
+    if (expression is! IdentifierExpression &&
+        expression is! MemberExpression) {
+      return (expression, scope);
+    }
+    return switch (settle(follow(expression, scope))) {
+      ExpressionOrigin(fallback: null, expression: final given, scope: final at)
+          when _givesMarkup(given) =>
+        (given, at),
+      _ => (expression, scope),
+    };
+  }
+
+  /// Whether [node] is markup, or chooses or repeats some.
+  static bool _givesMarkup(Expression node) => switch (node) {
+    JsxExpression() => true,
+    ConditionalExpression(:final consequent, :final alternate) =>
+      _givesMarkup(consequent) || _givesMarkup(alternate),
+    LogicalExpression(:final left, :final right) =>
+      _givesMarkup(left) || _givesMarkup(right),
+    CallExpression(
+      callee: MemberExpression(property: LiteralExpression(value: 'map')),
+      arguments: [ArrowFunctionExpression(:final body), ...],
+    ) =>
+      switch (body) {
+        final Expression body => _givesMarkup(body),
+        [..., ReturnStatement(:final expression?)] => _givesMarkup(expression),
+        _ => false,
+      },
+    _ => false,
+  };
 
   int _depth = 0;
 
@@ -194,41 +337,31 @@ class BindingResolver {
   // Names
   // -------------------------------------------------------------------------
 
-  /// What [name] stands for in [scope]; `null` when it is a piece of state, or
-  /// an item of the list being rendered.
+  /// What [name] stands for in [scope]; `null` when it is an item of the list
+  /// being rendered, which the browser knows by that name.
   Origin? _originOf(String name, Scope scope) {
     final holder = scope.holderOf(name);
-    final known = holder?.origins?[name];
-    if (known != null) return known;
-    if (island.stateKeys.contains(name) || _items.contains(name)) return null;
-    if (holder?.given case final given? when given.containsKey(name)) {
-      final expression = given[name];
-      if (expression == null || !_expressionReads(expression, holder!)) {
-        return const FixedOrigin();
-      }
+    if (holder == null) {
+      // Known by its key only, without a declaration.
+      return island.stateKeys.contains(name) ? null : const UnknownOrigin();
     }
-    return holder != null && scope.isTracked
-        ? const FixedOrigin()
-        : const UnknownOrigin();
+    final known = holder.origins?[name];
+    if (known != null) return known;
+    if (_rc.items[name] case (:final row, island: final from)
+        when identical(row, holder)) {
+      // The rows of the island around this one are out of reach.
+      return identical(from, island) ? null : const UnknownOrigin();
+    }
+    return scope.isTracked ? const FixedOrigin() : const UnknownOrigin();
   }
 
-  /// The origin of [expression] when it is a name, or a prop of one.
-  Origin? _follow(Expression expression, Scope scope) {
-    switch (expression) {
-      case IdentifierExpression(:final name):
-        return _originOf(name, scope);
-      case MemberExpression(
-        :final object,
-        property: LiteralExpression(value: final String key),
-        computed: false,
-      ):
-        if (_follow(object, scope) case PropsOrigin(:final props)) {
-          return props[key] ?? const FixedOrigin();
-        }
-      default:
-    }
-    return const UnknownOrigin();
-  }
+  /// [follow], for names that have no origin of their own too.
+  Origin? _follow(Expression expression, Scope scope) =>
+      expression is IdentifierExpression
+      ? _originOf(expression.name, scope)
+      : follow(expression, scope);
+
+  bool _isOwn(StateCell cell) => island.frame.cells.contains(cell);
 
   // -------------------------------------------------------------------------
   // Expressions
@@ -240,22 +373,56 @@ class BindingResolver {
         return node;
       case IdentifierExpression():
         final origin = _originOf(node.name, scope);
+        // State under its own name is what it was.
+        if (origin case StateOrigin(:final cell)
+            when cell.key == node.name &&
+                _isOwn(cell) &&
+                !_rc.items.containsKey(node.name)) {
+          return node;
+        }
         return origin == null ? node : _value(origin, node, scope);
       case MemberExpression(:final object, :final property):
         final origin = _follow(node, scope);
         if (origin is! UnknownOrigin) return _value(origin!, node, scope);
         if (_isFixed(node, scope)) return _freeze(node, scope);
+        final target = _partly(object, scope);
+        final key = node.computed ? _partly(property, scope) : property;
+        // `{type: 'add'}.type`, what a reducer asks its action for.
+        if (target is ObjectExpression && key is LiteralExpression) {
+          _replaced = true;
+          return target.properties['${key.value}'] ??
+              const LiteralExpression(null);
+        }
+        // The browser has the status of a query, not what is derived from it.
+        if ((target, key)
+            case (
+              IdentifierExpression(:final name),
+              LiteralExpression(
+                value: final String asked &&
+                    ('isIdle' || 'isBusy' || 'isSuccess' || 'isError'),
+              ),
+            )
+            when island.frame.cells.any((c) => c.key == name && c.isQuery)) {
+          _replaced = true;
+          return BinaryExpression(
+            '===',
+            MemberExpression(target, const LiteralExpression('status')),
+            LiteralExpression(asked.substring(2).toLowerCase()),
+          );
+        }
         return MemberExpression(
-          _resolve(object, scope),
-          node.computed ? _resolve(property, scope) : property,
+          target,
+          key,
           computed: node.computed,
           optional: node.optional,
           span: node.span,
         );
+      case CallExpression() when scope.originOfCall(node) != null:
+        return _value(scope.originOfCall(node)!, node, scope);
       case CallExpression(callee: MemberExpression callee):
         return CallExpression(
           MemberExpression(
-            _resolve(callee.object, scope),
+            _partly(callee.object, scope),
             callee.computed
                 ? _resolve(callee.property, scope)
                 : callee.property,
@@ -323,6 +490,18 @@ class BindingResolver {
     }
   }
 
+  /// [_resolve], for something of which only a part is used: the rest of an
+  /// object must not end up in the page.
+  Expression _partly(Expression node, Scope scope) {
+    final whole = _wholeValues;
+    _wholeValues = false;
+    try {
+      return _resolve(node, scope);
+    } finally {
+      _wholeValues = whole;
+    }
+  }
+
   List<Expression> _all(List<Expression> nodes, Scope scope) => [
     for (final node in nodes) _resolve(node, scope),
   ];
@@ -341,11 +520,16 @@ class BindingResolver {
         return const IdentifierExpression(r'$event');
       case FixedOrigin():
         return _freeze(node, scope);
-      case ExpressionOrigin(island: final from) when !identical(from, island):
-        // State of the island around this one, which knows it only as the
-        // value it was rendered with.
-        if (_items.isNotEmpty) throw const _Unresolvable();
-        return _freeze(node, scope);
+      case StateOrigin(:final cell):
+        // State of an island around this one is known only as the value this
+        // one was rendered with.
+        if (!_isOwn(cell)) return _freeze(node, scope);
+        // A row of a list that uses the same name would hide it.
+        if (_rc.items.containsKey(cell.key)) throw const _Unresolvable();
+        return IdentifierExpression(cell.key);
+      case MixedOrigin():
+        if (!_reads(origin)) return _freeze(node, scope);
+        throw const _Unresolvable();
       case ExpressionOrigin():
         if (!_reads(origin)) return _freeze(node, scope);
         if (++_depth > 200) throw const _Unresolvable();
@@ -359,6 +543,7 @@ class BindingResolver {
                 _resolve(fallback, origin.fallbackScope!),
               );
       case PropsOrigin():
+      case TupleOrigin():
       case UnknownOrigin():
         throw const _Unresolvable();
     }
@@ -373,12 +558,25 @@ class BindingResolver {
     } on LahgException {
       return const LiteralExpression(null); // a property of a missing value
     }
-    return switch (value) {
-      null || bool() || String() => LiteralExpression(value),
-      num() when value.isFinite => LiteralExpression(value),
-      _ => throw const _Unresolvable(),
-    };
+    return _literal(value, 0);
   }
+
+  /// While set, objects and lists may be written out.
+  bool _wholeValues = false;
+
+  Expression _literal(Object? value, int depth) => switch (value) {
+    null || bool() || String() => LiteralExpression(value),
+    num() when value.isFinite => LiteralExpression(value),
+    // A limit, since a list can hold itself.
+    List() when _wholeValues && depth < 50 => ArrayExpression([
+      for (final item in value) _literal(item, depth + 1),
+    ]),
+    Map<String, Object?>() when _wholeValues && depth < 50 => ObjectExpression({
+      for (final MapEntry(:key, value: item) in value.entries)
+        key: _literal(item, depth + 1),
+    }),
+    _ => throw const _Unresolvable(),
+  };
 
   // -------------------------------------------------------------------------
   // What depends on state
@@ -396,14 +594,22 @@ class BindingResolver {
   bool _isFixed(Expression node, Scope scope) => switch (node) {
     IdentifierExpression(:final name) => switch (_originOf(name, scope)) {
       FixedOrigin() => true,
-      final ExpressionOrigin origin => !_reads(origin),
-      PropsOrigin() || EventOrigin() || UnknownOrigin() || null => false,
+      StateOrigin() ||
+      ExpressionOrigin() ||
+      MixedOrigin() => !_reads(_originOf(name, scope)!),
+      PropsOrigin() ||
+      TupleOrigin() ||
+      EventOrigin() ||
+      UnknownOrigin() ||
+      null => false,
     },
     MemberExpression(:final object, :final property, :final computed) =>
       (_isFixed(object, scope) ||
               switch (_follow(node, scope)) {
                 FixedOrigin() => true,
+                final StateOrigin origin => !_reads(origin),
                 final ExpressionOrigin origin => !_reads(origin),
+                final MixedOrigin origin => !_reads(origin),
                 _ => false,
               }) &&
           (!computed ||
@@ -412,13 +618,29 @@ class BindingResolver {
     _ => false,
   };
 
+  /// Whether state of an island around this one goes into [expression]: what
+  /// that island passed on, which does not reach this one when it changes.
+  bool readsAround(Expression expression, Scope scope) {
+    if (!_rc.isNested) return false;
+    _around = true;
+    try {
+      return _expressionReads(expression, scope);
+    } finally {
+      _around = false;
+    }
+  }
+
+  /// While set, only state of the islands around this one counts.
+  bool _around = false;
+
   /// Whether state, or an item of a list, goes into [origin].
   bool _reads(Origin origin) => switch (origin) {
     FixedOrigin() => false,
-    EventOrigin() || UnknownOrigin() => true,
+    StateOrigin(:final cell) => _isOwn(cell) != _around,
+    EventOrigin() || UnknownOrigin() => !_around,
     PropsOrigin(:final props) => props.values.any(_reads),
-    ExpressionOrigin() when !identical(origin.island, island) =>
-      _items.isNotEmpty,
+    TupleOrigin(items: final parts) ||
+    MixedOrigin(:final parts) => parts.any(_reads),
     ExpressionOrigin(:final expression, :final scope, :final fallback) =>
       _expressionReads(expression, scope) ||
           (fallback != null &&
@@ -430,26 +652,70 @@ class BindingResolver {
       final origin = _follow(expression, scope);
       if (origin != null && origin is! UnknownOrigin) return _reads(origin);
     }
+    for (final call in _callsIn(expression)) {
+      final origin = scope.originOfCall(call);
+      if (origin != null) {
+        if (_reads(origin)) return true;
+      } else if (call.callee case IdentifierExpression(name: 'useContext')) {
+        return !_around; // what a provider holds may be state
+      }
+    }
     for (final name in _identifiers(expression)) {
-      // What a provider holds may be state.
-      if (name == 'useContext') return true;
       final holder = scope.holderOf(name);
       if (holder == null) {
-        if (island.stateKeys.contains(name) || _items.contains(name)) {
-          return true;
-        }
+        if (!_around && island.stateKeys.contains(name)) return true;
         continue; // a builtin
       }
       final origin = _originOf(name, scope);
-      if (origin == null || origin is! FixedOrigin && _reads(origin)) {
-        return true;
-      }
+      if (origin == null ? !_around : _reads(origin)) return true;
       // A function of a module sees its arguments only; one written inside a
       // component may read anything around it.
       final value = holder.lookup(name);
-      if (value is FunctionClosure && value.scope.parent != null) return true;
+      if (value is FunctionClosure &&
+          value.scope.parent != null &&
+          _bodyReads(value)) {
+        return true;
+      }
     }
     return false;
+  }
+
+  /// Functions [_bodyReads] is looking into: one may call itself.
+  final Set<FunctionClosure> _reading = Set.identity();
+
+  /// Whether state goes into what [function] gives, apart from what it is
+  /// called with.
+  bool _bodyReads(FunctionClosure function) {
+    if (!_reading.add(function)) return false;
+    final local = Scope(function.scope)
+      ..origins = {
+        for (final param in function.params) param.name: const FixedOrigin(),
+      };
+    for (final param in function.params) {
+      local.define(param.name, null);
+    }
+    bool reads(Object node) {
+      switch (node) {
+        case IdentifierExpression():
+          return _expressionReads(node, local);
+        case MemberExpression():
+          final origin = _follow(node, local);
+          if (origin != null && origin is! UnknownOrigin) return _reads(origin);
+        case CallExpression(callee: IdentifierExpression(name: 'useContext')):
+          return !_around;
+        default:
+      }
+      return childrenOf(node).any(reads);
+    }
+
+    try {
+      return switch (function.body) {
+        final Expression body => reads(body),
+        final body => (body as List<Statement>).any(reads),
+      };
+    } finally {
+      _reading.remove(function);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -505,39 +771,66 @@ class BindingResolver {
     return _steps(found, local, 0);
   }
 
-  /// Whether [handler] is a function that belongs to another island, whose
-  /// state cannot be reached from this one.
-  bool isForeign(Expression? handler, Scope scope) {
-    if (handler == null) return false;
-    return switch (_follow(handler, scope)) {
-      ExpressionOrigin(island: final from, :final expression, :final scope) =>
-        !identical(from, island)
-            ? _evaluator.isCallable(_try(expression, scope))
-            : isForeign(expression, scope),
-      _ => false,
-    };
-  }
+  /// Whether [handler] changes state of an island around this one, which
+  /// cannot be reached from here.
+  bool isForeign(Expression? handler, Scope scope) =>
+      handler != null &&
+      _rc.isNested &&
+      _mentions(
+        handler,
+        scope,
+        (callee, at) => switch (cellSetBy(callee, at)) {
+          final cell? => !_isOwn(cell),
+          null => false,
+        },
+      );
 
   /// Whether [handler] is meant to do something in the browser: change the
   /// state of the island or call the server, however it is written, itself or
   /// through a function it calls.
-  bool hasEffect(Expression? handler, Scope scope, [int depth = 0]) {
-    if (handler == null) return false;
-    if (setterCell(handler, scope) != null) return true;
-    if (handler case IdentifierExpression(name: 'rpc' || 'service')) {
-      return scope.lookup(handler.name) == null;
-    }
-    final found = _handler(handler, scope);
-    if (found == null || depth >= _maxDepth) return false;
-    bool inside(Object node) =>
-        (node is IdentifierExpression || node is MemberExpression) &&
-            hasEffect(node as Expression, found.scope, depth + 1) ||
-        childrenOf(node).any(inside);
-    return switch (found.body) {
-      final Expression body => inside(body),
-      final body => (body as List<Statement>).any(inside),
+  bool hasEffect(Expression? handler, Scope scope) =>
+      handler != null && _mentions(handler, scope, _isEffect);
+
+  /// Whether calling [callee] changes state of this island, or the server.
+  bool _isEffect(Expression callee, Scope scope) =>
+      setterCell(callee, scope) != null ||
+      callee is IdentifierExpression &&
+          const {'rpc', 'service'}.contains(callee.name) &&
+          !scope.contains(callee.name);
+
+  /// Whether [found] holds for [handler], or for a name that it, or a function
+  /// it calls, uses.
+  bool _mentions(
+    Expression handler,
+    Scope scope,
+    bool Function(Expression callee, Scope scope) found, [
+    int depth = 0,
+  ]) {
+    if (found(handler, scope)) return true;
+    final function = _handler(handler, scope);
+    if (function == null || depth >= _maxDepth) return false;
+    return switch (function.body) {
+      final Expression body => _within(body, function.scope, found, depth),
+      final body => (body as List<Statement>).any(
+        (statement) => _within(statement, function.scope, found, depth),
+      ),
     };
   }
+
+  bool _within(
+    Object node,
+    Scope scope,
+    bool Function(Expression callee, Scope scope) found,
+    int depth,
+  ) =>
+      (node is IdentifierExpression || node is MemberExpression) &&
+          _mentions(node as Expression, scope, found, depth + 1) ||
+      childrenOf(node).any((child) => _within(child, scope, found, depth));
+
+  /// Whether something in [node], a part of a handler, changes state or calls
+  /// the server.
+  bool effectWithin(Expression node, Scope scope) =>
+      _within(node, scope, _isEffect, 0);
 
   List<HandlerStep>? _steps(_Handler handler, Scope scope, int depth) {
     if (handler.body case final Expression body) {
@@ -570,9 +863,9 @@ class BindingResolver {
         if (called == null) break;
         final local = _enter(called, [
           for (final argument in arguments)
-            argument is SpreadExpression || _calls(argument, scope)
+            argument is SpreadExpression || _callsFunction(argument, scope)
                 ? const UnknownOrigin()
-                : ExpressionOrigin(argument, scope, island),
+                : ExpressionOrigin(argument, scope),
         ], fixed: scope.isTracked);
         final steps = _steps(called, local, depth + 1);
         if (steps != null) return steps;
@@ -594,19 +887,17 @@ class BindingResolver {
     if (node is! IdentifierExpression && node is! MemberExpression) return null;
     switch (_follow(node, scope)) {
       case ExpressionOrigin(
-        island: final from,
         :final expression,
         scope: final origin,
         :final fallback,
         :final fallbackScope,
       ):
-        if (!identical(from, island)) return null;
         final given = _handler(expression, origin);
         if (given != null || fallback == null) return given;
         return _handler(fallback, fallbackScope!);
-      case EventOrigin() || PropsOrigin():
+      case EventOrigin() || PropsOrigin() || TupleOrigin() || StateOrigin():
         return null;
-      case FixedOrigin() || UnknownOrigin() || null:
+      case FixedOrigin() || MixedOrigin() || UnknownOrigin() || null:
         if (node is MemberExpression && !_isFixed(node, scope)) return null;
         final value = _try(node, scope);
         return value is FunctionClosure
@@ -642,9 +933,141 @@ class BindingResolver {
     return local;
   }
 
+  /// What [cell] is set to when [function] is given its value and then
+  /// [argument], read in [scope]; `null` when the browser cannot know.
+  ///
+  /// This is how a reducer, and `(count) => count + 1`, become expressions.
+  Expression? next(
+    StateCell cell,
+    FunctionClosure function,
+    Expression? argument,
+    Scope scope,
+  ) {
+    final names = Scope()
+      ..define('state', cell.value)
+      ..origins = {'state': StateOrigin(cell)};
+    final local = Scope(function.scope)..tracked = true;
+    try {
+      _depth = 0;
+      _wholeValues = true;
+      for (final param in function.params) {
+        if (param.rest || param.defaultValue != null) return null;
+        final (given, from) = switch (param.argIndex) {
+          0 => (const IdentifierExpression('state'), names),
+          1 => (argument, scope),
+          _ => (null, scope),
+        };
+        _declare(local, param.name, param.binding, given, from);
+      }
+      final result = switch (function.body) {
+        final Expression body => _resolve(body, local),
+        final body => _returned(body as List<Statement>, local),
+      };
+      return const ConstantFolding().expression(result);
+    } on _Unresolvable {
+      return null;
+    } finally {
+      _wholeValues = false;
+    }
+  }
+
+  /// Declares [name] as [given], or what [binding] takes out of that.
+  void _declare(
+    Scope scope,
+    String name,
+    Binding? binding,
+    Expression? given,
+    Scope from,
+  ) {
+    final origins = scope.origins ??= {};
+    if (given == null) {
+      origins[name] = const FixedOrigin();
+      scope.define(name, null);
+    } else if (binding == null) {
+      origins[name] = ExpressionOrigin(given, from);
+      scope.define(name, _try(given, from));
+    } else if (binding.rest != null) {
+      origins[name] = const UnknownOrigin();
+      scope.define(name, null);
+    } else {
+      origins[name] = originOfBinding(
+        binding,
+        ExpressionOrigin(given, from),
+        scope,
+      );
+      final part = MemberExpression(
+        given,
+        LiteralExpression(binding.key ?? binding.index),
+        computed: binding.key == null,
+      );
+      final fallback = binding.defaultValue;
+      scope.define(
+        name,
+        _try(part, from) ?? (fallback == null ? null : _try(fallback, scope)),
+      );
+    }
+  }
+
+  /// What a function with the body [statements] returns, as one expression:
+  /// an `if` becomes `?:`, a constant what it was given. When they do not
+  /// return, [after] tells what the statements after them do.
+  Expression _returned(
+    List<Statement> statements,
+    Scope scope, [
+    Expression Function()? after,
+  ]) {
+    for (final (index, statement) in statements.indexed) {
+      if (++_depth > 200) throw const _Unresolvable();
+      switch (statement) {
+        case ReturnStatement(:final expression):
+          return expression == null
+              ? const LiteralExpression(null)
+              : _resolve(expression, scope);
+        case VariableDeclaration(:final name?, :final initializer):
+          _declare(scope, name, null, initializer, scope);
+        case VariableDeclaration(:final pattern?, :final initializer):
+          for (final binding in pattern) {
+            _declare(scope, binding.name, binding, initializer, scope);
+          }
+        case BlockStatement(statements: final body):
+          return _returned(
+            body,
+            Scope(scope),
+            () => _returned(statements.sublist(index + 1), scope, after),
+          );
+        case IfStatement(
+          :final condition,
+          :final thenBranch,
+          :final elseBranch,
+        ):
+          final test = const ConstantFolding().expression(
+            _resolve(condition, scope),
+          );
+          Expression branch(List<Statement> body) => _returned(
+            body,
+            Scope(scope),
+            () => _returned(statements.sublist(index + 1), scope, after),
+          );
+          if (test is LiteralExpression) {
+            return branch(
+              isTruthy(test.value) ? thenBranch : elseBranch ?? const [],
+            );
+          }
+          return ConditionalExpression(
+            test,
+            branch(thenBranch),
+            branch(elseBranch ?? const []),
+          );
+        default:
+          throw const _Unresolvable();
+      }
+    }
+    return after == null ? const LiteralExpression(null) : after();
+  }
+
   /// Whether evaluating [argument] calls a function, whose result is only
   /// known once the event happens.
-  bool _calls(Expression argument, Scope scope) =>
+  bool _callsFunction(Expression argument, Scope scope) =>
       argument is! IdentifierExpression &&
       argument is! MemberExpression &&
       argument is! ArrowFunctionExpression &&
@@ -653,46 +1076,66 @@ class BindingResolver {
             _evaluator.isCallable(_try(IdentifierExpression(name), scope)),
       );
 
-  /// The state cell [callee] writes to, when it is one of its setters.
-  StateCell? setterCell(Expression callee, Scope scope) {
+  /// The state cell of this island [callee] writes to, when it is one of its
+  /// setters.
+  StateCell? setterCell(Expression callee, Scope scope) =>
+      switch (cellSetBy(callee, scope)) {
+        final cell? when _isOwn(cell) => cell,
+        _ => null,
+      };
+
+  /// The state cell [callee] writes to, of whatever island.
+  StateCell? cellSetBy(Expression callee, Scope scope) {
     if (callee is! IdentifierExpression && callee is! MemberExpression) {
       return null;
     }
-    // `count.set`, the setter of a UICycle state.
+    // `count.set` and `count.update`, of a UICycle state.
     if (callee case MemberExpression(
       :final object,
-      property: LiteralExpression(value: 'set'),
+      property: LiteralExpression(value: 'set' || 'update'),
       computed: false,
     )) {
-      final key = stateKey(object, scope);
-      if (key != null) {
-        return island.frame.cells.where((cell) => cell.key == key).firstOrNull;
-      }
+      final cell = cellOf(object, scope);
+      if (cell != null) return cell;
     }
-    final origin = _follow(callee, scope);
+    final origin = settle(_follow(callee, scope) ?? const UnknownOrigin());
     if (origin is ExpressionOrigin) {
-      if (!identical(origin.island, island)) return null;
-      return setterCell(origin.expression, origin.scope);
+      return origin.fallback == null &&
+              (origin.expression is IdentifierExpression ||
+                  origin.expression is MemberExpression)
+          ? cellSetBy(origin.expression, origin.scope)
+          : null;
     }
-    if (origin is EventOrigin || origin is PropsOrigin) return null;
-    if (callee is! IdentifierExpression) return null;
-    final value = scope.lookup(callee.name);
-    return value == null ? null : RenderContext.cellOfSetter(island, value);
+    if (origin is! FixedOrigin && origin is! UnknownOrigin) return null;
+    final value = _isDeclared(callee, scope) ? _try(callee, scope) : null;
+    return value == null ? null : RenderContext.cellSetBy(value);
   }
+
+  /// Whether [node] is a name [scope] knows, or a property of one. Asking for
+  /// the value of others is an error, and those are slow.
+  static bool _isDeclared(Expression node, Scope scope) => switch (node) {
+    IdentifierExpression(:final name) => scope.contains(name),
+    MemberExpression(:final object, property: LiteralExpression()) =>
+      _isDeclared(object, scope),
+    _ => false,
+  };
+
+  /// The state cell [node] is a name of, or `null`.
+  StateCell? cellOf(Expression node, Scope scope) =>
+      switch (settle(_follow(node, scope) ?? const UnknownOrigin())) {
+        StateOrigin(:final cell) => cell,
+        _ => null,
+      };
 
   /// The state key [node] is another name of, or `null`.
   String? stateKey(Expression node, Scope scope) {
-    if (node is! IdentifierExpression && node is! MemberExpression) return null;
-    try {
-      _depth = 0;
-      final resolved = _resolve(node, scope);
-      return resolved is IdentifierExpression &&
-              island.stateKeys.contains(resolved.name)
-          ? resolved.name
-          : null;
-    } on _Unresolvable {
-      return null;
-    }
+    final cell = cellOf(node, scope);
+    if (cell != null) return _isOwn(cell) ? cell.key : null;
+    return node is IdentifierExpression &&
+            !scope.contains(node.name) &&
+            island.stateKeys.contains(node.name)
+        ? node.name
+        : null;
   }
 
   Object? _try(Expression node, Scope scope) {
@@ -706,6 +1149,21 @@ class BindingResolver {
   /// The names [expression], a part of a module, reads.
   static Set<String> _identifiers(Expression expression) =>
       _names[expression] ??= _collected(expression);
+
+  /// The calls of functions by name in [expression].
+  static List<CallExpression> _callsIn(Expression expression) =>
+      _calls[expression] ??= () {
+        final calls = <CallExpression>[];
+        void visit(Object node) {
+          if (node case CallExpression(callee: IdentifierExpression())) {
+            calls.add(node);
+          }
+          childrenOf(node).forEach(visit);
+        }
+
+        visit(expression);
+        return calls;
+      }();
 
   static Set<String> _collected(Expression expression) {
     final names = <String>{};
@@ -738,5 +1196,6 @@ class BindingResolver {
 
   // Modules are parsed once and rendered often.
   static final Expando<Set<String>> _names = Expando('names');
+  static final Expando<List<CallExpression>> _calls = Expando('calls');
   static final Expando<bool> _evaluable = Expando('evaluable');
 }

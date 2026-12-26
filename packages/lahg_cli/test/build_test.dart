@@ -246,6 +246,25 @@ void main() {
     (code, text) = await lahg(project, ['build', '--strict']);
     expect(code, ExitCode.compilation, reason: text);
     expect(_files(output), contains('lahg.js.map'));
+
+    // So does what the browser cannot do, with the place in the source.
+    writeFiles(project, {
+      'views/form.lah':
+          'function Form() {\n'
+          '  const [n, setN] = useState(0);\n'
+          '  useEffect(() => { setN(n + 1); }, [n]);\n'
+          '  return <p>{n}</p>;\n'
+          '}\n\nexport default Form;\n',
+    });
+    const place = 'views/form.lah:3:3';
+    (code, text) = await lahg(project, ['analyze']);
+    expect(code, ExitCode.success, reason: text);
+    expect(text, allOf(contains(place), contains('LAHG2001')));
+    for (final command in ['analyze', 'build']) {
+      (code, text) = await lahg(project, [command, '--strict']);
+      expect(code, ExitCode.compilation, reason: text);
+      expect(text, contains(place));
+    }
   });
 
   test('an API, and Dart code that does not compile', () async {

@@ -17,11 +17,16 @@ class ModuleCheck {
   final LahgProject analyzer;
 
   /// Problems of every module, file by file.
-  List<Problem> run() => [
-    for (final file in project.modules)
-      for (final diagnostic in analyzer.check(file, page: project.isPage(file)))
-        Problem.of(diagnostic, display: project.display),
-  ];
+  List<Problem> run() {
+    // Several pages may find the same in a component they share.
+    final known = <(String?, int?, int?, String)>{};
+    return [
+      for (final file in project.modules)
+        for (final found in analyzer.check(file, page: project.isPage(file)))
+          if (known.add((found.file, found.line, found.column, found.message)))
+            Problem.of(found, display: project.display),
+    ];
+  }
 
   /// [run] after [plugins] took part, and what they found themselves.
   Future<List<Problem>> runWith(AppPlugins? plugins) async {

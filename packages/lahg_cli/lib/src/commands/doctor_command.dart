@@ -87,9 +87,9 @@ class DoctorCommand extends LahgCommand {
 
   Future<void> _checkSdk() async {
     try {
-      final result = await runDart(['--version'], directory: context.directory);
-      final version = RegExp(r'(\d+)\.(\d+)\.\d+\S*').firstMatch(result.output);
-      if (result.exitCode != 0 || version == null) {
+      dartExecutable(); // says how to get one
+      final version = await dartVersion(directory: context.directory);
+      if (version == null) {
         _say(
           _Status.fail,
           'the Dart SDK does not answer',
@@ -98,14 +98,13 @@ class DoctorCommand extends LahgCommand {
         );
         return;
       }
-      final (major, minor) = (
-        int.parse(version.group(1)!),
-        int.parse(version.group(2)!),
-      );
+      final [major, minor, ...] = [
+        for (final part in version.split('.').take(2)) int.parse(part),
+      ];
       final fits = major == minimumSdk.$1 && minor >= minimumSdk.$2;
       _say(
         fits ? _Status.pass : _Status.fail,
-        'Dart SDK ${version.group(0)}',
+        'Dart SDK $version',
         fix: fits
             ? null
             : 'lahg needs ${minimumSdk.$1}.${minimumSdk.$2} or newer, below '
