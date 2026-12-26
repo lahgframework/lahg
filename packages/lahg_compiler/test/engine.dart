@@ -1025,8 +1025,7 @@ export default App;
   final fallback = _withTempModule('cond_fallback.jsx', r'''
 function App() {
   const [on, setOn] = useState(false);
-  const obj = { on: on };
-  return <div>{obj.on && <p className="yes">YES</p>}</div>;
+  return <div>{[on].some((x) => x) && <p className="yes">YES</p>}</div>;
 }
 export default App;
 ''', (runtime, path) => runtime.renderModule(path));

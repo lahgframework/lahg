@@ -17,6 +17,7 @@ import '../css/css_rules.dart';
 import '../diagnostics/diagnostic.dart';
 import '../packages/package_config.dart';
 import '../plugins/compiler_plugin.dart';
+import '../plugins/source_editor.dart' show SourceMapping;
 import '../render/deferred.dart';
 import '../render/render_context.dart';
 import '../render/render_result.dart';
@@ -25,6 +26,7 @@ import '../shared/source_location.dart';
 import '../assets/asset_manifest.dart';
 import '../module_graph.dart';
 import '../optimizer/optimizer.dart';
+import '../optimizer/rewriter.dart' show childrenOf;
 import '../optimizer/static_markup.dart';
 import 'ast.dart';
 
@@ -127,19 +129,38 @@ class Scope {
   final Scope? parent;
   final Map<String, Object?> values = <String, Object?>{};
 
-  /// Where the values come from, for names declared inside a component that
-  /// renders within an island; `null` everywhere else.
+  /// Where the values come from, for names declared inside a component;
+  /// `null` everywhere else. In a [tracked] scope, what is not here is fixed.
   Map<String, Origin>? origins;
 
-  /// Whether this is the body of a component rendered within an island.
+  /// The origin of [name], which is declared here; `null` when it has none.
+  Origin? originOf(String name) =>
+      origins?[name] ?? (tracked ? const FixedOrigin() : null);
+
+  /// Where the results of hooks called here come from.
+  Map<Expression, Origin>? calls;
+
+  /// Whether this is the body of a component, or of a function one calls:
+  /// what has no origin in it is fixed.
   bool tracked = false;
 
-  /// In the body of any other component: its parameters, with `null`, and its
-  /// constants, with what they were given. Should the component turn out to
-  /// have state, this tells which of them that state goes into.
+  /// The component this is the body of.
+  InstanceFrame? component;
+
+  /// Has no effect any more: [origins] are known in every component.
+  @Deprecated('Use origins. This will be removed in 1.1.')
   Map<String, Expression?>? given;
 
-  /// Whether this scope is, or lies inside, the body of such a component.
+  /// The origin of what [call] gave, when it was made here or around here.
+  Origin? originOfCall(Expression call) {
+    for (Scope? scope = this; scope != null; scope = scope.parent) {
+      final origin = scope.calls?[call];
+      if (origin != null) return origin;
+    }
+    return null;
+  }
+
+  /// Whether this scope is, or lies inside, the body of a component.
   bool get isTracked {
     for (Scope? scope = this; scope != null; scope = scope.parent) {
       if (scope.tracked) return true;
@@ -174,12 +195,15 @@ class Scope {
   void assign(String name, Object? value) {
     final holder = holderOf(name) ?? this;
     holder.values[name] = value;
-    holder.given?.remove(name);
-    // A constant that is not one: which value it has depends on the path the
-    // component took.
-    if (holder.origins?.containsKey(name) ?? false) {
-      holder.origins![name] = const UnknownOrigin();
-    }
+  }
+
+  /// Adds [more] to what the value of [name] is made of: it is no constant,
+  /// and which value it has depends on the path the component took.
+  void mix(String name, Iterable<Origin> more) {
+    final holder = holderOf(name);
+    final known = holder?.originOf(name);
+    if (known == null || known is StateOrigin) return;
+    (holder!.origins ??= {})[name] = MixedOrigin([known, ...more]);
   }
 }
 
@@ -339,6 +363,7 @@ class LahgRuntime {
     this.optimize = true,
     AssetManifest? assets,
     this.plugins,
+    this.textOf,
   }) : root = root is Directory ? root : Directory('$root'),
        assets = assets ?? AssetManifest(const {}),
        css = css ?? CssRegistry(rewrite: assets?.rewriteCss),
@@ -367,6 +392,10 @@ class LahgRuntime {
 
   /// Extends how modules and stylesheets are read.
   final PluginPipeline? plugins;
+
+  /// Gives the text of a module that is not to be read from its file, such as
+  /// one being edited, and where that text came from; `null` for all others.
+  (String, SourceMapping?)? Function(String path)? textOf;
 
   /// Addresses of the static files, for the markup and styles to use.
   final AssetManifest assets;
@@ -487,7 +516,7 @@ class LahgRuntime {
       if (cached != null && cached.evaluated) return cached;
     }
     final file = File(absolute);
-    if (!file.existsSync()) {
+    if (textOf?.call(absolute) == null && !file.existsSync()) {
       _parsed.remove(absolute);
       throw LahgException('module not found: $absolute');
     }
@@ -528,25 +557,33 @@ class LahgRuntime {
   /// what was parsed last time.
   List<Statement> _statementsOf(File file, String path, DateTime? stamp) {
     final known = _parsed[path];
-    if (known != null && stamp != null && known.stamp == stamp) {
+    final given = textOf?.call(path);
+    if (given == null &&
+        known != null &&
+        stamp != null &&
+        known.stamp == stamp) {
       return known.statements;
     }
-    final source = file.readAsStringSync();
+    final source = given?.$1 ?? file.readAsStringSync();
     _parsed.remove(path);
     final statements = known != null && known.source == source
         ? known.statements
-        : _parse(source, path);
+        : _parse(source, path, given?.$2);
     if (cacheModules) {
-      _parsed[path] = _ParsedModule(stamp, source, statements);
+      _parsed[path] = _ParsedModule(
+        given == null ? stamp : null,
+        source,
+        statements,
+      );
     }
     return statements;
   }
 
-  List<Statement> _parse(String source, String path) {
+  List<Statement> _parse(String source, String path, [SourceMapping? mapping]) {
     final plugins = this.plugins;
     final List<Statement> statements;
     if (plugins == null) {
-      statements = Parser(source, file: path).parseProgram();
+      statements = Parser(source, file: path, mapping: mapping).parseProgram();
     } else {
       final name = _pluginPath(path);
       statements = plugins.parse(source, name, file: path);
@@ -786,6 +823,48 @@ class LahgRuntime {
       globals: globals,
       isolated: isolated,
     );
+  }
+
+  /// What on the page at [path] would do nothing in the browser, or stay what
+  /// it was: warnings, in the modules they are about.
+  ///
+  /// The page is rendered without props, and everything that depends on them
+  /// is tried with a value that is missing. Where a component cannot do
+  /// without, the rest of it is not looked at: an empty result does not mean
+  /// that a render with data has nothing to report. Effects do not run.
+  List<Diagnostic> tryPage(String path) {
+    final rc = _begin(globals: const {}, isolated: true)
+      ..isExample = true
+      ..samples = 200;
+    try {
+      final module = loadModule(path);
+      final target = _exportOf(module, path, null);
+      if (_evaluator.isCallable(target)) {
+        _evaluator.renderRoot(
+          target,
+          [<Object?, Object?>{}],
+          _scopeOf(module),
+          rc,
+          name: _displayPath(path),
+        );
+      } else {
+        _evaluator.renderValue(target, _scopeOf(module), rc);
+      }
+    } catch (_) {
+      // Without data that was to be expected.
+    }
+    return [
+      for (final (message, span) in rc.withoutEffect)
+        Diagnostic(
+          code: LahgErrorCodes.nonAnalyzableHandler,
+          message: message,
+          severity: DiagnosticSeverity.warning,
+          file: span?.file ?? path,
+          line: span?.start.line,
+          column: span?.start.column,
+          span: span,
+        ),
+    ];
   }
 
   /// Shared tail of the synchronous module renders: resolve the export,
@@ -1291,15 +1370,22 @@ class Evaluator {
       case VariableDeclaration(:final name, :final pattern, :final initializer):
         _execDeclaration(name, pattern, initializer, scope, rc);
       case ReturnStatement(:final expression):
+        if (expression
+            case ConditionalExpression(:final condition) ||
+                LogicalExpression(left: final condition)) {
+          _decides(condition, scope);
+        }
         return _Return(
           expression == null ? null : evalExpr(expression, scope, rc),
         );
       case IfStatement(:final condition, :final thenBranch, :final elseBranch):
-        if (evalTruthy(evalExpr(condition, scope, rc))) {
-          return execAll(thenBranch, scope, module, rc);
-        } else if (elseBranch != null) {
-          return execAll(elseBranch, scope, module, rc);
+        final holds = evalTruthy(evalExpr(condition, scope, rc));
+        if (scope.isTracked) {
+          _mixAssigned(statement, scope, condition);
+          if (_returns(statement)) _decides(condition, scope);
         }
+        if (holds) return execAll(thenBranch, scope, module, rc);
+        if (elseBranch != null) return execAll(elseBranch, scope, module, rc);
       case ExpressionStatement(:final expression):
         evalExpr(expression, scope, rc);
       case BlockStatement(:final statements):
@@ -1348,6 +1434,68 @@ class Evaluator {
     return null;
   }
 
+  /// Remembers that [condition] decides what a component returns.
+  static void _decides(Expression condition, Scope scope) {
+    for (Scope? at = scope; at != null; at = at.parent) {
+      if (at.component case final frame?) {
+        frame.decisions.add((condition, scope));
+      }
+      if (at.tracked) return; // the body of a function
+    }
+  }
+
+  /// [statement] ran, or did not, because of [reason]: so did what it assigns.
+  static void _mixAssigned(
+    Statement statement,
+    Scope scope,
+    Expression reason,
+  ) {
+    for (final name in _assignedIn(statement)) {
+      scope.mix(name, [ExpressionOrigin(reason, scope)]);
+    }
+  }
+
+  /// The names [statement] assigns to, functions inside of it aside.
+  static Set<String> _assignedIn(Statement statement) =>
+      _assigned[statement] ??= () {
+        final names = <String>{};
+        void visit(Object node) {
+          if (node is ArrowFunctionExpression || node is FunctionDeclaration) {
+            return;
+          }
+          if (node
+              case AssignmentExpression(:final target) ||
+                  UpdateExpression(:final target)) {
+            if (_baseOf(target) case final name?) names.add(name);
+          }
+          childrenOf(node).forEach(visit);
+        }
+
+        visit(statement);
+        return names;
+      }();
+
+  /// Whether [statement] contains a `return`, functions inside of it aside.
+  static bool _returns(Statement statement) => _returning[statement] ??= () {
+    bool visit(Object node) =>
+        node is ReturnStatement ||
+        node is Statement &&
+            node is! FunctionDeclaration &&
+            childrenOf(node).any(visit);
+    return visit(statement);
+  }();
+
+  // Modules are parsed once and rendered often.
+  static final Expando<Set<String>> _assigned = Expando('assigned');
+  static final Expando<bool> _returning = Expando('returning');
+
+  /// `a` of `a`, `a.b` and `a[0].c`.
+  static String? _baseOf(Expression target) => switch (target) {
+    IdentifierExpression(:final name) => name,
+    MemberExpression(:final object) => _baseOf(object),
+    _ => null,
+  };
+
   /// `const` / `let` / `var`, with and without a destructuring pattern.
   ///
   /// A `const [value, set] = useState(...)` declaration pairs the freshly
@@ -1360,71 +1508,69 @@ class Evaluator {
     Scope scope,
     RenderContext? rc,
   ) {
-    final tracked = rc?.island != null && scope.isTracked;
-    if (pattern == null) {
-      final frame = rc?.currentFrame;
-      // Reset before evaluating so only a state call made by *this*
-      // initializer can claim the cell (same rule as the pattern branch).
-      frame?.lastCell = null;
-      final value = evalExpr(initializer, scope, rc);
-      // `const count = cycle.state(0)` / `const count = useState(0)` —
-      // name the cell after the variable so island state, bindings and
-      // `count.set(...)` handler updates all key on `count`.
-      final cell = frame?.lastCell;
-      if (cell != null && name != null) {
-        final oldName = cell.name;
-        cell.name = name;
-        if (frame != null && oldName != null && oldName != name) {
-          for (final pq in frame.pendingQueries) {
-            if (pq.stateKey == oldName) pq.stateKey = name;
+    final frame = rc?.currentFrame;
+    // Reset before evaluating so only a state call made by *this* initializer
+    // can claim the cell.
+    frame?.lastCell = null;
+    final before = frame?.cells.length ?? 0;
+    final value = evalExpr(initializer, scope, rc);
+    final tracked = scope.isTracked;
+
+    /// Declares [local], a [binding] of the pattern or all of the value.
+    void declare(String local, Binding? binding) {
+      final part = binding == null
+          ? value
+          : _extract(binding, value, scope, rc);
+      if (tracked) {
+        final known = follow(initializer, scope);
+        final whole = known is UnknownOrigin
+            ? ExpressionOrigin(initializer, scope)
+            : known;
+        var origin = binding == null
+            ? whole
+            : originOfBinding(binding, whole, scope);
+        if (frame != null && frame.cells.length > before) {
+          final settled = settle(origin);
+          final claimed = switch (settled) {
+            StateOrigin(:final cell) => cell,
+            // `const [n, setN] = first ? useState(1) : useState(2)`
+            _ when known is UnknownOrigin && (binding?.index ?? 0) == 0 =>
+              frame.lastCell,
+            _ => null,
+          };
+          // The browser knows the state by the name of the variable.
+          if (claimed != null && frame.cells.indexOf(claimed) >= before) {
+            _nameCell(frame, claimed, local);
+            origin = StateOrigin(claimed);
           }
         }
+        _track(scope, local, origin);
       }
-      if (tracked && cell == null) {
-        _track(
-          scope,
-          name!,
-          rc!.resolver(this)!.propsOf(initializer, scope) ??
-              ExpressionOrigin(initializer, scope, rc.island),
-        );
-      }
-      if (cell == null) scope.given?[name!] = initializer;
-      scope.define(name!, value);
-      return;
+      scope.define(local, part);
     }
 
-    final frame = rc?.currentFrame;
-    // Reset before evaluating so only a `useState` call made by *this*
-    // initializer can claim the cell.
-    frame?.lastCell = null;
-    final value = evalExpr(initializer, scope, rc);
-    final cell = frame?.lastCell;
-
-    if (cell != null &&
-        value is List &&
-        value.isNotEmpty &&
-        pattern.isNotEmpty) {
-      final oldName = cell.name;
-      final newName = pattern.first.name;
-      cell.name = newName;
-      if (frame != null && oldName != null && oldName != newName) {
-        for (final pq in frame.pendingQueries) {
-          if (pq.stateKey == oldName) pq.stateKey = newName;
-        }
+    if (pattern == null) {
+      declare(name!, null);
+    } else {
+      for (final binding in pattern) {
+        declare(binding.name, binding);
       }
     }
+  }
 
-    final origin = !tracked || cell != null
-        ? null
-        : rc!.resolver(this)!.propsOf(initializer, scope) ??
-              ExpressionOrigin(initializer, scope, rc.island);
-    for (final binding in pattern) {
-      final extracted = _extract(binding, value, scope, rc);
-      if (origin != null) {
-        _track(scope, binding.name, originOfBinding(binding, origin, scope));
-      }
-      if (cell == null) scope.given?[binding.name] = initializer;
-      scope.define(binding.name, extracted);
+  /// Names [cell] after the variable [name], or something like it when another
+  /// one of the component has that name.
+  static void _nameCell(InstanceFrame frame, StateCell cell, String name) {
+    final old = cell.name;
+    if (old == name) return;
+    var unique = name;
+    for (var i = 2; frame.cells.any((c) => c != cell && c.key == unique); i++) {
+      unique = '${name}_$i';
+    }
+    cell.name = unique;
+    if (old == null) return;
+    for (final query in frame.pendingQueries) {
+      if (query.stateKey == old) query.stateKey = unique;
     }
   }
 
@@ -1457,9 +1603,14 @@ class Evaluator {
   }
 
   /// Remembers that [name], about to be defined in [scope], has [origin].
-  void _track(Scope scope, String name, Origin origin) =>
-      (scope.origins ??= <String, Origin>{})[name] =
-          scope.values.containsKey(name) ? const UnknownOrigin() : origin;
+  void _track(Scope scope, String name, Origin origin) {
+    final isKnown = scope.values.containsKey(name);
+    // Most values of most pages; the scope says it without a map.
+    if (!isKnown && scope.tracked && origin is FixedOrigin) return;
+    (scope.origins ??= <String, Origin>{})[name] = isKnown
+        ? MixedOrigin([scope.origins?[name] ?? const FixedOrigin(), origin])
+        : origin;
+  }
 
   Object? _execFor(
     Statement? init,
@@ -1471,6 +1622,11 @@ class Evaluator {
     RenderContext? rc,
   ) {
     if (init != null) exec(init, scope, module, rc);
+    if (condition != null && scope.isTracked) {
+      for (final statement in body) {
+        _mixAssigned(statement, scope, condition);
+      }
+    }
     var iterations = 0;
     while (condition == null || evalTruthy(evalExpr(condition, scope, rc))) {
       _countIteration(++iterations);
@@ -1491,6 +1647,11 @@ class Evaluator {
     RenderContext? rc, {
     required bool doWhile,
   }) {
+    if (scope.isTracked) {
+      for (final statement in body) {
+        _mixAssigned(statement, scope, condition);
+      }
+    }
     var iterations = 0;
     while ((doWhile && iterations == 0) ||
         evalTruthy(evalExpr(condition, scope, rc))) {
@@ -1510,12 +1671,21 @@ class Evaluator {
   ) {
     final iterable = evalExpr(statement.iterable, scope, rc);
     final values = _iterate(iterable, statement.kind);
+    final tracked = scope.isTracked;
+    if (tracked) _mixAssigned(statement, scope, statement.iterable);
     var iterations = 0;
     for (final value in values) {
       _countIteration(++iterations);
       // Each iteration gets its own binding scope, so `const` inside the
       // body does not leak and closures capture the iteration's value.
       final iteration = statement.declaration ? Scope(scope) : scope;
+      if (tracked) {
+        _track(
+          iteration,
+          statement.name,
+          MixedOrigin([ExpressionOrigin(statement.iterable, scope)]),
+        );
+      }
       iteration.define(statement.name, value);
       final completion = execAll(statement.body, iteration, module, rc);
       if (completion is _Break) break;
@@ -1663,8 +1833,16 @@ class Evaluator {
       case CallExpression():
         return _evalCall(expression, scope, rc);
       case AssignmentExpression(:final target, :final operator, :final value):
+        if (scope.isTracked) {
+          if (_baseOf(target) case final name?) {
+            scope.mix(name, [ExpressionOrigin(value, scope)]);
+          }
+        }
         return _assign(target, operator, evalExpr(value, scope, rc), scope, rc);
       case UpdateExpression(:final target, :final operator, :final prefix):
+        if (scope.isTracked) {
+          if (_baseOf(target) case final name?) scope.mix(name, const []);
+        }
         return _update(target, operator, prefix, scope, rc);
       case SpreadExpression(:final target):
         // Only valid inside a literal or argument list (handled there);
@@ -1678,6 +1856,12 @@ class Evaluator {
         );
       case LogicalExpression(:final operator, :final left, :final right):
         final l = evalExpr(left, scope, rc);
+        if (l == null &&
+            operator == '&&' &&
+            rc?.samples != null &&
+            _containsJsx(right)) {
+          return evalExpr(right, scope, rc);
+        }
         return switch (operator) {
           '&&' => evalTruthy(l) ? evalExpr(right, scope, rc) : l,
           '||' => evalTruthy(l) ? l : evalExpr(right, scope, rc),
@@ -1690,7 +1874,14 @@ class Evaluator {
         :final consequent,
         :final alternate,
       ):
-        return evalTruthy(evalExpr(condition, scope, rc))
+        final test = evalExpr(condition, scope, rc);
+        if (test == null && rc?.samples != null && _containsJsx(expression)) {
+          return [
+            evalExpr(consequent, scope, rc),
+            evalExpr(alternate, scope, rc),
+          ];
+        }
+        return evalTruthy(test)
             ? evalExpr(consequent, scope, rc)
             : evalExpr(alternate, scope, rc);
       case ObjectExpression(:final properties):
@@ -1802,7 +1993,7 @@ class Evaluator {
           : _lookup(target.name, scope, rc);
       final next = _assignValue(current, operator, value);
       scope.assign(target.name, next);
-      _syncState(rc, target.name, next);
+      _syncState(rc, target.name, scope, next);
       return next;
     }
     if (target is MemberExpression) {
@@ -1876,7 +2067,7 @@ class Evaluator {
           : _lookup(target.name, scope, rc);
       final after = toNumber(current) + delta;
       scope.assign(target.name, after);
-      _syncState(rc, target.name, after);
+      _syncState(rc, target.name, scope, after);
       return prefix ? after : toNumber(current);
     }
     if (target is MemberExpression) {
@@ -1919,14 +2110,10 @@ class Evaluator {
 
   /// Writes an assignment back into the state cell it names, so island
   /// payloads and the rendered markup never disagree.
-  void _syncState(RenderContext? rc, String name, Object? value) {
-    final frame = rc?.currentFrame;
-    if (frame == null) return;
-    for (final cell in frame.cells) {
-      if (cell.name == name || cell.slot == name) {
-        cell.value = value;
-        return;
-      }
+  void _syncState(RenderContext? rc, String name, Scope scope, Object? value) {
+    if (rc?.currentFrame == null) return;
+    if (scope.holderOf(name)?.origins?[name] case StateOrigin(:final cell)) {
+      cell.value = value;
     }
   }
 
@@ -1937,25 +2124,36 @@ class Evaluator {
   Object? _evalCall(CallExpression expression, Scope scope, RenderContext? rc) {
     final callee = expression.callee;
     if (callee is MemberExpression) {
-      final target = evalExpr(callee.object, scope, rc);
+      var target = evalExpr(callee.object, scope, rc);
+      if (target == null) {
+        // While a page is tried, a list that is missing has one item.
+        if (rc?.samples case final left? when left > 0) {
+          if (callee.property case LiteralExpression(value: 'map')) {
+            rc!.samples = left - 1;
+            target = const <Object?>[null];
+          }
+        }
+      }
       // `a?.b()` — nothing happens when `a` is null.
       if (callee.optional && target == null) return null;
       final key = callee.computed
           ? evalExpr(callee.property, scope, rc)
           : (callee.property as LiteralExpression).value;
       final args = _evalArguments(expression.arguments, scope, rc);
-      if (key == 'map' && target is List && rc?.island != null) {
-        if (args.firstOrNull case final FunctionClosure closure
-            when rc!.resolver(this)!.isFixed(callee.object, scope)) {
-          // The rows of a list no state goes into are what they are.
-          return [
-            for (final (index, item) in target.indexed)
-              _callClosure(closure, [item, index], rc, fixed: true),
-          ];
-        }
-      }
       if (target == null && (rc?.isExample ?? false)) return null;
-      final builtin = _listBuiltin(target, key, args, scope, rc);
+      // What a callback is given comes out of the list.
+      final builtin = _listBuiltin(
+        target,
+        key,
+        args,
+        scope,
+        rc,
+        target is! List || !scope.isTracked
+            ? const UnknownOrigin()
+            : follow(callee.object, scope) is FixedOrigin
+            ? const FixedOrigin()
+            : MixedOrigin([ExpressionOrigin(callee.object, scope)]),
+      );
       if (builtin != _noBuiltin) return builtin;
       final result = callMethod(target, '$key', args);
       if (!identical(result, noSuchMethodResult)) return result;
@@ -1968,18 +2166,149 @@ class Evaluator {
               : '${_describe(target)} has no method "$key"',
         );
       }
-      return callTarget(method, args, scope, rc);
+      final frame = rc?.currentFrame;
+      if (target is! UICycle || frame == null) {
+        return callTarget(method, args, scope, rc);
+      }
+      if (key == 'effect') frame.effectCalls.add((expression, scope));
+      frame.lastCell = null;
+      rc!.lastCall = null;
+      final made = callTarget(method, args, scope, rc);
+      (scope.calls ??= Map.identity())[expression] = switch (key) {
+        'state' || 'query' => switch (frame.lastCell) {
+          final cell? => StateOrigin(cell),
+          null => const UnknownOrigin(),
+        },
+        'memo' => _returnedLast(rc),
+        _ => const FixedOrigin(),
+      };
+      return made;
     }
 
     final fn = evalExpr(callee, scope, rc);
     if (expression.optional && fn == null) return null;
-    return callTarget(
-      fn,
-      _evalArguments(expression.arguments, scope, rc),
-      scope,
-      rc,
-    );
+    final args = _evalArguments(expression.arguments, scope, rc);
+    if (rc == null) return callTarget(fn, args, scope, rc);
+    final frame = rc.currentFrame;
+    final hook = frame != null && callee is IdentifierExpression
+        ? callee.name
+        : '';
+    if (fn is! FunctionClosure) {
+      if (!_isHookName(hook) || scope.contains(hook)) {
+        return callTarget(fn, args, scope, rc);
+      }
+      if (_effectHooks.contains(hook)) {
+        frame!.effectCalls.add((expression, scope));
+      }
+      rc.lastCall = null;
+      final result = callTarget(fn, args, scope, rc);
+      (scope.calls ??= Map.identity())[expression] = _originOfHook(
+        hook,
+        expression,
+        args,
+        scope,
+        rc,
+        frame!,
+      );
+      return result;
+    }
+    final origins = scope.isTracked
+        ? _originsOf(expression.arguments, scope)
+        : null;
+    if (frame == null) return _callClosure(fn, args, rc, origins: origins);
+    // A hook of the application: what it returns is followed into it. Other
+    // functions depend on their arguments only.
+    final states = frame.cells.length;
+    final contexts = frame.contextReads;
+    final result = _callClosure(fn, args, rc, origins: origins);
+    final used = frame.cells.length > states || frame.contextReads > contexts;
+    if (used || _isHookName(hook)) {
+      final known = _returnedLast(rc);
+      (scope.calls ??=
+          Map.identity())[expression] = used || known is! UnknownOrigin
+          ? known
+          : MixedOrigin(origins ?? const [UnknownOrigin()]);
+    }
+    return result;
   }
+
+  static const _effectHooks = {
+    'useEffect',
+    'useLayoutEffect',
+    'useInsertionEffect',
+  };
+
+  static final RegExp _hookName = RegExp(r'^use[A-Z]');
+
+  static bool _isHookName(String name) =>
+      name.startsWith('use') && _hookName.hasMatch(name);
+
+  /// Where the values of [arguments] come from; `null` with a `...spread`,
+  /// which leaves their places unknown.
+  static List<Origin>? _originsOf(List<Expression> arguments, Scope scope) =>
+      arguments.any((argument) => argument is SpreadExpression)
+      ? null
+      : [
+          for (final argument in arguments)
+            switch (follow(argument, scope)) {
+              UnknownOrigin() => ExpressionOrigin(argument, scope),
+              final known => known,
+            },
+        ];
+
+  /// Where the result of the function of the language that ran last comes
+  /// from. With a `return` before its end that depends on the path it took.
+  static Origin _returnedLast(RenderContext rc) {
+    final last = rc.lastCall;
+    if (last == null) return const FixedOrigin(); // a Dart function
+    final (closure, scope) = last;
+    final expression = switch (closure.body) {
+      final Expression body => body,
+      final body => _onlyReturn(body as List<Statement>),
+    };
+    if (expression == null) return const UnknownOrigin();
+    final known = follow(expression, scope);
+    return known is UnknownOrigin ? ExpressionOrigin(expression, scope) : known;
+  }
+
+  /// What a function with the body [statements] returns, `null` when it has a
+  /// `return` before the end.
+  static Expression? _onlyReturn(List<Statement> statements) {
+    final last = statements.lastOrNull;
+    final before = last is ReturnStatement
+        ? statements.take(statements.length - 1)
+        : statements;
+    if (before.any(_returns)) return null;
+    return last is ReturnStatement && last.expression != null
+        ? last.expression
+        : const LiteralExpression(null);
+  }
+
+  /// Where the result of [call], a call of the built-in [hook], comes from.
+  static Origin _originOfHook(
+    String hook,
+    CallExpression call,
+    List<Object?> args,
+    Scope scope,
+    RenderContext rc,
+    InstanceFrame frame,
+  ) => switch (hook) {
+    'useState' || 'useReducer' => TupleOrigin([
+      StateOrigin(frame.cells.last),
+      const FixedOrigin(),
+    ]),
+    'useMemo' => _returnedLast(rc),
+    'useCallback' || 'useDeferredValue' => switch (_originsOf(
+      call.arguments,
+      scope,
+    )) {
+      [final first, ...] => first,
+      _ => const UnknownOrigin(),
+    },
+    'useContext' => rc.originOfProvider(args.first as Context),
+    // A ref keeps what it was given first.
+    _ => const FixedOrigin(),
+  };
 
   /// Evaluates an argument/element list, expanding `...spread` entries.
   List<Object?> _evalArguments(
@@ -2041,23 +2370,20 @@ class Evaluator {
   };
 
   /// Calls [closure]; [props] says where the props of a component rendered
-  /// within an island come from, [fixed] that no state goes into [args].
+  /// within an island come from, [origins] where [args] do, and [component]
+  /// that it is the body of one.
   Object? _callClosure(
     FunctionClosure closure,
     List<Object?> args,
     RenderContext? rc, {
     PropsOrigin? props,
-    bool fixed = false,
-    bool ofComponent = false,
+    List<Origin>? origins,
+    InstanceFrame? component,
   }) {
-    final local = Scope(closure.scope);
-    if (ofComponent && props == null) {
-      local.given = {for (final param in closure.params) param.name: null};
-    }
-    if (props != null) local.tracked = true;
-    // Names of a function inside such a component must not pass for state.
-    final inside =
-        props == null && rc?.island != null && closure.scope.isTracked;
+    final local = Scope(closure.scope)..component = component;
+    final follows =
+        component != null || origins != null || closure.scope.isTracked;
+    local.tracked = follows;
     for (final param in closure.params) {
       Object? raw;
       if (param.rest) {
@@ -2073,31 +2399,49 @@ class Evaluator {
           raw = _extract(binding, raw, local, rc);
         }
       }
-      if (props != null) {
+      if (follows) {
+        final Origin given = switch (component) {
+          // Outside of an island props are what they are.
+          != null =>
+            param.argIndex > 0
+                ? const FixedOrigin()
+                : props ?? const FixedOrigin(),
+          _ when origins == null || param.rest => const UnknownOrigin(),
+          _ when param.argIndex < origins.length => origins[param.argIndex],
+          _ => const FixedOrigin(),
+        };
         final binding = param.binding;
         _track(
           local,
           param.name,
-          param.argIndex > 0
-              ? const FixedOrigin()
-              : binding == null
-              ? props
-              : originOfBinding(binding, props, local),
+          binding != null
+              ? originOfBinding(binding, given, local)
+              : param.defaultValue == null || given is FixedOrigin
+              ? given
+              : MixedOrigin([given]),
         );
-      } else if (fixed) {
-        _track(local, param.name, const FixedOrigin());
-      } else if (inside) {
-        _track(local, param.name, const UnknownOrigin());
       }
       local.define(param.name, raw);
     }
+    final Object? result;
     if (closure.isExpressionBody) {
-      return evalExpr(closure.body as Expression, local, rc);
+      final body = closure.body as Expression;
+      if (component != null) {
+        if (body
+            case ConditionalExpression(:final condition) ||
+                LogicalExpression(left: final condition)) {
+          _decides(condition, local);
+        }
+      }
+      result = evalExpr(body, local, rc);
+    } else {
+      result = _finish(
+        execAll(closure.body as List<Statement>, local, null, rc),
+        function: true,
+      );
     }
-    return _finish(
-      execAll(closure.body as List<Statement>, local, null, rc),
-      function: true,
-    );
+    rc?.lastCall = (closure, local);
+    return result;
   }
 
   // -------------------------------------------------------------------------
@@ -2172,12 +2516,14 @@ class Evaluator {
     frame.lastCell = cell;
 
     Object? setter(List<Object?> values) {
-      cell.value = values.isNotEmpty ? values.first : null;
+      final next = values.isNotEmpty ? values.first : null;
+      cell.value = next is FunctionClosure
+          ? callTarget(next, [cell.value], next.scope, rc)
+          : next;
       return null;
     }
 
-    frame.lastSetter = setter;
-    frame.setters.add((setter, cell));
+    RenderContext.addSetter(frame, setter, cell);
     return <Object?>[cell.value, setter];
   }
 
@@ -2229,6 +2575,7 @@ class Evaluator {
         ? callTarget(init, <Object?>[initialArg], scope, rc)
         : initialArg;
     final cell = StateCell(slot: frame.nextSlot(), initial: initial);
+    if (reducer is FunctionClosure) cell.reducer = reducer;
     frame.cells.add(cell);
     frame.lastCell = cell;
 
@@ -2243,8 +2590,7 @@ class Evaluator {
       return null;
     }
 
-    frame.lastSetter = dispatch;
-    frame.setters.add((dispatch, cell));
+    RenderContext.addSetter(frame, dispatch, cell);
     return <Object?>[cell.value, dispatch];
   }
 
@@ -2269,6 +2615,7 @@ class Evaluator {
         'useContext expects a context created by createContext',
       );
     }
+    rc.currentFrame?.contextReads++;
     return rc.readProvider(context);
   }
 
@@ -2286,41 +2633,40 @@ class Evaluator {
     List<Object?> args,
     Scope scope,
     RenderContext? rc,
+    Origin origin,
   ) {
     if (target is! List) return _noBuiltin;
     final name = '$key';
+    final origins = [origin, origin];
+    Object? call(Object? fn, List<Object?> given) => fn is FunctionClosure
+        ? _callClosure(fn, given, rc, origins: origins)
+        : callTarget(fn, given, scope, rc);
     switch (name) {
       case 'map':
         final fn = args.isNotEmpty ? args.first : null;
         return [
-          for (var i = 0; i < target.length; i++)
-            callTarget(fn, [target[i], i], scope, rc),
+          for (var i = 0; i < target.length; i++) call(fn, [target[i], i]),
         ];
       case 'filter':
         final fn = args.isNotEmpty ? args.first : null;
         return [
           for (var i = 0; i < target.length; i++)
-            if (evalTruthy(callTarget(fn, [target[i], i], scope, rc)))
-              target[i],
+            if (evalTruthy(call(fn, [target[i], i]))) target[i],
         ];
       case 'forEach':
         final fn = args.isNotEmpty ? args.first : null;
         for (var i = 0; i < target.length; i++) {
-          callTarget(fn, [target[i], i], scope, rc);
+          call(fn, [target[i], i]);
         }
         return null;
       case 'some':
         final fn = args.isNotEmpty ? args.first : null;
         var index = 0;
-        return target.any(
-          (item) => evalTruthy(callTarget(fn, [item, index++], scope, rc)),
-        );
+        return target.any((item) => evalTruthy(call(fn, [item, index++])));
       case 'every':
         final fn = args.isNotEmpty ? args.first : null;
         var index = 0;
-        return target.every(
-          (item) => evalTruthy(callTarget(fn, [item, index++], scope, rc)),
-        );
+        return target.every((item) => evalTruthy(call(fn, [item, index++])));
       case 'reduce':
         final fn = args.isNotEmpty ? args.first : null;
         var acc = args.length > 1 ? args[1] : null;
@@ -2331,7 +2677,7 @@ class Evaluator {
             started = true;
             continue;
           }
-          acc = callTarget(fn, [acc, item], scope, rc);
+          acc = call(fn, [acc, item]);
         }
         return acc;
     }
@@ -2841,7 +3187,11 @@ class Evaluator {
       final value = props.containsKey('value')
           ? props['value']
           : provider.defaultValue;
-      rc.pushProvider(provider, value);
+      rc.pushProvider(
+        provider,
+        value,
+        origins?['value'] ?? const FixedOrigin(),
+      );
       return _finally(
         () => _nodes(node.children, scope, pass, out),
         () => rc.popProvider(provider),
@@ -2885,6 +3235,27 @@ class Evaluator {
     if (rc == null) {
       return _value(callTarget(target, args, scope, rc), scope, pass, out);
     }
+    if (rc.samples != null) {
+      // Goes on with what is next to a component that fails without data.
+      try {
+        return _instance(target, args, name, scope, pass, out, rc, origins);
+      } on LahgException {
+        return null;
+      }
+    }
+    return _instance(target, args, name, scope, pass, out, rc, origins);
+  }
+
+  FutureOr<void> _instance(
+    Object? target,
+    List<Object?> args,
+    String name,
+    Scope scope,
+    _Pass pass,
+    StringSink out,
+    RenderContext rc,
+    PropsOrigin? origins,
+  ) {
     final frame = rc.enterInstance(name);
     final cycle = UICycle(
       frame,
@@ -2897,15 +3268,19 @@ class Evaluator {
       // the last argument simply ignore it.
       final all = [...args, cycle];
       result = target is FunctionClosure
-          ? _callClosure(target, all, rc, props: origins, ofComponent: true)
+          ? _callClosure(target, all, rc, props: origins, component: frame)
           : callTarget(target, all, scope, rc);
     } finally {
       rc.exitInstance();
     }
-    if (frame.cells.isEmpty) return _value(result, scope, pass, out);
+    if (frame.cells.isEmpty) {
+      if (rc.island != null) _checkBody(frame, rc);
+      return _value(result, scope, pass, out);
+    }
 
     final island = rc.openIsland(frame, decorateRoot: isSingleElement(result));
     return _finally(() {
+      _checkBody(frame, rc);
       // A host element at the root is certain to take the island's marker.
       if (result case BoundJsx(node: JsxElementNode(:final name))
           when !isComponentName(name)) {
@@ -2947,12 +3322,15 @@ class Evaluator {
           if (value is Map) {
             final from = origins == null
                 ? null
-                : rc!.resolver(this)!.propsOf(expression, scope)?.props;
+                : BindingResolver.propsOf(expression, scope)?.props;
             value.forEach((key, entry) {
               props['$key'] = entry;
               spread?.add('$key');
               origins?['$key'] = from == null
-                  ? const UnknownOrigin()
+                  ? ExpressionOrigin(
+                      MemberExpression(expression, LiteralExpression('$key')),
+                      scope,
+                    )
                   : from['$key'] ?? const FixedOrigin();
             });
           }
@@ -2961,7 +3339,7 @@ class Evaluator {
           spread?.remove(name);
           origins?[name] = value == null
               ? const FixedOrigin()
-              : ExpressionOrigin(value, scope, rc!.island);
+              : ExpressionOrigin(value, scope);
       }
     }
     return props;
@@ -3112,6 +3490,13 @@ class Evaluator {
     if (child is! JsxExpressionContainerNode) {
       return _node(child, scope, pass, out);
     }
+    if (child.expression case final expression? when !child.spread) {
+      final (given, from) = BindingResolver.unfold(expression, scope);
+      if (!identical(given, expression)) {
+        child = JsxExpressionContainerNode(given, span: child.span);
+        scope = from;
+      }
+    }
     final conditional = _conditionalPlan(parent, child, scope, rc, island);
     if (conditional != null) {
       return _conditionalBlock(
@@ -3136,9 +3521,19 @@ class Evaluator {
         if (decided != null) {
           return _branch(decided, scope, pass, rc, island, out);
         }
-        _checkFollows(expression, scope, rc);
+        if (_checkFollows(expression, scope, rc)) {
+          final outer = rc.isReported;
+          rc.isReported = true;
+          return _finally(
+            () => _node(child, scope, pass, out),
+            () => rc.isReported = outer,
+          );
+        }
       }
       return _node(child, scope, pass, out);
+    }
+    if (child.expression case final expression?) {
+      _checkFollows(expression, scope, rc);
     }
     out.write('<span data-lahg-bind="${escapeHtml(source)}">');
     return _then(_node(child, scope, pass, out), () => out.write('</span>'));
@@ -3230,13 +3625,88 @@ class Evaluator {
     };
   }
 
-  /// Reports [expression], which could not be bound, when state goes into it.
-  void _checkFollows(Expression expression, Scope scope, RenderContext rc) {
-    if (_isComputed(expression) &&
-        _decidedBranch(expression, scope, rc) == null &&
-        !rc.resolver(this)!.isFixed(expression, scope) &&
+  /// Reports [expression] when state goes into it that it does not follow.
+  bool _checkFollows(Expression expression, Scope scope, RenderContext rc) {
+    final resolver = rc.resolver(this)!;
+    if (_isMarkup(expression, scope, rc)) return false;
+    if (resolver.readsAround(expression, scope)) {
+      rc.warnWithoutEffect(
+        '{${_sketch(expression)}} belongs to the state of a component around '
+        'this one, which has state of its own: it stays what it was when the '
+        'page was rendered. Keep the state in one of the two',
+        expression.span,
+      );
+    }
+    if (_decidedBranch(expression, scope, rc) == null &&
+        !resolver.isFixed(expression, scope) &&
         _bindingSource(expression, scope, rc, requireState: false) == null) {
       _warnStays(expression, rc);
+      return true;
+    }
+    return false;
+  }
+
+  /// Whether [expression] stands for markup, which follows the state by
+  /// itself, or for a function.
+  bool _isMarkup(Expression expression, Scope scope, RenderContext rc) {
+    // `{row(count)}`, with a function that returns one piece of markup.
+    if (expression case CallExpression(
+      callee: IdentifierExpression(:final name),
+    )) {
+      final function = scope.lookup(name);
+      if (function is FunctionClosure) {
+        return switch (function.body) {
+          final Expression body => body,
+          final body => _onlyReturn(body as List<Statement>),
+        } is JsxExpression;
+      }
+    }
+    if (_isComputed(expression)) return false;
+    if (expression is! IdentifierExpression &&
+        expression is! MemberExpression) {
+      return true;
+    }
+    final Object? value;
+    try {
+      value = evalExpr(expression, scope, rc);
+    } on LahgException {
+      return true; // reported where it is rendered
+    }
+    return switch (value) {
+      null || num() || String() || bool() || List() || Map() => false,
+      _ => true,
+    };
+  }
+
+  /// Reports what of the body of a component, which ran once and on the
+  /// server, will not happen again when the state changes.
+  void _checkBody(InstanceFrame frame, RenderContext rc) {
+    final resolver = rc.resolver(this)!;
+    for (final (condition, scope) in frame.decisions) {
+      if (resolver.isFixed(condition, scope)) continue;
+      rc.warnWithoutEffect(
+        'what a component returns depends on {${_sketch(condition)}}, which '
+        'is decided once, on the server: return one element, and put the '
+        'condition into it',
+        condition.span,
+      );
+    }
+    for (final (call, scope) in frame.effectCalls) {
+      if (call case CallExpression(arguments: [final effect, ...final more])) {
+        final again = switch (more) {
+          [ArrayExpression(:final elements), ...] => elements.any(
+            (value) => !resolver.isFixed(value, scope),
+          ),
+          _ => true,
+        };
+        if (!again || !resolver.hasEffect(effect, scope)) continue;
+        rc.warnWithoutEffect(
+          '${_sketch(call)} changes the state on the server only, since effects '
+          'do not run in the browser: compute the value from the state, or '
+          'change it in the event handler',
+          call.span,
+        );
+      }
     }
   }
 
@@ -3263,9 +3733,10 @@ class Evaluator {
   /// Says that [expression] is shown as the server rendered it, although the
   /// state it reads may change.
   void _warnStays(Expression expression, RenderContext rc, [Object? problem]) {
-    rc.warn(
+    rc.warnWithoutEffect(
       '{${_sketch(expression)}} does not follow the state in the browser, which cannot '
       'evaluate it${problem == null ? '' : ' ($problem)'}',
+      expression.span,
     );
   }
 
@@ -3405,26 +3876,25 @@ class Evaluator {
     if (items == null) return _node(child, scope, pass, out);
 
     final block = StringBuffer()..write('<!--lahg:each:$id-->');
-    final outerKeys = rc.extraBindingKeys;
     FutureOr<void> row(Object? item, int index, {Object? key}) {
       final itemScope = _rowScope(
         scope,
         rc,
-        itemName: plan.itemName,
-        indexName: plan.indexName,
-        pattern: plan.pattern,
+        plan.names,
         item: item,
         index: index,
       );
       key ??= _eachKey(plan, itemScope, rc, index);
       final html = StringBuffer();
-      return _finally(() {
-        rc.extraBindingKeys = {...outerKeys, ...plan.bindableNames};
-        return _then(
+      return _inRow(
+        rc,
+        plan.names,
+        itemScope,
+        () => _then(
           _branch(plan.body, itemScope, pass, rc, island, html),
           () => block.write(_eachRow(plan.body, html.toString(), key)),
-        );
-      }, () => rc.extraBindingKeys = outerKeys);
+        ),
+      );
     }
 
     var index = 0;
@@ -3434,8 +3904,8 @@ class Evaluator {
       block.write(
         '<template data-lahg-block="each" data-lahg-block-id="$id" '
         'data-lahg-each="${escapeHtml(plan.source)}" '
-        'data-lahg-item="${escapeHtml(plan.itemName)}"'
-        '${plan.indexName == null ? '' : ' data-lahg-index="${escapeHtml(plan.indexName!)}"'}'
+        'data-lahg-item="${escapeHtml(plan.names.item)}"'
+        '${plan.names.index == null ? '' : ' data-lahg-index="${escapeHtml(plan.names.index!)}"'}'
         '${plan.keyExpr == null ? '' : ' data-lahg-key="${escapeHtml(plan.keyExpr!)}"'}'
         '>',
       );
@@ -3481,7 +3951,7 @@ class Evaluator {
 
     // A pattern takes the names it binds out of a row without a name.
     final pattern = <Param>[];
-    var itemName = '\$row${rc.extraBindingKeys.length}';
+    String? itemName;
     String? indexName;
     for (final param in cb.params) {
       if (param.rest || param.argIndex > 1) return null;
@@ -3499,6 +3969,28 @@ class Evaluator {
     final source = _bindingSource(callee.object, scope, rc);
     if (source == null) return null;
 
+    // In the browser the names of a row hide those around it, which something
+    // in the row may still mean.
+    String own(String name) {
+      var unique = name;
+      for (
+        var i = 2;
+        rc.items.containsKey(unique) || island.stateKeys.contains(unique);
+        i++
+      ) {
+        unique = '${name}_$i';
+      }
+      return unique;
+    }
+
+    final names = _RowNames(
+      item: itemName == null ? '\$row${rc.items.length}' : own(itemName),
+      index: indexName == null ? null : own(indexName),
+      writtenItem: itemName,
+      writtenIndex: indexName,
+      pattern: pattern,
+    );
+
     final bodyExpr = switch (cb.body) {
       final Expression body => body,
       [ReturnStatement(:final expression?)] => expression,
@@ -3510,30 +4002,21 @@ class Evaluator {
     String? keyExpr;
     var keyExprAst = _keyOf(bodyExpr);
     if (keyExprAst != null) {
-      final outer = rc.extraBindingKeys;
-      final row = _rowScope(
-        scope,
-        rc,
-        itemName: itemName,
-        indexName: indexName,
-        pattern: pattern,
-      );
-      rc.extraBindingKeys = {...outer, itemName, ?indexName};
-      keyExpr = _bindingSource(keyExprAst, row, rc, requireState: false);
-      rc.extraBindingKeys = outer;
+      final key = keyExprAst;
+      final row = _rowScope(scope, rc, names);
+      _inRow(rc, names, row, () {
+        keyExpr = _bindingSource(key, row, rc, requireState: false);
+      });
       if (keyExpr == null) keyExprAst = null;
     }
 
     return _EachPlan(
       source: source,
       sourceExpr: callee.object,
-      itemName: itemName,
-      indexName: indexName,
-      pattern: pattern,
+      names: names,
       body: bodyExpr,
       keyExpr: keyExpr,
       keyExprAst: keyExprAst,
-      bindableNames: {itemName, if (indexName != null) indexName},
     );
   }
 
@@ -3575,16 +4058,26 @@ class Evaluator {
   /// What the body of a list sees for one [item].
   Scope _rowScope(
     Scope parent,
-    RenderContext rc, {
-    required String itemName,
-    required String? indexName,
-    required List<Param> pattern,
+    RenderContext rc,
+    _RowNames names, {
     Object? item,
     int index = 0,
   }) {
-    final scope = Scope(parent)..define(itemName, item);
-    if (indexName != null) scope.define(indexName, index);
-    for (final Param(:name, :binding, :defaultValue) in pattern) {
+    final scope = Scope(parent);
+    void define(String name, String? written, Object? value) {
+      scope.define(name, value);
+      if (written == null || written == name) return;
+      _track(
+        scope,
+        written,
+        ExpressionOrigin(IdentifierExpression(name), scope),
+      );
+      scope.define(written, value);
+    }
+
+    define(names.item, names.writtenItem, item);
+    if (names.index case final name?) define(name, names.writtenIndex, index);
+    for (final Param(:name, :binding, :defaultValue) in names.pattern) {
       final source = item == null && defaultValue != null
           ? evalExpr(defaultValue, scope, rc)
           : item;
@@ -3595,17 +4088,37 @@ class Evaluator {
             ? const UnknownOrigin()
             : originOfBinding(
                 binding!,
-                ExpressionOrigin(
-                  IdentifierExpression(itemName),
-                  scope,
-                  rc.island,
-                ),
+                ExpressionOrigin(IdentifierExpression(names.item), scope),
                 scope,
               ),
       );
       scope.define(name, _extract(binding!, source, scope, rc));
     }
     return scope;
+  }
+
+  /// Runs [body] with [names], declared in [row], as something the browser
+  /// knows.
+  static FutureOr<void> _inRow(
+    RenderContext rc,
+    _RowNames names,
+    Scope row,
+    FutureOr<void> Function() body,
+  ) {
+    final items = rc.items;
+    final keys = rc.extraBindingKeys;
+    final entry = (row: row, island: rc.island!);
+    return _finally(
+      () {
+        rc.items = {...items, names.item: entry, ?names.index: entry};
+        rc.extraBindingKeys = rc.items.keys.toSet();
+        return body();
+      },
+      () {
+        rc.items = items;
+        rc.extraBindingKeys = keys;
+      },
+    );
   }
 
   Object? _eachKey(
@@ -3940,10 +4453,12 @@ class Evaluator {
       if (!_isEventAttribute(attribute.name)) continue;
       final event = _eventName(attribute.name);
       if (resolver.isForeign(attribute.value, attribute.scope)) {
-        rc.warn(
+        rc.warnWithoutEffect(
           'event handler ${attribute.name} was passed to a component with '
           'state of its own, from where the state around it is out of reach: '
           'keep the state in one of the two',
+          attribute.value?.span,
+          nested: true,
         );
         continue;
       }
@@ -3951,11 +4466,23 @@ class Evaluator {
 
       // `rpc('action', args)` owns its event outright — one event, one
       // mechanism — so a local update in the same handler is dropped and
-      // the server decides the resulting state.
+      // the server decides the resulting state. That is said, too.
       if (deriveRpc && steps != null) {
         final call = _rpcCall(steps, rc, attribute.name);
         if (call != null) {
           rpcs[event] = call;
+          final effects = steps.where(
+            (step) => resolver.effectWithin(step.expression, step.scope),
+          );
+          if (effects.length > 1) {
+            rc.warnWithoutEffect(
+              'event handler ${attribute.name} calls the server, and nothing '
+              'else it does happens: rpc(name, args, {data: setNote, error: '
+              'setError, busy: setBusy}) changes the state meanwhile and after',
+              attribute.value?.span,
+              nested: true,
+            );
+          }
           continue;
         }
       }
@@ -3964,10 +4491,12 @@ class Evaluator {
       if (steps == null) {
         if (resolver.hasEffect(attribute.value, attribute.scope)) {
           broken = true;
-          rc.warn(
+          rc.warnWithoutEffect(
             'event handler ${attribute.name} does something the browser '
-            'runtime cannot evaluate: call setters and rpc() one after the '
-            'other, without loops, conditions or variables',
+            'runtime cannot evaluate: call setters one after the other, or '
+            'rpc(), without loops, conditions or variables',
+            attribute.value?.span,
+            nested: true,
           );
         }
         continue;
@@ -3978,9 +4507,11 @@ class Evaluator {
       }
       if (analysis.broken) {
         broken = true;
-        rc.warn(
+        rc.warnWithoutEffect(
           'event handler ${attribute.name} updates island state in a way '
           'the browser runtime cannot evaluate',
+          attribute.value?.span,
+          nested: true,
         );
         continue;
       }
@@ -4058,10 +4589,8 @@ class Evaluator {
         continue;
       }
       final source = _bindingSource(expression, attribute.scope, rc);
-      if (source == null) {
-        _checkFollows(expression, attribute.scope, rc);
-        continue;
-      }
+      _checkFollows(expression, attribute.scope, rc);
+      if (source == null) continue;
       if (name == 'value') {
         valueSource ??= source;
       } else if (name == 'className' || name == 'class') {
@@ -4191,9 +4720,11 @@ class Evaluator {
     if (call.arguments.length == expected + 1) {
       final found = _rpcTargets(call.arguments.last, scope, rc);
       if (found == null) {
-        rc.warn(
+        rc.warnWithoutEffect(
           'event handler $attribute: the last argument of a server call names '
           'state setters — {data: setNote, error: setError, busy: setBusy}',
+          call.span,
+          nested: true,
         );
         return null;
       }
@@ -4202,9 +4733,11 @@ class Evaluator {
     final argumentCount = call.arguments.length - (targets.isEmpty ? 0 : 1);
     if (isService) {
       if (argumentCount != 1) {
-        rc.warn(
+        rc.warnWithoutEffect(
           'event handler $attribute: service method takes one args '
           'object — service(\'todos\').toggle({id: 1})',
+          call.span,
+          nested: true,
         );
         return null;
       }
@@ -4215,9 +4748,11 @@ class Evaluator {
         requireState: false,
       );
       if (args == null) {
-        rc.warn(
+        rc.warnWithoutEffect(
           'event handler $attribute: service method args may only read '
           'island state and list items',
+          call.span,
+          nested: true,
         );
         return null;
       }
@@ -4225,16 +4760,20 @@ class Evaluator {
     }
 
     if (argumentCount != 2) {
-      rc.warn(
+      rc.warnWithoutEffect(
         'event handler $attribute: rpc() takes an action name and an args '
         'object — rpc(\'todos.toggle\', {id: 1})',
+        call.span,
+        nested: true,
       );
       return null;
     }
     final name = call.arguments.first;
     if (name is! LiteralExpression || name.value is! String) {
-      rc.warn(
+      rc.warnWithoutEffect(
         'event handler $attribute: rpc() action must be a string literal',
+        call.span,
+        nested: true,
       );
       return null;
     }
@@ -4245,9 +4784,11 @@ class Evaluator {
       requireState: false,
     );
     if (args == null) {
-      rc.warn(
+      rc.warnWithoutEffect(
         'event handler $attribute: rpc() args may only read island state '
         'and list items',
+        call.span,
+        nested: true,
       );
       return null;
     }
@@ -4333,9 +4874,15 @@ class Evaluator {
     final resolver = rc.resolver(this)!;
 
     void update(String key, Expression value) {
-      final source = value is SpreadExpression
+      final next = value is SpreadExpression
           ? null
-          : _bindingSource(value, scope, rc, requireState: false);
+          : resolver.resolve(
+              value,
+              scope,
+              requireState: false,
+              isNewState: true,
+            );
+      final source = next == null ? null : printExpression(next);
       if (source == null) {
         analysis.broken = true;
       } else {
@@ -4347,9 +4894,31 @@ class Evaluator {
       // `setCount(value)`, or `count.set(value)` for UICycle state. Only
       // calls to this island's own setters are state updates; other calls
       // are left to the server-side handler (or dropped silently).
-      case CallExpression(:final callee, arguments: [final argument]):
-        final cell = resolver.setterCell(callee, scope);
-        if (cell != null) update(cell.key, argument);
+      case CallExpression(:final callee, :final arguments)
+          when resolver.setterCell(callee, scope) != null:
+        final cell = resolver.setterCell(callee, scope)!;
+        final value = arguments.firstOrNull;
+        if (value is SpreadExpression) {
+          analysis.broken = true;
+          return;
+        }
+        final function = cell.reducer ?? _functionIn(value, scope, rc);
+        if (function == null) {
+          update(cell.key, value ?? const LiteralExpression(null));
+          return;
+        }
+        final next = resolver.next(
+          cell,
+          function,
+          cell.reducer == null ? null : value,
+          scope,
+        );
+        final source = next == null ? null : printExpression(next);
+        if (source == null) {
+          analysis.broken = true;
+        } else {
+          _recordUpdate(analysis, cell.key, source, again: true);
+        }
       case AssignmentExpression(:final target, :final operator, :final value):
         final key = resolver.stateKey(target, scope);
         if (key == null) return;
@@ -4364,14 +4933,41 @@ class Evaluator {
         final key = resolver.stateKey(target, scope);
         if (key == null) return;
         final sign = operator == '++' ? '+' : '-';
-        _recordUpdate(analysis, key, '$key $sign 1');
+        _recordUpdate(analysis, key, '$key $sign 1', again: true);
+      case CallExpression(callee: IdentifierExpression(name: 'rpc'))
+          when scope.lookup('rpc') == null:
+        return; // malformed, which was reported
+      case final CallExpression call when _serviceCallOf(call, scope) != null:
+        return;
       default:
+        // `start(() => setCount(1))`, `ok || setCount(1)`: never silently.
+        if (resolver.effectWithin(expression, scope)) analysis.broken = true;
     }
   }
 
-  void _recordUpdate(_HandlerAnalysis analysis, String key, String source) {
+  /// The function [node] is or names, for `setCount((count) => count + 1)`.
+  FunctionClosure? _functionIn(
+    Expression? node,
+    Scope scope,
+    RenderContext rc,
+  ) {
+    if (node is! ArrowFunctionExpression && node is! IdentifierExpression) {
+      return null;
+    }
+    final value = evalExpr(node!, scope, rc);
+    return value is FunctionClosure ? value : null;
+  }
+
+  /// Each part of the state gets one new value per event. [again] says that
+  /// doing the same twice is not the same as doing it once.
+  void _recordUpdate(
+    _HandlerAnalysis analysis,
+    String key,
+    String source, {
+    bool again = false,
+  }) {
     final previous = analysis.updates[key];
-    if (previous != null && previous != source) {
+    if (previous != null && (again || previous != source)) {
       analysis.broken = true;
       return;
     }
@@ -4449,26 +5045,40 @@ class _EachPlan {
   const _EachPlan({
     required this.source,
     required this.sourceExpr,
-    required this.itemName,
-    required this.indexName,
-    required this.pattern,
+    required this.names,
     required this.body,
     required this.keyExpr,
     required this.keyExprAst,
-    required this.bindableNames,
   });
 
   final String source;
   final Expression sourceExpr;
-  final String itemName;
-  final String? indexName;
-
-  /// The names taken out of an item, for `({ id, name }) => …`.
-  final List<Param> pattern;
+  final _RowNames names;
   final Expression body;
   final String? keyExpr;
   final Expression? keyExprAst;
-  final Set<String> bindableNames;
+}
+
+/// What the rows of a list call their item and its index.
+class _RowNames {
+  const _RowNames({
+    required this.item,
+    required this.index,
+    required this.writtenItem,
+    required this.writtenIndex,
+    required this.pattern,
+  });
+
+  /// In the browser.
+  final String item;
+  final String? index;
+
+  /// In the source; `null` for an item only a [pattern] is taken out of.
+  final String? writtenItem;
+  final String? writtenIndex;
+
+  /// The names taken out of an item, for `({ id, name }) => …`.
+  final List<Param> pattern;
 }
 
 /// The derivable updates of one event handler.

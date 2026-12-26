@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- No changes since 1.0.0.
+
 ## 1.0.0
 
 - The version of the framework is 1.0.0; the interfaces are stable from here on. See

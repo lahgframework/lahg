@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- Warnings (LAHG2001) for what does nothing in the browser, while writing it.
+  `LahgProject.check` may also return problems of modules that the checked one uses.
+
 ## 1.0.0
 
 - No changes since 0.9.0. The interfaces are stable from here on.

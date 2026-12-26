@@ -15,7 +15,13 @@ import 'compatibility.dart';
 
 /// An application: a folder whose `pubspec.yaml` depends on `lahg_server`.
 class Project {
-  Project._(this.directory, this.name, this.config, this.dependencies);
+  Project._(
+    this.directory,
+    this.name,
+    this.config,
+    this.dependencies,
+    this.releases,
+  );
 
   /// Absolute, normalized path of the folder.
   final String directory;
@@ -25,6 +31,10 @@ class Project {
 
   /// Names of all direct and development dependencies.
   final Set<String> dependencies;
+
+  /// The version of each dependency that `pubspec.yaml` takes from the tag of
+  /// a release: `ref: v1.2.0`.
+  final Map<String, String> releases;
 
   /// The project [from] is in: the nearest folder upwards with a
   /// `pubspec.yaml`. `null` when there is none.
@@ -85,6 +95,14 @@ class Project {
       for (final section in ['dependencies', 'dev_dependencies'])
         if (pubspec[section] case final YamlMap map) ...map.keys.cast<String>(),
     };
+    final releases = {
+      for (final section in ['dependencies', 'dev_dependencies'])
+        if (pubspec[section] case final YamlMap map)
+          for (final entry in map.entries)
+            if (entry.value case {'git': {'ref': final String ref}})
+              '${entry.key}': ?RegExp(r'^v(\d+\.\d+\.\d+\S*)$')
+                  .firstMatch(ref)?[1],
+    };
     if (!dependencies.contains('lahg_server')) {
       invalid(
         '${pubspec['name']} is not a lahg application: its pubspec.yaml does '
@@ -104,12 +122,13 @@ class Project {
       pubspec['name'] as String,
       config,
       dependencies,
+      releases,
     );
   }
 
   /// This project with another configuration.
   Project withConfig(ProjectConfig config) =>
-      Project._(directory, name, config, dependencies);
+      Project._(directory, name, config, dependencies, releases);
 
   /// Absolute path of [relative], a path in the project.
   String path(String relative) => p.normalize(p.join(directory, relative));
@@ -134,7 +153,7 @@ class Project {
   }
 
   /// Verifies what running or building needs beyond a valid configuration.
-  void checkRunnable() {
+  void checkRunnable({void Function(String remark)? onRemark}) {
     if (!File(entry).existsSync()) {
       throw CliException(
         'the entry point ${config.entry} does not exist',
@@ -165,6 +184,7 @@ class Project {
       );
     }
     final compatibility = Compatibility.of(this);
+    if (compatibility.remark case final remark?) onRemark?.call(remark);
     if (compatibility.problem case final problem?) {
       throw CliException(
         problem,

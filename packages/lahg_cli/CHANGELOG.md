@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.1
+
+- `lahg analyze` and `lahg build` report what does nothing in the browser, as LAHG2001 with
+  its place. With `--strict` that fails. Pages are tried without their data for this, so
+  what only shows up with data is still reported by `lahg dev` and by tests alone.
+- `lahg dev`, `build` and `doctor` compare the release that `pubspec.yaml` names with the
+  installed one. A project for another minor version passed as long as an SDK took its place.
+  `lahg sdk use` says so, too.
+- `lahg dev` and `build` warn about different patch versions, as `doctor` did.
+- `lahg --version` names the Dart SDK that is installed, not the one the program was
+  compiled with.
+
 ## 1.0.0
 
 - `lahg sdk info`, `verify` and `use`, for the SDK: the command, all packages and the

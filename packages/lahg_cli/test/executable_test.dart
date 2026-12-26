@@ -28,7 +28,8 @@ void main() {
         ], workingDirectory: folder.path),
     ]);
     expect(results.map((result) => result.exitCode), [0, 2, 3]);
-    expect(results[0].stdout, startsWith('lahg $lahgCliVersion'));
+    final dart = Platform.version.split(' ').first;
+    expect(results[0].stdout.trim(), 'lahg $lahgCliVersion (Dart $dart)');
     expect(results[2].stdout, isEmpty);
     expect(results[2].stderr, contains('no lahg project'));
   });

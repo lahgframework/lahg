@@ -99,7 +99,7 @@ class DevSession {
   /// the exit code.
   Future<int> run() async {
     try {
-      _project.checkRunnable();
+      _project.checkRunnable(onRemark: logger.warn);
       _project.requirePackage('lahg_cli');
       logger.info('starting ${_project.name}');
       _modules = ModuleCheck(_project);

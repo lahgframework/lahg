@@ -42,6 +42,30 @@ String? findDart(String path, {bool? windows}) {
   return null;
 }
 
+/// The version of the Dart SDK this tool runs, which need not be the one it
+/// was compiled with; `null` when there is none.
+Future<String?> dartVersion({required String directory}) async {
+  final String program;
+  try {
+    program = dartExecutable();
+  } on CliException {
+    return null;
+  }
+  final version = RegExp(r'\d+\.\d+\.\d+\S*');
+  try {
+    // `<sdk>/bin/dart`, perhaps behind a link, and `<sdk>/version`.
+    final own = File(program).resolveSymbolicLinksSync();
+    final file = File(p.join(p.dirname(p.dirname(own)), 'version'));
+    final text = file.readAsStringSync().trim();
+    if (version.matchAsPrefix(text)?.end == text.length) return text;
+  } on FileSystemException {
+    // Not in an SDK: a program that starts another one.
+  }
+  final result = await runDart(['--version'], directory: directory);
+  final said = version.firstMatch(result.output)?.group(0);
+  return result.exitCode == 0 ? said : null;
+}
+
 /// Starts `dart` with [arguments].
 ///
 /// Throws a [CliException] when there is no usable SDK.

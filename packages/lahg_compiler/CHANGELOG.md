@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.0.1
+
+**Fixed: what follows the state in the browser**
+
+- Constants made of state, `useMemo`, `useReducer`, contexts, and hooks of your own that
+  return an object, a list or a function. They showed what the server had rendered, or did
+  nothing, and nothing said so.
+- `setCount((count) => count + 1)`, `count.update(…)` of `cycle.state`, `setCount()`, and
+  setting the state back to a constant object.
+- `isBusy`, `isError`, `isSuccess` and `isIdle` of `cycle.query` once the answer is there.
+- Two pieces of state with one name, as when a hook is used twice, and rows inside rows
+  that call their items the same: one took the value of the other.
+
+**New warnings,** for what does nothing in the browser and was not reported:
+
+- `useEffect` and `cycle.effect` that change the state,
+- an early `return`, or `a ? <B /> : <C />` as the result of a component, that depends on it,
+- a variable that is assigned to,
+- setters, or a second call, next to `rpc()` in one handler: only the first call happens,
+- the same relative change twice in one handler.
+
+**Added:** `LahgRuntime.tryPage`, which finds these without the data of the page, and
+`textOf`. `Scope.given` is not used any more and will be removed in 1.1.
+
 ## 1.0.0
 
 - No changes since 0.9.0. The interfaces are stable from here on.

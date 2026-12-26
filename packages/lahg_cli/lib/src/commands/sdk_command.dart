@@ -137,6 +137,13 @@ class _UseCommand extends LahgCommand {
       '${project.name} uses lahg SDK ${sdk.manifest.version} in '
       '${p.normalize(sdk.root)}',
     );
+    final version = sdk.manifest.version;
+    if (project.releases.values.any((named) => named != version)) {
+      logger.warn(
+        'pubspec.yaml names another version, which is what everybody else '
+        'gets: write "ref: v$version" there',
+      );
+    }
     if (!argResults!.flag('pub')) return ExitCode.success;
     final result = await runDart(['pub', 'get'], directory: project.directory);
     logger.debug(result.output);

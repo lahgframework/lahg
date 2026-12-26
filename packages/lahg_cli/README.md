@@ -242,6 +242,10 @@ Checks the SDK, the configuration, the dependencies, the source and the port, an
 says what to do about each problem. It changes nothing and does not use the
 network. Outside of a project it only checks the installation.
 
+An SDK takes the place of the lahg packages on your computer only. When `pubspec.yaml` names
+a release of another minor version, others would get that one, so `doctor`, `dev` and
+`build` stop: write the new `ref` there.
+
 ## Configuration
 
 In `pubspec.yaml`. Everything is optional; these are the defaults:

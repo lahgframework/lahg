@@ -224,8 +224,8 @@ function Counter() {
 }
 ```
 
-- Hooks: `useState`, `useRef`, `useEffect`, `useMemo`, `useId`,
-  `useContext`. They only resolve during a render (calling them outside a
+- Hooks: `useState`, `useReducer`, `useMemo`, `useCallback`, `useRef`, `useEffect`,
+  `useId`, `useContext`, and functions of your own that call them. They only resolve during a render (calling them outside a
   component raises a clear error).
 - A component that calls `useState`, declares `cycle.state(...)` or runs
   `cycle.query(...)` becomes an **island**: its root element
@@ -238,9 +238,12 @@ function Counter() {
   `data-lahg-query` (render-time service queries, see below) — plus
   automatic `data-lahg-bind`, `-value`, `-class` and `-attrs` bindings for
   state-driven attributes. Manual `data-lahg-*` attributes always win.
-- Handlers call setters and `rpc()`, one after the other, directly or through
-  functions. What the browser cannot run — a loop, a variable, a condition around
-  them — is reported as a warning, since the handler would do nothing.
+- Handlers call setters one after the other, or `rpc()`, directly or through
+  functions. Functional updates and reducers become expressions as well. What the
+  browser cannot run — a loop, a variable, a condition around them — is reported as a
+  warning, since the handler would do nothing.
+- Constants, `useMemo`, contexts and what hooks of your own return are followed back to
+  the state they are made of.
 - Conditions (`&&`, `||`, `??`, `? :`) and `list.map((item, i) => …)` become blocks the
   browser runtime can switch, in any combination: markup between comments, with
   `<template>`s for what is not shown and for new rows. The same goes for what stands in
@@ -249,12 +252,14 @@ function Counter() {
   [the language](../../docs/language.md#in-the-browser).
 - State stays alive in props: a component without state may use it in text,
   attributes, conditions, lists and handlers, also through `{...rest}` and through
-  further components. An `if` or early `return` on such a prop is decided once, when
-  rendering. A component with state of its own is an island of its own and cannot
+  further components. An `if` or early `return` that depends on state is decided once,
+  when rendering, and reported. A component with state of its own is an island of its own and cannot
   use that of the one around it, which is a warning as well.
 - Assignments to state (`count += 1`) are written back to the state cell,
   so the markup, `RenderResult.state` and the derived bindings agree.
-- Effects queued with `useEffect` run after the markup is complete.
+- Effects queued with `useEffect` run after the markup is complete, on the server only.
+  One that changes the state whenever something else does is reported.
+- `LahgRuntime.tryPage(path)` finds what would be reported without the data of a page.
 
 ### The `cycle` API
 
@@ -267,11 +272,14 @@ function TodoList(props, cycle) {
   const stub = cycle.service('todos');                 // service stub
   const todos = cycle.query(() => stub.call('list', {}), []); // busy / success / error
 
-  cycle.effect(() => { /* ... */ }, [filter.value]);
-
-  if (todos.isBusy) return <p>Memuat…</p>;
-  if (todos.isError) return <p>Gagal: {todos.error}</p>;
-  return <ul>{todos.data.map(t => <li>{t.title}</li>)}</ul>;
+  // One element, with the conditions inside: they change when the answer arrives.
+  return (
+    <section>
+      {todos.isBusy ? <p>Memuat…</p>
+        : todos.isError ? <p>Gagal: {todos.error}</p>
+        : <ul>{todos.data.items.map((t) => <li key={t.id}>{t.title}</li>)}</ul>}
+    </section>
+  );
 }
 ```
 
@@ -353,7 +361,7 @@ PackageConfig.find(Directory('app'));   // .dart_tool/package_config.json, or nu
 runtime.packageConfig;                  // the same, cached and re-read on change
 
 // Version traceability:
-lahgCompilerVersion;   // '1.0.0'
+lahgCompilerVersion;   // '1.0.1'
 ```
 
 ## Optimization
@@ -458,6 +466,7 @@ dart run test/optimizer_test.dart # optimizer passes, tree shaking, incremental 
 dart run test/assets_test.dart   # CSS minifier, addresses in CSS and HTML
 dart run test/streaming_test.dart # Deferred, <Await>, renderStreamed
 dart run test/props_test.dart    # state behind props, handlers, children, field values
+dart run test/hooks_test.dart    # state behind constants, reducers, contexts and hooks
 dart run test/plugins_test.dart  # compiler plugins
 dart run test/security_test.dart # hostile data, broken and endless source
 dart run test/e2e_test.dart      # end-to-end: Greeting/App -> document, CSS, payload, determinism

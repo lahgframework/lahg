@@ -16,7 +16,7 @@ otherwise.
 | on texts | `length`, `at`, `charAt`, `charCodeAt`, `concat`, `endsWith`, `includes`, `indexOf`, `lastIndexOf`, `padEnd`, `padStart`, `repeat`, `replace`, `replaceAll`, `slice`, `split`, `startsWith`, `substring`, `toLowerCase`, `toUpperCase`, `trim`, `trimEnd`, `trimStart` |
 | on lists | `length`, `at`, `concat`, `fill`, `includes`, `indexOf`, `join`, `lastIndexOf`, `reverse`, `slice`; with a function `every`, `filter`, `forEach`, `map`, `reduce`, `some` |
 | on numbers | `toFixed`, `toPrecision`, `toString` |
-| hooks | `useState`, `useRef`, `useEffect`, `useMemo`, `useId`, `createContext` with `useContext`, and the [`cycle`](../packages/lahg_compiler/README.md#the-cycle-api) object |
+| hooks | `useState`, `useReducer`, `useMemo`, `useCallback`, `useRef`, `useEffect`, `useId`, `createContext` with `useContext`, functions `use…` of your own, and the [`cycle`](../packages/lahg_compiler/README.md#the-cycle-api) object |
 
 ## What there is not
 
@@ -65,6 +65,8 @@ reads it. This follows the state:
 | lists | `items.map((item, i) => …)`, with one element, several in `<>…</>`, a condition, a text or another list per row; `({ id, name }) => …` works too |
 | components | the state may be passed on as props and `children`, through any number of components without state of their own |
 
+| constants | `const total = price * count`, also through `useMemo`, a context, or a hook of your own that returns a value, a list or an object |
+
 Give rows a `key`: a row that stays keeps its element, with focus and selection.
 
 **Methods that take a function are for the server.** `items.filter((i) => i.done)` is
@@ -97,21 +99,33 @@ export default Open;
 or let a [server function](../packages/lahg_server/README.md#server-functions) answer
 with the finished list, or keep a second piece of state.
 
-[Tests](testing.md) with `renderComponent` fail for such a warning. `lahg analyze` does not
-render pages and cannot see it.
+`lahg analyze` and `lahg build` report it with its place, as LAHG2001, and fail for it with
+`--strict`. They try each page without its data, so what only shows up with data is left to
+`lahg dev` and to [tests](testing.md) with `renderComponent`, which fail for it as well.
 
-**Handlers** call setters and `rpc()`, one after the other. Of the event they can read
+**Handlers** call setters, one after the other: with a value, a function of the state
+(`setCount((count) => count + 1)`), or an action for the reducer. A reducer may have
+constants and `if`, but no loop. Or they call `rpc()`, once: it changes the state through
+`{data: setNote, error: setError, busy: setBusy}`, and nothing else in that handler
+happens. Of the event they can read
 `type` and, of `target`, `name`, `value`, `checked`, `type`, `href` and
 `validationMessage`. Loops, conditions around a setter and variables are reported, since
 the handler would do nothing.
 
 Further limits:
 
-- An `if` or early `return` in a component inside an island is decided once, on the server.
+- An `if`, an early `return` and `return a ? <B /> : <C />` are decided once, on the server.
+  Return one element, and put the condition into it: `<div>{a ? <B /> : <C />}</div>`.
+  This is reported.
+- A variable that is assigned to (`let label = 'a'; if (open) label = 'b';`) keeps its value.
+  Write `const label = open ? 'b' : 'a'`; this is reported.
 - A component with state of its own is an island of its own. It cannot change the state of
   the one around it; inside the rows of a list, new rows start with the state the first
   row was sent with.
-- `useEffect` and `useMemo` run on the server, once per render, and never in the browser.
+- `useEffect` runs on the server, once per render, and never in the browser. Compute what
+  depends on the state instead of keeping it in a second state, and do in the handler what
+  belongs to an event. There is no timer and no access to `document`.
+  An effect that changes the state is reported.
 - State is sent to the browser. Never put anything secret into it.
 - All tags are `.lah` and Dart; there is no way to run JavaScript of your own from a
   component. Scripts in `public/` work as in any page.

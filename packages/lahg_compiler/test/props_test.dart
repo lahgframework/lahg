@@ -430,7 +430,9 @@ function Pages({ all, current, onPick }) {
 }''',
   );
   final html = result.html;
-  _equal('rows of a fixed list', _bindingsOf(html, 'data-id="own"'), {
+  final own = _bindingsOf(html, 'data-id="own"');
+  _equal('what they show', own.remove('attrs'), {'title': 'page * 2 + 1'});
+  _equal('rows of a fixed list', own, {
     'update': {'page': '1'},
     'on': {
       'click': ['page'],
@@ -451,11 +453,15 @@ function Pages({ all, current, onPick }) {
     html.contains('data-lahg-class="2 === page ? '),
     true,
   );
-  // What a constant holds that state goes into is only right for one render.
   _equal(
     'a constant made of state is not fixed',
     _bindingsOf(html, 'data-id="twice"'),
-    {},
+    {
+      'update': {'page': 'page * 2'},
+      'on': {
+        'click': ['page'],
+      },
+    },
   );
 }
 
@@ -513,10 +519,15 @@ function Toggle({ label, count, onDone }) {
     _bindingsOf(result.html, 'id="d"'),
     {},
   );
-  _equal('which is reported', result.warnings.length, 1);
+  _equal('which is reported', result.warnings.length, 2);
   _equal(
-    'in words',
-    result.warnings.single.contains('component with state of its own'),
+    'the state that does not arrive',
+    result.warnings.any((w) => w.startsWith('{count} belongs to the state')),
+    true,
+  );
+  _equal(
+    'and the handler',
+    result.warnings.any((w) => w.contains('component with state of its own')),
     true,
   );
 

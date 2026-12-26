@@ -67,7 +67,7 @@ class Builder {
 
   Future<BuildReport> run() async {
     final watch = Stopwatch()..start();
-    project.checkRunnable();
+    project.checkRunnable(onRemark: logger.warn);
     _checkOutput();
     final plugins = await AppPlugins.start(project, logger, build: true);
     try {

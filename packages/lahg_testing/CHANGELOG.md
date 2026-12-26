@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- `renderComponent` and `renderFile` fail for the new warnings of the compiler, too.
+
 ## 1.0.0
 
 - No changes since 0.9.0. The interfaces are stable from here on.

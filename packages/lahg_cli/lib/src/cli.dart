@@ -1,7 +1,7 @@
 /// The `lahg` command: arguments in, exit code out.
 library;
 
-import 'dart:io';
+import 'dart:io' show FileSystemException;
 
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
@@ -19,6 +19,7 @@ import 'commands/start_command.dart';
 import 'commands/test_command.dart';
 import 'exit_codes.dart';
 import 'logging/logger.dart';
+import 'process/dart.dart';
 import 'version.dart';
 
 /// Runs the tool with [arguments]. Never throws; every failure is reported
@@ -107,8 +108,10 @@ class _LahgRunner extends CommandRunner<int> {
   Future<int?> runCommand(ArgResults topLevelResults) async {
     final logger = _context.logger;
     if (topLevelResults.flag('version')) {
+      final dart = await dartVersion(directory: _context.directory);
       logger.write(
-        'lahg $lahgCliVersion (Dart ${Platform.version.split(' ').first})',
+        'lahg $lahgCliVersion '
+        '(${dart == null ? 'no Dart SDK on the PATH' : 'Dart $dart'})',
       );
       return ExitCode.success;
     }

@@ -17,7 +17,7 @@ import 'protocol.dart';
 /// Supported: diagnostics, completion, go to definition, document symbols and
 /// formatting. The editor sends whole documents (`TextDocumentSyncKind.Full`).
 class LanguageServer {
-  LanguageServer(this._connection, {this.version = '1.0.0'});
+  LanguageServer(this._connection, {this.version = '1.0.1'});
 
   final RpcConnection _connection;
   final String version;
@@ -167,7 +167,10 @@ class LanguageServer {
   /// import it.
   void _checkAll() {
     _documents.forEach((uri, document) {
-      _publish(uri, document.project.check(document.path), document.version);
+      _publish(uri, [
+        for (final diagnostic in document.project.check(document.path))
+          if (diagnostic.file == document.path) diagnostic,
+      ], document.version);
     });
   }
 

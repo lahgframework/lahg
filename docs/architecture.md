@@ -1,6 +1,6 @@
 # LAHG Framework Architecture
 
-> **Milestone:** v1.0.0 (sections below
+> **Milestone:** v1.0.1 (sections below
 > describe the v0.1.0 Foundation unless they say otherwise)
 > **Status legend:** ✅ Implemented · 🟡 Partially implemented · 📋 Planned
 
@@ -268,6 +268,15 @@ While one renders, the interpreter keeps for each name where its value came from
 unknown. Bindings and handlers are printed in terms of the island's state, however many
 components lie between. What cannot be expressed becomes a fixed value where that is
 right, and a warning where something would silently not work.
+
+Since v1.0.1 origins name the state cell itself, not a name, and components with state are
+followed in the same way. Constants, destructuring, the results of hooks and what a context
+provides each have an origin; reducers and functional updates are written out as one
+expression. State cells and rows whose names clash get names of their own (`n_2`).
+
+`LahgProject.check` finds the warnings without running the application: `tryPage` renders a
+module with no props, where a missing list has one item, both sides of a condition on
+missing data are rendered, and a component that fails is skipped.
 
 ### One language, two evaluators (v0.9.0)
 
