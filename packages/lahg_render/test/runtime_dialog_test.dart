@@ -94,6 +94,34 @@ void main() {
     await pumpEventQueue();
   });
 
+  test('closed twice by the state before the browser says so', () async {
+    final before = _el('closed').textContent;
+    var events = 0;
+    final count = ((Event _) => events++).toJS;
+    _dialog('dialog').addEventListener('close', count);
+    // No timers in between: both `close` events are still to come.
+    for (var i = 0; i < 2; i++) {
+      _el('show').click();
+      await Future<void>.microtask(() {});
+      expect(_dialog('dialog').matches(':modal'), isTrue);
+      _el('hide').click();
+      await Future<void>.microtask(() {});
+      expect(_dialog('dialog').open, isFalse);
+    }
+    expect(events, 0);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    _dialog('dialog').removeEventListener('close', count);
+    expect(events, 2);
+    expect(_el('closed').textContent, before);
+
+    // And the next one the browser closes is news again.
+    _el('show').click();
+    await pumpEventQueue();
+    _dialog('dialog').close();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(_el('closed').textContent, '${int.parse(before!) + 1}');
+  });
+
   test('a box follows the state after it was clicked', () async {
     final box = _el('box') as HTMLInputElement;
     box.click();

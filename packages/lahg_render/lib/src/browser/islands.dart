@@ -1082,7 +1082,7 @@ Element? _islandElementOf(Element target) {
 /// re-bind immediately.
 void _islandEvent(Element target, String type, Event event) {
   // Not news to the state that closed it.
-  if (type == 'close' && _closedByState.remove(target)) return;
+  if (type == 'close' && _wasClosedByState(target)) return;
 
   final element = _islandElementOf(target);
   if (element == null) return;
@@ -1326,8 +1326,19 @@ void _applyBindings(Element element, Map<String, Object?> state) {
   }
 }
 
-/// Dialogs the state closed, whose `close` event is still to come.
-final Set<Element> _closedByState = <Element>{};
+/// Dialogs the state closed, with how many of their `close` events are still
+/// to come. One that is opened and closed again at once has several: the
+/// browser sends an event for every time, and sends them later.
+final Map<Element, int> _closedByState = <Element, int>{};
+
+/// Whether a `close` event of [dialog] is one the state caused. Each of them
+/// counts once.
+bool _wasClosedByState(Element dialog) {
+  final pending = _closedByState.remove(dialog);
+  if (pending == null) return false;
+  if (pending > 1) _closedByState[dialog] = pending - 1;
+  return true;
+}
 
 /// Opens or closes [dialog] as a modal one. The browser then keeps the rest
 /// of the page out of reach, moves the focus in, closes on Escape and gives
@@ -1346,7 +1357,7 @@ void _showModal(HTMLDialogElement dialog, bool open) {
     dialog.removeAttribute('open');
     dialog.showModal();
   } else if (dialog.open) {
-    _closedByState.add(dialog);
+    _closedByState.update(dialog, (count) => count + 1, ifAbsent: () => 1);
     dialog.close();
   }
 }
