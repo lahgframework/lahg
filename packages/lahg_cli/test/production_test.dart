@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:lahg_cli/src/production/app_modules.dart';
+import 'package:lahg_cli/src/production/browser_assets.dart';
 import 'package:lahg_cli/src/production/build_cache.dart';
 import 'package:lahg_cli/src/production/static_assets.dart';
 import 'package:lahg_cli/src/project/module_check.dart';
@@ -22,6 +23,43 @@ void main() {
   });
 
   String read(String path) => File('${folder.path}/$path').readAsStringSync();
+
+  test('the development client is that of the installed version', () async {
+    void install(String text) {
+      writeFiles(folder, {
+        'cli/lib/src/development/client/dev_client.dart':
+            "void main() => print('$text');\n",
+      });
+      // The date everything in an SDK has.
+      File('${folder.path}/cli/lib/src/development/client/dev_client.dart')
+          .setLastModifiedSync(DateTime(2000));
+    }
+
+    writeFiles(folder, {
+      'app/pubspec.yaml': 'name: app\ndependencies:\n  lahg_server: any\n',
+      'web/lib/web.dart': '',
+      'app/.dart_tool/package_config.json': jsonEncode({
+        'configVersion': 2,
+        'packages': [
+          for (final (name, root) in [('lahg_cli', 'cli'), ('web', 'web')])
+            {'name': name, 'rootUri': '../../$root', 'packageUri': 'lib/'},
+        ],
+      }),
+    });
+    final project = Project.load('${folder.path}/app');
+    install('client-of-1.0.1');
+    final script = await buildDevClient(project);
+    expect(script.readAsStringSync(), contains('client-of-1.0.1'));
+
+    final marked = '${script.readAsStringSync()}// kept';
+    script.writeAsStringSync(marked);
+    await buildDevClient(project);
+    expect(script.readAsStringSync(), marked);
+
+    install('client-of-1.0.2');
+    await buildDevClient(project);
+    expect(script.readAsStringSync(), contains('client-of-1.0.2'));
+  });
 
   group('build cache', () {
     late BuildCache cache;

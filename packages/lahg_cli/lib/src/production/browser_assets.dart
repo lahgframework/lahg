@@ -112,8 +112,17 @@ Future<File> buildDevClient(Project project) async {
     p.join(package, 'lib/src/development/client/dev_client.dart'),
   );
   final output = File(p.join(project.workspace, 'dev_client.js'));
+  // By content: files from an SDK have the same date in every version.
+  final keys = SourceKeys(project);
+  final key = jsonEncode([
+    keys.sdk,
+    digestOf(source),
+    keys.of(const ['web']),
+  ]);
+  final record = File('${output.path}.key');
   if (output.existsSync() &&
-      output.lastModifiedSync().isAfter(source.lastModifiedSync())) {
+      record.existsSync() &&
+      record.readAsStringSync() == key) {
     return output;
   }
   try {
@@ -129,5 +138,6 @@ Future<File> buildDevClient(Project project) async {
       ExitCode.environment,
     );
   }
+  record.writeAsStringSync(key);
   return output;
 }

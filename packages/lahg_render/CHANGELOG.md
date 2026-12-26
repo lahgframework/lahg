@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.2
+
+- A dialog that the state closed, opened and closed again at once no longer reports that the
+  visitor closed it.
+- `ClientRuntime.isStale` compares the content of the sources and the folders of their
+  packages, not only dates. Everything in an SDK has the same date, so after an update the
+  script of the version before stayed in use.
+
 ## 1.0.1
 
 - No changes since 1.0.0.

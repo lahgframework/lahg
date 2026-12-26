@@ -209,6 +209,26 @@ void main() {
       expect(folder.listSync(), isEmpty);
     });
 
+    test('says when pubspec.yaml changed, not when a clock did', () async {
+      writeFiles(folder, {
+        'pubspec.yaml': _pubspec,
+        '.dart_tool/package_config.json': '{"configVersion":2,"packages":[]}',
+      });
+      final installed = DateTime(2026, 1, 1, 12);
+      File('${folder.path}/.dart_tool/package_config.json')
+          .setLastModifiedSync(installed);
+      for (final (seconds, changed) in [(-9, false), (2, false), (9, true)]) {
+        File('${folder.path}/pubspec.yaml')
+            .setLastModifiedSync(installed.add(Duration(seconds: seconds)));
+        final (_, output) = await lahg(folder, ['doctor']);
+        expect(
+          output.contains('pubspec.yaml changed after'),
+          changed,
+          reason: '$seconds s: $output',
+        );
+      }
+    });
+
     test('says what to do about missing dependencies', () async {
       writeFiles(folder, {'pubspec.yaml': _pubspec});
       final (code, output) = await lahg(folder, ['doctor']);

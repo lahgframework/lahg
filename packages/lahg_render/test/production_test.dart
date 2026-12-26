@@ -1,5 +1,6 @@
 // The runtime as `lahg build` compiles it.
 @TestOn('vm')
+@Timeout(Duration(minutes: 3)) // it compiles, some tests twice
 library;
 
 import 'dart:convert';
@@ -102,6 +103,72 @@ void main() {
     expect(results.map((result) => result.bytes).toSet(), hasLength(1));
     expect(sizes.difference({results.first.bytes}), isEmpty);
     expect(files(output.parent), ['lahg.js', 'lahg.js.deps', 'lahg.js.map']);
+  });
+
+  test('another version makes the script stale, whatever its date', () async {
+    // What an SDK archive contains has one old date in all versions.
+    final old = DateTime(2000);
+    void write(String path, String text) => File('${folder.path}/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(text)
+      ..setLastModifiedSync(old);
+    void sdk(String name, {required String render, required String core}) {
+      write('$name/lahg_render/pubspec.yaml', 'name: lahg_render\n');
+      write('$name/lahg_render/bin/runtime.dart', render);
+      write('$name/lahg_core/lib/core.dart', core);
+    }
+
+    const render =
+        "import 'package:lahg_core/core.dart';\n"
+        "void main() => print('1 \$core');\n";
+    const core = "const core = 'a';\n";
+    sdk('sdk1', render: render, core: core);
+    sdk('sdk2', render: render.replaceFirst('1', '2'), core: core);
+    sdk('sdk3', render: render, core: core.replaceFirst('a', 'b'));
+
+    final packages = File('${folder.path}/app/package_config.json');
+    ClientRuntime using(String render, String core, {bool more = false}) {
+      packages
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          jsonEncode({
+            'configVersion': 2,
+            'packages': [
+              for (final (name, root) in [
+                ('lahg_render', '../$render/lahg_render'),
+                ('lahg_core', '../$core/lahg_core/'),
+                if (more) ('other', '../other'),
+              ])
+                {'name': name, 'rootUri': root, 'packageUri': 'lib/'},
+            ],
+          }),
+        );
+      return ClientRuntime(
+        packageRoot: Directory('${folder.path}/$render/lahg_render'),
+        packages: packages,
+        output: File('${folder.path}/app/lahg.js'),
+      );
+    }
+
+    expect((await using('sdk1', 'sdk1').build()).built, isTrue);
+    expect(using('sdk1', 'sdk1').isStale, isFalse);
+    expect(using('sdk1', 'sdk1', more: true).isStale, isFalse);
+    expect(using('sdk2', 'sdk2').isStale, isTrue);
+    expect(using('sdk1', 'sdk3').isStale, isTrue);
+
+    // Unpacked over the old one.
+    sdk('sdk1', render: render, core: core.replaceFirst('a', 'c'));
+    expect(using('sdk1', 'sdk1').isStale, isTrue);
+    sdk('sdk1', render: render, core: core);
+    expect(using('sdk1', 'sdk1').isStale, isFalse);
+
+    // A script that is not the one described next to it.
+    final script = using('sdk1', 'sdk1').artifact;
+    final built = script.lastModifiedSync();
+    script
+      ..writeAsStringSync('old')
+      ..setLastModifiedSync(built);
+    expect(using('sdk1', 'sdk1').isStale, isTrue);
   });
 
   test('a failed compilation leaves what was there', () async {
