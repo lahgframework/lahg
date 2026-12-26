@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart'
-    show DiagnosticSeverity, LahgRuntime, PackageConfig;
+    show BuildSummary, DiagnosticSeverity, LahgRuntime, PackageConfig;
 import 'package:lahg_language_server/analysis.dart' show LahgProject;
 import 'package:lahg_render/lahg_render.dart';
 import 'package:lahg_server/host.dart';
@@ -19,6 +19,7 @@ import '../diagnostics/problem.dart';
 import '../exit_codes.dart';
 import '../logging/logger.dart';
 import '../process/dart.dart';
+import '../project/app_plugins.dart';
 import '../project/module_check.dart';
 import '../project/project.dart';
 import 'app_modules.dart';
@@ -66,7 +67,24 @@ class Builder {
 
   Future<BuildReport> run() async {
     final watch = Stopwatch()..start();
-    final steps = <String, Duration>{};
+    project.checkRunnable();
+    _checkOutput();
+    final plugins = await AppPlugins.start(project, logger, build: true);
+    try {
+      final steps = <String, Duration>{
+        if (plugins != null) 'plugins': watch.elapsed,
+      };
+      return await _run(plugins, watch, steps);
+    } finally {
+      await plugins?.close();
+    }
+  }
+
+  Future<BuildReport> _run(
+    AppPlugins? plugins,
+    Stopwatch watch,
+    Map<String, Duration> steps,
+  ) async {
     Future<T> step<T>(String name, FutureOr<T> Function() work) async {
       final clock = Stopwatch()..start();
       final result = await work();
@@ -74,16 +92,21 @@ class Builder {
       return result;
     }
 
-    project.checkRunnable();
-    _checkOutput();
-
+    if (plugins != null) _report(plugins.problems, 'plugins');
     logger.info('checking ${project.name}');
     final check = ModuleCheck(project);
-    await step('check', () => _report(check.run(), 'pages'));
+    await step(
+      'check',
+      () async => _report(await check.runWith(plugins), 'pages'),
+    );
     final pages = project.modules.where(project.isPage).length;
     final modules = await step(
       'optimize',
-      () => AppModules.of(project, check.analyzer),
+      () => AppModules.of(
+        project,
+        check.analyzer,
+        names: plugins?.names ?? const {},
+      ),
     );
 
     logger.info('compiling');
@@ -123,9 +146,10 @@ class Builder {
         minify: project.config.minify,
         hash: project.config.assetHashing,
       );
-      assets = await step('assets', () {
+      assets = await step('assets', () async {
         _writeSources(modules, app.path, static);
         _copyStatic(app.path, static);
+        if (plugins != null) await _processFiles(plugins, app.path, static);
         for (final script in scripts?.runtime.scripts ?? <RuntimeScript>[]) {
           final name = p.basename(script.file.path);
           final path =
@@ -151,7 +175,7 @@ class Builder {
       final script = scripts == null ? null : ClientRuntime.scriptName;
       final executable = Platform.isWindows ? 'server.exe' : 'server';
       File(p.join(stage.path, BundleManifest.fileName)).writeAsStringSync(
-        '${encoder.convert(BundleManifest(name: project.name, executable: 'bin/$executable', root: 'app', clientRuntime: script, assets: assets.files.isEmpty ? null : BuildAssets.fileName, host: project.config.declared.contains('host') ? project.config.host : null, port: project.config.declared.contains('port') ? project.config.port : null).toJson())}\n',
+        '${encoder.convert(BundleManifest(name: project.name, executable: 'bin/$executable', root: 'app', clientRuntime: script, assets: assets.files.isEmpty ? null : BuildAssets.fileName, host: project.config.declared.contains('host') ? project.config.host : null, port: project.config.declared.contains('port') ? project.config.port : null, pluginsApplied: plugins?.compiles ?? false).toJson())}\n',
       );
       _report([
         for (final warning in [...modules.warnings, ...static.warnings])
@@ -167,10 +191,33 @@ class Builder {
         .listSync(recursive: true)
         .whereType<File>()
         .toList();
+    final bytes = files.fold(0, (sum, file) => sum + file.lengthSync());
+    if (plugins != null) {
+      final summary = BuildSummary(
+        output: project.output,
+        pages: pages,
+        files: files.length,
+        bytes: bytes,
+        elapsed: watch.elapsed,
+        addresses: {
+          for (final MapEntry(:key, :value) in assets.files.entries)
+            key: value.url,
+        },
+      );
+      try {
+        _report(await plugins.finished(summary), 'plugins');
+      } on CliException catch (error) {
+        throw CliException(
+          'the build is in place, but a plugin failed afterwards: '
+          '${error.message}',
+          error.exitCode,
+        );
+      }
+    }
     return BuildReport(
       pages: pages,
       files: files.length,
-      bytes: files.fold(0, (sum, file) => sum + file.lengthSync()),
+      bytes: bytes,
       elapsed: watch.elapsed,
       steps: steps,
       reused: [
@@ -406,6 +453,40 @@ class Builder {
       if (!File(target).existsSync()) _copy(file, target);
       static.addPublic(url, 'app/$to');
     }
+  }
+
+  /// Lets [plugins] change what [_copyStatic] copied.
+  Future<void> _processFiles(
+    AppPlugins plugins,
+    String app,
+    StaticAssets static,
+  ) async {
+    final before = static.publicFiles;
+    final public = Directory(project.public).existsSync();
+    final (files, problems) = await plugins.processFiles(
+      before,
+      folder: public ? p.join(app, project.config.public) : app,
+    );
+    _report(problems, 'static files');
+    final lahg = Lahg(
+      root: app,
+      views: Directory(project.views).existsSync()
+          ? project.config.views
+          : null,
+      publicDir: public ? project.config.public : null,
+    );
+    for (final url in files.keys) {
+      if (before.containsKey(url) || lahg.resolveAsset(url) != null) continue;
+      throw CliException(
+        'a plugin added the static file $url, which the server would not '
+        'serve',
+        ExitCode.compilation,
+        hint:
+            'names of source files, and those that start with "." or "_", '
+            'are private',
+      );
+    }
+    static.publicFiles = files;
   }
 
   static void _copy(String from, String to) {

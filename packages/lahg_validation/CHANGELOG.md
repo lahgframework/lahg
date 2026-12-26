@@ -1,0 +1,15 @@
+# Changelog
+
+## Unreleased
+
+First version, 0.1.0. `Field`, `Validator` and `Validation` come from
+`lahg_server`, which now exports this package.
+
+- `validate()` returns a `ValidationResult` instead of throwing.
+- Rules of your own: `rule`, and `ruleAsync` for those that have to wait.
+- Schemas: `extend`, `pick`, `omit`, `partial`, `refine`.
+- `Field.email`, `date`, `record`, `anyOf`; `withMessage`.
+- `constraints`: what a browser can check by itself.
+- **Breaking** for code that calls `parse` itself: invalid input throws a
+  `ValidationException`, no longer an `ApiException`. Requests are answered as
+  before, and `onError` handlers still get the `ApiException`.

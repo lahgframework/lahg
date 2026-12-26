@@ -39,6 +39,7 @@ import 'diagnostics/diagnose.dart';
 import 'diagnostics/diagnostic.dart';
 import 'jsx/interpreter.dart';
 import 'page.dart';
+import 'plugins/compiler_plugin.dart';
 import 'rendering/hydration_serializer.dart';
 
 export 'compiler/compiler_options.dart';
@@ -105,15 +106,29 @@ class CompilationResult {
 /// [initialize] before heavy use and [dispose] to release cached modules;
 /// both are idempotent.
 class LahgCompiler implements FrameworkModule {
-  LahgCompiler({String? root, CompilerConfig? config, CompilerOptions? options})
-    : _runtime = LahgRuntime(root: root ?? Directory.current.path),
-      _config = config ?? const CompilerConfig(),
-      _options = options ?? const CompilerOptions() {
+  /// Compiler plugins among [plugins] take part in every compilation; await
+  /// [initialize] first, which starts them, and [dispose] at the end.
+  LahgCompiler({
+    String? root,
+    CompilerConfig? config,
+    CompilerOptions? options,
+    this.plugins,
+  }) : _runtime = LahgRuntime(
+         root: root ?? Directory.current.path,
+         plugins: plugins == null ? null : PluginPipeline(plugins),
+       ),
+       _config = config ?? const CompilerConfig(),
+       _options = options ?? const CompilerOptions() {
     _config.validate();
     _options.validate();
+    _runtime.plugins?.onWarning = _pluginWarnings.add;
   }
 
+  final PluginRegistry? plugins;
   final LahgRuntime _runtime;
+
+  /// Warnings of plugins during the compilation that is running.
+  final List<Diagnostic> _pluginWarnings = [];
   final CompilerConfig _config;
   final CompilerOptions _options;
 
@@ -141,6 +156,7 @@ class LahgCompiler implements FrameworkModule {
         code: 'LAHG_CORE1301',
       );
     }
+    await plugins?.initialize();
     _initialized = true;
   }
 
@@ -148,6 +164,7 @@ class LahgCompiler implements FrameworkModule {
   Future<void> dispose() async {
     _disposed = true;
     _initialized = false;
+    await plugins?.dispose();
   }
 
   // -------------------------------------------------------------------------
@@ -359,8 +376,10 @@ class LahgCompiler implements FrameworkModule {
     required CompilerOptions options,
   }) {
     final diagnostics = <Diagnostic>[
+      for (final problem in _pluginWarnings) problem.withFile(options.filename),
       for (final warning in warnings) _warningDiagnostic(warning, options),
     ];
+    _pluginWarnings.clear();
     final failed =
         diagnostics.any((d) => d.isError) ||
         (options.warningsAsErrors && diagnostics.isNotEmpty);

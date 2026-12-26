@@ -55,6 +55,7 @@ export 'src/jsx/interpreter.dart'
         LahgFunction,
         LahgModule,
         LahgRuntime,
+        ModuleRejected,
         Scope,
         escapeHtml,
         sourceSpanOf;
@@ -68,8 +69,13 @@ export 'src/optimizer/dead_code.dart' show DeadCodeElimination;
 export 'src/optimizer/optimizer.dart' show optimizeModule;
 export 'src/optimizer/static_markup.dart' show StaticMarkup;
 export 'src/optimizer/tree_shaking.dart' show ShakenModules, shakeModules;
+export 'src/optimizer/rewriter.dart'
+    show AstRewriter, childrenOf, referencedNames;
 export 'src/packages/package_config.dart';
 export 'src/page.dart';
+export 'src/plugins/build_plugin.dart';
+export 'src/plugins/compiler_plugin.dart';
+export 'src/plugins/source_editor.dart';
 export 'src/render/deferred.dart' show Deferred;
 export 'src/render/render_context.dart'
     show

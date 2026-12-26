@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Milestone v0.8.0 — Ecosystem & Plugins
+
+- `<dialog open={open} data-lahg-modal="" onClose={…}>` is a modal dialog: the focus
+  moves in and back, Escape closes it.
+- `onBlur` and `onClose` work. Two events of an element can update the same state in
+  different ways.
+- Handlers can read `e.target.validationMessage`.
+- The build of the browser runtime also refuses the server side of the official packages.
+
 ### Milestone v0.7.0 — Production optimization
 
 - `ClientRuntime.buildForProduction()`: the runtime as one script or as two,

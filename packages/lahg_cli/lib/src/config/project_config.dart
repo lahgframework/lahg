@@ -18,6 +18,7 @@ import 'package:yaml/yaml.dart';
 ///   output: build            # where `lahg build` writes
 ///   strict: false            # treat warnings as errors
 ///   watch: [../shared]       # further folders `lahg dev` watches
+///   plugins: lib/plugins.dart  # Dart file with PluginRegistry createPlugins()
 ///
 ///   # What `lahg build` does. All but sourceMaps are on by default.
 ///   minify: true             # shorten styles and the browser runtime
@@ -49,6 +50,7 @@ class ProjectConfig {
     this.assetHashing = true,
     this.compilationCache = true,
     this.sourceMaps = false,
+    this.plugins,
     this.declared = const {},
   });
 
@@ -87,6 +89,11 @@ class ProjectConfig {
   /// show its Dart source, never the application's.
   final bool sourceMaps;
 
+  /// The Dart file whose `createPlugins()` returns the plugins of the
+  /// application, in POSIX form relative to the project; `null` when compiling
+  /// and building goes without plugins.
+  final String? plugins;
+
   /// The keys written in the file, as opposed to defaulted.
   final Set<String> declared;
 
@@ -106,6 +113,7 @@ class ProjectConfig {
     'assetHashing',
     'compilationCache',
     'sourceMaps',
+    'plugins',
   };
 
   /// Reads the section [yaml]; `null` when the pubspec has none.
@@ -175,6 +183,7 @@ class ProjectConfig {
         fallback: defaults.compilationCache,
       ),
       sourceMaps: flag('sourceMaps', fallback: defaults.sourceMaps),
+      plugins: yaml['plugins'] == null ? null : path('plugins', ''),
       watch: [
         for (final folder in watch ?? const []) p.posix.normalize(folder),
       ],
@@ -182,6 +191,9 @@ class ProjectConfig {
     );
     if (!config.entry.endsWith('.dart')) {
       throw _invalid('entry must be a Dart file', yaml);
+    }
+    if (!(config.plugins?.endsWith('.dart') ?? true)) {
+      throw _invalid('plugins must be a Dart file', yaml);
     }
     checkOutput(config, config.output);
     return config;
@@ -197,6 +209,7 @@ class ProjectConfig {
       p.posix.join(root, config.views),
       p.posix.join(root, config.public),
       p.posix.dirname(config.entry),
+      if (config.plugins case final plugins?) p.posix.dirname(plugins),
       'lib',
       'test',
     }) {
@@ -261,6 +274,7 @@ class ProjectConfig {
     assetHashing: assetHashing,
     compilationCache: compilationCache ?? this.compilationCache,
     sourceMaps: sourceMaps ?? this.sourceMaps,
+    plugins: plugins,
     watch: watch,
     declared: declared,
   );

@@ -13,6 +13,8 @@ library;
 import 'dart:convert';
 
 import '../css/css_rules.dart';
+import '../jsx/interpreter.dart' show Evaluator;
+import '../jsx/origin.dart' show BindingResolver;
 
 /// A context object created by `createContext(defaultValue)` inside JSX.
 ///
@@ -774,6 +776,21 @@ class RenderContext {
   /// Non-fatal problems found while rendering (unserialisable handlers and
   /// the like), surfaced by the `RenderResult` APIs.
   final List<String> warnings = [];
+
+  /// Whether what is being rendered lies in an element whose content is raw
+  /// text, where markup would show up as such.
+  bool inRawText = false;
+
+  BindingResolver? _resolver;
+
+  /// Follows expressions back to the state of [island]; `null` outside one.
+  BindingResolver? resolver(Evaluator evaluator) {
+    final current = island;
+    if (current == null) return null;
+    final known = _resolver;
+    if (known != null && identical(known.island, current)) return known;
+    return _resolver = BindingResolver(evaluator, this, current);
+  }
 
   /// Extra identifiers (e.g. each-item params) treated as bindable by
   /// island binding source extraction.

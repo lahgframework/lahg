@@ -104,6 +104,11 @@ class StaticMarkup extends AstRewriter {
             name == 'dangerouslySetInnerHTML') {
           return false;
         }
+        // Goes into the content.
+        if (name == 'value' &&
+            (node.name == 'textarea' || node.name == 'select')) {
+          return false;
+        }
         return value == null || (isInert(value) && _isData(value));
       });
 

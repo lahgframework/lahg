@@ -108,6 +108,9 @@ Iterable<Object> _belowExpression(Expression node) sync* {
       yield node.alternate;
     case ObjectExpression(:final properties):
       yield* properties.values;
+    case ComputedPropertyExpression(:final key, :final value):
+      yield key;
+      yield value;
     case ObjectWithSpreads(:final object, :final spreads):
       yield* spreads;
       yield object;
@@ -396,6 +399,12 @@ abstract class AstRewriter {
               );
       case ObjectExpression():
         return _object(node);
+      case ComputedPropertyExpression():
+        final key = expression(node.key);
+        final value = expression(node.value);
+        return identical(key, node.key) && identical(value, node.value)
+            ? node
+            : ComputedPropertyExpression(key, value, span: node.span);
       case ObjectWithSpreads(:final object, :final spreads):
         final newObject = _object(object);
         final newSpreads = _each(spreads, expression);
@@ -495,7 +504,9 @@ abstract class AstRewriter {
 
   List<Param> _params(List<Param> params) => _each(params, (param) {
     final value = _maybe(param.defaultValue);
-    return identical(value, param.defaultValue)
+    final old = param.binding;
+    final binding = old == null ? null : _binding(old);
+    return identical(value, param.defaultValue) && identical(binding, old)
         ? param
         : Param(
             param.name,
@@ -503,6 +514,7 @@ abstract class AstRewriter {
             argIndex: param.argIndex,
             rest: param.rest,
             defaultValue: value,
+            binding: binding,
             span: param.span,
           );
   });
@@ -515,6 +527,7 @@ abstract class AstRewriter {
             binding.name,
             key: binding.key,
             index: binding.index,
+            rest: binding.rest,
             defaultValue: value,
             span: binding.span,
           );

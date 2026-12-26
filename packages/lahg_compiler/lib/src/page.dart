@@ -95,12 +95,15 @@ class PageCompiler {
     final body = runtime.renderModule(path, props: props);
 
     final hoisted = _hoistHead(body);
-    return _skeleton(
-      title: hoisted.title ?? '',
-      path: path,
-      head: hoisted.tags,
-      css: runtime.css.render(),
-      body: hoisted.body,
+    return runtime.finishDocument(
+      _skeleton(
+        title: hoisted.title ?? '',
+        path: path,
+        head: hoisted.tags,
+        css: runtime.css.render(),
+        body: hoisted.body,
+      ),
+      path,
     );
   }
 
@@ -193,6 +196,10 @@ class PageCompiler {
     Map<Object?, Object?> globals = const {},
     required Future<void> Function(String html, {required bool last}) write,
   }) async {
+    if (runtime.plugins?.transformsDocuments ?? false) {
+      // They get complete pages only.
+      return renderResultAsync(file, props: props, globals: globals);
+    }
     final path = _path(file);
     String? sentCss;
     var late = false;
@@ -251,13 +258,16 @@ class PageCompiler {
   RenderResult _assemblePath(String path, RenderResult result) {
     final hoisted = _hoistHead(result.html);
     return RenderResult(
-      html: _skeleton(
-        title: hoisted.title ?? '',
-        path: path,
-        head: hoisted.tags,
-        css: result.css,
-        body: hoisted.body,
-        hydration: embedHydration ? result.hydrationOrEmpty : null,
+      html: runtime.finishDocument(
+        _skeleton(
+          title: hoisted.title ?? '',
+          path: path,
+          head: hoisted.tags,
+          css: result.css,
+          body: hoisted.body,
+          hydration: embedHydration ? result.hydrationOrEmpty : null,
+        ),
+        path,
       ),
       css: result.css,
       state: result.state,

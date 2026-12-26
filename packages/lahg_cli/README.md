@@ -244,12 +244,17 @@ lahg:
   assetHashing: true       # … addresses that change with the content
   compilationCache: true   # … reuse what earlier builds compiled
   sourceMaps: false        # … publish source maps of the browser runtime
+  plugins: lib/plugins.dart  # no default: the file with createPlugins()
   # host: localhost        # without these two, what the application says
   # port: 8080
 ```
 
 A wrong or unknown setting is an error that names it. Paths must stay inside the
 project, except for `watch`.
+
+`plugins` names a Dart file with `PluginRegistry createPlugins()`, the plugins of the
+application. `dev`, `build` and `analyze` run those that extend the compiler or the
+build, in a process of their own. See the [guide](../../docs/plugins.md).
 
 `host`, `port` and `strict` can be set in several places. The first one wins:
 

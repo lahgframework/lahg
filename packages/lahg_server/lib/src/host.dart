@@ -20,6 +20,7 @@ class HostSettings {
     this.watchFiles,
     this.assets,
     this.optimize,
+    this.pluginsApplied = false,
     this.environment = const {},
   });
 
@@ -46,6 +47,10 @@ class HostSettings {
 
   /// Whether modules are simplified before they run.
   final bool? optimize;
+
+  /// Whether compiler plugins changed the sources and stylesheets already,
+  /// when the application was built.
+  final bool pluginsApplied;
 
   /// `LAHG_*` variables that win over what the app configures (see
   /// `ServerConfig.fromEnv`).

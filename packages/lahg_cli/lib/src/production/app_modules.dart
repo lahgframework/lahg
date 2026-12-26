@@ -32,14 +32,18 @@ class AppModules {
   /// Addresses in modules that lead nowhere.
   final List<String> warnings;
 
-  factory AppModules.of(Project project, LahgProject analyzer) {
+  /// [names] are used in a way the text of the modules does not show.
+  factory AppModules.of(
+    Project project,
+    LahgProject analyzer, {
+    Set<String> names = const {},
+  }) {
     final modules = [
       for (final file in project.modules) LahgRuntime.normalizePath(file),
     ];
     final all = {for (final file in modules) ...analyzer.closureOf(file)};
     final sources = {
-      for (final file in all.toList()..sort())
-        file: File(file).readAsStringSync(),
+      for (final file in all.toList()..sort()) file: analyzer.textOf(file)!,
     };
     final dart = _DartCode.of(project);
     final pages = [
@@ -80,7 +84,8 @@ class AppModules {
             return null;
           }
         },
-        isNamedElsewhere: dart.words.contains,
+        isNamedElsewhere: (name) =>
+            dart.words.contains(name) || names.contains(name),
       );
       kept = {
         for (final file in (<String>{

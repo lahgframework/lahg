@@ -5,6 +5,7 @@
 /// prose, etc.) never have to pass through the JS lexer.
 library;
 
+import '../plugins/source_editor.dart';
 import '../shared/source_location.dart';
 import 'ast.dart';
 import 'lexer.dart';
@@ -26,7 +27,10 @@ class ParseException implements Exception {
 class Parser {
   /// [file] names the module [source] comes from: it is part of every span
   /// and of the exceptions thrown here.
-  Parser(this.source, {bool collectSpans = true, this.file})
+  ///
+  /// With a [mapping], [source] was made out of another text, and positions
+  /// are reported in that one.
+  Parser(this.source, {bool collectSpans = true, this.file, this.mapping})
     : _collectSpans = collectSpans,
       _lexer = Lexer(source);
 
@@ -34,6 +38,11 @@ class Parser {
 
   /// Path of the module being parsed, or `null` for a snippet.
   final String? file;
+  final SourceMapping? mapping;
+
+  /// Whether this parses a part of [source] for another parser, which reports
+  /// its errors.
+  bool _nested = false;
   final Lexer _lexer;
   final List<Token> _buffer = <Token>[];
   int _lastEnd = 0;
@@ -70,6 +79,7 @@ class Parser {
 
   /// 1-based line/column of [offset] in [source].
   SourceLocation _locationAt(int offset) {
+    if (mapping case final mapping?) return mapping.locate(offset);
     var lo = 0;
     var hi = _lineStarts.length - 1;
     while (lo < hi) {
@@ -92,11 +102,13 @@ class Parser {
   SourceSpan? _spanFrom(Token start) {
     if (!_collectSpans) return null;
     return SourceSpan(
-      start: SourceLocation(
-        line: start.line,
-        column: start.column,
-        offset: start.start,
-      ),
+      start: mapping != null
+          ? _locationAt(start.start)
+          : SourceLocation(
+              line: start.line,
+              column: start.column,
+              offset: start.start,
+            ),
       end: _locationAt(_lastEnd),
       file: file,
     );
@@ -214,12 +226,25 @@ class Parser {
     try {
       return parse();
     } on ParseException catch (error) {
+      if (_original(error.line, error.column) case final at?) {
+        throw ParseException(error.message, at.line, at.column, file: file);
+      }
       error.file ??= file;
       rethrow;
     } on LexerException catch (error) {
+      if (_original(error.line, error.column) case final at?) {
+        throw LexerException(error.message, at.line, at.column, file: file);
+      }
       error.file ??= file;
       rethrow;
     }
+  }
+
+  /// Where [line] and [column] of [source] were before it was changed.
+  SourceLocation? _original(int line, int column) {
+    final mapping = this.mapping;
+    if (mapping == null || _nested) return null;
+    return mapping.locate(_lineStarts[line - 1] + column - 1);
   }
 
   List<Statement> _parseProgram() {
@@ -621,43 +646,11 @@ class Parser {
         );
         argIndex++;
       } else if (token.isPunct('{')) {
-        // Destructured object pattern: { a, b: c, size = 'big' }
-        final patternIndex = argIndex;
-        argIndex++;
-        _advance();
-        while (!_atPunct('}')) {
-          if (_atPunct('...')) {
-            _advance();
-            params.add(_parsePatternParam(patternIndex));
-          } else {
-            final binding = _expect(TokenType.identifier, 'binding name');
-            if (_atPunct(':')) {
-              _advance();
-              params.add(_parsePatternParam(patternIndex));
-            } else {
-              params.add(
-                Param(
-                  binding.value,
-                  destructured: true,
-                  argIndex: patternIndex,
-                  span: _spanOf(binding),
-                ),
-              );
-            }
-          }
-          if (_atPunct(',')) _advance();
-        }
-        _expectPunct('}');
+        // Destructured object pattern: { a, b: c, size = 'big', ...rest }
+        params.addAll(_patternParams(_parseObjectPattern(), argIndex++));
       } else if (token.isPunct('[')) {
         // Destructured array pattern: [a, b]
-        final patternIndex = argIndex;
-        argIndex++;
-        _advance();
-        while (!_atPunct(']')) {
-          params.add(_parsePatternParam(patternIndex));
-          if (_atPunct(',')) _advance();
-        }
-        _expectPunct(']');
+        params.addAll(_patternParams(_parseArrayPattern(), argIndex++));
       } else {
         throw ParseException('unsupported parameter', token.line, token.column);
       }
@@ -674,6 +667,7 @@ class Parser {
             argIndex: existing.argIndex,
             rest: existing.rest,
             defaultValue: defaultValue,
+            binding: existing.binding,
             span: existing.span,
           );
         }
@@ -684,15 +678,31 @@ class Parser {
     return params;
   }
 
-  /// One name bound by a destructuring parameter.
-  Param _parsePatternParam(int argIndex) {
+  /// The names a destructuring parameter binds.
+  static Iterable<Param> _patternParams(List<Binding> pattern, int argIndex) =>
+      pattern.map(
+        (binding) => Param(
+          binding.name,
+          destructured: true,
+          argIndex: argIndex,
+          binding: binding,
+          span: binding.span,
+        ),
+      );
+
+  /// `...rest` at the end of a pattern.
+  Binding _parseRest(String close, {int? index, required Set<String> taken}) {
+    _advance(); // ...
     final name = _expect(TokenType.identifier, 'binding name');
-    return Param(
-      name.value,
-      destructured: true,
-      argIndex: argIndex,
-      span: _spanOf(name),
-    );
+    final token = _peek();
+    if (!token.isPunct(close)) {
+      throw ParseException(
+        'a rest element must be the last one of its pattern',
+        token.line,
+        token.column,
+      );
+    }
+    return Binding(name.value, index: index, rest: taken, span: _spanOf(name));
   }
 
   List<Statement> _parseBlock() {
@@ -744,6 +754,10 @@ class Parser {
         index++;
         continue;
       }
+      if (_atPunct('...')) {
+        bindings.add(_parseRest(']', index: index, taken: const {}));
+        break;
+      }
       final token = _expect(TokenType.identifier, 'binding name');
       Expression? defaultValue;
       if (_atPunct('=')) {
@@ -765,18 +779,19 @@ class Parser {
     return bindings;
   }
 
-  /// `const {x, y: z = 1} = obj` — flat object patterns.
+  /// `const {x, y: z = 1, ...rest} = obj` — flat object patterns.
   List<Binding> _parseObjectPattern() {
     _expectPunct('{');
     final bindings = <Binding>[];
     while (!_atPunct('}')) {
       if (_atPunct('...')) {
-        final token = _peek();
-        throw ParseException(
-          'rest patterns are not supported in destructuring',
-          token.line,
-          token.column,
+        bindings.add(
+          _parseRest(
+            '}',
+            taken: {for (final binding in bindings) binding.key!},
+          ),
         );
+        break;
       }
       final keyToken = _peek();
       String key;
@@ -1274,7 +1289,19 @@ class Parser {
           _advance();
           final computed = _parseExpression();
           _expectPunct(']');
-          key = _computedKey(computed);
+          if (computed is! LiteralExpression) {
+            _expectPunct(':');
+            spreads.add(
+              ComputedPropertyExpression(
+                computed,
+                _parseExpression(),
+                span: _spanFrom(keyToken),
+              ),
+            );
+            if (_atPunct(',')) _advance();
+            continue;
+          }
+          key = '${computed.value}';
         } else {
           throw ParseException(
             'unsupported object key "${keyToken.value}"',
@@ -1311,15 +1338,6 @@ class Parser {
   }
 
   bool _atSpread() => _atPunct('...');
-
-  String _computedKey(Expression expression) {
-    if (expression is LiteralExpression) return '${expression.value}';
-    throw ParseException(
-      'computed key must be a literal',
-      _peek().line,
-      _peek().column,
-    );
-  }
 
   Expression _parseTemplate(String raw, {Token? start}) {
     final parts = <Object>[];
@@ -1361,10 +1379,14 @@ class Parser {
         source.substring(token.start + 1, token.end - 1) == raw) {
       final base = token.start + 1;
       return (Parser(
-        source.substring(0, base + to),
-        collectSpans: _collectSpans,
-        file: file,
-      ).._seek(base + from)).parseSingleExpression();
+              source.substring(0, base + to),
+              collectSpans: _collectSpans,
+              file: file,
+              mapping: mapping,
+            )
+            .._nested = true
+            .._seek(base + from))
+          .parseSingleExpression();
     }
     try {
       return Parser(
@@ -1657,18 +1679,17 @@ class Parser {
     }
   }
 
-  /// Applies the JSX text rules: multi-line text is trimmed and collapsed
-  /// into single-spaced lines, single-line text is preserved verbatim.
+  /// Applies the JSX text rules: line breaks and the indentation around them
+  /// become single spaces, or nothing at either end. Spaces next to a tag on
+  /// the same line stay, and single-line text is preserved verbatim.
   String _normalizeJsxText(String raw) {
     if (!raw.contains('\n')) return raw;
-    final lines = raw.split('\n').map((line) => line.trim()).toList();
-    while (lines.isNotEmpty && lines.first.isEmpty) {
-      lines.removeAt(0);
-    }
-    while (lines.isNotEmpty && lines.last.isEmpty) {
-      lines.removeLast();
-    }
-    return lines.join(' ');
+    final lines = raw.split('\n');
+    return [
+      lines.first.trimRight(),
+      for (final line in lines.sublist(1, lines.length - 1)) line.trim(),
+      lines.last.trimLeft(),
+    ].where((line) => line.isNotEmpty).join(' ');
   }
 
   List<String> _closingTokens(String closingTag) {

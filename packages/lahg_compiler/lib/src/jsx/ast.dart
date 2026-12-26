@@ -98,6 +98,7 @@ class Binding {
     this.name, {
     this.key,
     this.index,
+    this.rest,
     this.defaultValue,
     this.span,
   });
@@ -110,6 +111,10 @@ class Binding {
 
   /// Position to read from an array pattern, if present.
   final int? index;
+
+  /// `...name`: the keys the pattern takes on its own, which is what [name]
+  /// goes without. Empty in an array pattern, where [index] says from where.
+  final Set<String>? rest;
 
   /// Default used when the extracted value is `null` (`[a = 1]`).
   final Expression? defaultValue;
@@ -285,11 +290,16 @@ class Param {
     this.argIndex = 0,
     this.rest = false,
     this.defaultValue,
+    this.binding,
     this.span,
   });
 
   final String name;
+
+  /// Whether [name] is one name of a pattern (`{a, b: c, ...rest}`), read
+  /// from the argument the way [binding] says.
   final bool destructured;
+  final Binding? binding;
   final int argIndex;
 
   /// `...rest` collects every remaining argument into a list.
@@ -479,6 +489,15 @@ class ObjectWithSpreads extends Expression {
 
   final ObjectExpression object;
   final List<Expression> spreads;
+}
+
+/// The entry `[key]: value` of an object literal, among the spreads of an
+/// [ObjectWithSpreads]: its value is an object with this one property.
+class ComputedPropertyExpression extends Expression {
+  const ComputedPropertyExpression(this.key, this.value, {super.span});
+
+  final Expression key;
+  final Expression value;
 }
 
 sealed class JsxNode {

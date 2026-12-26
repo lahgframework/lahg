@@ -4,6 +4,7 @@
 /// * [NotFoundException] — the page or resource behind a route is gone → `404`.
 /// * [ApiException] — a handler's deliberate failure → its own status plus a
 ///   JSON error envelope.
+/// * `ValidationException` — input that is not valid → `422`, field by field.
 /// * `DatabaseException` — `409` for a value that conflicts with stored data,
 ///   otherwise `503` or `500`, always without the database's own words.
 library;
@@ -12,6 +13,7 @@ import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart' show LahgException;
 import 'package:lahg_database/lahg_database.dart';
+import 'package:lahg_validation/lahg_validation.dart' show ValidationException;
 
 /// The requested resource does not exist → `404 Not Found`.
 ///
@@ -100,6 +102,7 @@ class ApiException implements Exception {
   factory ApiException.from(Object error) => switch (error) {
     ApiException() => error,
     NotFoundException() => ApiException.notFound(),
+    ValidationException(:final errors) => ApiException.validation(errors),
     DatabaseException(
       kind: DatabaseErrorKind.uniqueViolation ||
           DatabaseErrorKind.foreignKeyViolation,

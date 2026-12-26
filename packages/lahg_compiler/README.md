@@ -176,7 +176,10 @@ runtime.css.render();                                       // collected CSS
 - Children: text (escaped), expression containers `{...}`, `{cond && <x/>}`,
   ternaries, `{items.map((item, i) => <li>{item}</li>)}`.
 - Components receive `props` plus `props.children`; destructuring works:
-  `function Card({ title, children })`.
+  `function Card({ title, children })`. `children` is `undefined` when nothing stands
+  between the tags.
+- `value` works on `<select>` and `<textarea>` like on `<input>`: the option that has it
+  is selected, the text is the content.
 - Statements: `import`, `export default`, `function`, `const`/`let`/`var`,
   `return`, `if`/`else`, `throw`, expression statements, blocks, `for`,
   `for...of`/`for...in`, `while`, `do...while`, `break`/`continue`,
@@ -186,7 +189,8 @@ runtime.css.render();                                       // collected CSS
   optional chaining `a?.b`, `a?.()`, `a?.[k]`), binary/logical/unary
   operators, ternaries, assignment (`=`, `+=`, ..., `??=`, `&&=`, `||=`),
   update (`++`, `--`), rest/spread (`...args`, `{...rest}`), destructuring
-  declarations (`const [a, b = 1] = xs`, `const { x, y: z } = obj`).
+  declarations (`const [a, b = 1] = xs`, `const { x, y: z } = obj`), computed
+  keys (`{...values, [name]: value}`).
   String/array helpers (`map`, `filter`, `join`, `split`, `toUpperCase`,
   ...) are available.
 - `await`/`async` are not part of the language: pass Futures through the
@@ -231,9 +235,15 @@ function Counter() {
   `{"action": "todos.toggle", "args": {...}}` payload),
   `data-lahg-query` (render-time service queries, see below) — plus
   automatic `data-lahg-bind`, `-value`, `-class` and `-attrs` bindings for
-  state-driven attributes. Manual `data-lahg-*` attributes always win;
-  handlers that cannot be derived are reported as warnings instead of
-  breaking the render.
+  state-driven attributes. Manual `data-lahg-*` attributes always win.
+- Handlers call setters and `rpc()`, one after the other, directly or through
+  functions. What the browser cannot run — a loop, a variable, a condition around
+  them — is reported as a warning, since the handler would do nothing.
+- State stays alive in props: a component without state may use it in text,
+  attributes, conditions, lists and handlers, also through `{...rest}` and through
+  further components. An `if` or early `return` on such a prop is decided once, when
+  rendering. A component with state of its own is an island of its own and cannot
+  use that of the one around it, which is a warning as well.
 - Assignments to state (`count += 1`) are written back to the state cell,
   so the markup, `RenderResult.state` and the derived bindings agree.
 - Effects queued with `useEffect` run after the markup is complete.
@@ -369,8 +379,8 @@ a Dart `package:` URI. Resolution reads the app's
 a package is all the wiring there is:
 
 ```lahg
-import Badge from 'package:lahg_ui/badge.lah';
-import 'package:lahg_ui/theme.css';
+import Badge from 'package:lahg_ui/primitives/badge.lah';
+import 'package:lahg_ui/styles/tokens.css';
 ```
 
 | Specifier | Resolves against |
@@ -380,7 +390,7 @@ import 'package:lahg_ui/theme.css';
 
 The grammar is a contract, tested in `test/engine.dart`:
 
-- **Nothing is guessed.** A bare specifier (`lahg_ui/badge.lah`) stays a
+- **Nothing is guessed.** A bare specifier (`lahg_ui/primitives/badge.lah`) stays a
   relative path exactly as before; only the explicit `package:` scheme means
   a package.
 - **`lib/` is the boundary.** The normalised result must stay inside the
@@ -399,7 +409,15 @@ The grammar is a contract, tested in `test/engine.dart`:
   path — so a package's sources and the config itself are never served
   over HTTP.
 - A stylesheet imported from a package keeps a portable registry key
-  (`/* package:lahg_ui/theme.css */`) instead of an absolute server path.
+  (`/* package:lahg_ui/styles/tokens.css */`) instead of an absolute server path.
+
+## Plugins
+
+`LahgCompiler(plugins:)` and the server run `CompilerPlugin`s:
+they change the text or the syntax tree of modules, report problems, and change
+stylesheets and finished pages. `BuildPlugin`s take part in `lahg build`. See the
+[guide](../../docs/plugins.md) and
+[example/compiler_plugin.dart](example/compiler_plugin.dart).
 
 ## Guarantees
 
@@ -431,6 +449,8 @@ dart run test/features_test.dart # options, source spans, duplicate exports, hyd
 dart run test/optimizer_test.dart # optimizer passes, tree shaking, incremental compilation
 dart run test/assets_test.dart   # CSS minifier, addresses in CSS and HTML
 dart run test/streaming_test.dart # Deferred, <Await>, renderStreamed
+dart run test/props_test.dart    # state behind props, handlers, children, field values
+dart run test/plugins_test.dart  # compiler plugins
 dart run test/e2e_test.dart      # end-to-end: Greeting/App -> document, CSS, payload, determinism
 ```
 

@@ -65,6 +65,15 @@ Map<String, String> islandUpdates(String source) {
   return out;
 }
 
+/// The expressions of [updates] for [event], which changes the state keys
+/// [keys]: `{"form": …, "blur form": …}` has one for `blur`, and one for every
+/// other event.
+Map<String, String> islandUpdatesOf(
+  String event,
+  Iterable<String> keys,
+  Map<String, String> updates,
+) => {for (final key in keys) key: ?(updates['$event $key'] ?? updates[key])};
+
 /// `data-lahg-on` → DOM event name → the state keys that event updates.
 Map<String, List<String>> islandEvents(String source) {
   if (source.trim().isEmpty) return <String, List<String>>{};
@@ -296,6 +305,7 @@ List<_Node> _childrenOf(_Node node) => switch (node) {
     for (final part in parts)
       if (part is _Node) part,
   ],
+  _ComputedEntry(:final key, :final value) => <_Node>[key, value],
   _Spread(:final target) => <_Node>[target],
 };
 
@@ -579,6 +589,14 @@ class _Array extends _Node {
   final List<_Node> elements;
 }
 
+/// `[key]: value`, as the object it adds.
+class _ComputedEntry extends _Node {
+  const _ComputedEntry(this.key, this.value);
+
+  final _Node key;
+  final _Node value;
+}
+
 class _ObjectLiteral extends _Node {
   const _ObjectLiteral(this.entries);
 
@@ -834,6 +852,12 @@ class _Parser {
             if (at('...')) {
               next();
               entries.add((null, expression()));
+            } else if (at('[')) {
+              next();
+              final key = expression();
+              expect(']');
+              expect(':');
+              entries.add((null, _ComputedEntry(key, expression())));
             } else {
               final key = _objectKey();
               expect(':');
@@ -981,6 +1005,8 @@ class _Evaluator {
           }
         }
         return out;
+      case _ComputedEntry(:final key, :final value):
+        return <String, Object?>{'${eval(key)}': eval(value)};
       case _ObjectLiteral(:final entries):
         final out = <String, Object?>{};
         for (final (key, value) in entries) {

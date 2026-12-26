@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Milestone v0.8.0 — Ecosystem & Plugins
+
+Added:
+
+- `LahgServer(plugins:)`, `Lahg(plugins:)` and `ServerPlugin`.
+- Asynchronous rules in `context.validBody` and in the input of server functions.
+- `Lahg.pageAddressOf()`: the one address of a page, whatever spelling a request used.
+
+Changed:
+
+- Validation is the package `lahg_validation`, exported as before. **Breaking:**
+  `Validator.parse()` throws a `ValidationException`, no longer an `ApiException`. The
+  answer to the client is the same.
+- `Field.boolean()` also accepts `true` and `false` where texts are read, as in forms.
+
 ### Milestone v0.7.0 — Production optimization
 
 Added:

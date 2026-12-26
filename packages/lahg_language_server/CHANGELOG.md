@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0
+
+- Knows computed keys (`{[name]: value}`).
+- It does not run plugins: syntax that a plugin adds is reported as an error.
+
 ## 0.7.0
 
 - Knows the built-in component `Await`.

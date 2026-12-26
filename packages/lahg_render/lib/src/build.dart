@@ -377,7 +377,7 @@ class ClientRuntime {
   ];
 
   static final RegExp _serverOnly = RegExp(
-    r'[/\\](lahg_(server|database\w*|compiler)|sqlite3|postgres)'
+    r'[/\\](lahg_(server|database\w*|db|auth|session|compiler|testing)|sqlite3|postgres)'
     r'(-[^/\\]+)?[/\\]lib[/\\]',
   );
 

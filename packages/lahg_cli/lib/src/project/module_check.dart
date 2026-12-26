@@ -5,6 +5,7 @@ import 'package:lahg_compiler/lahg_compiler.dart' show LahgRuntime;
 import 'package:lahg_language_server/analysis.dart';
 
 import '../diagnostics/problem.dart';
+import 'app_plugins.dart';
 import 'project.dart';
 
 /// The state of an application's modules. Checking again only parses what
@@ -21,6 +22,12 @@ class ModuleCheck {
       for (final diagnostic in analyzer.check(file, page: project.isPage(file)))
         Problem.of(diagnostic, display: project.display),
   ];
+
+  /// [run] after [plugins] took part, and what they found themselves.
+  Future<List<Problem>> runWith(AppPlugins? plugins) async {
+    final found = await plugins?.apply(analyzer) ?? const <Problem>[];
+    return [...run(), ...found];
+  }
 
   /// Modules made of any of [changed], relative to the application root as the
   /// server names them. Not only those below the views folder: a route may

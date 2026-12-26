@@ -1,0 +1,13 @@
+name: lahg_validation
+description: Rules, schemas and structured errors for untrusted input — on the server, in the browser or on their own.
+version: 0.1.0
+publish_to: none
+repository: https://github.com/fajarbesari/lahg
+environment:
+  sdk: ^3.14.0
+dependencies:
+  lahg_core:
+    path: ../lahg_core
+    version: ^0.1.0
+dev_dependencies:
+  test: ^1.25.0

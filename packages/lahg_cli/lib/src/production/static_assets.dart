@@ -45,6 +45,20 @@ class StaticAssets {
   /// Adds the [file] browsers ask for as [url].
   void addPublic(String url, String file) => _public[url] = file;
 
+  /// The files added so far: address to absolute path.
+  Map<String, String> get publicFiles => {
+    for (final MapEntry(:key, :value) in _public.entries)
+      key: p.join(stage.path, value).replaceAll(r'\', '/'),
+  };
+
+  /// Takes [files], addresses and absolute paths, in place of [publicFiles].
+  set publicFiles(Map<String, String> files) {
+    _public.clear();
+    for (final MapEntry(:key, :value) in files.entries) {
+      _public[key] = p.relative(value, from: stage.path).replaceAll(r'\', '/');
+    }
+  }
+
   bool contains(String url) => _public.containsKey(url);
 
   /// Adds a file whose address [url] was decided already. [path] is the one

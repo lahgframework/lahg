@@ -435,6 +435,8 @@ Iterable<JsxNode> _jsxNodes(List<Statement> statements) sync* {
         pending.addAll([condition, consequent, alternate]);
       case ObjectExpression(:final properties):
         pending.addAll(properties.values);
+      case ComputedPropertyExpression(:final key, :final value):
+        pending.addAll([key, value]);
       case ObjectWithSpreads(:final object, :final spreads):
         pending.addAll([object, ...spreads]);
       case ArrayExpression(:final elements):

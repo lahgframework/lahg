@@ -164,6 +164,7 @@ Future<void> sendFile(
     if (headers.value(HttpHeaders.cacheControlHeader) == null) {
       headers.set(HttpHeaders.cacheControlHeader, cacheControl);
     }
+    Delivery.announce(request);
 
     if (_isUnchanged(request.headers, etag, modified)) {
       return writeNotModified(response);

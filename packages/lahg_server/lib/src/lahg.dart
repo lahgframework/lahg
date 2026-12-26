@@ -27,7 +27,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
-import 'package:lahg_core/lahg_core.dart' show LogLevel;
+import 'package:lahg_core/lahg_core.dart'
+    show LogLevel, PluginException, PluginRegistry;
+import 'package:lahg_validation/lahg_validation.dart';
 
 import 'access.dart';
 import 'build_assets.dart';
@@ -43,10 +45,10 @@ import 'routing/route.dart';
 import 'rpc.dart';
 import 'security.dart';
 import 'server_function.dart';
+import 'server_plugin.dart';
 import 'service.dart';
 import 'session.dart';
 import 'static_files.dart';
-import 'validation.dart';
 
 /// Supplies extra props for a rendered page — the bridge between Dart-side
 /// state (a database, configuration, sessions) and `.lah` pages, which are
@@ -121,6 +123,8 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     CssRegistry? css,
     bool cacheModules = true,
     bool optimize = true,
+    this.plugins,
+    bool pluginsApplied = false,
   }) : root = _anchored(root is Directory ? root : Directory('$root')),
        runtime = LahgRuntime(
          root: root,
@@ -129,9 +133,17 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
          watchFiles: watchFiles,
          optimize: optimize,
          assets: assets?.manifest,
+         plugins: plugins == null
+             ? null
+             : PluginPipeline(plugins, prepared: pluginsApplied),
        ),
        log = log ?? ServerLog(),
-       _delivery = Delivery(compression: compression, etags: etags);
+       _delivery = Delivery(compression: compression, etags: etags) {
+    runtime.plugins?.onWarning = (warning) =>
+        this.log.add(LogLevel.warning, 'Lahg warning: $warning');
+    plugins?.log ??= (message) =>
+        this.log.add(LogLevel.info, 'Lahg plugin $message');
+  }
 
   /// [root], made absolute when it is the working directory (`.`) or climbs
   /// out of it (`../app`): normalized paths, which every lookup compares,
@@ -238,6 +250,12 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   /// The static files of a production build, whose hashed addresses pages
   /// then use. `lahg build` provides it.
   final BuildAssets? assets;
+
+  /// The plugins of the application, `null` when it uses none.
+  ///
+  /// [initialize] starts them, before anything else, and [dispose] releases
+  /// them, after everything else. A registry belongs to one application.
+  final PluginRegistry? plugins;
 
   /// Where the server reports what happens.
   final ServerLog log;
@@ -514,6 +532,18 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   List<String> get pages =>
       (pageFiles.map(_routeOfFile).toSet().toList()..sort());
 
+  /// The address of the page a request for [urlPath] would get, as listed in
+  /// [pages]; `null` when there is no such page.
+  ///
+  /// A page can be reached under more than one address: `/about.html`,
+  /// `/about/` and `/views/about` all lead to `/about`, and where file names
+  /// ignore case so does `/ABOUT`. Whatever decides by the address who may see
+  /// a page has to look at this one, in lower case.
+  String? pageAddressOf(String urlPath) {
+    final file = resolvePage(urlPath);
+    return file == null ? null : _routeOfFile(LahgRuntime.normalizePath(file));
+  }
+
   /// Page files that compete for one URL, as messages naming the file that is
   /// served and the ones that are not; empty when there is no doubt.
   ///
@@ -718,7 +748,16 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
         request.aliasOf = original;
       }
       if (methodOverride) await _applyMethodOverride(request);
-      await runMiddleware(_middleware, request, () => _route(request));
+      for (final hook in _extensions.requestHooks) {
+        hook(request);
+      }
+      await runMiddleware(
+        _extensions.middleware.isEmpty
+            ? _middleware
+            : [..._extensions.middleware, ..._middleware],
+        request,
+        () => _route(request),
+      );
     } catch (error, stackTrace) {
       await _writeFailure(request, error, stackTrace);
     }
@@ -857,11 +896,15 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     if (_provided.any((provided) => provided.type == T)) {
       throw LahgException('a service of type $T is already provided');
     }
-    if (_initializing != null) {
+    if (_initializing != null || _startingPlugins != null) {
       throw LahgException('provide $T before the server starts');
     }
     _provided.add(_Service<T>(create, dispose));
   }
+
+  /// What the plugins added; empty while they are not running.
+  late _Extensions _extensions = _Extensions(this);
+  Future<void>? _startingPlugins;
 
   /// The service registered as [T]. Throws a [LahgException] when there is
   /// none, or when it has not been created yet.
@@ -869,20 +912,74 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     final provided = _ready[T];
     if (provided is _Service<T>) return provided.value!;
     throw LahgException(
-      _provided.any((provided) => provided.type == T)
+      _provided
+              .followedBy(_extensions.provided)
+              .any((provided) => provided.type == T)
           ? 'service $T is not created yet: provide it earlier'
           : 'no service of type $T: register it with lahg.provide<$T>()',
     );
   }
 
-  /// Creates the services registered with [provide], once.
+  /// Starts the [plugins], once. [initialize] does it too; on its own it lets
+  /// pages be read — which plugins may change — before any service exists.
+  Future<void> initializePlugins() => _startingPlugins ??= _startPlugins();
+
+  Future<void> _startPlugins() async {
+    final plugins = this.plugins;
+    if (plugins == null) return;
+    try {
+      await plugins.initialize();
+      for (final plugin in plugins.active<ServerPlugin>()) {
+        final id = plugin.info.id;
+        _extensions.plugin = id;
+        try {
+          plugin.install(_extensions);
+        } catch (error, stackTrace) {
+          throw PluginException(
+            'plugin "$id" cannot be added to the server: '
+            '${error is LahgException ? error.message : error}',
+            code: PluginException.initialization,
+            pluginId: id,
+            cause: error,
+            stackTrace: stackTrace,
+          );
+        } finally {
+          _extensions.plugin = null;
+        }
+      }
+      _delivery.beforeSend.addAll(_extensions.responseHooks);
+    } catch (_) {
+      await _stopPlugins();
+      rethrow;
+    }
+  }
+
+  Future<void> _stopPlugins() async {
+    _extensions = _Extensions(this);
+    _delivery.beforeSend.clear();
+    try {
+      await plugins?.dispose();
+    } catch (error, stackTrace) {
+      _log('disposing plugins failed', error, stackTrace);
+    }
+    _startingPlugins = null;
+  }
+
+  /// Starts the [plugins] and creates the services registered with
+  /// [provide], once.
   Future<void> initialize() => _initializing ??= _initialize();
 
   Future<void> _initialize() async {
     try {
-      for (final provided in _provided) {
+      await initializePlugins();
+      for (final provided in [..._extensions.provided, ..._provided]) {
         await provided.start(this);
         _ready[provided.type] = provided;
+      }
+      for (final plugin
+          in plugins?.active<ServerPlugin>() ?? const <ServerPlugin>[]) {
+        await plugin.onStart(this);
+        _extensions.running.add(plugin);
       }
     } catch (_) {
       await dispose();
@@ -890,9 +987,17 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     }
   }
 
-  /// Disposes the created services, last one first. One that fails is
-  /// reported and does not keep the others open.
+  /// Disposes the created services, last one first, and then the [plugins].
+  /// One that fails is reported and does not keep the others open.
   Future<void> dispose() async {
+    for (final plugin in _extensions.running.reversed.toList()) {
+      _extensions.running.remove(plugin);
+      try {
+        await plugin.onStop(this);
+      } catch (error, stackTrace) {
+        _log('stopping plugin "${plugin.info.id}" failed', error, stackTrace);
+      }
+    }
     for (final provided in _ready.values.toList().reversed) {
       _ready.remove(provided.type);
       try {
@@ -901,6 +1006,7 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
         _log('disposing ${provided.type} failed', error, stackTrace);
       }
     }
+    await _stopPlugins();
     _initializing = null;
   }
 
@@ -960,9 +1066,21 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
       if (asset != null) return _serveAsset(request, asset, path);
     }
 
+    // What plugins offer, where the application has nothing of its own.
+    final offered = _extensions.routes.resolve(path, method);
+    if (offered.match case final match?) {
+      request.context.matched(match);
+      return runMiddleware(
+        match.route.middleware,
+        request,
+        () => match.route.handle(request, match.params),
+      );
+    }
+
     // Nobody answers this method: what would the path have accepted?
     final allowed = <String>{
       ...resolution.allowed,
+      ...offered.allowed,
       if (page != null || asset != null || path == clientRuntimeUrl) 'GET',
       if (path == rpcDispatcherUrl) 'POST',
     };
@@ -1223,6 +1341,7 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
             ..headers.contentType = ContentType.html
             ..headers.contentLength = -1;
           CachePolicy.apply(request);
+          Delivery.announce(request);
           if (_delivery.compresses(request)) {
             response.headers.set(HttpHeaders.contentEncodingHeader, 'gzip');
             gzip = GzipPieces();
@@ -1625,16 +1744,15 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     List<DeclaredRoute> previous,
   ) {
     try {
-      return ModuleMetadata.parse(
-        File(file).readAsStringSync(),
-        file: file,
-      ).routes;
+      return ModuleMetadata.parse(runtime.readSource(file), file: file).routes;
     } on LahgException catch (error) {
       throw LahgException(
         '${_relativeToRoot(file)}: ${error.message}',
         span: error.span,
         file: file,
       );
+    } on PluginException {
+      rethrow;
     } on FileSystemException {
       return previous; // vanished or unreadable; its page says so
     } catch (error) {
@@ -1673,7 +1791,9 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     Object error,
     StackTrace stackTrace,
   ) async {
-    for (final handler in _errorHandlers) {
+    for (final handler in _errorHandlers.followedBy(
+      _extensions.errorHandlers,
+    )) {
       try {
         final result = await handler(request, error, stackTrace);
         if (result == null) continue;
@@ -1688,6 +1808,10 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
       }
     }
 
+    // As a handler would have thrown it itself.
+    if (error is ValidationException) {
+      error = ApiException.validation(error.errors);
+    }
     var logged = false;
     try {
       _discardPartial(request.response);
@@ -1857,10 +1981,13 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     final htmlDirectory = _parentOf(absolute.path);
 
     return _withClientRuntime(
-      document.render(
-        renderModule: (modulePath) =>
-            runtime.renderModule(_resolveFrom(htmlDirectory, modulePath)),
-        css: () => runtime.css.render(),
+      runtime.finishDocument(
+        document.render(
+          renderModule: (modulePath) =>
+              runtime.renderModule(_resolveFrom(htmlDirectory, modulePath)),
+          css: () => runtime.css.render(),
+        ),
+        normalized,
       ),
     );
   }
@@ -1878,10 +2005,14 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     final htmlDirectory = _parentOf(absolute.path);
 
     return _withClientRuntime(
-      await document.renderAsync(
-        renderModule: (modulePath) =>
-            runtime.renderModuleAsync(_resolveFrom(htmlDirectory, modulePath)),
-        css: () async => runtime.css.render(),
+      runtime.finishDocument(
+        await document.renderAsync(
+          renderModule: (modulePath) => runtime.renderModuleAsync(
+            _resolveFrom(htmlDirectory, modulePath),
+          ),
+          css: () async => runtime.css.render(),
+        ),
+        normalized,
       ),
     );
   }
@@ -1980,6 +2111,96 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     return index <= 0
         ? path
         : path.substring(0, path.length - (normalized.length - index));
+  }
+}
+
+/// What the plugins of [app] added to it.
+class _Extensions implements ServerExtensions {
+  _Extensions(this.app) : routes = RouteTable(host: app);
+
+  final Lahg app;
+
+  /// The plugin that is being installed.
+  String? plugin;
+
+  final RouteTable routes;
+  final List<LahgMiddleware> middleware = [];
+  final List<_Provided> provided = [];
+  final List<RequestHook> requestHooks = [];
+  final List<RequestHook> responseHooks = [];
+  final List<LahgErrorHandler> errorHandlers = [];
+
+  /// The plugins whose `onStart` succeeded.
+  final List<ServerPlugin> running = [];
+
+  void _checkOpen() {
+    if (plugin == null) {
+      throw LahgException('add to the server only inside of install()');
+    }
+  }
+
+  @override
+  bool get isProduction => app.plugins!.isProduction;
+
+  @override
+  void use(LahgMiddleware middleware) {
+    _checkOpen();
+    this.middleware.add(middleware);
+  }
+
+  @override
+  void route(
+    String pattern, {
+    Set<String> methods = const {'GET'},
+    required RouteHandler handler,
+    List<LahgMiddleware> middleware = const [],
+    Map<String, Object?> metadata = const {},
+  }) {
+    _checkOpen();
+    if (normalizePattern(pattern).split('/')[1] == '_lahg') {
+      throw LahgException(
+        'the route $pattern is not possible: '
+        'addresses below /_lahg belong to the framework',
+      );
+    }
+    routes.route(
+      pattern,
+      methods: methods,
+      handler: handler,
+      middleware: middleware,
+      metadata: metadata,
+    );
+    routes.explicit.last.declaredIn = 'plugin "$plugin"';
+  }
+
+  @override
+  void provide<T extends Object>(
+    FutureOr<T> Function(Lahg app) create, {
+    FutureOr<void> Function(T service)? dispose,
+  }) {
+    _checkOpen();
+    if (app._provided.followedBy(provided).any((other) => other.type == T)) {
+      throw LahgException('a service of type $T is already provided');
+    }
+    provided.add(_Service<T>(create, dispose));
+  }
+
+  @override
+  void onRequest(RequestHook hook) {
+    _checkOpen();
+    requestHooks.add(hook);
+  }
+
+  @override
+  void onResponse(RequestHook hook) {
+    _checkOpen();
+    responseHooks.add(hook);
+  }
+
+  @override
+  void onError(LahgErrorHandler handler) {
+    _checkOpen();
+    errorHandlers.add(handler);
   }
 }
 

@@ -30,6 +30,77 @@ String? printExpression(
   return printer.ok ? printer.out.toString() : null;
 }
 
+/// Every identifier an expression reads (object keys and non-computed
+/// property names are not identifiers).
+void collectIdentifiers(Expression expression, Set<String> out) {
+  switch (expression) {
+    case IdentifierExpression(:final name):
+      out.add(name);
+    case MemberExpression(:final object, :final property, :final computed):
+      collectIdentifiers(object, out);
+      if (computed) collectIdentifiers(property, out);
+    case CallExpression(:final callee, :final arguments):
+      collectIdentifiers(callee, out);
+      for (final argument in arguments) {
+        collectIdentifiers(argument, out);
+      }
+    case BinaryExpression(:final left, :final right):
+      collectIdentifiers(left, out);
+      collectIdentifiers(right, out);
+    case LogicalExpression(:final left, :final right):
+      collectIdentifiers(left, out);
+      collectIdentifiers(right, out);
+    case UnaryExpression(:final operand):
+      collectIdentifiers(operand, out);
+    case ConditionalExpression(
+      :final condition,
+      :final consequent,
+      :final alternate,
+    ):
+      collectIdentifiers(condition, out);
+      collectIdentifiers(consequent, out);
+      collectIdentifiers(alternate, out);
+    case ArrayExpression(:final elements):
+      for (final element in elements) {
+        collectIdentifiers(
+          element is SpreadExpression ? element.target : element,
+          out,
+        );
+      }
+    case ObjectExpression(:final properties):
+      for (final value in properties.values) {
+        collectIdentifiers(value, out);
+      }
+    case ComputedPropertyExpression(:final key, :final value):
+      collectIdentifiers(key, out);
+      collectIdentifiers(value, out);
+    case ObjectWithSpreads(:final object, :final spreads):
+      for (final spread in spreads) {
+        collectIdentifiers(spread, out);
+      }
+      for (final value in object.properties.values) {
+        collectIdentifiers(value, out);
+      }
+    case TemplateExpression(:final parts):
+      for (final part in parts) {
+        if (part is Expression) collectIdentifiers(part, out);
+      }
+    case AssignmentExpression(:final target, :final value):
+      collectIdentifiers(target, out);
+      collectIdentifiers(value, out);
+    case UpdateExpression(:final target):
+      collectIdentifiers(target, out);
+    case SpreadExpression(:final target):
+      collectIdentifiers(target, out);
+    // Literal, JSX and arrow-function nodes contribute no free reads that
+    // the island subset could resolve (arrows fail in printExpression).
+    case LiteralExpression():
+    case JsxExpression():
+    case ArrowFunctionExpression():
+      break;
+  }
+}
+
 class _Printer {
   _Printer(this.rename);
 
@@ -142,6 +213,12 @@ class _Printer {
           out.write(': ');
           write(value);
         });
+        out.write('}');
+      case ComputedPropertyExpression(:final key, :final value):
+        out.write('{[');
+        write(key);
+        out.write(']: ');
+        write(value);
         out.write('}');
       case ObjectWithSpreads(:final object, :final spreads):
         out.write('{');

@@ -21,6 +21,7 @@ class BundleManifest {
     this.assets,
     this.host,
     this.port,
+    this.pluginsApplied = false,
   });
 
   /// Reads the manifest of the build output in [directory].
@@ -58,6 +59,7 @@ class BundleManifest {
         assets: json['assets'] as String?,
         host: json['host'] as String?,
         port: json['port'] as int?,
+        pluginsApplied: json['pluginsApplied'] == true,
       );
     }
     return invalid('is incomplete');
@@ -87,6 +89,9 @@ class BundleManifest {
   final String? host;
   final int? port;
 
+  /// Whether compiler plugins changed the sources and stylesheets in here.
+  final bool pluginsApplied;
+
   Map<String, Object?> toJson() => {
     'format': format,
     'name': name,
@@ -96,6 +101,7 @@ class BundleManifest {
     'assets': ?assets,
     'host': ?host,
     'port': ?port,
+    if (pluginsApplied) 'pluginsApplied': true,
   };
 }
 
@@ -175,6 +181,7 @@ class BundleHost extends LahgHost {
       watchFiles: false,
       assets: _assets,
       optimize: _optimize,
+      pluginsApplied: manifest.pluginsApplied,
       environment: {
         for (final MapEntry(:key, :value) in _environment.entries)
           // Handled above: only the first server gets them.

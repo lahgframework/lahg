@@ -29,7 +29,8 @@ import 'package:lahg_compiler/lahg_compiler.dart' show LahgException;
 import 'access.dart';
 import 'context.dart';
 import 'errors.dart';
-import 'validation.dart';
+
+import 'package:lahg_validation/lahg_validation.dart';
 
 /// One registered function (see the library documentation).
 class ServerFunction<T> {
@@ -54,7 +55,9 @@ class ServerFunction<T> {
   /// Checks and runs one call.
   Future<Object?> call(LahgContext context, Object? args) async {
     await access.check(context);
-    return await handler(context, input.parse(args));
+    final checked = await input.validateAsync(args);
+    if (!checked.isValid) throw ApiException.validation(checked.errors);
+    return await handler(context, checked.value);
   }
 }
 

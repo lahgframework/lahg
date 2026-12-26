@@ -750,9 +750,14 @@ export default App;
   _expect('useEffect runs after the render', effects, <String>['run']);
 
   final warned = _withTempModule('warned.jsx', '''
-function Bad({ title }) {
-  const [q, setQ] = useState('');
-  return <button onClick={() => setQ(title)}>{q}</button>;
+function reversed(text) {
+  let out = '';
+  for (const char of text.split('')) out = char + out;
+  return out;
+}
+function Bad() {
+  const [q, setQ] = useState('ab');
+  return <button onClick={() => setQ(reversed(q))}>{q}</button>;
 }
 export default Bad;
 ''', (runtime, path) => runtime.renderModuleResult(path));
