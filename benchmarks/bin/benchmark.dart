@@ -5,7 +5,7 @@
 /// build/bundle/bin/benchmark                  # everything
 /// build/bundle/bin/benchmark ssr http         # some suites
 /// build/bundle/bin/benchmark --json out.json  # machine-readable
-/// build/bundle/bin/benchmark --baseline baselines/v0.7.0.json --threshold 15
+/// build/bundle/bin/benchmark --baseline baselines/v0.9.0.json --threshold 15
 /// ```
 ///
 /// With `--baseline` the exit code is 1 when something got slower than the
