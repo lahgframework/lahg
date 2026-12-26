@@ -1,0 +1,19 @@
+import Control from 'package:lahg_forms/control.lah';
+import Button from 'package:lahg_ui/primitives/button.lah';
+import FormField from 'package:lahg_ui/composites/form-field.lah';
+
+function NewBook({ book }) {
+  const [form, setForm] = useState(book.state);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState(null);
+  return (
+    <form noValidate className="fields" onSubmit={() => rpc('books.add', {form}, {data: setForm, error: setProblem, busy: setBusy})}>
+      <Control {...book.fields.title} as={FormField} label="Title" name="title" form={form} setForm={setForm} />
+      <Control {...book.fields.author} as={FormField} label="Author" name="author" form={form} setForm={setForm} />
+      <Button id="add" type="submit" busy={busy}>Add</Button>
+      {form.message && <p role="status" id="message">{form.message}</p>}
+      {problem && <p role="alert">{problem}</p>}
+    </form>
+  );
+}
+export default NewBook;

@@ -1,0 +1,48 @@
+body {
+  margin: 0;
+  background: var(--lahg-color-background);
+  color: var(--lahg-color-text);
+  font-family: var(--lahg-font);
+  line-height: var(--lahg-line-height);
+}
+
+a:not([class]) {
+  color: var(--lahg-color-primary);
+}
+
+.page {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: var(--lahg-space-4);
+}
+
+.page > header,
+.tools,
+.books li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lahg-space-3);
+}
+
+.home {
+  color: inherit;
+  font-weight: var(--lahg-weight-strong);
+  text-decoration: none;
+}
+
+.fields {
+  display: grid;
+  gap: var(--lahg-space-4);
+}
+
+.books {
+  padding: 0;
+  list-style: none;
+}
+
+.books li {
+  padding: var(--lahg-space-2) 0;
+  border-bottom: 1px solid var(--lahg-color-line);
+}

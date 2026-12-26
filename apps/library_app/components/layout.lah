@@ -1,0 +1,25 @@
+import '../styles/site.css';
+import Button from 'package:lahg_ui/primitives/button.lah';
+
+function Layout({ title, user, csrfToken, children }) {
+  return (
+    <div className="page">
+      <title>{title + ' · Reading list'}</title>
+      <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+      <header>
+        <a className="home" href="/">Reading list</a>
+        {user
+          ? <form method="post" action="/logout">
+            <input type="hidden" name="_csrf" value={csrfToken} />
+            <Button id="logout" type="submit" variant="ghost">Sign out</Button>
+          </form>
+          : <Button href="/login" variant="ghost">Sign in</Button>}
+      </header>
+      <main>
+        <h1>{title}</h1>
+        {children}
+      </main>
+    </div>
+  );
+}
+export default Layout;

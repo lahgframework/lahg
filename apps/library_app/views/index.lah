@@ -1,0 +1,17 @@
+import Layout from '../components/layout.lah';
+import Badge from 'package:lahg_ui/primitives/badge.lah';
+import Button from 'package:lahg_ui/primitives/button.lah';
+
+function Home({ user, total, csrfToken }) {
+  return (
+    <Layout title="What to read next" user={user} csrfToken={csrfToken}>
+      <p>Keep a list of books you want to read. <Badge tone="info">{total} books so far</Badge></p>
+      <p>
+        {user
+          ? <Button href="/books">Your list</Button>
+          : <Button href="/register">Start a list</Button>}
+      </p>
+    </Layout>
+  );
+}
+export default Home;

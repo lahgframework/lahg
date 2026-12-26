@@ -1,0 +1,19 @@
+import Layout from '../components/layout.lah';
+import LoginForm from 'package:lahg_ui/composites/login-form.lah';
+
+const problems = {
+  invalid_credentials: 'Email or password is wrong.',
+  validation_error: 'Enter your email and your password.',
+  too_many_attempts: 'Too many attempts. Try again later.',
+};
+
+function Login({ query, csrfToken }) {
+  return (
+    <Layout title="Sign in">
+      <LoginForm csrfToken={csrfToken} next={query.next}
+        problem={query.problem ? problems[query.problem] || 'That did not work. Try again.' : null} />
+      <p>New here? <a href="/register">Create an account</a></p>
+    </Layout>
+  );
+}
+export default Login;
