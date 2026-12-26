@@ -11,6 +11,12 @@ import 'package:test/test.dart';
 String addressIn(String line) =>
     RegExp(r'http://[\w.\-\[\]:]+:\d+').stringMatch(line)!;
 
+/// The error of a request to a server that has ended. Its port is free then,
+/// and another program may have it already: one that does not speak HTTP.
+final Matcher throwsNoServer = throwsA(
+  anyOf(isA<SocketException>(), isA<HttpException>()),
+);
+
 /// Deletes [folder] with the programs in it, which Windows releases a moment
 /// after they ended.
 Future<void> deleteFolder(Directory folder) async {

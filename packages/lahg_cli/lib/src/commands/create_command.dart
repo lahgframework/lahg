@@ -63,10 +63,13 @@ class CreateCommand extends LahgCommand {
       final path? => FrameworkSource.checkout(p.join(context.directory, path)),
       null => await FrameworkSource.detect(),
     };
-    _write(
-      folder,
-      template.files(project, (package) => source.dependency(package, folder)),
-    );
+    _write(folder, {
+      ...template.files(
+        project,
+        (package) => source.dependency(package, folder),
+      ),
+      ...source.filesFor(['lahg_server', 'lahg_cli', ...template.packages]),
+    });
     final shown = p.relative(folder, from: context.directory);
     logger.info(
       'created $project from the template ${template.name} in $shown',

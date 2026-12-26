@@ -336,7 +336,7 @@ void main() {
     expect(html, contains('<p>Second</p>'));
     expect(html.trimRight(), endsWith('</html>'));
     expect(await stopping, ExitCode.success);
-    await expectLater(request('/'), throwsA(isA<SocketException>()));
+    await expectLater(request('/'), throwsNoServer);
 
     // One line per request, as JSON, among what the command says itself.
     final requests = [

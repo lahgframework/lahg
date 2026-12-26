@@ -156,7 +156,7 @@ void main() {
       expect((await get('$url$path')).status, isNot(200), reason: path);
     }
     expect(await start.interrupt(), ExitCode.success);
-    await expectLater(get(url), throwsA(isA<SocketException>()));
+    await expectLater(get(url), throwsNoServer);
 
     // The same source gives the same output, and a failure leaves it alone.
     final (again, report2) = await lahg(project, ['build', '-o', 'dist']);

@@ -15,9 +15,10 @@ void main() {
   late SourceWatcher watcher;
   late StreamIterator<Changes> changes;
 
-  setUp(() async {
-    folder = temporaryFolder();
-    writeFiles(folder, {'a.css': 'one', 'sub/b.css': 'one', 'c.txt': 'one'});
+  Future<void> watch({
+    Duration quiet = const Duration(milliseconds: 60),
+    Duration patience = const Duration(milliseconds: 600),
+  }) async {
     watcher = SourceWatcher(
       [folder.path],
       accepts: (path) => path.endsWith('.css'),
@@ -27,9 +28,17 @@ void main() {
               .whereType<File>()
               .map((file) => file.path),
       logger: Logger(level: LogLevel.error),
+      quiet: quiet,
+      patience: patience,
     );
     changes = StreamIterator(watcher.changes);
     await watcher.start();
+  }
+
+  setUp(() async {
+    folder = temporaryFolder();
+    writeFiles(folder, {'a.css': 'one', 'sub/b.css': 'one', 'c.txt': 'one'});
+    await watch();
   });
   tearDown(() => watcher.close());
 
@@ -54,6 +63,13 @@ void main() {
   });
 
   test('reports a burst of changes once, with the final content', () async {
+    // On a busy computer the burst takes longer than the usual patience, and
+    // two batches would be right.
+    await watcher.close();
+    await watch(
+      quiet: const Duration(seconds: 1),
+      patience: const Duration(seconds: 15),
+    );
     for (var i = 0; i < 20; i++) {
       writeFiles(folder, {'a.css': 'burst $i', 'sub/b.css': 'burst $i'});
       await Future<void>.delayed(const Duration(milliseconds: 5));

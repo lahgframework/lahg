@@ -11,6 +11,9 @@ Needs the [Dart SDK](https://dart.dev/get-dart), 3.14 or newer.
 dart install 'lahg_cli@{git: {url: https://github.com/fajarbesari/lahg.git, path: packages/lahg_cli}}'
 ```
 
+Or unpack the [SDK](../../docs/getting-started.md#install-the-command), which has the
+command and all packages.
+
 From a checkout of this repository, name the folder instead:
 
 ```console
@@ -43,11 +46,25 @@ lahg dev
 | `lahg analyze` | checks `.lah`, `.jsx` and `.html` files without running anything |
 | `lahg format` | formats `.lah` and `.jsx` files |
 | `lahg doctor` | checks the installation and the project |
+| `lahg sdk info`, `verify`, `use` | shows and checks the installed SDK, makes a project use it |
 | `lahg language-server` | serves an editor (LSP over standard input and output) |
 
 `lahg help <command>` lists the options. For all commands: `--version`,
 `--verbose` (`-v`) and `--quiet` (`-q`, only warnings and errors), before the
 name of the command; `--verbose` also after it, except for `lahg test`.
+
+### The SDK
+
+`lahg` of an SDK writes projects whose `pubspec.yaml` names the release in git and whose
+`pubspec_overrides.yaml` names the folder of the SDK on this computer. The second file is
+in `.gitignore`. Run `lahg sdk use` in the project
+
+- after cloning it,
+- after adding another lahg package to `pubspec.yaml`,
+- after unpacking a newer SDK; change `ref` in `pubspec.yaml` as well.
+
+It writes the file again and runs `dart pub get`. A `pubspec_overrides.yaml` you wrote
+yourself is left alone.
 
 ### Exit codes
 
