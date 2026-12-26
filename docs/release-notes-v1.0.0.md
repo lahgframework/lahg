@@ -27,12 +27,17 @@ instead of failing with errors of the Dart compiler.
 
 From here on only a major version breaks what is [stable](api.md#stability).
 
+## License
+
+LAHG is under the [MIT license](../LICENSE). The SDK contains it, and in
+`THIRD_PARTY_LICENSES` those of the software its program is compiled from.
+
 ## Known limitations
 
 - The programs of the SDK are not signed or notarized.
 - There is no archive for Linux on ARM or macOS on Intel; install from git there.
 - `dart pub get` still loads the packages LAHG depends on from pub.dev.
 - `useEffect` and `useMemo` run on the server only.
-- Those of [v0.9.0](release-notes-v0.9.0.md#known-limitations) remain, among them that
-  `filter` in a page does not follow the state in the browser, and that the packages are not
-  on pub.dev and there is no license file yet.
+- Those of [v0.9.0](release-notes-v0.9.0.md#known-limitations) remain, except for the
+  license. Among them: `filter` in a page does not follow the state in the browser, and the
+  packages are not on pub.dev.

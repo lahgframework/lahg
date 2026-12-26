@@ -227,4 +227,4 @@ same twice, and a check for known vulnerabilities. The Dart SDK is pinned to `3.
 
 ## License
 
-There is no license file yet.
+[MIT](LICENSE).
