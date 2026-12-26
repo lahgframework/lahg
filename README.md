@@ -26,8 +26,9 @@ Future<void> main() async {
 
 ## Status
 
-The compiler, render and server packages are at **0.4.0**; `lahg_core` and the
-database packages at **0.1.0**. Framework milestones reached so far:
+The compiler, render and server packages are at **0.4.0**, the command and the
+language server at **0.8.0**; `lahg_core`, the database packages and the official
+packages at **0.1.0**. Framework milestones reached so far:
 
 * **v0.1.0 — Foundation:** shared contracts, configuration, lifecycle, CI.
 * **v0.2.0 — Compiler & server-side rendering.**
@@ -37,9 +38,12 @@ database packages at **0.1.0**. Framework milestones reached so far:
   authorization, CSRF, migrations, PostgreSQL.
 * **v0.6.0 — CLI & developer experience:** the `lahg` command, live reload,
   editor support.
-* **v0.7.0 — Production optimization (current, unreleased):** optimizing and
-  incremental compilation, hashed and minified assets, compression, caching,
-  streaming, health checks, structured logs, benchmarks.
+* **v0.7.0 — Production optimization:** optimizing and incremental compilation,
+  hashed and minified assets, compression, caching, streaming, health checks,
+  structured logs, benchmarks.
+* **v0.8.0 — Ecosystem & plugins (current, unreleased):** plugins for the server,
+  the compiler and the build; official packages for components, forms, validation,
+  databases, sessions, sign-in, caching and testing.
 
 See
 [docs/architecture.md](docs/architecture.md) for what is *implemented* vs
@@ -57,12 +61,15 @@ lahg/
 │   ├── lahg_database/    persistence, migrations (SQLite bundled)
 │   ├── lahg_database_postgres/  PostgreSQL driver
 │   ├── lahg_language_server/    editor support for .lah files
-│   └── lahg_cli/                the lahg command
+│   ├── lahg_cli/                the lahg command
+│   └── lahg_{ui,forms,validation,db,session,auth,cache,testing}/
+│                                official packages, used where wanted
 ├── apps/todo_app/        example application
 ├── apps/fullstack_app/   example with accounts, server functions, REST
+├── apps/library_app/     example with every official package and a plugin
 ├── integration_test/     cross-package and browser tests
 ├── benchmarks/           measurements, compared with stored baselines
-├── docs/                 architecture documentation
+├── docs/                 guides, API reference, architecture
 ├── tools/                developer tooling (VS Code extension)
 └── .github/workflows/    CI pipeline
 ```
@@ -74,11 +81,16 @@ lahg_core  (no LAHG dependencies — the graph root)
    ↑
    ├── lahg_compiler
    ├── lahg_render
+   ├── lahg_validation, lahg_cache
    ├── lahg_database ◄── lahg_database_postgres
-   ├── lahg_server ──► lahg_compiler, lahg_database
+   ├── lahg_server ──► lahg_compiler, lahg_database, lahg_validation
+   │      ↑
+   │      └── lahg_db, lahg_session, lahg_auth, lahg_forms, lahg_testing
    ├── lahg_language_server ──► lahg_compiler
    └── lahg_cli ──► lahg_server, lahg_render, lahg_language_server
 ```
+
+`lahg_ui` consists of `.lah` files and depends on nothing.
 
 Rules: `lahg_core` never depends on other LAHG packages; the compiler
 never depends on the HTTP server; the browser runtime never depends on
@@ -97,6 +109,14 @@ by an integration test.
 | `lahg_database_postgres` | PostgreSQL driver with a connection pool |
 | `lahg_language_server` | Analysis, completion and formatting of `.lah` files; language server |
 | `lahg_cli` | `lahg create`, `dev`, `build`, `start`, `test`, `analyze`, `format`, `doctor` |
+| `lahg_ui` | Accessible components: primitives, composites, design tokens |
+| `lahg_forms`, `lahg_validation` | State, errors and sending of forms; rules for input |
+| `lahg_db`, `lahg_session`, `lahg_auth` | Plugins for a database, sessions, signing in |
+| `lahg_cache` | A cache for data, with tags |
+| `lahg_testing` | Tests of components, servers, plugins and pages in Chrome |
+
+[docs/ecosystem.md](docs/ecosystem.md) shows how to begin with the last five rows, and
+[docs/plugins.md](docs/plugins.md) how to extend all of this.
 
 ## Quick start
 
@@ -143,7 +163,7 @@ The handler never leaves the server. See the
 ```bash
 # unit tests (package:test)
 dart test                      # in lahg_core, lahg_database, lahg_language_server,
-                               # lahg_cli, integration_test
+                               # lahg_cli, the official packages, integration_test
 
 # package harnesses
 dart run test/engine.dart      # lahg_compiler engine
@@ -151,14 +171,15 @@ dart run test/compiler_test.dart
 dart run test/test.dart        # per-package harness
 dart run test/auth_test.dart   # lahg_server auth
 dart run test/integration.dart # lahg_server end-to-end (todo_app over HTTP)
-dart run test/optimizer_test.dart  # lahg_compiler; also assets_test, streaming_test
+dart run test/optimizer_test.dart  # lahg_compiler; also assets_test, streaming_test,
+                               # props_test, plugins_test
 
 # cross-package Foundation tests
 cd integration_test && dart test
 ```
 
-`dart test` in `integration_test` drives `apps/fullstack_app` in Chrome. Set
-`LAHG_TEST_POSTGRES_URL` to include PostgreSQL there and in
+`dart test` in `integration_test` drives `apps/fullstack_app` and `apps/library_app` in
+Chrome. Set `LAHG_TEST_POSTGRES_URL` to include PostgreSQL there, in `lahg_db` and in
 `lahg_database_postgres`; without it those tests are skipped.
 
 How fast it is, and whether that got worse, is measured by
@@ -173,6 +194,8 @@ a job with a PostgreSQL server and Chrome, and an end-to-end job that boots
 
 ## Documentation
 
+* [docs/ecosystem.md](docs/ecosystem.md) — official packages, plugins, components,
+  testing, migration, API reference.
 * [docs/architecture.md](docs/architecture.md) — framework overview,
   contracts, lifecycle, errors, configuration, testing strategy.
 * Package READMEs under `packages/*/README.md`.

@@ -1,6 +1,6 @@
 # LAHG Framework Architecture
 
-> **Milestone:** v0.7.0 production optimization (sections below
+> **Milestone:** v0.8.0 ecosystem and plugins (sections below
 > describe the v0.1.0 Foundation unless they say otherwise)
 > **Status legend:** ✅ Implemented · 🟡 Partially implemented · 📋 Planned
 
@@ -45,12 +45,14 @@ lahg/
 │   ├── lahg_database/     ✅ persistence, migrations
 │   ├── lahg_database_postgres/  ✅ PostgreSQL driver
 │   ├── lahg_language_server/    ✅ editor support for .lah files
-│   └── lahg_cli/                ✅ the lahg command
+│   ├── lahg_cli/                ✅ the lahg command
+│   └── lahg_{ui,forms,validation,db,session,auth,cache,testing}/  ✅ official packages
 ├── apps/todo_app/         ✅ example app (used by e2e tests)
 ├── apps/fullstack_app/    ✅ example app (used by browser tests)
+├── apps/library_app/      ✅ example app with every official package
 ├── integration_test/      ✅ cross-package and browser tests
 ├── benchmarks/            ✅ measurements and their baselines
-├── docs/                  ✅ this document
+├── docs/                  ✅ this document and the guides
 ├── tools/                 ✅ VS Code extension
 └── .github/workflows/     ✅ CI pipeline
 ```
@@ -74,6 +76,7 @@ Zero LAHG dependencies (Dart SDK only). Contains:
 | `src/config.dart` | typed config domains + `FrameworkConfiguration` |
 | `src/contracts.dart` | `Disposable`, `FrameworkModule`, `FrameworkDiagnostic` |
 | `src/server_only.dart` | `ServerOnly<T>`, a value that refuses to be serialized |
+| `src/plugins/` | `LahgPlugin`, settings, `PluginRegistry` |
 
 ### lahg_compiler ✅
 
@@ -84,6 +87,8 @@ Zero LAHG dependencies (Dart SDK only). Contains:
 | Middle-end | `src/jsx/interpreter.dart` | evaluate module (scope, hooks, islands) |
 | Codegen | same emitter | HTML (escaped) + `data-lahg-*` + CSS |
 | Assembly | `src/page.dart` | document skeleton, head hoisting |
+| State behind props | `src/jsx/origin.dart` | which state a value inside a component without state comes from |
+| Plugins | `src/plugins/` | `CompilerPlugin`, `BuildPlugin`, `SourceEditor` |
 | Module graph | `src/module_graph.dart` | who imports whom; what an edited file concerns |
 | Streaming | `src/render/deferred.dart` | `Deferred` values, shown with `<Await>` |
 | Assets | `src/css/css_minifier.dart`, `src/html/html_assets.dart`, `src/assets/` | CSS minifier, addresses of static files in CSS and HTML |
@@ -109,7 +114,8 @@ Zero LAHG dependencies (Dart SDK only). Contains:
 | `src/lahg.dart` | `Lahg` (render + routing) and `LahgServer` (HTTP + lifecycle) |
 | `src/routing/` | route patterns, file-based + declared + code-first routes |
 | `src/rpc.dart`, `src/service.dart` | RPC registry, `service()` groups |
-| `src/server_function.dart`, `src/validation.dart` | server functions, `Field` validators |
+| `src/server_function.dart` | server functions; their input is checked by `lahg_validation` |
+| `src/server_plugin.dart` | `ServerPlugin`, `ServerExtensions` |
 | `src/access.dart`, `src/session.dart` | `Principal`, `Access`, sessions, CSRF |
 | `src/auth.dart` | `AuthService`: accounts, passwords, bearer tokens |
 | `src/middleware.dart`, `src/request.dart` | pipeline, request helpers |
@@ -128,6 +134,21 @@ render path, `Migrator` and `Repository`.
 
 `PostgresDatabase` over `package:postgres`. It passes the same contract tests as
 SQLite (`lahg_database/test/contract.dart`).
+
+### Official packages ✅ (v0.8.0)
+
+| Package | Depends on | Role |
+| --- | --- | --- |
+| `lahg_validation` | core | rules for input; moved out of `lahg_server`, which exports it |
+| `lahg_cache` | core | `Cache` over a `CacheStore`; one store, in memory |
+| `lahg_forms` | server, validation | `FormDefinition`, `formFunction`, `Control` for pages |
+| `lahg_db` | database, server | `DatabasePlugin`: configuration, retries, migrations, health |
+| `lahg_session` | server | `SessionPlugin` over the sessions of the server, typed values |
+| `lahg_auth` | server | `AuthPlugin`: providers, routes, guard; needs `lahg.session` |
+| `lahg_ui` | nothing | components as `.lah` files, styles as custom properties |
+| `lahg_testing` | render, server | components, servers, plugins and Chrome in tests |
+
+Nothing in the framework depends on them, except the server on `lahg_validation`.
 
 ### lahg_language_server ✅
 
@@ -177,12 +198,18 @@ lahg_core
    ↑
    ├── lahg_compiler
    ├── lahg_render
+   ├── lahg_validation, lahg_cache
    ├── lahg_database ◄── lahg_database_postgres
-   ├── lahg_server ──► lahg_compiler, lahg_database, lahg_core
+   ├── lahg_server ──► lahg_compiler, lahg_database, lahg_validation, lahg_core
+   │      ↑
+   │      └── lahg_db, lahg_session, lahg_auth, lahg_forms, lahg_testing
    ├── lahg_language_server ──► lahg_compiler
    └── lahg_cli ──► lahg_server, lahg_compiler, lahg_render, lahg_language_server
 
+lahg_ui ──► nothing
+
 apps/todo_app ──► lahg_server, lahg_core, lahg_database, lahg_render
+apps/library_app ──► lahg_server and the official packages
 integration_test ──► all of the above
 ```
 
@@ -193,12 +220,40 @@ Enforced rules:
 2. The compiler does not import the server.
 3. The browser runtime does not import server implementation (it imports
    only `lahg_core`, which is pure Dart — safe under `dart compile js`).
-4. No cycles exist; the graph is a DAG by construction.
+4. No cycles exist; the graph is a DAG by construction (also verified there).
 5. The build of the browser runtime fails if a server package is among its
    inputs.
 
 `lahg_server` re-exports `lahg_core` and `lahg_compiler`, so an
 application needs a single import for the whole server-side surface.
+
+---
+
+### Plugins (v0.8.0)
+
+`PluginRegistry` in `lahg_core` knows order, settings and lifecycle, and nothing of
+compiling or serving. What a plugin extends is a mixin next to the thing extended:
+`CompilerPlugin` and `BuildPlugin` in `lahg_compiler`, `ServerPlugin` in `lahg_server`.
+
+- `Lahg` starts the registry before services are created and disposes it after they are
+  closed. What plugins add is kept apart from what the application adds, asked later,
+  and dropped at a stop.
+- The compiler calls plugins at five places in its pipeline (`PluginPipeline`). Text
+  edits keep a `SourceMapping`, so spans refer to the file as written.
+- `lahg build` and `lahg dev` run the `createPlugins()` of the application in a process of
+  its own, since the tool is not compiled with it. What compiler plugins made of the
+  modules is stored in the build, and not computed again when it runs.
+
+[plugins.md](plugins.md) is the guide.
+
+### Props that are state (v0.8.0)
+
+Components without state are not islands; their markup belongs to the island around them.
+While one renders, the interpreter keeps for each name where its value came from
+(`Origin`): an expression over the state of the island, a value fixed at render time, or
+unknown. Bindings and handlers are printed in terms of the island's state, however many
+components lie between. What cannot be expressed becomes a fixed value where that is
+right, and a warning where something would silently not work.
 
 ---
 
@@ -500,6 +555,10 @@ the middle layer; plain constructors carry defaults (lowest). There is
 | Unit (optimizer, assets, streaming) | `packages/lahg_compiler/test/{optimizer,assets,streaming}_test.dart` | harness executables | each pass, output with and without, invalidation, CSS minifier, deferred content |
 | Delivery (server) | `packages/lahg_server/test/{delivery,build_assets}_test.dart` | `dart test` | gzip, `ETag`, `Cache-Control`, streaming, limits, health, JSON log |
 | Browser (production) | `integration_test/test/production_test.dart` | `dart test` | the output of `lahg build` in Chrome: split runtime, islands, streaming, caching, graceful stop |
+| Unit (official packages) | `packages/lahg_{validation,cache,forms,db,session,auth,ui,testing}/test` | `dart test` | behavior, plugin lifecycle, settings, failures; forms and components also in Chrome |
+| Compiler plugins, props | `packages/lahg_compiler/test/{plugins,props}_test.dart` | harness executables | every hook, positions in changed text, state behind props |
+| Browser (ecosystem) | `integration_test/test/ecosystem_test.dart` | `dart test` | a production build of `apps/library_app` in Chrome |
+| Documentation | `integration_test/test/docs_test.dart` | `dart test` | links, pages and programs in `docs/` |
 | Performance | `benchmarks/` | `bin/benchmark.dart` | compared with a stored baseline by hand; CI only tests the arithmetic |
 | Editor | `tools/lahg_vs_code_extension/test` | `node test/run.js` | the extension in VS Code; not part of CI |
 | Integration (cross-package) | `integration_test/test` | `dart test` | config→server, compiler↔server, lifecycle, error propagation, API surface, acyclic canary (13 tests) |
@@ -524,7 +583,8 @@ dart format --output=none --set-exit-if-changed \
   packages/lahg_core packages/lahg_compiler packages/lahg_render \
   packages/lahg_server packages/lahg_database packages/lahg_database_postgres \
   packages/lahg_language_server packages/lahg_cli \
-  integration_test benchmarks apps/todo_app apps/fullstack_app
+  packages/lahg_{validation,cache,forms,db,session,auth,ui,testing} \
+  integration_test benchmarks apps/todo_app apps/fullstack_app apps/library_app
 
 # end-to-end
 cd packages/lahg_server && dart run test/integration.dart
