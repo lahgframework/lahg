@@ -43,6 +43,8 @@ Install the new SDK, write `ref: v1.0.1` in `pubspec.yaml` and run `lahg sdk use
 
 ## Known limitations
 
+- There is no archive for macOS yet, and this version was not tested on macOS or in Safari.
+  Install v1.0.1 from git there, or keep v1.0.0.
 - Effects do not run in the browser. There is no timer and no access to `document`.
 - `filter`, `sort` and other methods that take a function do not follow the state.
 - Rendering a component with state on the server takes about a fifth longer than in v1.0.0:
