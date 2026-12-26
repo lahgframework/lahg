@@ -123,8 +123,10 @@ Map<String, Uint8List> _sources(String root) {
     stdoutEncoding: utf8,
   );
   if (result.exitCode != 0) throw _Failure('git failed: ${result.stderr}');
+  final paths = (result.stdout as String).split('\x00');
+  if (!paths.contains('LICENSE')) throw _Failure('git knows no LICENSE');
   return {
-    for (final path in (result.stdout as String).split('\x00'))
+    for (final path in paths)
       if (path.isNotEmpty && _isShipped(path))
         path: File(p.join(root, path)).readAsBytesSync(),
   };
@@ -267,4 +269,7 @@ lahg dev
 ```
 
 Go on with [docs/getting-started.md](docs/getting-started.md).
+
+LAHG is under the MIT license, see `LICENSE`. The software in its program is listed in
+`THIRD_PARTY_LICENSES`.
 ''';

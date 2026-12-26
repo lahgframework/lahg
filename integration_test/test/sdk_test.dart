@@ -169,6 +169,10 @@ void main() {
       (await _Program.run(_folder.path, ['sdk', 'info'])).$2,
       contains(sdk.path),
     );
+    expect(
+      File('${sdk.path}/LICENSE').readAsStringSync(),
+      startsWith('MIT License'),
+    );
     final licenses = File('${sdk.path}/THIRD_PARTY_LICENSES')
         .readAsStringSync();
     for (final name in ['Dart', 'crypto', 'sqlite3', 'yaml']) {
