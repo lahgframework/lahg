@@ -8,7 +8,9 @@
 /// Writes `lahg-sdk-<version>-<platform>.tar.gz`, with the compiled `lahg`
 /// command, all packages, the documentation and `sdk.json`, and next to it
 /// `….sha256` in the format of `sha256sum`. The same source and the same Dart
-/// give the same bytes, in whatever folder. Only files git knows are packed.
+/// give the same bytes, in whatever folder; on macOS all but `bin/lahg`, into
+/// which Dart writes the random name of a temporary folder. Only files
+/// git knows are packed.
 library;
 
 import 'dart:convert';

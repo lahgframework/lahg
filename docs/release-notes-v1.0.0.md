@@ -12,7 +12,8 @@ newer, and no access to the repository.
 
 - `sdk.json` lists version, platform, packages and the SHA-256 of every file;
   `lahg sdk verify` compares. Next to each archive is its own checksum.
-- The same source gives the same archive.
+- The same source gives the same archive. On macOS that is so for every file but the
+  program: Dart writes the random name of a temporary folder into it.
 - Projects made with it can be shared: what they commit names the release, not a folder.
   `lahg sdk use` connects a cloned one.
 - Each archive is tested by using it: unpack, create, develop, build, run, in a browser.

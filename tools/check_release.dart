@@ -565,8 +565,16 @@ Future<_Outcome> _sdk(Directory root, IOSink log) async {
       final other = File('${again.path}/$name');
       if (!other.existsSync() ||
           !_same(file.readAsBytesSync(), other.readAsBytesSync())) {
-        if (name.endsWith('.tar.gz')) await _explain(file, other, again, log);
-        return _failed('$name differs');
+        if (!name.endsWith('.tar.gz')) return _failed('$name differs');
+        final first = await _unpack(file, again);
+        final second = await _unpack(other, again);
+        _explain(first, second, log);
+        return Platform.isMacOS && _onlyTemporaryFolder(first, second)
+            ? (
+                status: _Status.passed,
+                detail: 'but for a temporary folder Dart names in the program',
+              )
+            : _failed('$name differs');
       }
     }
     return files.length == 2
@@ -577,25 +585,73 @@ Future<_Outcome> _sdk(Directory root, IOSink log) async {
   }
 }
 
-/// Logs which files in two archives differ, where, and the texts only one has.
-Future<void> _explain(File a, File b, Directory work, IOSink log) async {
-  final contents = <Map<String, List<int>>>[];
-  for (final (i, archive) in [a, b].indexed) {
-    final folder = Directory('${work.path}/unpacked_$i')..createSync();
-    archive.copySync('${folder.path}/archive');
-    // A relative name: some programs take `C:` for the name of a computer.
-    final result = await Process.run('tar', [
-      '-xzf',
-      'archive',
-    ], workingDirectory: folder.path);
-    if (result.exitCode != 0) return log.writeln('tar: ${result.stderr}');
-    contents.add({
-      for (final file in folder.listSync(recursive: true).whereType<File>())
-        if (!file.path.endsWith('archive'))
-          file.path.substring(folder.path.length + 1): file.readAsBytesSync(),
-    });
+/// The files in [archive] by name, unpacked below [work].
+Future<Map<String, List<int>>> _unpack(File archive, Directory work) async {
+  final folder = work.createTempSync('unpacked_');
+  archive.copySync('${folder.path}/archive');
+  // A relative name: some programs take `C:` for the name of a computer.
+  final result = await Process.run('tar', [
+    '-xzf',
+    'archive',
+  ], workingDirectory: folder.path);
+  if (result.exitCode != 0) throw StateError('tar: ${result.stderr}');
+  return {
+    for (final file in folder.listSync(recursive: true).whereType<File>())
+      if (!file.path.endsWith('archive'))
+        file.path
+            .substring(folder.path.length + 1)
+            .replaceAll(r'\', '/')
+            .replaceFirst(RegExp('^[^/]*/'), ''): file
+            .readAsBytesSync(),
+  };
+}
+
+/// Whether two SDKs for macOS differ only in what Dart puts there: compiling
+/// writes the random name of a temporary folder into the program, and its
+/// signatures contain checksums of the pages with that name.
+bool _onlyTemporaryFolder(
+  Map<String, List<int>> first,
+  Map<String, List<int>> second,
+) {
+  const program = 'bin/lahg', manifest = 'sdk.json';
+  if (first.length != second.length) return false;
+  for (final name in first.keys) {
+    if (name == program || name == manifest) continue;
+    if (!_same(first[name], second[name])) return false;
   }
-  final [first, second] = contents;
+
+  // The manifest: only the checksum of the program.
+  String others(Map<String, List<int>> files) => utf8
+      .decode(files[manifest]!)
+      .replaceFirst(RegExp('"$program": "[0-9a-f]{64}"'), '');
+  if (others(first) != others(second)) return false;
+
+  final (one, two) = (first[program]!, second[program]!);
+  if (one.length != two.length) return false;
+  final folder = RegExp(r'/T/\w{6}/snapshot\.aot\x00');
+  final names = folder.allMatches(latin1.decode(one)).toList();
+  final same = folder.allMatches(latin1.decode(two)).map((e) => e.start);
+  if (names.length != 1 || same.singleOrNull != names.single.start) {
+    return false;
+  }
+  // One checksum in the signature of the compiled code, two in the one of the
+  // program: SHA-256, 32 bytes each.
+  var checksums = 0;
+  for (var i = 0; i < one.length; i++) {
+    if (one[i] == two[i]) continue;
+    if (i >= names.single.start && i < names.single.end) continue;
+    if (++checksums > 3) return false;
+    i += 31;
+  }
+  return true;
+}
+
+/// Logs which files in two archives differ, where, and the texts only one has.
+void _explain(
+  Map<String, List<int>> first,
+  Map<String, List<int>> second,
+  IOSink log,
+) {
   for (final name in {...first.keys, ...second.keys}) {
     final (one, two) = (first[name], second[name]);
     if (_same(one, two)) continue;

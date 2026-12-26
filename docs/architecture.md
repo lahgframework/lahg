@@ -191,7 +191,8 @@ command ends, however it does, the application's input closes and it stops too.
 finds the folder from its own place; there is no variable to set. A project made with it
 names the release in git in `pubspec.yaml`, the same for everybody, and the folder in
 `pubspec_overrides.yaml`, which is not committed. The archive is the same for the same
-source, Dart and platform.
+source, Dart and platform; on macOS all but the program, into which Dart writes the random
+name of a temporary folder.
 
 **Versions are compared** before anything is compiled: generated programs use internal
 interfaces of `lahg_server` and `lahg_cli`, so these and the command have to be of one
