@@ -53,6 +53,15 @@ jobs:
       - name: Dependencies, analysis, tests
         run: dart run tools/check_release.dart --only ${{ matrix.package }}
 
+      # The output above only has the end of what failed.
+      - name: Keep the logs of a failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ matrix.package }}
+          path: .dart_tool/check_release/*.log
+          include-hidden-files: true
+
   # ---------------------------------------------------------------------------
   # The browser runtime in the other engines, and a production build of
   # apps/library_app with sign-in, forms, dialogs and navigation. Chrome is part
