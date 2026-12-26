@@ -235,52 +235,67 @@ void main() {
     expect(await server.exitCode, 0);
   });
 
-  test('that fail leave the previous build alone', () async {
-    final project = await _project();
-    writeFiles(project, {
-      'build/lahg.json': '{}',
-      'build/marker.txt': 'previous',
-    });
-    Future<String> fails(String from, String to) async {
-      expect(_plugins, contains(from));
+  group('that fail leave the previous build alone:', () {
+    late Directory project;
+    setUpAll(() async {
+      project = await _project();
       writeFiles(project, {
-        'lib/plugins.dart': _plugins.replaceFirst(from, to),
+        'build/lahg.json': '{}',
+        'build/marker.txt': 'previous',
       });
-      final (code, text) = await lahg(project, ['build']);
-      expect(code, ExitCode.compilation, reason: text);
-      expect(File('${project.path}/build/marker.txt').existsSync(), isTrue);
-      expect(
-        Directory('${project.path}/.dart_tool/lahg')
-            .listSync()
-            .where((entry) => entry.path.contains('build-')),
-        isEmpty,
-      );
-      return text;
-    }
+    });
 
-    expect(
-      await fails("print('initialized');", "throw StateError('no licence');"),
+    void fails(String how, String from, String to, Matcher report) =>
+        test(how, () async {
+          expect(_plugins, contains(from));
+          writeFiles(project, {
+            'lib/plugins.dart': _plugins.replaceFirst(from, to),
+          });
+          final (code, text) = await lahg(project, ['build']);
+          expect(code, ExitCode.compilation, reason: text);
+          expect(text, report);
+          expect(File('${project.path}/build/marker.txt').existsSync(), isTrue);
+          expect(
+            Directory('${project.path}/.dart_tool/lahg')
+                .listSync()
+                .where((entry) => entry.path.contains('build-')),
+            isEmpty,
+          );
+        });
+
+    fails(
+      'when they start',
+      "print('initialized');",
+      "throw StateError('no licence');",
       allOf(
         contains('LAHG_PLUGIN1006'),
         contains('"test.everything" failed to initialize'),
         contains('no licence'),
       ),
     );
-    expect(
-      await fails("print('disposed')", 'print(1 +)'),
+    fails(
+      'because they do not compile',
+      "print('disposed')",
+      'print(1 +)',
       allOf(contains('lib/plugins.dart'), contains('do not compile')),
     );
-    expect(
-      await fails("/*file*/ '/seo/robots.txt'", "'/secret.lah'"),
+    fails(
+      'with a file nobody could get',
+      "/*file*/ '/seo/robots.txt'",
+      "'/secret.lah'",
       contains('/secret.lah, which the server would not serve'),
     );
-    expect(
-      await fails("/*file*/ '/seo/robots.txt'", "'/../../escaped.txt'"),
+    fails(
+      'with a file outside of the build',
+      "/*file*/ '/seo/robots.txt'",
+      "'/../../escaped.txt'",
       contains('must be the address of a file'),
     );
     // Text that was fine before is the fault of the plugin.
-    expect(
-      await fails(r'@shout\((\w+)\)', '<(b)>{'),
+    fails(
+      'with a component that is no longer valid',
+      r'@shout\((\w+)\)',
+      '<(b)>{',
       allOf(
         contains('components/shout.lah is no longer valid after'),
         contains('LAHG_PLUGIN1009'),

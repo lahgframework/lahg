@@ -26,7 +26,7 @@ usage: dart run tools/check_release.dart [options]
 
   --quick              only resolve, analyze, format and test
   --only <a,b>         only these steps (resolve, versions, format, analyze,
-                       runtime, tests, build, audit) or packages
+                       runtime, tests, build, sdk, audit) or packages
   --browsers <a,b>     browsers for the tests of the runtime: chrome (default),
                        firefox, safari
   --jobs <n>           steps at the same time (default: a third of the cores)
@@ -40,6 +40,7 @@ const Set<String> _groups = {
   'runtime',
   'tests',
   'build',
+  'sdk',
   'audit',
 };
 
@@ -106,7 +107,7 @@ Future<void> main(List<String> arguments) async {
   final browsers = (options['--browsers'] ?? 'chrome').split(',');
   final steps = _stepsFor(root, packages, browsers).where((step) {
     if (options.containsKey('--quick') &&
-        const {'versions', 'build', 'audit'}.contains(step.group)) {
+        const {'versions', 'build', 'sdk', 'audit'}.contains(step.group)) {
       return false;
     }
     if (only == null) return true;
@@ -352,6 +353,12 @@ Iterable<_Step> _stepsFor(
     (log) => _reproducible(root, log),
   );
   yield _Step(
+    'sdk',
+    null,
+    'the SDK is the same twice',
+    (log) => _sdk(root, log),
+  );
+  yield _Step(
     'audit',
     null,
     'known vulnerabilities',
@@ -532,6 +539,159 @@ Future<_Outcome> _reproducible(Directory root, IOSink log) async {
     for (final output in outputs) {
       final folder = Directory('${app.path}/$output');
       if (folder.existsSync()) folder.deleteSync(recursive: true);
+    }
+  }
+}
+
+/// Packs the SDK of this platform twice; the archive stays in `build/sdk/`.
+/// That it works is up to `integration_test/test/sdk_test.dart`.
+Future<_Outcome> _sdk(Directory root, IOSink log) async {
+  final kept = Directory('${root.path}/build/sdk');
+  if (kept.existsSync()) kept.deleteSync(recursive: true);
+  final again = Directory.systemTemp.createTempSync('lahg_sdk_again_');
+  try {
+    for (final out in [kept, again]) {
+      final outcome = await _run(
+        log,
+        Directory('${root.path}/packages/lahg_cli'),
+        ['run', 'tool/build_sdk.dart', '--out', out.absolute.path],
+      );
+      if (outcome.status != _Status.passed) return outcome;
+    }
+    final files = kept.listSync().whereType<File>().toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+    for (final file in files) {
+      final name = file.uri.pathSegments.last;
+      final other = File('${again.path}/$name');
+      if (!other.existsSync() ||
+          !_same(file.readAsBytesSync(), other.readAsBytesSync())) {
+        if (!name.endsWith('.tar.gz')) return _failed('$name differs');
+        final first = await _unpack(file, again);
+        final second = await _unpack(other, again);
+        _explain(first, second, log);
+        return Platform.isMacOS && _onlyTemporaryFolder(first, second)
+            ? (
+                status: _Status.passed,
+                detail: 'but for a temporary folder Dart names in the program',
+              )
+            : _failed('$name differs');
+      }
+    }
+    return files.length == 2
+        ? _passed
+        : _failed('expected an archive and its checksum');
+  } finally {
+    again.deleteSync(recursive: true);
+  }
+}
+
+/// The files in [archive] by name, unpacked below [work].
+Future<Map<String, List<int>>> _unpack(File archive, Directory work) async {
+  final folder = work.createTempSync('unpacked_');
+  archive.copySync('${folder.path}/archive');
+  // A relative name: some programs take `C:` for the name of a computer.
+  final result = await Process.run('tar', [
+    '-xzf',
+    'archive',
+  ], workingDirectory: folder.path);
+  if (result.exitCode != 0) throw StateError('tar: ${result.stderr}');
+  return {
+    for (final file in folder.listSync(recursive: true).whereType<File>())
+      if (!file.path.endsWith('archive'))
+        file.path
+            .substring(folder.path.length + 1)
+            .replaceAll(r'\', '/')
+            .replaceFirst(RegExp('^[^/]*/'), ''): file
+            .readAsBytesSync(),
+  };
+}
+
+/// Whether two SDKs for macOS differ only in what Dart puts there: compiling
+/// writes the random name of a temporary folder into the program, and its
+/// signatures contain checksums of the pages with that name.
+bool _onlyTemporaryFolder(
+  Map<String, List<int>> first,
+  Map<String, List<int>> second,
+) {
+  const program = 'bin/lahg', manifest = 'sdk.json';
+  if (first.length != second.length) return false;
+  for (final name in first.keys) {
+    if (name == program || name == manifest) continue;
+    if (!_same(first[name], second[name])) return false;
+  }
+
+  // The manifest: only the checksum of the program.
+  String others(Map<String, List<int>> files) => utf8
+      .decode(files[manifest]!)
+      .replaceFirst(RegExp('"$program": "[0-9a-f]{64}"'), '');
+  if (others(first) != others(second)) return false;
+
+  final (one, two) = (first[program]!, second[program]!);
+  if (one.length != two.length) return false;
+  final folder = RegExp(r'/T/\w{6}/snapshot\.aot\x00');
+  final names = folder.allMatches(latin1.decode(one)).toList();
+  final same = folder.allMatches(latin1.decode(two)).map((e) => e.start);
+  if (names.length != 1 || same.singleOrNull != names.single.start) {
+    return false;
+  }
+  // One checksum in the signature of the compiled code, two in the one of the
+  // program: SHA-256, 32 bytes each.
+  var checksums = 0;
+  for (var i = 0; i < one.length; i++) {
+    if (one[i] == two[i]) continue;
+    if (i >= names.single.start && i < names.single.end) continue;
+    if (++checksums > 3) return false;
+    i += 31;
+  }
+  return true;
+}
+
+/// Logs which files in two archives differ, where, and the texts only one has.
+void _explain(
+  Map<String, List<int>> first,
+  Map<String, List<int>> second,
+  IOSink log,
+) {
+  for (final name in {...first.keys, ...second.keys}) {
+    final (one, two) = (first[name], second[name]);
+    if (_same(one, two)) continue;
+    log.writeln('$name: ${one?.length} and ${two?.length} bytes');
+    if (one == null || two == null) continue;
+    final at = [
+      for (var i = 0; i < one.length && i < two.length; i++)
+        if (one[i] != two[i]) i,
+    ];
+    log.writeln('  ${at.length} bytes differ, from ${at.firstOrNull}');
+    // Where each run of differences begins; bytes close together are one run.
+    final places = <int>[];
+    var last = -100;
+    for (final i in at) {
+      if (i - last > 32) places.add(i);
+      last = i;
+    }
+    String hex(List<int> bytes, int from) => bytes
+        .skip(from)
+        .take(16)
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join(' ');
+    for (final i in places.take(6)) {
+      log.writeln(
+        '  at $i: ${hex(one, i)}\n  ${' ' * '$i'.length}    ${hex(two, i)}',
+      );
+    }
+    Set<String> texts(List<int> bytes) => {
+      for (final match in RegExp('[ -~]{8,}').allMatches(latin1.decode(bytes)))
+        match[0]!,
+    };
+    final (these, those) = (texts(one), texts(two));
+    for (final (sign, only) in [
+      ('<', these.difference(those)),
+      ('>', those.difference(these)),
+    ]) {
+      for (final text in only.take(6)) {
+        final end = text.length < 160 ? text.length : 160;
+        log.writeln('  $sign ${text.substring(0, end)}');
+      }
     }
   }
 }

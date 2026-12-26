@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0
+
+- No changes since 0.9.0. The interfaces are stable from here on.
+
 ## 0.9.0
 
 - Lists inside of conditions, conditions inside of rows and lists inside of lists are bound,

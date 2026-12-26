@@ -8,23 +8,36 @@ import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
 import '../exit_codes.dart';
+import '../sdk/sdk.dart';
 
 /// The lahg packages this tool belongs to. They are not on pub.dev, so a new
 /// project depends on them the way this tool was installed: from the same git
-/// commit, or from the same folder.
+/// commit, from the same folder, or from the same SDK.
 class FrameworkSource {
   const FrameworkSource.path(String this.packages)
     : commit = null,
+      sdk = null,
       url = repository;
 
   const FrameworkSource.git(String this.commit, {this.url = repository})
-    : packages = null;
+    : packages = null,
+      sdk = null;
 
-  /// The `packages/` folder of a checkout.
+  /// The packages of [sdk]. A project names the release in git, which is the
+  /// same for everybody, and the folder in a file of its own.
+  FrameworkSource.sdk(Sdk this.sdk)
+    : packages = sdk.packages,
+      commit = 'v${sdk.manifest.version}',
+      url = repository;
+
+  /// The `packages/` folder of a checkout or an SDK.
   final String? packages;
 
-  /// The commit of a git installation.
+  /// The commit of a git installation, or the tag of a release.
   final String? commit;
+
+  /// The SDK this tool is from, if any.
+  final Sdk? sdk;
 
   /// The repository [commit] is in.
   final String url;
@@ -33,6 +46,7 @@ class FrameworkSource {
 
   /// Finds out how this tool was installed.
   static Future<FrameworkSource> detect() async {
+    if (Sdk.detect() case final sdk?) return FrameworkSource.sdk(sdk);
     // `dart install` compiles the tool to
     // `<somewhere>/bundle/bin/lahg` and keeps the lock file next to `bundle`.
     final lock = File(
@@ -137,6 +151,12 @@ class FrameworkSource {
     'lahg_server',
     'lahg_cli',
   ].every((name) => File(p.join(folder, name, 'pubspec.yaml')).existsSync());
+
+  /// Files a project needs besides its `pubspec.yaml` to depend on
+  /// [wanted] and what these need.
+  Map<String, String> filesFor(Iterable<String> wanted) => {
+    if (sdk case final sdk?) Sdk.overridesFile: sdk.overridesFor(wanted),
+  };
 
   /// The pubspec lines for [package] in a project at [project].
   String dependency(String package, String project) {

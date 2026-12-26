@@ -18,15 +18,32 @@ code and record differ, or when an exported name has no doc comment.
 ## Stability
 
 All packages have the same version and are released together; use them from the same
-commit. Versions follow [semantic versioning](https://semver.org). Until 1.0.0 a minor
-version (0.9 → 0.10) may break something, a patch version (0.9.0 → 0.9.1) does not. From
-1.0.0 on only a major version may.
+release. `lahg dev`, `build` and `doctor` refuse packages of different minor versions.
+Versions follow [semantic versioning](https://semver.org): since 1.0.0 only a major version
+may break what is stable.
+
+| | may contain |
+|---|---|
+| patch, 1.0.0 → 1.0.1 | corrections |
+| minor, 1.0 → 1.1 | additions, deprecations, changes of what is *advanced* or *internal* |
+| major, 1 → 2 | removal of what was deprecated |
+
+A correction may change what a page looks like where it was wrong before, and may refuse
+what was never safe. These are not breaking either, so allow for them:
+
+- a new member of a class. Implement or extend only what is meant for it: `LahgPlugin` with
+  `ServerPlugin`, `CompilerPlugin` and `BuildPlugin`, `Database`, `SessionStore`,
+  `CacheStore`, `AuthProvider`, `FrameworkModule` and `Disposable`. These get no new member
+  without a default in a minor version;
+- a new optional parameter, a new value of an enumeration, a new code of an error or
+  warning, a new field in JSON that `lahg` prints;
+- the wording of messages. Compare codes, not texts.
 
 | | What | Changes |
 |---|---|---|
 | **Stable** | the language and its attributes; `lahg_server`, `lahg_database`, `lahg_database_postgres`, `lahg_core` and the official packages, except as listed below; from `lahg_compiler` `LahgCompiler`, `CompilerOptions`, `CompilationResult`, `PageCompiler`, `RenderResult`, `Diagnostic`, `LahgErrorCodes`, `Deferred`, `HydrationPayload`, `CompilerPlugin`, `BuildPlugin`; from `lahg_render` `ClientRuntime`; commands, options, exit codes and settings of `lahg`; environment variables | as above, after a deprecation |
-| **Advanced** | the syntax tree, `Lexer`, `Parser`, `Evaluator`, `LahgRuntime`, `RenderContext`, `AstRewriter`, `shakeModules`, `ModuleGraph`, the minifiers and other parts of the compiler; `lahg_language_server`; the island functions of `lahg_render` | in any minor version, listed in the changelog. A plugin should not list all kinds of nodes in a `switch` without a default |
-| **Internal** | `lahg_core/language.dart`, `lahg_compiler/plugin_host.dart`, `lahg_server/host.dart`, `lahg_cli/dev_host.dart`, everything under `src/`, `/_lahg/` addresses, the format of `lahg.json` and `assets.json` and of the hydration payload, generated class names, comments and `data-lahg-each`, `-block`, `-bind` and other attributes the compiler writes | at any time |
+| **Advanced** | the syntax tree, `Lexer`, `Parser`, `Evaluator`, `LahgRuntime`, `RenderContext`, `AstRewriter`, `shakeModules`, `ModuleGraph`, the minifiers and other parts of the compiler; `lahg_language_server`; the island functions of `lahg_render`; `ComponentLifecycle` and `ComponentState` of `lahg_core`, which describe the life of a component to tools and are not used by the framework itself | in any minor version, listed in the changelog. A plugin should not list all kinds of nodes in a `switch` without a default |
+| **Internal** | `lahg_core/language.dart`, `lahg_compiler/plugin_host.dart`, `lahg_server/host.dart`, `lahg_cli/dev_host.dart`, everything under `src/`, `/_lahg/` addresses, the format of `lahg.json` and `assets.json` and of the hydration payload, `sdk.json`, generated class names, comments and `data-lahg-each`, `-block`, `-bind` and other attributes the compiler writes | in any minor version, without notice |
 
 `lahg_server` exports `lahg_core` and `lahg_compiler`, so an application needs one import.
 The tier of a name is the same there.

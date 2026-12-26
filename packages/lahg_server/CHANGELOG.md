@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0
+
+- No changes since 0.9.0. The interfaces are stable from here on.
+
 ## 0.9.0
 
 - A request whose body ends early is answered `400 incomplete_body` and logged in one line.

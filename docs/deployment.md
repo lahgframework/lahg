@@ -8,7 +8,8 @@ lahg build --strict
 
 `build/` is all that is needed: one compiled program, pages, static files, the browser
 runtime. It runs on the operating system and processor it was built on, without the Dart
-SDK. The same source gives the same files. With `--strict`, warnings fail the build; use
+SDK. The same source in the same folder gives the same files; the program contains the name
+of the folder it was built in. With `--strict`, warnings fail the build; use
 it in CI, because a warning, such as an undefined name, usually means that something on a
 page will not work.
 
@@ -108,6 +109,18 @@ ENV LAHG_ENV=production LAHG_HOST=0.0.0.0 LAHG_PORT=8080 LAHG_LOG_FORMAT=json
 USER 1000
 EXPOSE 8080
 CMD ["/app/bin/server"]
+```
+
+If the project uses the SDK, put the archive for Linux next to the `Dockerfile` and let the
+first part be
+
+```dockerfile
+FROM dart:3.14 AS build
+ADD lahg-sdk-1.0.0-linux-x64.tar.gz /opt
+ENV PATH="/opt/lahg-sdk-1.0.0/bin:$PATH"
+WORKDIR /app
+COPY . .
+RUN rm -f pubspec_overrides.yaml && lahg sdk use && lahg build --strict
 ```
 
 `LAHG_HOST=0.0.0.0` is needed there: the default only answers to the container itself.

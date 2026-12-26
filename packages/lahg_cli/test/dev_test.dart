@@ -30,7 +30,7 @@ void main() {
 
   Future<void> stop() async {
     expect(await dev.interrupt(), ExitCode.success, reason: dev.output);
-    await expectLater(get(url), throwsA(isA<SocketException>()));
+    await expectLater(get(url), throwsNoServer);
   }
 
   test('pages, styles, static files and configuration', () async {

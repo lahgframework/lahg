@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0
+
+- No changes since 0.9.0. The interfaces are stable from here on.
+
 ## 0.9.0
 
 - `renderComponent` fails for components with lists or conditions that do not follow the

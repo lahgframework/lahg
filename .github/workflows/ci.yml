@@ -203,6 +203,44 @@ jobs:
         run: dart run tools/check_release.dart --only lahg_database_postgres,lahg_db,fullstack_app,integration_test
 
   # ---------------------------------------------------------------------------
+  # The SDK for each platform, used the way somebody does who downloads it. The
+  # archives of the run of a tagged commit are what a release consists of.
+  # ---------------------------------------------------------------------------
+  sdk:
+    name: sdk (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Dart SDK
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.14.0
+
+      - name: Pack it, twice
+        run: dart run tools/check_release.dart --only sdk
+
+      - name: Use it
+        shell: bash
+        run: |
+          LAHG_TEST_SDK="$(ls ../build/sdk/*.tar.gz)"
+          export LAHG_TEST_SDK
+          dart test --reporter=expanded test/sdk_test.dart
+        working-directory: integration_test
+
+      - name: Keep it
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdk-${{ runner.os }}
+          path: build/sdk/*
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
   # What is left for a release: versions and changelogs agree, formatting, a
   # production build that comes out the same twice, known vulnerabilities.
   # ---------------------------------------------------------------------------

@@ -11,6 +11,7 @@ import 'package:yaml/yaml.dart';
 
 import '../config/project_config.dart';
 import '../exit_codes.dart';
+import 'compatibility.dart';
 
 /// An application: a folder whose `pubspec.yaml` depends on `lahg_server`.
 class Project {
@@ -161,6 +162,14 @@ class Project {
         'the dependencies are not installed',
         ExitCode.environment,
         hint: 'run "dart pub get"',
+      );
+    }
+    final compatibility = Compatibility.of(this);
+    if (compatibility.problem case final problem?) {
+      throw CliException(
+        problem,
+        ExitCode.environment,
+        hint: compatibility.hint,
       );
     }
   }

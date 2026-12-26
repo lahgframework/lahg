@@ -4,12 +4,13 @@ import 'dart:io';
 
 import 'package:lahg_server/host.dart';
 import 'package:path/path.dart' as p;
-import 'package:yaml/yaml.dart';
 
 import '../exit_codes.dart';
 import '../process/dart.dart';
+import '../project/compatibility.dart';
 import '../project/module_check.dart';
 import '../project/project.dart';
+import '../sdk/sdk.dart';
 import '../version.dart';
 import 'command.dart';
 
@@ -38,6 +39,13 @@ class DoctorCommand extends LahgCommand {
     _title('Installation');
     await _checkSdk();
     _say(_Status.pass, 'lahg $lahgCliVersion');
+    try {
+      if (Sdk.detect() case final sdk?) {
+        _say(_Status.pass, 'lahg SDK ${sdk.manifest.version} in ${sdk.root}');
+      }
+    } on CliException catch (error) {
+      _say(_Status.fail, error.message, fix: error.hint, code: error.exitCode);
+    }
 
     _title('\nProject');
     final directory = Project.findDirectory(context.directory);
@@ -175,16 +183,26 @@ class DoctorCommand extends LahgCommand {
         );
         continue;
       }
-      final version = _versionIn(folder);
-      if (package == 'lahg_cli' && version != lahgCliVersion) {
-        _say(
-          _Status.warn,
-          'the project uses lahg_cli $version, this is $lahgCliVersion',
-          fix: 'Run "dart run lahg_cli:lahg", or install the same version.',
-        );
-      } else {
-        _say(_Status.pass, '$purpose: $package $version');
-      }
+      _say(
+        _Status.pass,
+        '$purpose: $package ${Compatibility.versionIn(folder)}',
+      );
+    }
+    final compatibility = Compatibility.of(project);
+    if (compatibility.problem case final problem?) {
+      complete = false;
+      _say(
+        _Status.fail,
+        problem,
+        fix: 'To fix it, ${compatibility.hint}.',
+        code: ExitCode.environment,
+      );
+    } else if (compatibility.remark case final remark?) {
+      _say(
+        _Status.warn,
+        remark,
+        fix: 'Use one version of everything; that is what is tested.',
+      );
     }
     if (!project.dependencies.contains('test')) {
       _say(
@@ -194,19 +212,6 @@ class DoctorCommand extends LahgCommand {
       );
     }
     return complete;
-  }
-
-  static String? _versionIn(String folder) {
-    try {
-      final yaml = loadYaml(
-        File(p.join(folder, 'pubspec.yaml')).readAsStringSync(),
-      );
-      return (yaml as YamlMap)['version'] as String?;
-    } on Exception {
-      return null;
-    } on TypeError {
-      return null;
-    }
   }
 
   void _checkModules(Project project) {

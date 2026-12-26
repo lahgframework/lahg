@@ -26,9 +26,9 @@ Future<void> main() async {
 
 ## Status
 
-**0.9.0, release candidate.** All packages have this version; use them from the same
-commit. What you can rely on is in [docs/api.md](docs/api.md#stability), what changed in the
-[release notes](docs/release-notes-v0.9.0.md). Milestones so far:
+**1.0.0.** All packages have this version; use them from the same
+release. What you can rely on is in [docs/api.md](docs/api.md#stability), what changed in the
+[release notes](docs/release-notes-v1.0.0.md). Milestones so far:
 
 * **v0.1.0 — Foundation:** shared contracts, configuration, lifecycle, CI.
 * **v0.2.0 — Compiler & server-side rendering.**
@@ -47,6 +47,8 @@ commit. What you can rely on is in [docs/api.md](docs/api.md#stability), what ch
 * **v0.9.0 — Release candidate:** security review, one definition of the language for
   server and browser, tests in Chrome, Firefox and WebKit, a recorded public API, a
   repeatable release check.
+* **v1.0.0 — Stable:** an SDK with checksums for each platform, versions that are checked,
+  stable interfaces.
 
 See
 [docs/architecture.md](docs/architecture.md) for what is *implemented* vs
@@ -128,6 +130,9 @@ dart install 'lahg_cli@{git: {url: https://github.com/fajarbesari/lahg.git, path
 lahg create shop --template fullstack
 cd shop && lahg dev
 ```
+
+There is also an [SDK to download](docs/getting-started.md#install-the-command), which needs
+no access to this repository.
 
 [docs/getting-started.md](docs/getting-started.md) goes on from here. Commands and editor
 setup are in the [lahg_cli README](packages/lahg_cli/README.md). To work on the framework
@@ -217,7 +222,7 @@ same twice, and a check for known vulnerabilities. The Dart SDK is pinned to `3.
 | [Deployment](docs/deployment.md) | proxies, services, containers, more than one server |
 | [Troubleshooting](docs/troubleshooting.md) | |
 | [API and stability](docs/api.md) | what may change, and how |
-| [Migration](docs/migration-v0.9.md), [release notes](docs/release-notes-v0.9.0.md) | |
+| [Migration](docs/migration-v1.0.md), [release notes](docs/release-notes-v1.0.0.md) | |
 | [Architecture](docs/architecture.md), [contributing](CONTRIBUTING.md) | for work on LAHG itself |
 
 ## License

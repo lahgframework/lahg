@@ -666,6 +666,9 @@ const _gitignore = '''
 .dart_tool/
 /build/
 
+# Where the packages are on this computer
+pubspec_overrides.yaml
+
 # Runtime data and secrets
 /data/
 .env

@@ -167,28 +167,28 @@ packages:
       path: "../lahg_compiler"
       relative: true
     source: path
-    version: "0.9.0"
+    version: "1.0.0"
   lahg_core:
     dependency: "direct main"
     description:
       path: "../lahg_core"
       relative: true
     source: path
-    version: "0.9.0"
+    version: "1.0.0"
   lahg_database:
     dependency: "direct main"
     description:
       path: "../lahg_database"
       relative: true
     source: path
-    version: "0.9.0"
+    version: "1.0.0"
   lahg_validation:
     dependency: "direct main"
     description:
       path: "../lahg_validation"
       relative: true
     source: path
-    version: "0.9.0"
+    version: "1.0.0"
   logging:
     dependency: transitive
     description:

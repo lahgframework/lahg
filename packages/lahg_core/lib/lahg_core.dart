@@ -43,4 +43,4 @@ export 'src/plugins/plugin_registry.dart';
 export 'src/server_only.dart';
 
 /// Version of this package, mirrored in `pubspec.yaml`.
-const String lahgCoreVersion = '0.9.0';
+const String lahgCoreVersion = '1.0.0';

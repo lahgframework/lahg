@@ -137,7 +137,7 @@ void main() {
       expect(early.output.join('\n'), contains('run "lahg build" first'));
 
       expect(await dev.interrupt(), ExitCode.success);
-      await expectLater(get(url), throwsA(isA<SocketException>()));
+      await expectLater(get(url), throwsNoServer);
 
       // 12: build it.
       final build = Command(project, ['build']);
@@ -186,7 +186,7 @@ void main() {
       await chrome.until("document.querySelectorAll('#tasks li').length === 2");
       expect(chrome.errors, isEmpty);
       expect(await start.interrupt(), ExitCode.success);
-      await expectLater(get(production), throwsA(isA<SocketException>()));
+      await expectLater(get(production), throwsNoServer);
       hidden.renameSync(list.path);
 
       // 15: run the project's own tests.

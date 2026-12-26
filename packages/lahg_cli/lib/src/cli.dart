@@ -14,6 +14,7 @@ import 'commands/dev_command.dart';
 import 'commands/doctor_command.dart';
 import 'commands/format_command.dart';
 import 'commands/language_server_command.dart';
+import 'commands/sdk_command.dart';
 import 'commands/start_command.dart';
 import 'commands/test_command.dart';
 import 'exit_codes.dart';
@@ -81,6 +82,7 @@ class _LahgRunner extends CommandRunner<int> {
       AnalyzeCommand(_context),
       FormatCommand(_context),
       DoctorCommand(_context),
+      SdkCommand(_context),
       LanguageServerCommand(_context),
     ]) {
       // `lahg dev --verbose` reads as naturally as `lahg --verbose dev`.
