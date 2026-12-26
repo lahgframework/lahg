@@ -1,7 +1,7 @@
 name: lahg_testing
 description: Tests for LAHG applications — components, accessibility, servers, plugins, and pages in a real browser.
 version: 1.0.1
-repository: https://github.com/fajarbesari/lahg
+repository: https://github.com/lahgframework/lahg
 publish_to: none
 
 environment:

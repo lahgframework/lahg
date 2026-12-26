@@ -8,7 +8,7 @@ applications.
 Needs the [Dart SDK](https://dart.dev/get-dart), 3.14 or newer.
 
 ```console
-dart install 'lahg_cli@{git: {url: https://github.com/fajarbesari/lahg.git, path: packages/lahg_cli}}'
+dart install 'lahg_cli@{git: {url: https://github.com/lahgframework/lahg.git, path: packages/lahg_cli}}'
 ```
 
 Or unpack the [SDK](../../docs/getting-started.md#install-the-command), which has the

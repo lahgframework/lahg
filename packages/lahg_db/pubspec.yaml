@@ -1,7 +1,7 @@
 name: lahg_db
 description: A database in LAHG applications — configuration, connecting with patience, migrations at start, and a health check.
 version: 1.0.1
-repository: https://github.com/fajarbesari/lahg
+repository: https://github.com/lahgframework/lahg
 publish_to: none
 
 environment:

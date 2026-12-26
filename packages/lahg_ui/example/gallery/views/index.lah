@@ -38,7 +38,7 @@ function Gallery({ page, found }) {
           <Button size="large">Large</Button>
           <Button disabled={true}>Disabled</Button>
           <Button id="save" busy={saving} onClick={() => setSaving(true)}>Save</Button>
-          <Button href="https://github.com/fajarbesari/lahg" variant="outline">A link</Button>
+          <Button href="https://github.com/lahgframework/lahg" variant="outline">A link</Button>
         </p>
       </Card>
 

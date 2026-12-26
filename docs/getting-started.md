@@ -7,7 +7,7 @@ and no JavaScript package involved.
 
 **With the SDK.** An archive for Linux, macOS or Windows with the command, all packages and
 this documentation. Take the one for your platform from the
-[releases](https://github.com/fajarbesari/lahg/releases), and the `.sha256` next to it:
+[releases](https://github.com/lahgframework/lahg/releases), and the `.sha256` next to it:
 
 ```console
 sha256sum -c lahg-sdk-1.0.1-linux-x64.tar.gz.sha256
@@ -38,7 +38,7 @@ downloaded.
 repository:
 
 ```console
-dart install 'lahg_cli@{git: {url: https://github.com/fajarbesari/lahg.git, path: packages/lahg_cli}}'
+dart install 'lahg_cli@{git: {url: https://github.com/lahgframework/lahg.git, path: packages/lahg_cli}}'
 lahg doctor
 ```
 

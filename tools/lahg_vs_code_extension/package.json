@@ -8,7 +8,7 @@
   "private": true,
   "repository": {
     "type": "git",
-    "url": "https://github.com/fajarbesari/lahg.git",
+    "url": "https://github.com/lahgframework/lahg.git",
     "directory": "tools/lahg_vs_code_extension"
   },
   "icon": "icon.png",

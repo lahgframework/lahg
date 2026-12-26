@@ -42,7 +42,7 @@ class FrameworkSource {
   /// The repository [commit] is in.
   final String url;
 
-  static const String repository = 'https://github.com/fajarbesari/lahg.git';
+  static const String repository = 'https://github.com/lahgframework/lahg.git';
 
   /// Finds out how this tool was installed.
   static Future<FrameworkSource> detect() async {

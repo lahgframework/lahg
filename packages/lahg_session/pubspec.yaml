@@ -1,7 +1,7 @@
 name: lahg_session
 description: Browser sessions for LAHG applications as a plugin — validated settings, secure cookies, typed values and any store.
 version: 1.0.1
-repository: https://github.com/fajarbesari/lahg
+repository: https://github.com/lahgframework/lahg
 publish_to: none
 
 environment:

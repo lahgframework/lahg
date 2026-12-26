@@ -128,7 +128,7 @@ by an integration test.
 ## Quick start
 
 ```bash
-dart install 'lahg_cli@{git: {url: https://github.com/fajarbesari/lahg.git, path: packages/lahg_cli}}'
+dart install 'lahg_cli@{git: {url: https://github.com/lahgframework/lahg.git, path: packages/lahg_cli}}'
 lahg create shop --template fullstack
 cd shop && lahg dev
 ```

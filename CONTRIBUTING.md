@@ -6,7 +6,7 @@ Dart 3.14 or newer, Chrome for tests in the browser, Docker if you want to test 
 There is no workspace: resolve each package you work on.
 
 ```bash
-git clone https://github.com/fajarbesari/lahg.git
+git clone https://github.com/lahgframework/lahg.git
 cd lahg/packages/lahg_compiler
 dart pub get
 ```
