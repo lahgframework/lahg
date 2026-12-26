@@ -1,0 +1,28 @@
+name: lahg_db
+description: A database in LAHG applications — configuration, connecting with patience, migrations at start, and a health check.
+version: 0.1.0
+repository: https://github.com/fajarbesari/lahg
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  lahg_core:
+    path: ../lahg_core
+    version: ^0.1.0
+  lahg_database:
+    path: ../lahg_database
+    version: ^0.1.0
+  lahg_server:
+    path: ../lahg_server
+    version: ^0.4.0
+
+dev_dependencies:
+  lahg_database_postgres:
+    path: ../lahg_database_postgres
+    version: ^0.1.0
+  lahg_testing:
+    path: ../lahg_testing
+    version: ^0.1.0
+  test: ^1.25.0

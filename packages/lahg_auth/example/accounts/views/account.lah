@@ -1,0 +1,13 @@
+function Account({ email, csrfToken }) {
+  return (
+    <main>
+      <h1>Your account</h1>
+      <p>{email}</p>
+      <form method="post" action="/logout">
+        <input type="hidden" name="_csrf" value={csrfToken} />
+        <button>Sign out</button>
+      </form>
+    </main>
+  );
+}
+export default Account;
