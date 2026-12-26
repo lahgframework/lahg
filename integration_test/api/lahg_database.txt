@@ -1,0 +1,85 @@
+library package:lahg_database/lahg_database.dart
+
+abstract class Database
+  Database()
+  Future<List<Map<String, Object?>>> select(String sql, [List<Object?> params = const []])
+  Future<T> transaction<T>(Future<T> Function(Database) body)
+  Future<int> execute(String sql, [List<Object?> params = const []])
+  Future<void> close()
+  Future<void> executeScript(String sql)
+  SqlDialect get dialect
+  static Database connect(String url)
+  static void register(String scheme, Database Function(String) factory)
+enum DatabaseErrorKind
+  DatabaseErrorKind()
+  value DatabaseErrorKind checkViolation
+  value DatabaseErrorKind conflict
+  value DatabaseErrorKind connection
+  value DatabaseErrorKind foreignKeyViolation
+  value DatabaseErrorKind notNullViolation
+  value DatabaseErrorKind other
+  value DatabaseErrorKind timeout
+  value DatabaseErrorKind uniqueViolation
+class DatabaseException extends FrameworkException
+  DatabaseException(String message, {DatabaseErrorKind kind = DatabaseErrorKind.other, Object? cause, StackTrace? stackTrace})
+  String toString()
+  bool get isRetryable
+  final DatabaseErrorKind kind
+typedef DatabaseFactory = Database Function(String)
+class Migration
+  Migration.run(String id, Future<void> Function(Database) run, {bool destructive = false})
+  Migration.sql(String id, String sql, {bool? destructive})
+  String get checksum
+  final String id
+  final bool destructive
+  static List<Migration> fromDirectory(Directory directory)
+class MigrationException extends DatabaseException
+  MigrationException(String message, {Object? cause, StackTrace? stackTrace})
+  String toString()
+class MigrationStatus
+  MigrationStatus(String id, {DateTime? appliedAt, String? problem})
+  bool get isApplied
+  final DateTime? appliedAt
+  final String id
+  final String? problem
+class Migrator
+  Future<List<MigrationStatus>> status()
+  Future<List<String>> migrate({bool allowDestructive = false})
+  Migrator(Database database, Iterable<Migration> migrations)
+  final Database database
+  final List<Migration> migrations
+  static const String table
+abstract class Repository<T>
+  Future<List<T>> list({Map<String, Object?> where = const {}, String? orderBy, bool descending = false, int? limit, int offset = 0})
+  Future<List<T>> query(String sql, [List<Object?> params = const []])
+  Future<T> insert(Map<String, Object?> values)
+  Future<T?> find(Object id)
+  Future<T?> findBy(Map<String, Object?> where)
+  Future<T?> update(Object id, Map<String, Object?> values, {Map<String, Object?> where = const {}})
+  Future<bool> delete(Object id, {Map<String, Object?> where = const {}})
+  Future<int> count([Map<String, Object?> where = const {}])
+  Repository<T>(Database database, {required String table, String primaryKey = 'id'})
+  T fromRow(Map<String, Object?> row)
+  final Database database
+  final String primaryKey
+  final String table
+enum SqlDialect
+  SqlDialect()
+  value SqlDialect postgres
+  value SqlDialect sqlite
+class SqliteDatabase implements Database
+  Future<List<Map<String, Object?>>> select(String sql, [List<Object?> params = const []])
+  Future<T> transaction<T>(Future<T> Function(Database) body)
+  Future<int> execute(String sql, [List<Object?> params = const []])
+  Future<void> close()
+  Future<void> executeScript(String sql)
+  List<Map<String, Object?>> selectSync(String sql, [List<Object?> params = const []])
+  SqlDialect get dialect
+  SqliteDatabase.memory({bool foreignKeys = false})
+  SqliteDatabase.open(String path, {bool foreignKeys = false, Duration busyTimeout = const Duration(seconds: 5)})
+  SqliteDatabase.openIn(Directory directory, String name, {bool foreignKeys = false})
+  SqliteDatabase.openUrl(String url)
+  T transactionSync<T>(T Function(SqliteDatabase) body)
+  final String path
+  int executeSync(String sql, [List<Object?> params = const []])
+

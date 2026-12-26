@@ -26,6 +26,7 @@ final class FormResult {
   final bool clear;
 }
 
+/// Puts a [FormDefinition] behind a server function.
 extension FormFunctions on Lahg {
   /// Registers the server function [name], which takes the form [form]:
   ///

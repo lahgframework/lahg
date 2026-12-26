@@ -13,8 +13,18 @@ import '../bin/runtime.dart' as runtime;
 HTMLElement _el(String id) => document.getElementById(id)! as HTMLElement;
 HTMLDialogElement _dialog(String id) => _el(id) as HTMLDialogElement;
 
+/// Moves the focus from [field] to [next]. WebKit reports no `blur` in a window
+/// that is not the active one, as in a headless run: it is sent by hand there.
+void _leave(HTMLElement field, HTMLElement next) {
+  next.focus();
+  if (!document.hasFocus()) field.dispatchEvent(FocusEvent('blur'));
+}
+
 void main() {
   setUpAll(() {
+    // package:test hides the frame a suite runs in, and Firefox gives nothing
+    // in a hidden frame the focus.
+    (window.frameElement as HTMLElement?)?.style.visibility = 'visible';
     final host = document.createElement('div');
     host.innerHTML =
         r'''
@@ -99,7 +109,7 @@ void main() {
 
   test('blur reaches the island', () async {
     _el('text').focus();
-    _el('box').focus();
+    _leave(_el('text'), _el('box'));
     await pumpEventQueue();
     expect(_el('left').textContent, '1');
   });
@@ -110,7 +120,7 @@ void main() {
     field.dispatchEvent(InputEvent('input', InputEventInit(bubbles: true)));
     await pumpEventQueue();
     expect(_el('state').textContent, 'hi?');
-    field.blur();
+    _leave(field, _el('box'));
     await pumpEventQueue();
     expect(_el('state').textContent, 'hi!');
   });

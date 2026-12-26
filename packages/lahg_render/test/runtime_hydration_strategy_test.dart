@@ -50,6 +50,11 @@ void main() {
 </div>
 '''
             .toJS;
+    // Suites run in frames of one page, one below the other: this one has to be
+    // where it is seen for "visibility" to happen.
+    (window.frameElement as HTMLElement?)?.style
+      ?..position = 'fixed'
+      ..top = '0';
     document.body!.append(host);
     runtime.main();
     await _settle();

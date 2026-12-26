@@ -334,6 +334,31 @@ Future<void> _middlewareTests() async {
         'mw@x.y',
       );
 
+      // --- the `token` cookie ---
+      for (final (cookie, status) in [
+        ('a=b; token=$token; c=d', 200),
+        ('token=${token}x', 401),
+        ('token=%zz', 401),
+        ('xtoken=$token', 401),
+        ('token', 401),
+      ]) {
+        final answer = await _get('$base2/secret', headers: {'cookie': cookie});
+        _expect(
+          'cookie "${cookie.replaceAll(token, '…')}"',
+          answer.statusCode,
+          status,
+        );
+      }
+      final stale = await _get(
+        '$base1/maybe',
+        headers: {'authorization': 'Bearer bogus'},
+      );
+      _expect(
+        'optional: a wrong token is nobody',
+        '${stale.statusCode} ${stale.body}',
+        '200 {"email":null}',
+      );
+
       // --- optionalAuth (srv1): no token → 200 anonymous ---
       final anon = await _get('$base1/maybe');
       _expect('optional: no token → 200', anon.statusCode, 200);
@@ -395,6 +420,31 @@ Future<void> _hardeningTests() async {
     (await auth.verifyToken(token))['email'],
     'a@b.c',
   );
+
+  _expect(
+    'a session that is over is refused',
+    await _status(() async {
+      final old = await _callAuthMethod(auth, 'login', alice);
+      await db.execute('UPDATE sessions SET expires_at = 1 WHERE user_id = 1');
+      return auth.verifyToken(old['token'] as String);
+    }),
+    401,
+  );
+  await _callAuthMethod(auth, 'login', alice);
+  await auth.invalidateAllSessions(1);
+  _expect(
+    'no session of a user is left after ending all',
+    db.selectSync('SELECT 1 FROM sessions WHERE user_id = 1').length,
+    0,
+  );
+  final gone = (await _callAuthMethod(auth, 'login', alice))['token'] as String;
+  await db.execute('DELETE FROM users WHERE id = 1');
+  _expect(
+    'the session of a deleted user is refused',
+    await _status(() => auth.verifyToken(gone)),
+    401,
+  );
+  await _callAuthMethod(auth, 'register', alice);
 
   _expect(
     'a non-string argument is a 400',

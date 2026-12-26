@@ -1,0 +1,30 @@
+library package:lahg_database_postgres/lahg_database_postgres.dart
+
+class PostgresConfig
+  PostgresConfig({required String host, int port = 5432, required String database, String? username, String? password, SslMode? sslMode, int maxConnections = 10, Duration connectTimeout = const Duration(seconds: 10), Duration queryTimeout = const Duration(seconds: 30)})
+  PostgresConfig.fromEnv([Map<String, String>? environment])
+  PostgresConfig.fromUrl(String url)
+  String toString()
+  final Duration connectTimeout
+  final Duration queryTimeout
+  final SslMode sslMode
+  final String database
+  final String host
+  final String? password
+  final String? username
+  final int maxConnections
+  final int port
+class PostgresDatabase implements Database
+  Future<List<Map<String, Object?>>> select(String sql, [List<Object?> params = const []])
+  Future<T> transaction<T>(Future<T> Function(Database) body)
+  Future<int> execute(String sql, [List<Object?> params = const []])
+  Future<void> close()
+  Future<void> executeScript(String sql)
+  PostgresDatabase(PostgresConfig config)
+  SqlDialect get dialect
+  final PostgresConfig config
+  static Future<PostgresDatabase> open(PostgresConfig config)
+  static void register()
+from lahg_database: Database, DatabaseErrorKind, DatabaseException, DatabaseFactory, Migration, MigrationException, MigrationStatus, Migrator, Repository, SqlDialect, SqliteDatabase
+from postgres: SslMode
+

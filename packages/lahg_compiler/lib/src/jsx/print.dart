@@ -132,9 +132,8 @@ class _Printer {
       ):
         // `3.toFixed()` would read the dot as part of the number.
         write(object, object.isNumber ? _parenthesized : _postfix);
-        if (optional) out.write('?.');
         if (computed) {
-          out.write('[');
+          out.write(optional ? '?.[' : '[');
           write(property);
           out.write(']');
         } else {
@@ -143,7 +142,7 @@ class _Printer {
             ok = false;
             return;
           }
-          out.write('.$key');
+          out.write(optional ? '?.$key' : '.$key');
         }
       case CallExpression(:final callee, :final arguments, :final optional):
         // The island runtime resolves methods, never free functions.

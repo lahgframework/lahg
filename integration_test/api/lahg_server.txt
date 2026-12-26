@@ -1,0 +1,599 @@
+library package:lahg_server/host.dart
+
+class BundleHost extends LahgHost
+  BundleHost(Directory output, BundleManifest manifest, Map<String, String> environment)
+  HostSettings settings()
+  final BundleManifest manifest
+  static const String supervisedVariable
+  void started(LahgServer server)
+  void watchSignals()
+class BundleManifest
+  BundleManifest({required String name, required String executable, required String root, String? clientRuntime, String? assets, String? host, int? port, bool pluginsApplied = false})
+  BundleManifest.read(Directory directory)
+  Map<String, Object?> toJson()
+  final String executable
+  final String name
+  final String root
+  final String? assets
+  final String? clientRuntime
+  final String? host
+  final bool pluginsApplied
+  final int? port
+  static const String fileName
+  static const int format
+class HostSettings
+  HostSettings({String? host, int? port, String? root, String? clientRuntime, bool? exposeErrors, bool? watchFiles, BuildAssets? assets, bool? optimize, bool pluginsApplied = false, Map<String, String> environment = const {}})
+  final BuildAssets? assets
+  final Map<String, String> environment
+  final String? clientRuntime
+  final String? host
+  final String? root
+  final bool pluginsApplied
+  final bool? exposeErrors
+  final bool? optimize
+  final bool? watchFiles
+  final int? port
+abstract class LahgHost
+  FutureOr<RouteResult?> failed(HttpRequest request, Object error, StackTrace stackTrace)
+  FutureOr<bool> handle(HttpRequest request)
+  HostSettings settings()
+  LahgHost()
+  R run<R>(R Function() body)
+  String document(HttpRequest request, String document)
+  static LahgHost? get current
+  void rendering(LahgContext? context, String file)
+  void started(LahgServer server)
+Future<void> runBundle(Function main, List<String> arguments)
+FutureOr<void> runMain(Function main, List<String> arguments)
+String serverUrl(InternetAddress address, int port)
+
+library package:lahg_server/lahg_server.dart
+
+class Access
+  Future<void> check(LahgContext context)
+  static Access anyRole(Set<String> roles)
+  static Access role(String role)
+  static Access where(FutureOr<bool> Function(LahgContext, Principal) test)
+  static const Access authenticated
+  static const Access public
+class ApiException implements Exception
+  ApiException({int status = HttpStatus.badRequest, required String code, required String message, Object? details, Map<String, String> headers = const {}})
+  ApiException.conflict([String message = 'Conflicts with existing data'])
+  ApiException.forbidden([String message = 'You are not allowed to do this'])
+  ApiException.from(Object error)
+  ApiException.notFound([String message = 'Not found'])
+  ApiException.rateLimited({Duration retryAfter = const Duration(minutes: 1)})
+  ApiException.unauthenticated([String message = 'Authentication required'])
+  ApiException.validation(Map<String, String> fields)
+  Map<String, Object?> toJson()
+  String toString()
+  final Map<String, String> headers
+  final Object? details
+  final String code
+  final String message
+  final int status
+abstract class AsyncRouteHost implements RouteHost
+  AsyncRouteHost()
+  Future<String> renderPageAsync(String file, Map<String, String> params, Map<String, String> query)
+typedef AuthMiddleware = FutureOr<void> Function(HttpRequest, Future<void> Function())
+class AuthSchema
+  AuthSchema()
+  static Future<void> create(Database db)
+class AuthService
+  AuthService(Database db, {required String secret, int tokenTtlHours = 24, int maxLoginAttempts = 10, Duration loginWindow = const Duration(minutes: 15), FutureOr<Iterable<String>> Function(Map<String, Object?>)? rolesOf})
+  Future<Map<String, Object?>> login(String email, String password, {String address = ''})
+  Future<Map<String, Object?>> register(String email, String password, {String name = ''})
+  Future<Map<String, Object?>> verifyToken(String token)
+  Future<Principal> principalOf(Map<String, Object?> user)
+  Future<Principal?> authenticator(LahgContext context)
+  Future<Principal?> principalById(String principalId)
+  Future<void> invalidateAllSessions(int userId)
+  final Database db
+  final Duration loginWindow
+  final FutureOr<Iterable<String>> Function(Map<String, Object?>)? rolesOf
+  final String secret
+  final int maxLoginAttempts
+  final int tokenTtlHours
+  static String tokenFromHeader(String? header)
+  void Function(Service) get build
+typedef AuthServiceBuilder = void Function(Service)
+typedef Authenticator = FutureOr<Principal?> Function(LahgContext)
+class BuildAsset
+  BuildAsset({required String url, required String file, required int bytes, required int gzipBytes, required String sha256})
+  Map<String, Object> toJson()
+  final String file
+  final String sha256
+  final String url
+  final int bytes
+  final int gzipBytes
+class BuildAssets
+  BuildAssets(Map<String, BuildAsset> files, {String directory = '.'})
+  BuildAssets.read(File file)
+  Map<String, Object> toJson()
+  bool isHashed(String path)
+  final AssetManifest manifest
+  final Map<String, BuildAsset> files
+  final String directory
+  static const String fileName
+  static const int format
+class BytesResult extends RouteResult
+  BytesResult(List<int> bytes, {int status = HttpStatus.ok, String mime = 'application/octet-stream', Map<String, String> headers = const {}})
+  Future<void> write(HttpRequest request)
+  final List<int> bytes
+  final Map<String, String> headers
+  final String mime
+  final int status
+class CachePolicy
+  CachePolicy.noStore()
+  CachePolicy.private({required Duration maxAge, Duration? staleWhileRevalidate, bool immutable = false})
+  CachePolicy.public({required Duration maxAge, Duration? sharedMaxAge, Duration? staleWhileRevalidate, bool immutable = false})
+  CachePolicy.revalidate()
+  String get header
+  bool get isPublic
+  final Duration? maxAge
+  final Duration? sharedMaxAge
+  final Duration? staleWhileRevalidate
+  final bool immutable
+  static bool isPersonal(HttpRequest request)
+  static void apply(HttpRequest request)
+class CsrfProtection
+  CsrfProtection({Iterable<String> trustedOrigins = const [], Iterable<String> exempt = const [], Duration tokenLifetime = const Duration(hours: 12)})
+  final Duration tokenLifetime
+  final List<String> exempt
+  final Set<String> trustedOrigins
+class DatabaseSessionStore implements SessionStore
+  DatabaseSessionStore(Database database)
+  Future<SessionRecord?> read(String key)
+  Future<SessionRecord?> update(String key, SessionRecord Function(SessionRecord) change)
+  Future<void> create(String key, SessionRecord record)
+  Future<void> delete(String key)
+  Future<void> deleteExpired(DateTime now)
+  Future<void> deleteForPrincipal(String principalId)
+  final Database database
+  static Migration migration(String id)
+class EmptyResult extends RouteResult
+  EmptyResult({int status = HttpStatus.noContent, Map<String, String> headers = const {}})
+  Future<void> write(HttpRequest request)
+  final Map<String, String> headers
+  final int status
+class HandlerRoute extends Route
+  Future<void> handle(HttpRequest request, Map<String, String> params)
+  HandlerRoute(String pattern, {required FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>) handler, Set<String> routeMethods = const {'GET', 'HEAD'}})
+  Route withPrefix(String prefix)
+  Set<String> get methods
+  bool matchPath(String path, Map<String, String> params)
+  final FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>) handler
+  final Set<String> routeMethods
+typedef HealthCheck = FutureOr<bool> Function(Lahg)
+class HealthChecks
+  Future<bool> handle(HttpRequest request, Lahg app, {required bool stopping})
+  HealthChecks({String livePath = '/health/live', String readyPath = '/health/ready', Map<String, FutureOr<bool> Function(Lahg)> checks = const {}, Duration timeout = const Duration(seconds: 5)})
+  final Duration timeout
+  final Map<String, FutureOr<bool> Function(Lahg)> checks
+  final String livePath
+  final String readyPath
+class HtmlResult extends RouteResult
+  Future<void> write(HttpRequest request)
+  HtmlResult(String body, {int status = HttpStatus.ok, Map<String, String> headers = const {}})
+  final Map<String, String> headers
+  final String body
+  final int status
+class JsonResult extends RouteResult
+  Future<void> write(HttpRequest request)
+  JsonResult(Object? value, {int status = HttpStatus.ok, Map<String, String> headers = const {}})
+  final Map<String, String> headers
+  final Object? value
+  final int status
+class Lahg implements RouteHost, AsyncRouteHost, PageHost
+  CssRegistry get css
+  Future<String> renderPageAsync(String file, Map<String, String> params, Map<String, String> query)
+  Future<void> dispose()
+  Future<void> initialize()
+  Future<void> initializePlugins()
+  Future<void> respond(HttpRequest request, {String? path, int statusCode = HttpStatus.ok})
+  Future<void> serve(HttpRequest request)
+  Future<void> writePage(HttpRequest request, String file, Map<String, String> params)
+  Lahg({required Object root, String entry = 'index.html', bool serveStatic = true, bool exposeErrors = false, String? views, String? publicDir, FutureOr<Map<String, Object?>> Function(String, Map<String, String>, Map<String, String>)? data, String? clientRuntime, bool methodOverride = false, int maxBodyBytes = defaultMaxBodyBytes, String assetCacheControl = 'no-cache', bool watchFiles = true, Duration bodyTimeout = const Duration(seconds: 30), BuildAssets? assets, bool compression = true, bool etags = true, ServerLog? log, CssRegistry? css, bool cacheModules = true, bool optimize = true, PluginRegistry? plugins, bool pluginsApplied = false})
+  List<Route> get declaredRoutes
+  List<String> get pageConflicts
+  List<String> get pageFiles
+  List<String> get pages
+  RouteTable any(String pattern, {FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>)? handler, List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const [], Map<String, Object?> metadata = const {}})
+  RouteTable api(String prefix, void Function(RouteGroup) build, {List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const []})
+  RouteTable delete(String pattern, {FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>)? handler, List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const [], Map<String, Object?> metadata = const {}})
+  RouteTable get(String pattern, {String? file, FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>)? handler, List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const [], Map<String, Object?> metadata = const {}})
+  RouteTable group(String prefix, void Function(RouteGroup) build, {List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const []})
+  RouteTable options(String pattern, {FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>)? handler, List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const [], Map<String, Object?> metadata = const {}})
+  RouteTable patch(String pattern, {FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>)? handler, List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const [], Map<String, Object?> metadata = const {}})
+  RouteTable post(String pattern, {FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>)? handler, Set<String>? methods, List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const [], Map<String, Object?> metadata = const {}})
+  RouteTable put(String pattern, {FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>)? handler, List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const [], Map<String, Object?> metadata = const {}})
+  RouteTable redirect(String pattern, {required String to, int status = HttpStatus.found, bool allowExternal = false})
+  RouteTable route(String pattern, {required Set<String> methods, required FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>)? handler, List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const [], Map<String, Object?> metadata = const {}})
+  RpcRegistry get rpcRegistry
+  ServiceRegistry get services
+  String asset(String path)
+  String render([String? path])
+  String renderPage(String file, Map<String, String> params, Map<String, String> query)
+  String? pageAddressOf(String urlPath)
+  String? resolveAsset(String urlPath)
+  String? resolvePage(String urlPath, {bool errorPage = false})
+  T read<T extends Object>()
+  final BuildAssets? assets
+  final Directory root
+  final Duration bodyTimeout
+  final FutureOr<Map<String, Object?>> Function(String, Map<String, String>, Map<String, String>)? data
+  final LahgRuntime runtime
+  final PageCompiler compiler
+  final PluginRegistry? plugins
+  final RouteTable routes
+  final ServerLog log
+  final String assetCacheControl
+  final String entry
+  final String? clientRuntime
+  final String? publicDir
+  final String? views
+  final bool exposeErrors
+  final bool methodOverride
+  final bool serveStatic
+  final bool watchFiles
+  final int maxBodyBytes
+  void cancelRequests()
+  void invalidate()
+  void onError(FutureOr<RouteResult?> Function(HttpRequest, Object, StackTrace) handler)
+  void provide<T extends Object>(FutureOr<T> Function(Lahg) create, {FutureOr<void> Function(T)? dispose})
+  void rpc(String name, FutureOr<Map<String, Object?>> Function(RpcRequest) handler)
+  void serverFunction<T>(String name, {required Access access, required Validator<T> input, required FutureOr<Object?> Function(LahgContext, T) handler})
+  void service(String name, void Function(Service) build)
+  void use(FutureOr<void> Function(HttpRequest, Future<void> Function()) middleware)
+  void useSessions(SessionManager sessions)
+class LahgContext
+  ContentType? get contentType
+  Future<Map<String, String>> form({int? maxBytes})
+  Future<Object?> body({int? maxBytes})
+  Future<Object?> json({int? maxBytes})
+  Future<String> text({int? maxBytes})
+  Future<T> validBody<T>(Validator<T> validator, {int? maxBytes})
+  Future<Uint8List> bytes({int? maxBytes})
+  Future<void> get cancelled
+  Future<void> run(Future<void> Function() work, {ServerLog? log})
+  Future<void> send(RouteResult result)
+  HttpHeaders get headers
+  Map<String, List<String>> get queryAll
+  Map<String, Object?>? get user
+  Map<String, String> get params
+  Map<String, String> get query
+  Principal? principal
+  Route? get route
+  Session get session
+  Session? get sessionOrNull
+  String get method
+  String get path
+  T read<T extends Object>()
+  T validParams<T>(Validator<T> validator)
+  T validQuery<T>(Validator<T> validator)
+  Uri get uri
+  bool get isCancelled
+  final HttpRequest request
+  final Map<String, Object?> state
+  final String id
+  static LahgContext? get current
+  void attachServices(T Function<T extends Object>() services)
+  void attachSession(Session session)
+  void cancel()
+  void ensure(bool allowed, {bool hide = false})
+  void matched(RouteMatch match)
+  void onDone(FutureOr<void> Function() cleanup)
+extension LahgCookies on LahgContext
+  String? cookie(String name)
+  void deleteCookie(String name, {String path = '/', String? domain, bool secure = true})
+  void setCookie(String name, String value, {Duration? maxAge, String path = '/', String? domain, bool httpOnly = true, bool secure = true, SameSite sameSite = SameSite.lax})
+typedef LahgErrorHandler = FutureOr<RouteResult?> Function(HttpRequest, Object, StackTrace)
+typedef LahgMiddleware = FutureOr<void> Function(HttpRequest, Future<void> Function())
+extension LahgRequest on HttpRequest
+  Duration get bodyTimeout
+  Future<Map<String, String>> form({int? maxBytes})
+  Future<Object?> body({int? maxBytes})
+  Future<Object?> json({int? maxBytes})
+  Future<String> text({int? maxBytes})
+  Future<Uint8List> bytes({int? maxBytes})
+  Map<String, List<String>> get queryAll
+  Map<String, Object?>? get user
+  Map<String, String> get query
+  Stream<List<int>> readStream({int? maxBytes})
+  String get effectiveMethod
+  String get normalizedPath
+  String? get aliasOf
+  bool get isRuntimeRequest
+  int get maxBodyBytes
+  set aliasOf(String? path)
+  set bodyTimeout(Duration value)
+  set effectiveMethod(String value)
+  set maxBodyBytes(int value)
+  set user(Map<String, Object?>? value)
+extension LahgRequestContext on HttpRequest
+  LahgContext get context
+class LahgServer
+  Duration get shutdownTimeout
+  Duration? get idleTimeout
+  Future<HttpServer> start({InternetAddress? address})
+  Future<void> stop({bool force = false, Duration? timeout})
+  HttpServer? get server
+  LahgServer({required Object root, int? port, String entry = 'index.html', bool? serveStatic, bool? exposeErrors, String? views, String? publicDir, FutureOr<Map<String, Object?>> Function(String, Map<String, String>, Map<String, String>)? data, String? clientRuntime, void Function(Lahg)? routes, bool methodOverride = false, int maxBodyBytes = defaultMaxBodyBytes, String assetCacheControl = 'no-cache', bool watchFiles = true, Duration? idleTimeout, Duration? shutdownTimeout, FutureOr<void> Function()? onStop, HealthChecks? health, bool log = false, ServerConfig? config, PluginRegistry? plugins})
+  bool get isRunning
+  final ApplicationLifecycle lifecycle
+  final FutureOr<void> Function()? onStop
+  final HealthChecks? health
+  final Lahg lahg
+  final ServerConfig config
+  final String host
+  final bool log
+  final int port
+  int get activeRequests
+class MemorySessionStore implements SessionStore
+  Future<SessionRecord?> read(String key)
+  Future<SessionRecord?> update(String key, SessionRecord Function(SessionRecord) change)
+  Future<void> create(String key, SessionRecord record)
+  Future<void> delete(String key)
+  Future<void> deleteExpired(DateTime now)
+  Future<void> deleteForPrincipal(String principalId)
+  MemorySessionStore()
+  int get length
+class NotFoundException extends LahgException
+  NotFoundException([String message = 'Not Found'])
+typedef PageDataProvider = FutureOr<Map<String, Object?>> Function(String, Map<String, String>, Map<String, String>)
+abstract class PageHost implements RouteHost
+  Future<void> writePage(HttpRequest request, String file, Map<String, String> params)
+  PageHost()
+class PageRoute extends Route
+  Future<void> handle(HttpRequest request, Map<String, String> params)
+  PageRoute(String pattern, {required String file, required RouteHost host})
+  Route withPrefix(String prefix)
+  Set<String> get methods
+  bool matchPath(String path, Map<String, String> params)
+  final RouteHost host
+  final String file
+class Principal
+  Map<String, Object?> toJson()
+  Principal(Object id, {Iterable<String> roles = const [], Map<String, Object?> claims = const {}})
+  Principal.fromJson(Map<String, Object?> json)
+  String toString()
+  bool hasRole(String role)
+  final Map<String, Object?> claims
+  final Set<String> roles
+  final String id
+class RateLimiter
+  Duration? hit(String key)
+  RateLimiter({required int max, required Duration window})
+  final Duration window
+  final int max
+  void reset(String key)
+class RedirectResult extends RouteResult
+  Future<void> write(HttpRequest request)
+  RedirectResult(String location, {int status = HttpStatus.found, bool allowExternal = false})
+  final String location
+  final bool allowExternal
+  final int status
+class RedirectRoute extends Route
+  Future<void> handle(HttpRequest request, Map<String, String> params)
+  RedirectRoute(String pattern, {required String to, int status = HttpStatus.found, bool allowExternal = false})
+  Route withPrefix(String prefix)
+  Set<String> get methods
+  bool matchPath(String path, Map<String, String> params)
+  final String to
+  final bool allowExternal
+  final int status
+typedef RequestHook = void Function(HttpRequest)
+abstract class Route
+  Future<void> handle(HttpRequest request, Map<String, String> params)
+  List<FutureOr<void> Function(HttpRequest, Future<void> Function())> get middleware
+  Map<String, Object?> get metadata
+  Route withPrefix(String prefix)
+  Route(String pattern)
+  Set<String> get methods
+  String? declaredIn
+  bool matchPath(String path, Map<String, String> params)
+  final List<String> segments
+  final List<int> score
+  final String pattern
+class RouteGroup extends RouteTable
+  RouteGroup({required RouteHost host, required String prefix})
+  final String prefix
+  void use(FutureOr<void> Function(HttpRequest, Future<void> Function()) middleware)
+typedef RouteHandler = FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>)
+abstract class RouteHost
+  RouteHost()
+  String renderPage(String file, Map<String, String> params, Map<String, String> query)
+class RouteMatch
+  RouteMatch(Route route, Map<String, String> params)
+  final Map<String, String> params
+  final Route route
+class RouteResolution
+  RouteResolution({RouteMatch? match, Set<String> allowed = const {}})
+  bool get isMatch
+  final RouteMatch? match
+  final Set<String> allowed
+abstract class RouteResult
+  Future<void> write(HttpRequest request)
+  RouteResult()
+class RouteTable
+  List<Route> get declared
+  List<Route> get explicit
+  List<String> get patterns
+  RouteResolution resolve(String path, String method)
+  RouteTable any(String pattern, {FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>)? handler, List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const [], Map<String, Object?> metadata = const {}})
+  RouteTable delete(String pattern, {FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>)? handler, List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const [], Map<String, Object?> metadata = const {}})
+  RouteTable get(String pattern, {String? file, FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>)? handler, List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const [], Map<String, Object?> metadata = const {}})
+  RouteTable group(String prefix, void Function(RouteGroup) build, {List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const []})
+  RouteTable options(String pattern, {FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>)? handler, List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const [], Map<String, Object?> metadata = const {}})
+  RouteTable patch(String pattern, {FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>)? handler, List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const [], Map<String, Object?> metadata = const {}})
+  RouteTable post(String pattern, {FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>)? handler, Set<String>? methods, List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const [], Map<String, Object?> metadata = const {}})
+  RouteTable put(String pattern, {FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>)? handler, List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const [], Map<String, Object?> metadata = const {}})
+  RouteTable redirect(String pattern, {required String to, int status = HttpStatus.found, bool allowExternal = false})
+  RouteTable route(String pattern, {required Set<String> methods, required FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>)? handler, List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware = const [], Map<String, Object?> metadata = const {}})
+  RouteTable({required RouteHost host})
+  final RouteHost host
+  void add(Route route)
+  void clearDeclared()
+  void replaceDeclared(List<Route> routes)
+typedef RpcHandler = FutureOr<Map<String, Object?>> Function(RpcRequest)
+class RpcRegistry
+  Future<Map<String, Object?>> run(HttpRequest request, String name, {Map<String, Object?>? args})
+  Future<void> serveDispatch(HttpRequest request)
+  Future<void> serveNamed(HttpRequest request, String name)
+  Iterable<String> get names
+  RpcRegistry()
+  ServiceRegistry? services
+  bool contains(String name)
+  final Map<String, FutureOr<Map<String, Object?>> Function(RpcRequest)> handlers
+  final ServerFunctionRegistry functions
+  static String? actionOf(Object? body)
+  void register(String name, FutureOr<Map<String, Object?>> Function(RpcRequest) handler)
+  void registerFunction<T>(ServerFunction<T> function)
+class RpcRequest
+  Future<Map<String, Object?>> callService(String serviceName, String method, Map<String, Object?> args)
+  RpcRequest({required String name, required Map<String, Object?> args, required HttpRequest request, ServiceRegistry? services})
+  final HttpRequest request
+  final Map<String, Object?> args
+  final String name
+abstract interface class ServerExtensions
+  ServerExtensions()
+  bool get isProduction
+  void onError(FutureOr<RouteResult?> Function(HttpRequest, Object, StackTrace) handler)
+  void onRequest(void Function(HttpRequest) hook)
+  void onResponse(void Function(HttpRequest) hook)
+  void provide<T extends Object>(FutureOr<T> Function(Lahg) create, {FutureOr<void> Function(T)? dispose})
+  void route(String pattern, {Set<String> methods, required FutureOr<RouteResult?> Function(HttpRequest, Map<String, String>) handler, List<FutureOr<void> Function(HttpRequest, Future<void> Function())> middleware, Map<String, Object?> metadata})
+  void use(FutureOr<void> Function(HttpRequest, Future<void> Function()) middleware)
+class ServerFunction<T>
+  Future<Object?> call(LahgContext context, Object? args)
+  ServerFunction<T>(String name, {required Access access, required Validator<T> input, required FutureOr<Object?> Function(LahgContext, T) handler})
+  final Access access
+  final FutureOr<Object?> Function(LahgContext, T) handler
+  final String name
+  final Validator<T> input
+class ServerFunctionRegistry
+  Iterable<String> get names
+  ServerFunction<Object?> resolve(String name)
+  ServerFunctionRegistry()
+  bool contains(String name)
+  void register<T>(ServerFunction<T> function)
+class ServerLog
+  ServerLog({LogFormat format = LogFormat.text, LogLevel level = LogLevel.info, void Function(String)? write})
+  bool get isJson
+  bool writes(LogLevel level)
+  final LogFormat format
+  final LogLevel level
+  static ServerLog get current
+  static String redact(String text)
+  void add(LogLevel level, String message, {LahgContext? request, Object? error, StackTrace? stackTrace, Map<String, Object?> fields = const {}})
+  void request(LahgContext context, int status, Duration elapsed)
+mixin ServerPlugin on LahgPlugin
+  FutureOr<void> onStart(Lahg app)
+  FutureOr<void> onStop(Lahg app)
+  Set<ExtensionPoint> get extensionPoints
+  void install(ServerExtensions server)
+class Service
+  Iterable<String> get actionNames
+  Service method(String name, FutureOr<Map<String, Object?>> Function(RpcRequest) handler)
+  Service(String name)
+  final Map<String, FutureOr<Map<String, Object?>> Function(RpcRequest)> methods
+  final String name
+typedef ServiceBuilder = void Function(Service)
+class ServiceRegistry
+  Iterable<String> get actionNames
+  Map<String, Service> get services
+  Service build(String name, void Function(Service) builder)
+  Service? [](String name)
+  ServiceRegistry({required RpcRegistry rpc})
+  bool contains(String name)
+  void register(Service service)
+class Session
+  Future<void> rotate()
+  Future<void> set(String name, Object? value)
+  Future<void> signIn(Principal principal)
+  Future<void> signOut()
+  Map<String, Object?> get values
+  Object? [](String name)
+  String? get csrfToken
+  bool get exists
+class SessionManager
+  FutureOr<void> Function(HttpRequest, Future<void> Function()) get middleware
+  SessionManager({required SessionStore store, String? cookieName, bool secure = true, SameSite sameSite = SameSite.lax, Duration lifetime = const Duration(days: 7), Duration idleTimeout = const Duration(hours: 24), FutureOr<Principal?> Function(String)? loadPrincipal, CsrfProtection? csrf, DateTime Function()? clock})
+  final CsrfProtection csrf
+  final Duration idleTimeout
+  final Duration lifetime
+  final FutureOr<Principal?> Function(String)? loadPrincipal
+  final SameSite sameSite
+  final SessionStore store
+  final String cookieName
+  final bool secure
+class SessionRecord
+  SessionRecord({required DateTime createdAt, required DateTime lastSeenAt, required DateTime expiresAt, Principal? principal, Map<String, Object?> values = const {}})
+  final DateTime createdAt
+  final DateTime expiresAt
+  final DateTime lastSeenAt
+  final Map<String, Object?> values
+  final Principal? principal
+abstract class SessionStore
+  Future<SessionRecord?> read(String key)
+  Future<SessionRecord?> update(String key, SessionRecord Function(SessionRecord) change)
+  Future<void> create(String key, SessionRecord record)
+  Future<void> delete(String key)
+  Future<void> deleteExpired(DateTime now)
+  Future<void> deleteForPrincipal(String principalId)
+  SessionStore()
+class StreamResult extends RouteResult
+  Future<void> write(HttpRequest request)
+  StreamResult(Stream<List<int>> stream, {int status = HttpStatus.ok, String mime = 'application/octet-stream', int? contentLength, Map<String, String> headers = const {}})
+  final Map<String, String> headers
+  final Stream<List<int>> stream
+  final String mime
+  final int status
+  final int? contentLength
+class TextResult extends RouteResult
+  Future<void> write(HttpRequest request)
+  TextResult(String body, {int status = HttpStatus.ok, String mime = 'text/plain; charset=utf-8', Map<String, String> headers = const {}})
+  final Map<String, String> headers
+  final String body
+  final String mime
+  final int status
+class WrittenResult extends RouteResult
+  Future<void> write(HttpRequest request)
+  WrittenResult()
+void applySecurityHeaders(HttpResponse response)
+FutureOr<void> Function(HttpRequest, Future<void> Function()) authenticate(Iterable<FutureOr<Principal?> Function(LahgContext)> authenticators)
+FutureOr<void> Function(HttpRequest, Future<void> Function()) authorize(Access access)
+FutureOr<void> Function(HttpRequest, Future<void> Function()) cache(CachePolicy policy)
+String cleanUrlPath(String urlPath)
+String clientRuntimeMarker
+String clientRuntimeTag
+String clientRuntimeUrl
+int compareScore(List<int> a, List<int> b)
+ContentType contentTypeFor(String path)
+FutureOr<void> Function(HttpRequest, Future<void> Function()) cors({Iterable<String> origins = const ['*'], Iterable<String> methods = const ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'], Iterable<String> requestHeaders = const ['Content-Type', 'Authorization'], Iterable<String> exposedHeaders = const [], bool credentials = false, int maxAge = 86400})
+String csrfField
+String csrfHeader
+int defaultMaxBodyBytes
+String hydrationSafeCsp
+bool isCompressible(ContentType? type)
+bool isExternalRedirect(String location)
+bool isLocalRedirect(String location)
+bool isWebAsset(String path)
+String joinPattern(String prefix, String pattern)
+String lahgServerVersion
+FutureOr<void> Function(HttpRequest, Future<void> Function()) logRequests({void Function(String)? log})
+bool matchSegments(String path, List<String> pattern, Map<String, String> params)
+bool matchesPath(String path, Iterable<String> patterns)
+String normalizePattern(String pattern)
+FutureOr<void> Function(HttpRequest, Future<void> Function()) optionalAuth(AuthService auth)
+String randomToken([int bytes = 32])
+FutureOr<void> Function(HttpRequest, Future<void> Function()) rateLimit({required int max, Duration window = const Duration(minutes: 1), String Function(HttpRequest)? key})
+Set<int> redirectStatuses
+FutureOr<void> Function(HttpRequest, Future<void> Function()) requireAuth(AuthService auth, {Iterable<String> public = const []})
+String rpcDispatcherUrl
+String rpcPrefix
+FutureOr<void> Function(HttpRequest, Future<void> Function()) securityHeaders({String? contentSecurityPolicy, String? frameOptions = 'SAMEORIGIN', String? referrerPolicy = 'strict-origin-when-cross-origin', Map<String, String> headers = const {}})
+from lahg_core: ApplicationConfig, ApplicationLifecycle, CompilerConfig, CompilerError, ComponentLifecycle, ComponentState, ConfigurationError, DevConfig, Disposable, ExtensionPoint, FrameworkConfig, FrameworkConfiguration, FrameworkDiagnostic, FrameworkException, FrameworkModule, LahgPlugin, LifecycleError, LifecycleState, LogFormat, LogLevel, PluginConfig, PluginConfigSchema, PluginContext, PluginException, PluginInfo, PluginRegistry, PluginSetting, PluginState, RenderConfig, RenderingError, RuntimeError, ServerConfig, ServerError, ServerOnly, lahgCoreVersion, pluginApiVersion, styleObjectToCss
+from lahg_compiler: ArrayExpression, ArrowFunctionExpression, AssetManifest, AssignmentExpression, AstRewriter, BinaryExpression, Binding, BlockStatement, BoundJsx, BreakStatement, BuildContext, BuildPlugin, BuildSummary, CallExpression, ChildrenValue, CompilationResult, CompilerOptions, CompilerPlugin, ComputedPropertyExpression, ConditionalExpression, ConstantFolding, Context, ContinueStatement, CssRegistry, CssTag, CycleQuery, CycleRef, CycleServiceStub, CycleState, DeadCodeElimination, DeclaredRoute, Deferred, Diagnostic, DiagnosticSeverity, DoWhileStatement, Evaluator, ExportDefaultStatement, Expression, ExpressionStatement, ForInOfStatement, ForStatement, FunctionClosure, FunctionDeclaration, HookSlot, HtmlDocument, HydrationIsland, HydrationPayload, HydrationSerializer, IdentifierExpression, IfStatement, ImportStatement, InstanceFrame, Island, JsxAttribute, JsxElementNode, JsxExpression, JsxExpressionContainerNode, JsxFragmentNode, JsxNameAttribute, JsxNode, JsxSpreadAttributeNode, JsxStaticNode, JsxTextNode, LahgCompiler, LahgErrorCodes, LahgException, LahgFunction, LahgModule, LahgRuntime, Lexer, LexerException, LiteralExpression, LogicalExpression, MemberExpression, ModuleGraph, ModuleMetadata, ModuleRejected, ObjectExpression, ObjectWithSpreads, PackageConfig, PageCompiler, Param, ParseException, ParsedModule, Parser, PluginPipeline, RenderContext, RenderResult, ReturnStatement, Scope, ShakenModules, SourceEditor, SourceLocation, SourceMapping, SourceSpan, SpreadExpression, StateCell, Statement, StaticFile, StaticFiles, StaticMarkup, TemplateExpression, ThrowStatement, Token, TokenType, TryStatement, UICycle, UnaryExpression, UpdateExpression, VariableDeclaration, WhileStatement, childrenOf, contentHash, diagnosticOf, escapeHtml, lahgCompilerVersion, minifyCss, optimizeModule, printExpression, referencedNames, rewriteCssUrls, rewriteHtmlAssets, shakeModules, sourceSpanOf
+from lahg_validation: Field, ObjectValidator, Validation, ValidationException, ValidationResult, Validator
+

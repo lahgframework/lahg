@@ -1,0 +1,25 @@
+library package:lahg_db/lahg_db.dart
+
+class DatabaseConfig extends FrameworkConfig
+  DatabaseConfig(String url, {int connectAttempts = 5, Duration retryDelay = const Duration(milliseconds: 500)})
+  DatabaseConfig.fromEnv(Map<String, String> environment, {String? fallback})
+  String get scheme
+  String toString()
+  final Duration retryDelay
+  final ServerOnly<String> url
+  final int connectAttempts
+  void validate()
+class DatabasePlugin extends LahgPlugin with ServerPlugin
+  DatabasePlugin({Iterable<Migration> Function(SqlDialect)? migrations})
+  PluginConfigSchema get configSchema
+  PluginInfo get info
+  final Iterable<Migration> Function(SqlDialect)? migrations
+  static const String id
+  void initialize(PluginContext context)
+  void install(ServerExtensions server)
+extension TransactionRetry on Database
+  Future<T> retryTransaction<T>(Future<T> Function(Database) body, {int attempts = 3})
+FutureOr<bool> databaseAnswers(Lahg app)
+Future<Database> openDatabase(DatabaseConfig config, {void Function(String)? log})
+from lahg_database: Database, DatabaseErrorKind, DatabaseException, DatabaseFactory, Migration, MigrationException, MigrationStatus, Migrator, Repository, SqlDialect, SqliteDatabase
+

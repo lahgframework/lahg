@@ -36,6 +36,7 @@ final class SessionKey<T extends Object> {
       value == null || encode == null ? value : encode!(value);
 }
 
+/// Reads and writes a session through [SessionKey]s instead of names.
 extension TypedSession on Session {
   /// The value of [key]; `null` when there is none, or when it is not what
   /// [key] says — an earlier version of the application may have written it.

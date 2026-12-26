@@ -130,6 +130,8 @@ class Guard extends LahgPlugin with ServerPlugin {
 }
 ''';
 
+/// In braces, where `@` is an error to everyone but the plugin: between tags it
+/// would be text.
 const _home = '''
 import Layout from '../components/layout.lah';
 import Shout from '../components/shout.lah';
@@ -141,7 +143,7 @@ function Home() {
   return (
     <Layout title="app">
       <img src="/favicon.svg" />
-      @shout(hello)
+      {@shout(hello)}
       <p>{visible()}</p>
     </Layout>
   );

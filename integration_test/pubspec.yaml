@@ -23,6 +23,7 @@ dependencies:
     path: ../packages/lahg_server
 
 dev_dependencies:
+  analyzer: ^14.8.0
   lahg_auth:
     path: ../packages/lahg_auth
   lahg_cache:

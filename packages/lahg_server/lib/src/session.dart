@@ -481,9 +481,9 @@ class SessionManager {
   /// planted by a sibling subdomain.
   final String cookieName;
 
-  /// Whether the cookie travels over HTTPS only. Browsers treat `localhost`
-  /// as secure, so this only has to be turned off to develop over plain HTTP
-  /// under another name.
+  /// Whether the cookie travels over HTTPS only. Chromium and Firefox make an
+  /// exception for `http://localhost`; Safari does not, and there nobody stays
+  /// signed in on it. Turn it off, for development only, to use Safari.
   final bool secure;
 
   final SameSite sameSite;

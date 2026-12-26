@@ -1,6 +1,8 @@
 /// The structured result of a render: markup, CSS, island state and warnings.
 library;
 
+import '../css/css_rules.dart' show styleElement;
+
 import '../rendering/hydration_serializer.dart';
 
 /// What a render produced, beyond the markup.
@@ -50,7 +52,7 @@ class RenderResult {
       hydration ?? HydrationSerializer.empty();
 
   /// The `<style>` tag for [css], or `''` when there is none.
-  String styleTag() => css.trim().isEmpty ? '' : '<style>\n$css\n</style>';
+  String styleTag() => css.trim().isEmpty ? '' : styleElement(css);
 
   @override
   String toString() =>

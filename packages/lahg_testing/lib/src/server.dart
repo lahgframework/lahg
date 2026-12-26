@@ -193,6 +193,7 @@ class TestClient {
   void close() => _http.close(force: true);
 }
 
+/// What a [TestServer] answered, with the body read.
 class TestResponse {
   TestResponse._(this.status, this.headers, this.bytes);
 

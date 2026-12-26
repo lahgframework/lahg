@@ -1,0 +1,264 @@
+library package:lahg_core/lahg_core.dart
+
+class ApplicationConfig extends FrameworkConfig
+  ApplicationConfig copyWith({String? name, String? environment, bool? debug})
+  ApplicationConfig({String name = 'lahg-app', String environment = 'production', bool debug = false})
+  ApplicationConfig.fromEnv([Map<String, String>? env])
+  final String environment
+  final String name
+  final bool debug
+  void validate()
+class ApplicationLifecycle
+  ApplicationLifecycle({void Function(LifecycleState, LifecycleState)? onStateChange})
+  LifecycleState get state
+  bool canTransition(LifecycleState to)
+  bool get isReady
+  bool get isStopped
+  final void Function(LifecycleState, LifecycleState)? onStateChange
+  void fail({Object? cause, StackTrace? stackTrace})
+  void reset()
+  void transition(LifecycleState to)
+class CompilerConfig extends FrameworkConfig
+  CompilerConfig({bool cacheModules = true, bool warningsAsErrors = false, bool optimize = true})
+  CompilerConfig.fromEnv([Map<String, String>? env])
+  final bool cacheModules
+  final bool optimize
+  final bool warningsAsErrors
+  void validate()
+class CompilerError extends FrameworkException
+  CompilerError(String message, {String code = 'LAHG_CORE1002', Object? cause, StackTrace? stackTrace})
+class ComponentLifecycle
+  ComponentLifecycle({void Function(ComponentState, ComponentState)? onStateChange})
+  ComponentState get state
+  bool canTransition(ComponentState to)
+  bool get isDisposed
+  bool get isMounted
+  final void Function(ComponentState, ComponentState)? onStateChange
+  void transition(ComponentState to)
+enum ComponentState
+  ComponentState()
+  value ComponentState created
+  value ComponentState disposed
+  value ComponentState initialized
+  value ComponentState mounted
+  value ComponentState unmounted
+  value ComponentState updated
+class ConfigurationError extends FrameworkException
+  ConfigurationError(String message, {String code = 'LAHG_CORE1001', Object? cause, StackTrace? stackTrace})
+class DevConfig extends FrameworkConfig
+  DevConfig({bool watch = false, bool openBrowser = false})
+  DevConfig.fromEnv([Map<String, String>? env])
+  final bool openBrowser
+  final bool watch
+  void validate()
+abstract interface class Disposable
+  Disposable()
+  Future<void> dispose()
+enum ExtensionPoint
+  ExtensionPoint()
+  value ExtensionPoint build
+  value ExtensionPoint compiler
+  value ExtensionPoint server
+abstract class FrameworkConfig
+  FrameworkConfig()
+  static String? readEnv(Map<String, String> env, String key, {String? fallback})
+  static bool readBool(Map<String, String> env, String key, {required bool fallback})
+  static int readInt(Map<String, String> env, String key, {required int fallback, int? min, int? max})
+  void validate()
+class FrameworkConfiguration
+  FrameworkConfiguration copyWith({ApplicationConfig? application, CompilerConfig? compiler, RenderConfig? render, ServerConfig? server, DevConfig? dev})
+  FrameworkConfiguration({ApplicationConfig application = const ApplicationConfig(), CompilerConfig compiler = const CompilerConfig(), RenderConfig render = const RenderConfig(), ServerConfig server = const ServerConfig(), DevConfig dev = const DevConfig()})
+  FrameworkConfiguration.fromEnv([Map<String, String>? env])
+  final ApplicationConfig application
+  final CompilerConfig compiler
+  final DevConfig dev
+  final RenderConfig render
+  final ServerConfig server
+  void validate()
+abstract interface class FrameworkDiagnostic
+  FrameworkDiagnostic()
+  String get code
+  String get message
+  String? get file
+  bool get isError
+  int? get column
+  int? get line
+class FrameworkException implements Exception
+  FrameworkException(String message, {String code = 'LAHG_CORE0000', Object? cause, StackTrace? stackTrace})
+  String toString()
+  final Object? cause
+  final StackTrace? stackTrace
+  final String code
+  final String message
+abstract interface class FrameworkModule
+  FrameworkModule()
+  Future<void> dispose()
+  Future<void> initialize()
+  bool get isInitialized
+abstract class LahgPlugin
+  FutureOr<void> dispose()
+  FutureOr<void> initialize(PluginContext context)
+  LahgPlugin()
+  PluginConfig get config
+  PluginConfigSchema get configSchema
+  PluginInfo get info
+  Set<ExtensionPoint> get extensionPoints
+class LifecycleError extends FrameworkException
+  LifecycleError(String message, {String code = 'LAHG_CORE1006', Object? cause, StackTrace? stackTrace})
+enum LifecycleState
+  LifecycleState()
+  value LifecycleState created
+  value LifecycleState failed
+  value LifecycleState initialized
+  value LifecycleState running
+  value LifecycleState starting
+  value LifecycleState stopped
+  value LifecycleState stopping
+enum LogFormat
+  LogFormat()
+  value LogFormat json
+  value LogFormat text
+enum LogLevel
+  LogLevel()
+  value LogLevel debug
+  value LogLevel error
+  value LogLevel info
+  value LogLevel off
+  value LogLevel warning
+final class PluginConfig
+  List<String> strings(String name)
+  Map<String, Object?> describe()
+  ServerOnly<String>? secret(String name)
+  String string(String name)
+  String toString()
+  bool boolean(String name)
+  bool has(String name)
+  int integer(String name)
+final class PluginConfigSchema
+  PluginConfig resolve(Map<String, Object?> given, {Map<String, String> environment = const {}, required List<String> problems})
+  PluginConfigSchema(Map<String, PluginSetting> settings)
+  final Map<String, PluginSetting> settings
+abstract interface class PluginContext
+  PluginConfig get config
+  PluginContext()
+  T plugin<T extends LahgPlugin>()
+  bool get isProduction
+  void log(String message)
+  void onDispose(FutureOr<void> Function() release)
+class PluginException extends FrameworkException
+  PluginException(String message, {required String code, String? pluginId, Object? cause, StackTrace? stackTrace})
+  final String? pluginId
+  static const String configuration
+  static const String cycle
+  static const String dependency
+  static const String disposal
+  static const String duplicate
+  static const String hook
+  static const String initialization
+  static const String invalid
+  static const String lifecycle
+final class PluginInfo
+  PluginInfo({required String id, required String version, required String description, Map<String, String> requires = const {}, int apiVersion = pluginApiVersion})
+  String toString()
+  final Map<String, String> requires
+  final String description
+  final String id
+  final String version
+  final int apiVersion
+class PluginRegistry
+  Future<void> dispose()
+  Future<void> initialize()
+  Iterable<LahgPlugin> get plugins
+  Iterable<T> active<T>()
+  PluginRegistry({Map<String, String> environment = const {}, bool? isProduction, void Function(String)? log})
+  PluginState? stateOf(String id)
+  bool has<T>()
+  final bool isProduction
+  static PluginRegistry forBuild(PluginRegistry Function() create)
+  void Function(String)? log
+  void register(LahgPlugin plugin, {Map<String, Object?> config = const {}})
+final class PluginSetting
+  Object parse(String text)
+  PluginSetting.boolean({bool? defaultValue, bool required = false, String? env, String? description})
+  PluginSetting.integer({int? defaultValue, bool required = false, String? env, int? min, int? max, String? description})
+  PluginSetting.secret({bool required = false, String? env, String? description})
+  PluginSetting.string({String? defaultValue, bool required = false, String? env, Set<String>? allowed, String? description})
+  PluginSetting.strings({List<String>? defaultValue, bool required = false, String? env, Set<String>? allowed, String? description})
+  String? problemWith(Object value)
+  final Object? fallback
+  final Set<String>? allowed
+  final String? description
+  final String? env
+  final Type type
+  final bool required
+  final bool secret
+  final int? max
+  final int? min
+enum PluginState
+  PluginState()
+  value PluginState active
+  value PluginState disposed
+  value PluginState disposing
+  value PluginState failed
+  value PluginState initializing
+  value PluginState registered
+class RenderConfig extends FrameworkConfig
+  RenderConfig({bool clientRuntime = true, bool islands = true})
+  RenderConfig.fromEnv([Map<String, String>? env])
+  final bool clientRuntime
+  final bool islands
+  void validate()
+class RenderingError extends FrameworkException
+  RenderingError(String message, {String code = 'LAHG_CORE1004', Object? cause, StackTrace? stackTrace})
+class RuntimeError extends FrameworkException
+  RuntimeError(String message, {String code = 'LAHG_CORE1003', Object? cause, StackTrace? stackTrace})
+class ServerConfig extends FrameworkConfig
+  ServerConfig copyWith({String? host, int? port, bool? exposeErrors, bool? serveStatic, bool? compression, bool? etags, LogFormat? logFormat, LogLevel? logLevel, bool? healthChecks, int? maxConcurrentRequests, Duration? bodyTimeout, Duration? responseTimeout, Duration? idleTimeout, Duration? shutdownTimeout, Duration? drainDelay})
+  ServerConfig({String host = '127.0.0.1', int port = 8080, bool exposeErrors = false, bool serveStatic = true, bool compression = true, bool etags = true, LogFormat logFormat = LogFormat.text, LogLevel logLevel = LogLevel.info, bool healthChecks = false, int maxConcurrentRequests = 10000, Duration bodyTimeout = const Duration(seconds: 30), Duration responseTimeout = Duration.zero, Duration idleTimeout = Duration.zero, Duration shutdownTimeout = const Duration(seconds: 10), Duration drainDelay = Duration.zero})
+  ServerConfig.fromEnv([Map<String, String>? env, ServerConfig defaults = const ServerConfig()])
+  final Duration bodyTimeout
+  final Duration drainDelay
+  final Duration idleTimeout
+  final Duration responseTimeout
+  final Duration shutdownTimeout
+  final LogFormat logFormat
+  final LogLevel logLevel
+  final String host
+  final bool compression
+  final bool etags
+  final bool exposeErrors
+  final bool healthChecks
+  final bool serveStatic
+  final int maxConcurrentRequests
+  final int port
+  void validate()
+class ServerError extends FrameworkException
+  ServerError(String message, {String code = 'LAHG_CORE1005', Object? cause, StackTrace? stackTrace})
+final class ServerOnly<T>
+  Never toJson()
+  ServerOnly<T>(T value)
+  String toString()
+  final T value
+String lahgCoreVersion
+int pluginApiVersion
+
+library package:lahg_core/language.dart
+
+String? attributeText(String name, Object? value)
+Object? binaryOperation(String operator, Object? left, Object? right)
+Object? callMethod(Object? target, String name, List<Object?> args)
+bool isAttributeName(String name)
+bool isEqual(Object? left, Object? right)
+bool isScriptAttribute(String name)
+bool isScriptUrl(String url)
+bool isTruthy(Object? value)
+int? listIndex(Object? key)
+int maxTextLength
+Object noSuchMethodResult
+String safeAttribute(String name, String value)
+String stringify(Object? value)
+String styleObjectToCss(Map<Object?, Object?> style)
+double toNumber(Object? value)
+String typeName(Object? value)
+Object? unaryOperation(String operator, Object? operand)
+

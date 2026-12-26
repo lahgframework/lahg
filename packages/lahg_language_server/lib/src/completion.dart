@@ -8,6 +8,7 @@ import 'package:lahg_compiler/lahg_compiler.dart';
 import 'module.dart';
 import 'project.dart';
 
+/// What a suggestion stands for; editors show an icon for it.
 enum SuggestionKind {
   component,
   tag,

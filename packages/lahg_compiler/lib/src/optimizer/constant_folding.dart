@@ -92,7 +92,9 @@ class ConstantFolding extends AstRewriter {
           ..add('');
         continue;
       }
-      final text = part is LiteralExpression ? '${part.value}' : part as String;
+      final text = part is LiteralExpression
+          ? stringify(part.value)
+          : part as String;
       parts.last = '${parts.last}$text';
     }
     return parts.length == 1

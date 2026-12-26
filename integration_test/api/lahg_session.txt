@@ -1,0 +1,26 @@
+library package:lahg_session/lahg_session.dart
+
+final class SessionKey<T extends Object>
+  SessionKey<T>(String name, {Object? Function(T)? encode, T Function(Object)? decode})
+  final Object? Function(T)? encode
+  final String name
+  final T Function(Object)? decode
+class SessionPlugin extends LahgPlugin with ServerPlugin
+  PluginConfigSchema get configSchema
+  PluginInfo get info
+  SessionPlugin({SessionStore Function(Lahg)? store, FutureOr<Principal?> Function(Lahg, String)? loadPrincipal})
+  final FutureOr<Principal?> Function(Lahg, String)? loadPrincipal
+  final SessionStore Function(Lahg)? store
+  static const String id
+  void dispose()
+  void initialize(PluginContext context)
+  void install(ServerExtensions server)
+  void onStart(Lahg app)
+class Sessions
+  Future<void> endAllOf(String principalId)
+extension TypedSession on Session
+  Future<T?> take<T extends Object>(SessionKey<T> key)
+  Future<void> write<T extends Object>(SessionKey<T> key, T? value)
+  T? read<T extends Object>(SessionKey<T> key)
+from lahg_server: CsrfProtection, DatabaseSessionStore, MemorySessionStore, Session, SessionManager, SessionRecord, SessionStore, csrfField, csrfHeader
+

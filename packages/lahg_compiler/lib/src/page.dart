@@ -3,6 +3,7 @@ library;
 
 import 'dart:io';
 
+import 'css/css_rules.dart' show styleElement;
 import 'jsx/interpreter.dart';
 import 'render/render_result.dart';
 import 'rendering/hydration_serializer.dart';
@@ -380,12 +381,7 @@ class PageCompiler {
       );
     }
     if (head.isNotEmpty) buffer.writeln(head);
-    if (css.isNotEmpty) {
-      buffer
-        ..writeln('<style>')
-        ..writeln(css)
-        ..writeln('</style>');
-    }
+    if (css.isNotEmpty) buffer.writeln(styleElement(css));
     buffer
       ..writeln('</head>')
       ..writeln('<body>');
@@ -395,7 +391,7 @@ class PageCompiler {
   /// The document after its content, with [css] the head did not have.
   String _closing({HydrationPayload? hydration, String css = ''}) {
     final buffer = StringBuffer();
-    if (css.isNotEmpty) buffer.writeln('<style>\n$css\n</style>');
+    if (css.isNotEmpty) buffer.writeln(styleElement(css));
 
     // Hydration payload first (data the runtime reads), then the runtime
     // itself — both before </body>, escaped so neither can inject markup.

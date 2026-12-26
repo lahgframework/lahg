@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 
+import 'package:lahg_core/language.dart' show attributeText, safeAttribute;
 import 'package:web/web.dart';
 
 import '../hydration.dart';
@@ -78,9 +79,6 @@ final ReactiveContext _ctx = ReactiveContext(
   },
 );
 
-/// Every live effect on the page — disposed together when islands rebind.
-final List<Effect> _effects = <Effect>[];
-
 /// Live state per island id. [ReactiveState] is-a `Map<String, Object?>`,
 /// so every existing call site that passes it to `evaluateIsland` or
 /// `applyIslandUpdates` keeps working unchanged — reads are tracked,
@@ -116,13 +114,6 @@ String _hydrateStrategy(Element root) {
 void _addIslandCancel(String islandId, void Function() cancel) {
   _pendingCancels.add(cancel);
   (_islandCancels[islandId] ??= <void Function()>[]).add(cancel);
-}
-
-/// Binds blocks and effects of island [root] right away.
-void _bindIslandNow(Element root, String id, ReactiveState state) {
-  root.setAttribute('${_prefix}hydrate-status', 'hydrated');
-  _bindIslandBlocks(root, id, state);
-  _bindIslandEffects(root, id, state);
 }
 
 void _scheduleIslandBind(Element root, String id, ReactiveState state) {
@@ -430,234 +421,94 @@ List<Object?> _uniqueEachKeys(List<Object?> keys) {
   return out;
 }
 
-void _bindEachBlock(
-  Element root,
-  String islandId,
-  ReactiveState state,
-  String blockId,
-  HTMLTemplateElement template,
-) {
-  final key = '$islandId::$blockId';
-  if (_boundBlocks.contains(key)) return;
-
-  final markers = _findBlockMarkers(root, blockId, kind: 'each');
-  if (markers == null) return;
-  _boundBlocks.add(key);
-
-  final source = template.getAttribute('data-lahg-each');
-  final itemName = template.getAttribute('data-lahg-item');
-  if (source == null ||
-      source.isEmpty ||
-      itemName == null ||
-      itemName.isEmpty) {
-    return;
-  }
-  final indexName = template.getAttribute('data-lahg-index');
-  final keyExpr = template.getAttribute('data-lahg-key');
-
-  var current = _readEachItems(markers.start, markers.end);
-  final mounted = <Effect>[];
-  _blockMountedEffects[key] = mounted;
-  final itemEffects = <Element, List<Effect>>{};
-  var hydrated = false;
-
-  void bindItem(Element node, Object? item, int index) {
-    final effects = <Effect>[];
-    itemEffects[node] = effects;
-    _bindEachItemNode(
-      root: root,
-      islandId: islandId,
-      state: state,
-      blockId: blockId,
-      itemName: itemName,
-      indexName: indexName,
-      item: item,
-      index: index,
-      node: node,
-      mountedEffects: effects,
-    );
-    mounted.addAll(effects);
-  }
-
-  void disposeItem(Element node) {
-    final effects = itemEffects.remove(node);
-    if (effects == null) return;
-    final owned = _islandEffects[islandId];
-    for (final e in effects) {
-      e.dispose();
-      _effects.remove(e);
-      mounted.remove(e);
-      owned?.remove(e);
-    }
-  }
-
-  void refresh(List<Object?> items) {
-    final baseKeys = <Object?>[
-      for (var i = 0; i < items.length; i++)
-        _evalEachKey(state, itemName, indexName, keyExpr, items[i], i),
-    ];
-    final newKeys = _uniqueEachKeys(baseKeys);
-
-    if (!hydrated) {
-      hydrated = true;
-      current = _readEachItems(markers.start, markers.end);
-      // Normalize duplicate DOM keys on hydration for stable reconciliation.
-      final seen = <Object?, int>{};
-      for (var i = 0; i < current.length; i++) {
-        final k = current[i].key;
-        final n = (seen[k] ?? 0) + 1;
-        seen[k] = n;
-        final unique = n == 1 ? k : '$k@@$n';
-        if (unique != k) {
-          current[i].node.setAttribute('data-lahg-k', '$unique');
-          current[i] = (key: unique, node: current[i].node);
-        }
-      }
-      for (var i = 0; i < current.length; i++) {
-        final item = i < items.length ? items[i] : null;
-        bindItem(current[i].node, item, i);
-      }
-      return;
-    }
-
-    try {
-      final host = _EachHost(
-        markers.start.parentElement ?? root,
-        markers.end,
-        blockId,
-      );
-      final oldCurrent = current
-          .map((e) => (key: e.key, node: e.node))
-          .toList();
-      final result = reconcileList<Element>(host, oldCurrent, newKeys, (
-        key,
-        index,
-      ) {
-        final fragment = template.content.cloneNode(true);
-        Element? el;
-        final children = fragment.childNodes;
-        for (var i = 0; i < children.length; i++) {
-          final node = children.item(i);
-          if (node is Element) {
-            el = node;
-            break;
-          }
-        }
-        el ??= document.createElement('span');
-        el.setAttribute('data-lahg-k', '$key');
-        return el;
-      });
-
-      for (final node in result.removed) {
-        disposeItem(node);
-      }
-
-      final newCurrent = <({Object? key, Element node})>[];
-      Node? n = markers.start.nextSibling;
-      while (n != null && n != markers.end) {
-        if (n is Element && n.tagName.toLowerCase() != 'template') {
-          final k = n.getAttribute('data-lahg-k');
-          newCurrent.add((key: k ?? '', node: n));
-        }
-        n = n.nextSibling;
-      }
-
-      for (var i = 0; i < newCurrent.length; i++) {
-        final node = newCurrent[i].node;
-        final item = i < items.length ? items[i] : null;
-        if (result.created.contains(node) || result.reused.contains(node)) {
-          disposeItem(node);
-          bindItem(node, item, i);
-        }
-      }
-
-      current = newCurrent;
-    } catch (e) {
-      console.warn('lahg: each reconcile failed: $e'.toJS);
-    }
-  }
-
-  // Fine-grained: rerun only when the source expression's dependencies change.
-  final sourceEffect = Effect(state, () {
-    List<Object?> items;
-    try {
-      final isIdent = RegExp(r'^[A-Za-z_$][A-Za-z0-9_$]*$').hasMatch(source);
-      final value = isIdent
-          ? state[source]
-          : evaluateIsland(source, state: state);
-      items = value is List ? List<Object?>.from(value) : const <Object?>[];
-    } catch (error) {
-      console.warn('lahg: each $blockId eval failed: $error'.toJS);
-      return;
-    }
-    refresh(items);
-  }, label: '$islandId:each:$blockId:source');
-  sourceEffect.run();
-  _trackEffect(islandId, sourceEffect);
-}
-
-List<({Object? key, Element node})> _readEachItems(Comment start, Comment end) {
-  final items = <({Object? key, Element node})>[];
-  Node? current = start.nextSibling;
-  var index = 0;
-  while (current != null && current != end) {
-    if (current is Element && current.tagName.toLowerCase() != 'template') {
-      final key = current.getAttribute('data-lahg-k') ?? '$index';
-      items.add((key: key, node: current));
-      index++;
-    }
-    current = current.nextSibling;
-  }
-  return items;
-}
-
-class _EachHost implements ReconcileHost<Element> {
-  _EachHost(this.container, this.end, this.blockId);
-  final Element container;
+class _EachHost implements ReconcileHost<Node> {
+  _EachHost(this.container, this.start, this.end);
+  final Node container;
+  final Comment start;
   final Comment end;
-  final String blockId;
 
-  bool _isTpl(Element? n) {
-    if (n == null) return false;
-    try {
-      return n.tagName.toLowerCase() == 'template' &&
-          n.getAttribute('data-lahg-block-id') == blockId;
-    } catch (_) {
-      return false;
+  @override
+  Node? previousSibling(Node node) {
+    for (var n = node.previousSibling; n != null && n != start;) {
+      if (_isRowEnd(n)) {
+        var depth = 0;
+        for (n = n.previousSibling; n != null; n = n.previousSibling) {
+          if (_isRowEnd(n)) depth++;
+          if (_isRowStart(n) && depth-- == 0) return n;
+        }
+        return null;
+      }
+      if (_isRow(n)) return n;
+      n = n.previousSibling;
+    }
+    return null;
+  }
+
+  @override
+  Node? nextSibling(Node node) {
+    for (var n = _lastOfRow(node).nextSibling; n != null && n != end;) {
+      if (_isRow(n)) return n;
+      n = n.nextSibling;
+    }
+    return null;
+  }
+
+  @override
+  void insertBefore(Node node, Node? reference) {
+    for (final part in _nodesOfRow(node)) {
+      container.insertBefore(part, reference ?? end);
     }
   }
 
   @override
-  Element? previousSibling(Element node) {
-    Element? n = node.previousElementSibling;
-    while (_isTpl(n)) {
-      n = n!.previousElementSibling;
+  void remove(Node node) {
+    for (final part in _nodesOfRow(node)) {
+      part.parentNode?.removeChild(part);
     }
-    return n;
   }
+}
 
-  @override
-  Element? nextSibling(Element node) {
-    Element? n = node.nextElementSibling;
-    while (_isTpl(n)) {
-      n = n!.nextElementSibling;
-    }
-    return n;
-  }
+// A row is an element, or what stands between the comments
+// `<!--lahg:row:key-->` and `<!--/lahg:row-->`: several elements, a text, or
+// a conditional. The first of its nodes stands for all of them.
 
-  @override
-  void insertBefore(Element node, Element? reference) {
-    container.insertBefore(node, reference ?? end);
-  }
+const String _rowStart = 'lahg:row:';
 
-  @override
-  void remove(Element node) {
-    node.remove();
+bool _isRowStart(Node node) =>
+    node.nodeType == Node.COMMENT_NODE &&
+    (node.nodeValue ?? '').startsWith(_rowStart);
+
+bool _isRowEnd(Node node) =>
+    node.nodeType == Node.COMMENT_NODE && node.nodeValue == '/lahg:row';
+
+bool _isRow(Node node) => node.nodeType == Node.ELEMENT_NODE
+    ? !_isTemplate(node as Element)
+    : _isRowStart(node);
+
+/// The last node of the row that starts with [first]. A list inside a row of
+/// this kind has its rows between comments of its own.
+Node _lastOfRow(Node first) {
+  if (!_isRowStart(first)) return first;
+  var depth = 0;
+  for (var node = first.nextSibling; node != null; node = node.nextSibling) {
+    if (_isRowStart(node)) depth++;
+    if (_isRowEnd(node) && depth-- == 0) return node;
   }
+  return first;
+}
+
+List<Node> _nodesOfRow(Node first) {
+  final last = _lastOfRow(first);
+  final nodes = [first];
+  for (Node? node = first; node != null && node != last;) {
+    node = node.nextSibling;
+    if (node != null) nodes.add(node);
+  }
+  return nodes;
 }
 
 Object? _evalEachKey(
-  ReactiveState state,
+  _Part part,
   String itemName,
   String? indexName,
   String? keyExpr,
@@ -665,19 +516,326 @@ Object? _evalEachKey(
   int index,
 ) {
   if (keyExpr == null || keyExpr.isEmpty) return '$index';
+  final outer = part.scope;
   try {
-    final scope = <String, Object?>{itemName: item};
-    if (indexName != null) scope[indexName] = index;
-    final scoped = ScopedState(scope, state);
-    final v = evaluateIsland(keyExpr, state: scoped);
-    return v == null ? '$index' : '$v';
+    final value = evaluateIsland(
+      keyExpr,
+      state: ScopedState({
+        if (outer is ScopedState) ...outer.locals,
+        itemName: item,
+        ?indexName: index,
+      }, part.state),
+    );
+    return value == null ? '$index' : '$value';
   } catch (_) {
     return '$index';
   }
 }
 
-/// What the expressions inside a list row see: its item and index over the
-/// island's state.
+/// What is bound inside one part of an island: the island itself, the branch
+/// a conditional shows, or a row of a list. Parts nest like the blocks they
+/// stand for, and ending one ends everything inside it.
+class _Part {
+  _Part(this.islandId, this.state, this.scope);
+
+  final String islandId;
+  final ReactiveState state;
+
+  /// What expressions here see: the state, under the items of the rows around.
+  final Map<String, Object?> scope;
+
+  final List<Effect> _effects = [];
+  final Set<_Part> _inner = {};
+
+  /// A part inside this one; [locals] are visible there on top of [scope].
+  _Part inside([Map<String, Object?>? locals]) {
+    final outer = scope;
+    final part = _Part(
+      islandId,
+      state,
+      locals == null
+          ? outer
+          : ScopedState({
+              if (outer is ScopedState) ...outer.locals,
+              ...locals,
+            }, state),
+    );
+    _inner.add(part);
+    return part;
+  }
+
+  /// Runs [body] now, and again whenever state it read changes.
+  void follow(String what, void Function() body) {
+    final effect = Effect(state, body, label: '$islandId:$what');
+    _effects.add(effect);
+    effect.run();
+  }
+
+  void endInner(_Part? part) {
+    if (part != null && _inner.remove(part)) part.end();
+  }
+
+  void end() {
+    for (final part in _inner) {
+      part.end();
+    }
+    _inner.clear();
+    for (final effect in _effects) {
+      effect.dispose();
+    }
+    _effects.clear();
+  }
+}
+
+/// The islands that are bound.
+final Map<String, _Part> _islandParts = <String, _Part>{};
+final List<void Function()> _pendingCancels = <void Function()>[];
+final Map<String, List<void Function()>> _islandCancels =
+    <String, List<void Function()>>{};
+
+/// Ends one island: its effects, its state and hydration still to come. Safe
+/// to call for ids that are unknown or ended already.
+void disposeIsland(String islandId) {
+  final cancels = _islandCancels.remove(islandId) ?? const <void Function()>[];
+  for (final cancel in cancels) {
+    try {
+      cancel();
+    } catch (_) {}
+    _pendingCancels.remove(cancel);
+  }
+  _islandParts.remove(islandId)?.end();
+  _islandStates.remove(islandId);
+  // Marks the element, so a later swap elsewhere does not revive the island.
+  _islandRoots.remove(islandId)?.setAttribute('${_prefix}disposed', '');
+}
+
+/// Ends all islands.
+void disposeAllIslands() => _disposeIslands();
+
+/// Ends every island before the page is bound again, so that those which were
+/// swapped out let go of their elements.
+void _disposeIslands() {
+  for (final cancel in _pendingCancels) {
+    try {
+      cancel();
+    } catch (_) {}
+  }
+  _pendingCancels.clear();
+  _islandCancels.clear();
+  for (final part in _islandParts.values) {
+    part.end();
+  }
+  _islandParts.clear();
+  _islandStates.clear();
+  _islandRoots.clear();
+}
+
+/// Binds island [root] right away: one effect for each element with bindings
+/// and each block, and one that keeps `data-lahg-state` in step.
+///
+/// An effect runs once now, when the page shows the same already, and then
+/// only when state its expressions read changes.
+void _bindIslandNow(Element root, String id, ReactiveState state) {
+  root.setAttribute('${_prefix}hydrate-status', 'hydrated');
+  _islandParts.remove(id)?.end();
+  final part = _islandParts[id] = _Part(id, state, state);
+  _bindNodes(root.firstChild, null, part, rendered: true);
+  if (_hasBindings(root)) {
+    part.follow('root', () => _applyBindings(root, state));
+  }
+  // What a later swap or a fallback reads.
+  part.follow('state', () {
+    try {
+      root.setAttribute('${_prefix}state', jsonEncode(state));
+    } catch (error) {
+      console.warn('lahg: island state is not serialisable: $error'.toJS);
+    }
+  });
+}
+
+/// Binds the siblings from [first] up to [end], and what is below them.
+///
+/// [rendered] says that they show the state as it is now, because the server
+/// rendered them from it. A copy of a template shows an example instead, and
+/// its blocks have to be brought up to date.
+void _bindNodes(Node? first, Node? end, _Part part, {required bool rendered}) {
+  for (var node = first; node != null && node != end; node = node.nextSibling) {
+    if (node.nodeType == Node.ELEMENT_NODE) {
+      _bindElement(node as Element, part, rendered: rendered);
+      continue;
+    }
+    if (node.nodeType != Node.COMMENT_NODE) continue;
+    final text = node.nodeValue ?? '';
+    final kind = text.startsWith('lahg:block:')
+        ? 'block'
+        : text.startsWith('lahg:each:')
+        ? 'each'
+        : null;
+    if (kind == null) continue;
+    final start = node as Comment;
+    final id = text.substring('lahg:$kind:'.length);
+    final last = _endOfBlock(start, kind, id);
+    if (last == null) continue;
+    if (kind == 'block') {
+      _bindConditional(start, last, id, part, rendered: rendered);
+    } else {
+      _bindList(start, last, id, part, rendered: rendered);
+    }
+    node = last;
+  }
+}
+
+void _bindElement(Element element, _Part part, {required bool rendered}) {
+  if (element.hasAttribute('${_prefix}island')) {
+    // It has a state of its own; the server's are bound with the page.
+    if (!rendered) _adoptIsland(element);
+    return;
+  }
+  if (_isTemplate(element)) return;
+  if (part.scope case final ScopedState scope) _itemScopes[element] = scope;
+  // First what is inside: a <select> takes a value only once it has the option.
+  _bindNodes(element.firstChild, null, part, rendered: rendered);
+  if (_hasBindings(element)) {
+    part.follow('bind', () => _applyBindings(element, part.scope));
+  }
+}
+
+/// Brings an island to life that came with a copy of a template.
+void _adoptIsland(Element root) {
+  final wanted = root.getAttribute('${_prefix}island');
+  if (wanted == null || wanted.isEmpty || _islandRoots[wanted] == root) return;
+  var id = wanted;
+  for (var n = 2; _islandRoots.containsKey(id); n++) {
+    id = '$wanted~$n';
+  }
+  if (id != wanted) root.setAttribute('${_prefix}island', id);
+  _bindFromMarkers({id: root});
+  _resolveQueries([root]);
+}
+
+/// The islands in [node], which leaves the page.
+void _endIslandsIn(Node node) {
+  if (node.nodeType != Node.ELEMENT_NODE) return;
+  final element = node as Element;
+  void end(Element root) {
+    final id = root.getAttribute('${_prefix}island');
+    if (id != null && _islandRoots[id] == root) disposeIsland(id);
+  }
+
+  end(element);
+  final roots = element.querySelectorAll('[data-lahg-island]');
+  for (var i = 0; i < roots.length; i++) {
+    end(roots.item(i)! as Element);
+  }
+}
+
+bool _isTemplate(Element element) =>
+    element.tagName.toLowerCase() == 'template';
+
+/// The comment that ends the block which [start] begins:
+/// `<!--/lahg:block-->`, where the id may be repeated.
+Comment? _endOfBlock(Comment start, String kind, String id) {
+  final endOf = '/lahg:$kind';
+  var nested = 0;
+  for (var node = start.nextSibling; node != null; node = node.nextSibling) {
+    if (node.nodeType != Node.COMMENT_NODE) continue;
+    final text = node.nodeValue ?? '';
+    if (text == '$endOf:$id') return node as Comment;
+    if (text.startsWith('lahg:$kind:')) nested++;
+    if (text != endOf && !text.startsWith('$endOf:')) continue;
+    if (nested-- == 0) return node as Comment;
+  }
+  return null;
+}
+
+/// The templates of block [id], which stand between its comments.
+List<HTMLTemplateElement> _templatesOf(Comment start, Comment end, String id) =>
+    [
+      for (
+        var node = start.nextSibling;
+        node != null && node != end;
+        node = node.nextSibling
+      )
+        if (_isTemplateOf(node, id)) node as HTMLTemplateElement,
+    ];
+
+bool _isTemplateOf(Node node, String id) =>
+    node.nodeType == Node.ELEMENT_NODE &&
+    _isTemplate(node as Element) &&
+    node.getAttribute('data-lahg-block-id') == id;
+
+/// The branch that the conditional behind a start comment shows, `-1` for
+/// none. It outlives a rebind, which keeps what the page shows.
+final Expando<int> _shownBranches = Expando<int>();
+
+/// Follows `test && <A />` and `test ? <A /> : <B />`.
+void _bindConditional(
+  Comment start,
+  Comment end,
+  String id,
+  _Part part, {
+  required bool rendered,
+}) {
+  final templates = _templatesOf(start, end, id);
+  final test = templates.firstOrNull?.getAttribute('data-lahg-test') ?? '';
+  final kind = templates.firstOrNull?.getAttribute('data-lahg-kind') ?? 'show';
+  final branches = <int, HTMLTemplateElement>{
+    for (final template in templates)
+      ?int.tryParse(template.getAttribute('data-lahg-branch') ?? ''): template,
+  };
+
+  _Part? shown;
+  void bindShown({required bool rendered, Node? first}) {
+    shown = part.inside();
+    _bindNodes(first ?? start.nextSibling, end, shown!, rendered: rendered);
+  }
+
+  if (test.isEmpty) return bindShown(rendered: rendered);
+
+  part.follow('block:$id', () {
+    final int wanted;
+    try {
+      wanted = _ifBranchFor(kind, evaluateIsland(test, state: part.scope));
+    } catch (error) {
+      console.warn('lahg: block $id test failed: $error'.toJS);
+      if (shown == null) bindShown(rendered: rendered);
+      return;
+    }
+    final now = _shownBranches[start] ?? (rendered ? wanted : null);
+    _shownBranches[start] = wanted;
+    if (now == wanted) {
+      if (shown == null) bindShown(rendered: rendered);
+      return;
+    }
+
+    part.endInner(shown);
+    shown = null;
+    for (var node = start.nextSibling; node != null && node != end;) {
+      final next = node.nextSibling;
+      if (!_isTemplateOf(node, id)) {
+        _endIslandsIn(node);
+        node.parentNode?.removeChild(node);
+      }
+      node = next;
+    }
+    final template = branches[wanted];
+    if (template == null) return;
+    final content = template.content.cloneNode(true);
+    final first = content.firstChild;
+    if (first == null) return;
+    end.parentNode!.insertBefore(content, end);
+    bindShown(rendered: false, first: first);
+  });
+}
+
+int _ifBranchFor(String kind, Object? value) {
+  final truthy = isIslandTruthy(value);
+  if (kind == 'ternary') return truthy ? 0 : 1;
+  return truthy ? 1 : -1; // show
+}
+
+/// What the expressions inside a list row see: its item and index, and those
+/// of the rows around it, over the island's state.
 final Expando<ScopedState> _itemScopes = Expando<ScopedState>();
 
 /// The state handlers on [element] read: the row's scope inside a list of
@@ -687,545 +845,155 @@ Map<String, Object?> _scopeOf(
   Element root,
   ReactiveState state,
 ) {
-  final row = element.closest('[data-lahg-each-scope]');
-  return row != null && root.contains(row) ? _itemScopes[row] ?? state : state;
+  for (Element? at = element; at != null && at != root;) {
+    if (_itemScopes[at] case final scope?) return scope;
+    at = at.parentElement;
+  }
+  return state;
 }
 
-void _bindEachItemNode({
-  required Element root,
-  required String islandId,
-  required ReactiveState state,
-  required String blockId,
-  required String itemName,
-  required String? indexName,
-  required Object? item,
-  required int index,
-  required Element node,
-  required List<Effect> mountedEffects,
+/// Follows `items.map((item, index) => <Row />)`.
+void _bindList(
+  Comment start,
+  Comment end,
+  String id,
+  _Part part, {
+  required bool rendered,
 }) {
-  node.setAttribute('data-lahg-each-scope', blockId);
-  final local = <String, Object?>{itemName: item};
-  if (indexName != null) local[indexName] = index;
-  final scoped = ScopedState(local, state);
-  _itemScopes[node] = scoped;
+  final template = _templatesOf(start, end, id).firstOrNull;
+  final source = template?.getAttribute('data-lahg-each') ?? '';
+  final itemName = template?.getAttribute('data-lahg-item') ?? '';
+  if (template == null || source.isEmpty || itemName.isEmpty) return;
+  final indexName = template.getAttribute('data-lahg-index');
+  final keyExpr = template.getAttribute('data-lahg-key');
 
-  void bindOne(Element el) {
-    if (!_ownsNode(el, islandId)) return;
-    if (!_hasBindings(el)) return;
-    final effect = Effect(
-      state,
-      () => _applyBindings(el, scoped),
-      label: '$islandId:block:$blockId:item:$index',
-    );
-    effect.run();
-    _trackEffect(islandId, effect);
-    mountedEffects.add(effect);
-  }
+  final rows = <Node, ({Object? item, int index, _Part part})>{};
+  var isFirst = true;
 
-  bindOne(node);
-  final bindings = node.querySelectorAll(
-    '[${_prefix}bind],[${_prefix}value],[${_prefix}class],[${_prefix}attrs]',
-  );
-  for (var i = 0; i < bindings.length; i++) {
-    final child = bindings.item(i);
-    if (child is! Element) continue;
-    bindOne(child);
-  }
-
-  // Nested conditional/each blocks inside an each item are not yet fully supported.
-}
-
-/// Disposes every live effect and clears island state — called before a
-/// rebind so swapped-out islands release their subscriptions.
-/// Disposes one island's effects, state, refreshers and pending hydration work.
-/// Safe to call for unknown/already-disposed ids.
-void disposeIsland(String islandId) {
-  final cancels = _islandCancels.remove(islandId) ?? const <void Function()>[];
-  for (final cancel in cancels) {
-    try {
-      cancel();
-    } catch (_) {}
-    _pendingCancels.remove(cancel);
-  }
-
-  final blockKeys = _blockMountedEffects.keys
-      .where((k) => k.startsWith('$islandId::'))
-      .toList();
-  for (final key in blockKeys) {
-    final mounted = _blockMountedEffects.remove(key) ?? const <Effect>[];
-    final owned = _islandEffects[islandId];
-    for (final effect in mounted) {
-      try {
-        effect.dispose();
-      } catch (_) {}
-      _effects.remove(effect);
-      owned?.remove(effect);
+  void bindRow(Node node, Object? item, int index, bool rendered) {
+    final before = rows[node];
+    if (before != null) {
+      // Nothing a row can see has changed, except state it follows itself.
+      if (before.index == index && identical(before.item, item)) return;
+      part.endInner(before.part);
     }
-    _boundBlocks.remove(key);
+    final row = part.inside({itemName: item, ?indexName: index});
+    rows[node] = (item: item, index: index, part: row);
+    _itemScopes[node] = row.scope as ScopedState;
+    if (_isRowStart(node)) {
+      _bindNodes(node.nextSibling, _lastOfRow(node), row, rendered: rendered);
+    } else {
+      _bindElement(node as Element, row, rendered: rendered);
+    }
   }
 
-  final owned = _islandEffects.remove(islandId) ?? const <Effect>[];
-  for (final effect in owned) {
-    try {
-      effect.dispose();
-    } catch (_) {}
-    _effects.remove(effect);
+  final host = _EachHost(start.parentNode!, start, end);
+
+  void remove(Node node) {
+    part.endInner(rows.remove(node)?.part);
+    _nodesOfRow(node).forEach(_endIslandsIn);
+    host.remove(node);
   }
 
-  final remaining = _effects
-      .where((e) => (e.label ?? '').startsWith('$islandId:'))
-      .toList();
-  for (final effect in remaining) {
-    try {
-      effect.dispose();
-    } catch (_) {}
-    _effects.remove(effect);
-  }
+  void refresh(List<Object?> items) {
+    var current = _readEachItems(start, end);
+    if (isFirst) {
+      isFirst = false;
+      final known = current.every((row) => _itemScopes[row.node] != null);
+      if (!known && !rendered) {
+        // The rows of an example.
+        for (final row in current) {
+          remove(row.node);
+        }
+        current = [];
+      } else if (!known) {
+        final keys = _uniqueEachKeys([for (final row in current) row.key]);
+        for (final (i, row) in current.indexed) {
+          if (keys[i] == row.key) continue;
+          _setRowKey(row.node, '${keys[i]}');
+          current[i] = (key: keys[i], node: row.node);
+        }
+        if (current.length == items.length) {
+          for (final (i, row) in current.indexed) {
+            bindRow(row.node, items[i], i, true);
+          }
+          return;
+        }
+      }
+    }
 
-  _islandStates.remove(islandId);
-  // Marks the element, so a later swap elsewhere does not revive the island.
-  _islandRoots.remove(islandId)?.setAttribute('${_prefix}disposed', '');
-  _boundBlocks.removeWhere((k) => k.startsWith('$islandId::'));
-}
+    // Before they leave, while their nodes still stand together.
+    final wanted = _uniqueEachKeys([
+      for (final (i, item) in items.indexed)
+        _evalEachKey(part, itemName, indexName, keyExpr, item, i),
+    ]);
+    final kept = wanted.toSet();
+    for (final row in current) {
+      if (!kept.contains(row.key)) remove(row.node);
+    }
 
-/// Disposes all islands (effects, state, pending hydration work).
-void disposeAllIslands() => _disposeIslands();
-
-/// Disposes every live effect and clears island state - called before a
-/// rebind so swapped-out islands release their subscriptions.
-void _disposeIslands() {
-  for (final cancel in _pendingCancels) {
-    try {
-      cancel();
-    } catch (_) {}
-  }
-  _pendingCancels.clear();
-  _islandCancels.clear();
-  for (final effect in _effects) {
-    effect.dispose();
-  }
-  _effects.clear();
-  _islandEffects.clear();
-  _islandStates.clear();
-  _islandRoots.clear();
-  _boundBlocks.clear();
-  _blockMountedEffects.clear();
-}
-
-/// Creates one [Effect] per binding element inside island [root], plus a
-/// keep-alive effect that writes `data-lahg-state` so the attribute stays
-/// in step with the live map.
-///
-/// Each effect runs once immediately (the hydration run — the DOM already
-/// matches, so this is a no-op write), then re-runs only when one of the
-/// state keys its expression read changes.
-void _bindIslandEffects(Element root, String id, ReactiveState state) {
-  final bindings = root.querySelectorAll(
-    '[${_prefix}bind],[${_prefix}value],[${_prefix}class],[${_prefix}attrs]',
-  );
-  for (var i = 0; i < bindings.length; i++) {
-    final node = bindings.item(i);
-    if (node is! Element) continue;
-    // A nested island's bindings belong to the nested island's state.
-    final owner = node.closest('[data-lahg-island]');
-    final ownerId = owner?.getAttribute('${_prefix}island');
-    if (owner != null && ownerId != id) continue;
-    // Each-block item bindings are scoped to item/index, not island state.
-    if (node.closest('[data-lahg-each-scope]') != null) continue;
-
-    final effect = Effect(
-      state,
-      () => _applyBindings(node, state),
-      label: '$id:bind#$i',
+    reconcileList<Node>(
+      host,
+      [
+        for (final row in current)
+          if (kept.contains(row.key)) row,
+      ],
+      wanted,
+      (key, _) {
+        final content = template.content.cloneNode(true);
+        Node? row = content.firstChild;
+        while (row != null && !_isRow(row)) {
+          row = row.nextSibling;
+        }
+        row ??= content.appendChild(document.createElement('span'));
+        _setRowKey(row, '$key');
+        return row;
+      },
     );
-    effect.run();
-    _trackEffect(id, effect);
+    for (final (i, row) in _readEachItems(start, end).indexed) {
+      if (i < items.length) bindRow(row.node, items[i], i, false);
+    }
   }
 
-  // The root element itself may carry bindings.
-  if (_hasBindings(root)) {
-    final effect = Effect(
-      state,
-      () => _applyBindings(root, state),
-      label: '$id:root',
-    );
-    effect.run();
-    _trackEffect(id, effect);
-  }
-
-  // Keep data-lahg-state in step with the live map so a later swap or
-  // fallback read sees the current values.
-  var stateAttrFirst = true;
-  final stateAttr = Effect(state, () {
+  part.follow('each:$id', () {
+    final List<Object?> items;
     try {
-      root.setAttribute('${_prefix}state', jsonEncode(state));
+      final value = _isName.hasMatch(source)
+          ? part.scope[source]
+          : evaluateIsland(source, state: part.scope);
+      items = value is List ? List<Object?>.of(value) : const <Object?>[];
     } catch (error) {
-      console.warn('lahg: island state is not serialisable: $error'.toJS);
-    }
-    if (stateAttrFirst) {
-      stateAttrFirst = false;
-    }
-  }, label: '$id:state-attr');
-  stateAttr.run();
-  _trackEffect(id, stateAttr);
-}
-
-final Set<String> _boundBlocks = <String>{};
-final Map<String, List<Effect>> _blockMountedEffects = <String, List<Effect>>{};
-final List<void Function()> _pendingCancels = <void Function()>[];
-final Map<String, List<Effect>> _islandEffects = <String, List<Effect>>{};
-final Map<String, List<void Function()>> _islandCancels =
-    <String, List<void Function()>>{};
-
-void _trackEffect(String islandId, Effect effect) {
-  _effects.add(effect);
-  (_islandEffects[islandId] ??= <Effect>[]).add(effect);
-}
-
-void _bindIslandBlocks(Element root, String id, ReactiveState state) {
-  final ifTemplates = root.querySelectorAll(
-    'template[data-lahg-block="if"][data-lahg-block-id]',
-  );
-  final byId = <String, List<Element>>{};
-  for (var i = 0; i < ifTemplates.length; i++) {
-    final node = ifTemplates.item(i);
-    if (node is! Element) continue;
-    final owner = node.closest('[data-lahg-island]');
-    final ownerId = owner?.getAttribute('${_prefix}island');
-    if (owner != null && ownerId != id) continue;
-    final blockId = node.getAttribute('data-lahg-block-id');
-    if (blockId == null || blockId.isEmpty) continue;
-    (byId[blockId] ??= <Element>[]).add(node);
-  }
-  for (final entry in byId.entries) {
-    _bindIfBlock(
-      root,
-      id,
-      state,
-      entry.key,
-      entry.value,
-      assumeMatchesCurrent: true,
-    );
-  }
-
-  final eachTemplates = root.querySelectorAll(
-    'template[data-lahg-block="each"][data-lahg-block-id]',
-  );
-  for (var i = 0; i < eachTemplates.length; i++) {
-    final node = eachTemplates.item(i);
-    if (node is! HTMLTemplateElement) continue;
-    final owner = node.closest('[data-lahg-island]');
-    final ownerId = owner?.getAttribute('${_prefix}island');
-    if (owner != null && ownerId != id) continue;
-    final blockId = node.getAttribute('data-lahg-block-id');
-    if (blockId == null || blockId.isEmpty) continue;
-    _bindEachBlock(root, id, state, blockId, node);
-  }
-}
-
-void _bindIfBlock(
-  Element root,
-  String islandId,
-  ReactiveState state,
-  String blockId,
-  List<Element> templates, {
-  required bool assumeMatchesCurrent,
-}) {
-  final key = '$islandId::$blockId';
-  if (_boundBlocks.contains(key)) return;
-
-  final markers = _findBlockMarkers(root, blockId);
-  if (markers == null) return;
-  _boundBlocks.add(key);
-
-  final first = templates.first;
-  final testSource = first.getAttribute('data-lahg-test');
-  final kind = first.getAttribute('data-lahg-kind') ?? 'show';
-  if (testSource == null || testSource.isEmpty) return;
-
-  final branches = <int, Element>{};
-  for (final t in templates) {
-    final raw = t.getAttribute('data-lahg-branch');
-    final index = raw == null ? null : int.tryParse(raw);
-    if (index != null) branches[index] = t;
-  }
-
-  var current = -999;
-  final mountedEffects = <Effect>[];
-  _blockMountedEffects[key] = mountedEffects;
-  var firstRun = true;
-
-  final effect = Effect(state, () {
-    int desired;
-    try {
-      final value = evaluateIsland(testSource, state: state);
-      desired = _ifBranchFor(kind, value);
-    } catch (error) {
-      console.warn('lahg: block $blockId test failed: $error'.toJS);
+      console.warn('lahg: each $id eval failed: $error'.toJS);
       return;
     }
-
-    if (firstRun) {
-      firstRun = false;
-      if (assumeMatchesCurrent) {
-        current = desired; // SSR DOM already matches.
-        return;
-      }
-      // Dynamic mount: cloned DOM reflects SSR state, not current state.
-      // Fall through to reconcile.
-      current = -999;
-    }
-    if (desired == current) return;
-
-    _unmountBlockRange(
-      islandId: islandId,
-      blockId: blockId,
-      start: markers.start,
-      end: markers.end,
-      mountedEffects: mountedEffects,
-    );
-    if (desired != -1) {
-      final template = branches[desired];
-      if (template is HTMLTemplateElement) {
-        _mountTemplate(
-          root: root,
-          islandId: islandId,
-          state: state,
-          blockId: blockId,
-          template: template,
-          before: markers.end,
-          mountedEffects: mountedEffects,
-        );
-      }
-    }
-    current = desired;
-  }, label: '$islandId:block:$blockId:test');
-
-  effect.run();
-  _trackEffect(islandId, effect);
+    refresh(items);
+  });
 }
 
-int _ifBranchFor(String kind, Object? value) {
-  final truthy = isIslandTruthy(value);
-  if (kind == 'ternary') return truthy ? 0 : 1;
-  return truthy ? 1 : -1; // show
+final RegExp _isName = RegExp(r'^[A-Za-z_$][A-Za-z0-9_$]*$');
+
+List<({Object? key, Node node})> _readEachItems(Comment start, Comment end) {
+  final items = <({Object? key, Node node})>[];
+  for (var node = start.nextSibling; node != null && node != end;) {
+    if (_isRow(node)) {
+      items.add((key: _rowKey(node) ?? '${items.length}', node: node));
+      node = _lastOfRow(node);
+    }
+    node = node.nextSibling;
+  }
+  return items;
 }
 
-typedef _BlockMarkers = ({Comment start, Comment end});
+String? _rowKey(Node row) => _isRowStart(row)
+    ? Uri.decodeComponent(row.nodeValue!.substring(_rowStart.length))
+    : (row as Element).getAttribute('data-lahg-k');
 
-/// The comments around block [blockId]: `<!--lahg:block:ID-->` and, further
-/// along the same parent, `<!--/lahg:block-->` — the id may be repeated there.
-_BlockMarkers? _findBlockMarkers(
-  Element root,
-  String blockId, {
-  String kind = 'block',
-}) {
-  final startNeedle = 'lahg:$kind:$blockId';
-  Comment? start;
-  final stack = <Node>[root];
-  while (start == null && stack.isNotEmpty) {
-    final node = stack.removeLast();
-    if (node is Comment && node.nodeValue == startNeedle) start = node;
-    final children = node.childNodes;
-    for (var i = children.length - 1; i >= 0; i--) {
-      final child = children.item(i);
-      if (child != null) stack.add(child);
-    }
+void _setRowKey(Node row, String key) {
+  if (_isRowStart(row)) {
+    row.nodeValue = '$_rowStart${Uri.encodeComponent(key)}';
+  } else {
+    (row as Element).setAttribute('data-lahg-k', key);
   }
-  if (start == null) return null;
-
-  final endNeedle = '/lahg:$kind';
-  var nested = 0;
-  for (var node = start.nextSibling; node != null; node = node.nextSibling) {
-    if (node is! Comment) continue;
-    final data = node.nodeValue ?? '';
-    if (data == '$endNeedle:$blockId') return (start: start, end: node);
-    if (data.startsWith('lahg:$kind:')) nested++;
-    if (data != endNeedle && !data.startsWith('$endNeedle:')) continue;
-    if (nested-- == 0) return (start: start, end: node);
-  }
-  return null;
-}
-
-void _unmountBlockRange({
-  required String islandId,
-  required String blockId,
-  required Comment start,
-  required Comment end,
-  required List<Effect> mountedEffects,
-}) {
-  for (final effect in mountedEffects) {
-    effect.dispose();
-    _effects.remove(effect);
-  }
-  mountedEffects.clear();
-
-  final toDelete = <Node>[];
-  Node? current = start.nextSibling;
-  while (current != null && current != end) {
-    final next = current.nextSibling;
-    if (_isBlockTemplate(current, blockId)) {
-      // keep own template
-    } else {
-      toDelete.add(current);
-    }
-    current = next;
-  }
-  for (final node in toDelete) {
-    // Before removing, drop bound-block keys for nested blocks inside.
-    if (node is Element) {
-      _forgetNestedBlocks(islandId, node);
-    }
-    node.parentNode?.removeChild(node);
-  }
-}
-
-bool _isBlockTemplate(Node node, String blockId) {
-  try {
-    if (node is! Element) return false;
-    if (node.tagName.toLowerCase() != 'template') return false;
-    return node.getAttribute('data-lahg-block-id') == blockId;
-  } catch (_) {
-    return false;
-  }
-}
-
-void _forgetNestedBlocks(String islandId, Element removed) {
-  try {
-    final bids = <String>{};
-    final templates = removed.querySelectorAll('template[data-lahg-block-id]');
-    for (var i = 0; i < templates.length; i++) {
-      final node = templates.item(i);
-      if (node is! Element) continue;
-      final bid = node.getAttribute('data-lahg-block-id');
-      if (bid != null) bids.add(bid);
-    }
-    if (removed.tagName.toLowerCase() == 'template') {
-      final bid = removed.getAttribute('data-lahg-block-id');
-      if (bid != null) bids.add(bid);
-    }
-    for (final bid in bids) {
-      _disposeBlockById(islandId, bid);
-    }
-  } catch (_) {}
-}
-
-void _disposeBlockById(String islandId, String blockId) {
-  final key = '$islandId::$blockId';
-  _boundBlocks.remove(key);
-  final mounted = _blockMountedEffects.remove(key);
-  if (mounted != null) {
-    for (final effect in mounted) {
-      effect.dispose();
-      _effects.remove(effect);
-    }
-    mounted.clear();
-  }
-  // Dispose the block's own test effect.
-  final label = '$islandId:block:$blockId:test';
-  final toRemove = <Effect>[];
-  for (final effect in _effects) {
-    if (effect.label == label) toRemove.add(effect);
-  }
-  for (final effect in toRemove) {
-    effect.dispose();
-    _effects.remove(effect);
-  }
-}
-
-void _mountTemplate({
-  required Element root,
-  required String islandId,
-  required ReactiveState state,
-  required String blockId,
-  required HTMLTemplateElement template,
-  required Comment before,
-  required List<Effect> mountedEffects,
-}) {
-  final fragment = template.content.cloneNode(true);
-  final parent = before.parentNode;
-  if (parent == null) return;
-
-  final inserted = <Element>[];
-  final children = fragment.childNodes;
-  for (var i = 0; i < children.length; i++) {
-    final node = children.item(i);
-    if (node is Element) inserted.add(node);
-  }
-
-  parent.insertBefore(fragment, before);
-
-  for (final node in inserted) {
-    _bindMountedNode(root, islandId, state, blockId, node, mountedEffects);
-  }
-}
-
-void _bindMountedNode(
-  Element root,
-  String islandId,
-  ReactiveState state,
-  String blockId,
-  Element node,
-  List<Effect> mountedEffects,
-) {
-  if (_hasBindings(node) && _ownsNode(node, islandId)) {
-    final effect = Effect(
-      state,
-      () => _applyBindings(node, state),
-      label: '$islandId:block:$blockId:mounted',
-    );
-    effect.run();
-    _trackEffect(islandId, effect);
-    mountedEffects.add(effect);
-  }
-
-  final bindings = node.querySelectorAll(
-    '[${_prefix}bind],[${_prefix}value],[${_prefix}class],[${_prefix}attrs]',
-  );
-  for (var i = 0; i < bindings.length; i++) {
-    final child = bindings.item(i);
-    if (child is! Element) continue;
-    if (!_ownsNode(child, islandId)) continue;
-    final effect = Effect(
-      state,
-      () => _applyBindings(child, state),
-      label: '$islandId:block:$blockId:mounted:$i',
-    );
-    effect.run();
-    _trackEffect(islandId, effect);
-    mountedEffects.add(effect);
-  }
-
-  final nestedTemplates = node.querySelectorAll(
-    'template[data-lahg-block="if"][data-lahg-block-id]',
-  );
-  if (nestedTemplates.length > 0) {
-    final byId = <String, List<Element>>{};
-    for (var i = 0; i < nestedTemplates.length; i++) {
-      final t = nestedTemplates.item(i);
-      if (t is! Element) continue;
-      if (!_ownsNode(t, islandId)) continue;
-      final bid = t.getAttribute('data-lahg-block-id');
-      if (bid == null || bid.isEmpty) continue;
-      (byId[bid] ??= <Element>[]).add(t);
-    }
-    for (final entry in byId.entries) {
-      _bindIfBlock(
-        root,
-        islandId,
-        state,
-        entry.key,
-        entry.value,
-        assumeMatchesCurrent: false,
-      );
-    }
-  }
-}
-
-bool _ownsNode(Element node, String islandId) {
-  final owner = node.closest('[data-lahg-island]');
-  final ownerId = owner?.getAttribute('${_prefix}island');
-  return owner == null || ownerId == islandId;
 }
 
 /// Reads `data-lahg-query` from the island [roots] and resolves each query
@@ -1525,7 +1293,7 @@ void _applyBindings(Element element, Map<String, Object?> state) {
     try {
       element.setAttribute(
         'class',
-        islandText(evaluateIsland(className, state: state)),
+        islandAttributeValue(evaluateIsland(className, state: state)),
       );
     } catch (error) {
       console.warn('lahg: class binding failed: $error'.toJS);
@@ -1536,8 +1304,8 @@ void _applyBindings(Element element, Map<String, Object?> state) {
   if (attributes != null) {
     try {
       islandAttributes(attributes).forEach((name, source) {
-        final value = evaluateIsland(source, state: state);
-        final set = !islandDropsAttribute(value);
+        final value = attributeText(name, evaluateIsland(source, state: state));
+        final set = value != null;
         if (name == 'open' && element.hasAttribute('${_prefix}modal')) {
           _showModal(element as HTMLDialogElement, set);
           return;
@@ -1546,10 +1314,10 @@ void _applyBindings(Element element, Map<String, Object?> state) {
         if (name == 'checked' && element.tagName == 'INPUT') {
           (element as HTMLInputElement).checked = set;
         }
-        if (!set) {
+        if (value == null) {
           element.removeAttribute(name);
         } else {
-          element.setAttribute(name, islandAttributeValue(value));
+          element.setAttribute(name, safeAttribute(name, value));
         }
       });
     } catch (error) {

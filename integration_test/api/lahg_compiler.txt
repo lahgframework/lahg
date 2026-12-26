@@ -1,0 +1,803 @@
+library package:lahg_compiler/lahg_compiler.dart
+
+class ArrayExpression extends Expression
+  ArrayExpression(List<Expression> elements, {SourceSpan? span})
+  final List<Expression> elements
+class ArrowFunctionExpression extends Expression
+  ArrowFunctionExpression(List<Param> params, Object body, {bool isExpressionBody = true, SourceSpan? span})
+  final List<Param> params
+  final Object body
+  final bool isExpressionBody
+class AssetManifest
+  AssetManifest(Map<String, String> urls)
+  String rewriteAttribute(String tag, String name, String value, {String? rel})
+  String rewriteCss(String css)
+  String urlOf(String url)
+  String? originalOf(String path)
+  bool get isEmpty
+  final Map<String, String> urls
+  static String hashedPath(String path, String digest)
+class AssignmentExpression extends Expression
+  AssignmentExpression(Expression target, String operator, Expression value, {SourceSpan? span})
+  final Expression target
+  final Expression value
+  final String operator
+abstract class AstRewriter
+  AstRewriter()
+  Expression expression(Expression node)
+  JsxAttribute attribute(JsxAttribute node)
+  JsxNode jsx(JsxNode node)
+  List<Statement> statements(List<Statement> nodes)
+  Statement statement(Statement node)
+class BinaryExpression extends Expression
+  BinaryExpression(String operator, Expression left, Expression right, {SourceSpan? span})
+  final Expression left
+  final Expression right
+  final String operator
+class Binding
+  Binding(String name, {String? key, int? index, Set<String>? rest, Expression? defaultValue, SourceSpan? span})
+  final Expression? defaultValue
+  final Set<String>? rest
+  final SourceSpan? span
+  final String name
+  final String? key
+  final int? index
+class BlockStatement extends Statement
+  BlockStatement(List<Statement> statements, {SourceSpan? span})
+  final List<Statement> statements
+class BoundJsx
+  BoundJsx(JsxNode node, Scope scope)
+  final JsxNode node
+  final Scope scope
+class BreakStatement extends Statement
+  BreakStatement({SourceSpan? span})
+abstract interface class BuildContext
+  BuildContext()
+  String get directory
+  String get name
+  void report(Diagnostic problem)
+mixin BuildPlugin on LahgPlugin
+  FutureOr<List<int>?> processFile(StaticFile file, BuildContext build)
+  FutureOr<void> afterBuild(BuildSummary summary, BuildContext build)
+  FutureOr<void> beforeBuild(BuildContext build)
+  FutureOr<void> finishFiles(StaticFiles files, BuildContext build)
+  Set<ExtensionPoint> get extensionPoints
+class BuildSummary
+  BuildSummary({required String output, required int pages, required int files, required int bytes, required Duration elapsed, required Map<String, String> addresses})
+  BuildSummary.fromJson(Map<String, Object?> json)
+  Map<String, Object?> toJson()
+  final Duration elapsed
+  final Map<String, String> addresses
+  final String output
+  final int bytes
+  final int files
+  final int pages
+class CallExpression extends Expression
+  CallExpression(Expression callee, List<Expression> arguments, {bool optional = false, SourceSpan? span})
+  final Expression callee
+  final List<Expression> arguments
+  final bool optional
+class ChildrenValue
+  ChildrenValue(List<JsxNode> children, Scope scope, String Function(JsxNode, Scope, RenderContext?) _renderNode, [Future<String> Function(JsxNode, Scope, RenderContext?)? _renderNodeAsync])
+  Future<String> renderAsync(RenderContext? rc)
+  String render([RenderContext? rc])
+  final List<JsxNode> children
+  final Scope scope
+class CompilationResult
+  CompilationResult({required String html, required List<Diagnostic> diagnostics, required bool success, String css = '', HydrationPayload? hydration, String filename = CompilerOptions.defaultFilename})
+  HydrationPayload get hydrationOrEmpty
+  List<Diagnostic> get errors
+  List<Diagnostic> get warnings
+  String toString()
+  final HydrationPayload? hydration
+  final List<Diagnostic> diagnostics
+  final String css
+  final String filename
+  final String html
+  final bool success
+class CompilerOptions
+  CompilerOptions copyWith({String? filename, String? lang, bool? asDocument, bool? emitHydration, String? runtimeScriptUrl, bool? warningsAsErrors, String? title, Map<String, String>? meta, Map<String, String>? link})
+  CompilerOptions({String filename = '<source>', String lang = 'en', bool asDocument = false, bool emitHydration = true, String? runtimeScriptUrl, bool warningsAsErrors = false, String? title, Map<String, String> meta = const <String, String>{}, Map<String, String> link = const <String, String>{}})
+  bool ==(Object other)
+  final Map<String, String> link
+  final Map<String, String> meta
+  final String filename
+  final String lang
+  final String? runtimeScriptUrl
+  final String? title
+  final bool asDocument
+  final bool emitHydration
+  final bool warningsAsErrors
+  int get hashCode
+  static const String defaultFilename
+  void validate()
+mixin CompilerPlugin on LahgPlugin
+  Iterable<Diagnostic> check(ParsedModule module)
+  List<Statement> transformModule(ParsedModule module)
+  Set<ExtensionPoint> get extensionPoints
+  String transformDocument(String html, String path)
+  String transformStylesheet(String css, String path)
+  bool get transformsDocuments
+  void transformSource(SourceEditor source)
+class ComputedPropertyExpression extends Expression
+  ComputedPropertyExpression(Expression key, Expression value, {SourceSpan? span})
+  final Expression key
+  final Expression value
+class ConditionalExpression extends Expression
+  ConditionalExpression(Expression condition, Expression consequent, Expression alternate, {SourceSpan? span})
+  final Expression alternate
+  final Expression condition
+  final Expression consequent
+class ConstantFolding extends AstRewriter
+  ConstantFolding()
+  Expression expression(Expression node)
+class Context
+  Context(Object? defaultValue)
+  final Object? defaultValue
+  final int id
+class ContinueStatement extends Statement
+  ContinueStatement({SourceSpan? span})
+class CssRegistry
+  CssRegistry({String Function(String)? rewrite})
+  String register(String css)
+  String render()
+  String styleTag()
+  bool get isEmpty
+  final String Function(String)? rewrite
+  void clear()
+  void registerFile(String source, {String? path})
+class CssTag
+  CssTag()
+class CycleQuery
+  CycleQuery.busy()
+  CycleQuery.failure(Object? error)
+  CycleQuery.idle()
+  CycleQuery.success(Object? data)
+  Object? data
+  Object? error
+  String status
+  bool get isBusy
+  bool get isError
+  bool get isIdle
+  bool get isSuccess
+class CycleRef
+  CycleRef(Object? current)
+  Object? current
+class CycleServiceStub
+  CycleServiceStub(String _name, {RenderContext? rc})
+  Future<Map<String, Object?>?> call(String method, [Map<String, Object?> args = const <String, Object?>{}])
+  String get name
+class CycleState
+  CycleState(String key, Object? value, {Object? Function(Object?, List<Object?>)? invoke})
+  Object? applyUpdate(Object? fn, Object? prev)
+  Object? value
+  final Object? Function(Object?, List<Object?>)? invoke
+  final String key
+  void set(Object? newValue)
+  void update(Object? fn)
+class DeadCodeElimination extends AstRewriter
+  List<Statement> statements(List<Statement> nodes)
+  static List<Statement> run(List<Statement> module)
+class DeclaredRoute
+  DeclaredRoute(String pattern, {String? file, int? line})
+  final String pattern
+  final String? file
+  final int? line
+class Deferred<T>
+  Deferred<T>(Future<T> future)
+  final Future<T> future
+class Diagnostic
+  Diagnostic withFile(String? file)
+  Diagnostic({required String code, required String message, required DiagnosticSeverity severity, int? line, int? column, String? file, String? expected, String? received, SourceSpan? span, String? suggestion})
+  Diagnostic.fromJson(Map<String, Object?> json)
+  Map<String, Object?> toJson()
+  String toString()
+  bool get isError
+  final DiagnosticSeverity severity
+  final SourceSpan? span
+  final String code
+  final String message
+  final String? expected
+  final String? file
+  final String? received
+  final String? suggestion
+  final int? column
+  final int? line
+enum DiagnosticSeverity
+  DiagnosticSeverity()
+  value DiagnosticSeverity error
+  value DiagnosticSeverity warning
+class DoWhileStatement extends Statement
+  DoWhileStatement({required List<Statement> body, required Expression condition, SourceSpan? span})
+  final Expression condition
+  final List<Statement> body
+class Evaluator
+  Evaluator(LahgRuntime runtime)
+  Future<String> renderNodeAsync(JsxNode node, Scope scope, [RenderContext? rc])
+  Future<String> renderRootAsync(Object? target, List<Object?> args, Scope scope, RenderContext rc, {String name = 'App', Future<void> Function(String)? flush})
+  Future<String> renderValueAsync(Object? value, Scope scope, [RenderContext? rc, Future<void> Function(String)? flush])
+  Map<String, Object?> collectProps(List<JsxAttribute> attributes, Scope scope, [RenderContext? rc, Map<String, Origin>? origins, Set<String>? spread])
+  Object? callTarget(Object? target, List<Object?> args, Scope scope, RenderContext? rc)
+  Object? evalExpr(Expression expression, Scope scope, [RenderContext? rc])
+  Object? exec(Statement statement, Scope scope, LahgModule? module, RenderContext? rc)
+  Object? execAll(List<Statement> statements, Scope scope, LahgModule? module, RenderContext? rc)
+  Object? resolveComponent(String name, Scope scope, [RenderContext? rc])
+  String renderNode(JsxNode node, Scope scope, [RenderContext? rc])
+  String renderRoot(Object? target, List<Object?> args, Scope scope, RenderContext rc, {String name = 'App'})
+  String renderValue(Object? value, Scope scope, [RenderContext? rc])
+  bool evalTruthy(Object? value)
+  bool isCallable(Object? value)
+  bool isComponentName(String name)
+  bool isSingleElement(Object? value)
+  final LahgRuntime runtime
+class ExportDefaultStatement extends Statement
+  ExportDefaultStatement(Expression expression, {SourceSpan? span})
+  final Expression expression
+sealed class Expression
+  Expression({SourceSpan? span})
+  final SourceSpan? span
+class ExpressionStatement extends Statement
+  ExpressionStatement(Expression expression, {SourceSpan? span})
+  final Expression expression
+class ForInOfStatement extends Statement
+  ForInOfStatement({required String kind, required String name, required Expression iterable, required List<Statement> body, bool declaration = true, SourceSpan? nameSpan, SourceSpan? span})
+  final Expression iterable
+  final List<Statement> body
+  final SourceSpan? nameSpan
+  final String kind
+  final String name
+  final bool declaration
+class ForStatement extends Statement
+  ForStatement({Statement? init, Expression? condition, Expression? update, required List<Statement> body, SourceSpan? span})
+  final Expression? condition
+  final Expression? update
+  final List<Statement> body
+  final Statement? init
+class FunctionClosure
+  FunctionClosure({required List<Param> params, required Object body, required bool isExpressionBody, required Scope scope})
+  final List<Param> params
+  final Object body
+  final Scope scope
+  final bool isExpressionBody
+class FunctionDeclaration extends Statement
+  FunctionDeclaration({required String name, required List<Param> params, required List<Statement> body, SourceSpan? nameSpan, SourceSpan? span})
+  final List<Param> params
+  final List<Statement> body
+  final SourceSpan? nameSpan
+  final String name
+class HookSlot
+  HookSlot(List<Object?>? deps, Object? value, {Object? cleanup})
+  final List<Object?>? deps
+  final Object? cleanup
+  final Object? value
+class HtmlDocument
+  Future<String> renderAsync({required Future<String> Function(String) renderModule, Future<String> Function()? css})
+  HtmlDocument(String source)
+  List<String> get modulePaths
+  String render({required String Function(String) renderModule, String Function()? css})
+  final String source
+class HydrationIsland
+  HydrationIsland({required String id, required String component, required Map<String, Object?> state, required Map<String, List<String>> events, required Map<String, String> updates, required Map<String, Map<String, String>> rpcs, required List<Map<String, Object?>> queries})
+  Map<String, Object?> toJson()
+  String toString()
+  bool get isStatic
+  final List<Map<String, Object?>> queries
+  final Map<String, List<String>> events
+  final Map<String, Map<String, String>> rpcs
+  final Map<String, Object?> state
+  final Map<String, String> updates
+  final String component
+  final String id
+class HydrationPayload
+  Map<String, Object?> toJson()
+  String embeddableJson()
+  String encode()
+  String scriptTag()
+  String toString()
+  bool get isEmpty
+  final List<HydrationIsland> islands
+  static const String scriptId
+  static const int schemaVersion
+class HydrationSerializer
+  static HydrationPayload empty()
+  static HydrationPayload fromRenderContext(RenderContext rc)
+  static List<String> degradedStateWarnings(RenderContext rc)
+class IdentifierExpression extends Expression
+  IdentifierExpression(String name, {SourceSpan? span})
+  final String name
+class IfStatement extends Statement
+  IfStatement({required Expression condition, required List<Statement> thenBranch, List<Statement>? elseBranch, SourceSpan? span})
+  final Expression condition
+  final List<Statement> thenBranch
+  final List<Statement>? elseBranch
+class ImportStatement extends Statement
+  ImportStatement({required String source, String? defaultName, Map<String, String> named = const {}, SourceSpan? sourceSpan, SourceSpan? defaultNameSpan, Map<String, SourceSpan> namedSpans = const {}, SourceSpan? span})
+  final Map<String, SourceSpan> namedSpans
+  final Map<String, String> named
+  final SourceSpan? defaultNameSpan
+  final SourceSpan? sourceSpan
+  final String source
+  final String? defaultName
+class InstanceFrame
+  InstanceFrame(String key)
+  Iterable<(Object? Function(), Object?)> get effects
+  Object? lastSetter
+  StateCell? lastCell
+  String nextId()
+  String nextSlot()
+  final List<(Object, StateCell)> setters
+  final List<PendingQuery> pendingQueries
+  final List<StateCell> cells
+  final Map<String, HookSlot> slots
+  final Map<String, int> childCounts
+  final String key
+  int hookIndex
+  void addEffect(Object? Function() fn, Object? scope)
+class Island
+  Island(String id, InstanceFrame frame, {required bool decorateRoot})
+  Map<String, List<String>> events
+  Map<String, Map<String, String>> rpcs
+  Map<String, Object?> get state
+  Map<String, String> updates
+  Set<String> get degradedStateKeys
+  String nextBlockId()
+  bool rootConsumed
+  final InstanceFrame frame
+  final List<PendingQuery> pendingQueries
+  final Set<String> stateKeys
+  final String id
+  final bool decorateRoot
+sealed class JsxAttribute
+  JsxAttribute({SourceSpan? span})
+  final SourceSpan? span
+class JsxElementNode extends JsxNode
+  JsxElementNode copyWith({List<JsxAttribute>? attributes, List<JsxNode>? children, String? openTag})
+  JsxElementNode({required String name, required List<JsxAttribute> attributes, required List<JsxNode> children, bool selfClosing = false, String? openTag, SourceSpan? nameSpan, SourceSpan? span})
+  final List<JsxAttribute> attributes
+  final List<JsxNode> children
+  final SourceSpan? nameSpan
+  final String name
+  final String? openTag
+  final bool selfClosing
+class JsxExpression extends Expression
+  JsxExpression(JsxNode element, {SourceSpan? span})
+  final JsxNode element
+class JsxExpressionContainerNode extends JsxNode
+  JsxExpressionContainerNode(Expression? expression, {bool spread = false, SourceSpan? span})
+  final Expression? expression
+  final bool spread
+class JsxFragmentNode extends JsxNode
+  JsxFragmentNode(List<JsxNode> children, {SourceSpan? span})
+  final List<JsxNode> children
+class JsxNameAttribute extends JsxAttribute
+  JsxNameAttribute(String name, Expression? value, {SourceSpan? span})
+  final Expression? value
+  final String name
+sealed class JsxNode
+  JsxNode({SourceSpan? span})
+  final SourceSpan? span
+class JsxSpreadAttributeNode extends JsxAttribute
+  JsxSpreadAttributeNode(Expression expression, {SourceSpan? span})
+  final Expression expression
+class JsxStaticNode extends JsxNode
+  JsxStaticNode(String html, {SourceSpan? span})
+  final String html
+class JsxTextNode extends JsxNode
+  JsxTextNode(String text, {SourceSpan? span})
+  final String text
+class LahgCompiler implements FrameworkModule
+  CompilationResult compile(String source, {String? filename, Map<Object?, Object?>? globals, CompilerOptions? options})
+  CompilationResult compileDocument(String source, {String? filename, Map<Object?, Object?>? globals, Map<Object?, Object?>? props, CompilerOptions? options})
+  CompilationResult compileFile(File file, {Map<Object?, Object?>? globals, CompilerOptions? options})
+  CompilationResult compilePage(File file, {Map<Object?, Object?>? props, Map<Object?, Object?>? globals, CompilerOptions? options})
+  CompilerConfig get config
+  CompilerOptions get options
+  CompilerOptions optionsFor(CompilerOptions? overrides, {String? filename})
+  Future<void> dispose()
+  Future<void> initialize()
+  LahgCompiler({String? root, CompilerConfig? config, CompilerOptions? options, PluginRegistry? plugins})
+  LahgRuntime get runtime
+  bool get isInitialized
+  final PluginRegistry? plugins
+abstract final class LahgErrorCodes
+  LahgErrorCodes()
+  static const String duplicateExport
+  static const String expectedToken
+  static const String exportNotFound
+  static const String importNotFound
+  static const String invalidAssignmentTarget
+  static const String missingClosingTag
+  static const String missingDefaultExport
+  static const String nativeError
+  static const String nonAnalyzableHandler
+  static const String notAFunction
+  static const String undefinedVariable
+  static const String unexpectedCharacter
+  static const String unexpectedClosingTag
+  static const String unexpectedToken
+  static const String unexpectedTokenInJsx
+  static const String unserializableState
+  static const String unsupportedFeature
+  static const String unterminatedString
+  static const String unterminatedTemplate
+  static const String unusedImport
+class LahgException implements Exception
+  LahgException(String message, {SourceSpan? span, String? file})
+  SourceSpan? span
+  String toString()
+  String? file
+  final String message
+typedef LahgFunction = Object? Function(List<Object?>)
+class LahgModule
+  DateTime? selfStamp
+  LahgModule(String path)
+  Object? defaultExpressionValue
+  Object? get defaultExport
+  String? defaultName
+  bool evaluated
+  final List<(String, String)> cssPlan
+  final Map<String, DateTime> depStamps
+  final Scope scope
+  final String path
+class LahgRuntime
+  Evaluator get evaluator
+  Future<RenderResult> renderJsxResultAsync(String source, {Map<Object?, Object?> globals = const {}})
+  Future<RenderResult> renderModuleResultAsync(String path, {String? exportName, Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
+  Future<RenderResult> renderModuleStreamed(String path, {Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}, required Future<void> Function(String, String) flush})
+  Future<String> renderJsxAsync(String source, {Map<Object?, Object?> globals = const {}})
+  Future<String> renderModuleAsync(String path, {String? exportName, Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
+  LahgModule loadModule(String path)
+  LahgModule loadModuleSource(String path, String source)
+  LahgRuntime({required Object root, CssRegistry? css, bool cacheModules = true, bool watchFiles = true, bool optimize = true, AssetManifest? assets, PluginPipeline? plugins})
+  List<String> invalidate(Iterable<String> files)
+  PackageConfig? get packageConfig
+  RenderResult renderJsxResult(String source, {Map<Object?, Object?> globals = const {}})
+  RenderResult renderModuleResult(String path, {String? exportName, Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
+  RenderResult renderModuleSourceResult(String path, String source, {Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
+  String finishDocument(String html, String path)
+  String readSource(String path)
+  String renderJsx(String source, {Map<Object?, Object?> globals = const {}})
+  String renderModule(String path, {String? exportName, Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
+  String resolveSpecifier(String fromPath, String specifier)
+  final AssetManifest assets
+  final CssRegistry css
+  final Directory root
+  final ModuleGraph graph
+  final PluginPipeline? plugins
+  final bool cacheModules
+  final bool optimize
+  final bool watchFiles
+  static String normalizePath(String path)
+  void clearCache()
+class Lexer
+  Lexer(String source)
+  List<Token> tokenize()
+  Token next()
+  final String source
+  int get offset
+  static String unescape(String text)
+  static int substitutionEnd(String source, int start)
+  static num? numberOf(String text)
+  void seek(int offset)
+  void seekToken(Token token)
+class LexerException implements Exception
+  LexerException(String message, int line, int column, {String? file})
+  String toString()
+  String? file
+  final String message
+  final int column
+  final int line
+class LiteralExpression extends Expression
+  LiteralExpression(Object? value, {SourceSpan? span})
+  final Object? value
+class LogicalExpression extends Expression
+  LogicalExpression(String operator, Expression left, Expression right, {SourceSpan? span})
+  final Expression left
+  final Expression right
+  final String operator
+class MemberExpression extends Expression
+  MemberExpression(Expression object, Expression property, {bool computed = false, bool optional = false, SourceSpan? span})
+  final Expression object
+  final Expression property
+  final bool computed
+  final bool optional
+class ModuleGraph
+  List<String> affectedBy(Iterable<String> files)
+  List<String> closureOf(String module)
+  List<String> get modules
+  List<String> importersOf(String file)
+  List<String> importsOf(String module)
+  ModuleGraph()
+  bool contains(String module)
+  void add(String module, String file)
+  void clear()
+  void remove(String module)
+  void reset(String module)
+class ModuleMetadata
+  ModuleMetadata({List<DeclaredRoute> routes = const <DeclaredRoute>[]})
+  ModuleMetadata.parse(String source, {String? file})
+  final List<DeclaredRoute> routes
+class ModuleRejected extends LahgException
+  ModuleRejected(Diagnostic diagnostic)
+  final Diagnostic diagnostic
+class ObjectExpression extends Expression
+  ObjectExpression(Map<String, Expression> properties, {SourceSpan? span})
+  final Map<String, Expression> properties
+class ObjectWithSpreads extends Expression
+  ObjectWithSpreads(ObjectExpression object, List<Expression> spreads, {SourceSpan? span})
+  final List<Expression> spreads
+  final ObjectExpression object
+class PackageConfig
+  Map<String, String> get libDirs
+  String? libDirOf(String name)
+  final String path
+  static PackageConfig read(File file)
+  static PackageConfig? find(Directory searchRoot)
+class PageCompiler
+  Future<RenderResult> renderResultAsync(File file, {Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
+  Future<RenderResult?> renderStreamed(File file, {Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}, required Future<void> Function(String, {required bool last}) write})
+  Future<String> renderAsync(File file, {Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
+  PageCompiler({required LahgRuntime runtime, String lang = 'en', void Function(String)? onWarning, String? runtimeScriptUrl, bool embedHydration = true, String? titleOverride, Map<String, String> meta = const <String, String>{}, Map<String, String> link = const <String, String>{}})
+  RenderResult renderResult(File file, {Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
+  RenderResult renderSource(String source, {required String filename, Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
+  String render(File file, {Map<Object?, Object?> props = const {}})
+  final LahgRuntime runtime
+  final Map<String, String> link
+  final Map<String, String> meta
+  final String lang
+  final String? runtimeScriptUrl
+  final String? titleOverride
+  final bool embedHydration
+  final void Function(String)? onWarning
+class Param
+  Param(String name, {bool destructured = false, int argIndex = 0, bool rest = false, Expression? defaultValue, Binding? binding, SourceSpan? span})
+  final Binding? binding
+  final Expression? defaultValue
+  final SourceSpan? span
+  final String name
+  final bool destructured
+  final bool rest
+  final int argIndex
+class ParseException implements Exception
+  ParseException(String message, int line, int column, {String? file})
+  String toString()
+  String? file
+  final String message
+  final int column
+  final int line
+class ParsedModule
+  ParsedModule(String path, List<Statement> statements)
+  final List<Statement> statements
+  final String path
+class Parser
+  Expression parseSingleExpression()
+  List<Statement> parseProgram()
+  Parser(String source, {bool collectSpans = true, String? file, SourceMapping? mapping})
+  Set<String> get exportedNames
+  bool get hasDefaultExport
+  final SourceMapping? mapping
+  final String source
+  final String? file
+class PluginPipeline
+  (String, SourceMapping?) source(String source, String path)
+  List<Diagnostic> check(ParsedModule module, {String? file})
+  List<Statement> parse(String source, String path, {String? file})
+  PluginPipeline(PluginRegistry registry, {bool prepared = false, bool? checkRepeats, void Function(Diagnostic)? onWarning})
+  String document(String html, String path)
+  String stylesheet(String css, String path)
+  bool get transformsDocuments
+  final PluginRegistry registry
+  final bool checkRepeats
+  final bool prepared
+  void Function(Diagnostic)? onWarning
+class RenderContext
+  BindingResolver? resolver(Evaluator evaluator)
+  InstanceFrame enterInstance(String name)
+  InstanceFrame? get currentFrame
+  Island openIsland(InstanceFrame frame, {required bool decorateRoot})
+  Island? get island
+  List<(Object, Object?)> takeEffects()
+  Map<String, Map<String, Object?>> get islandState
+  Object? readProvider(Context context)
+  RenderContext({Map<Object?, Object?> globals = const {}, CssRegistry? css})
+  Set<String> extraBindingKeys
+  String nextId()
+  bool get hasEffects
+  bool inRawText
+  bool isExample
+  final CssRegistry css
+  final List<String> warnings
+  final Map<Object?, Object?> globals
+  final Map<String, Island> islands
+  static Set<String> stateKeys(Island island)
+  static StateCell? cellOfSetter(Island island, Object setter)
+  static String encodeState(Map<String, Object?> state)
+  void addEffect(Object fn, Object? scope)
+  void closeIsland()
+  void exitInstance()
+  void popProvider(Context context)
+  void pushProvider(Context context, Object? value)
+  void warn(String message)
+class RenderResult
+  HydrationPayload get hydrationOrEmpty
+  RenderResult({required String html, required String css, required Map<String, Map<String, Object?>> state, required List<String> warnings, HydrationPayload? hydration})
+  String styleTag()
+  String toString()
+  final HydrationPayload? hydration
+  final List<String> warnings
+  final Map<String, Map<String, Object?>> state
+  final String css
+  final String html
+class ReturnStatement extends Statement
+  ReturnStatement(Expression? expression, {SourceSpan? span})
+  final Expression? expression
+class Scope
+  Map<String, Expression?>? given
+  Map<String, Origin>? origins
+  Object? lookup(String name)
+  Scope([Scope? parent])
+  Scope? holderOf(String name)
+  bool contains(String name)
+  bool get isTracked
+  bool tracked
+  final Map<String, Object?> values
+  final Scope? parent
+  void assign(String name, Object? value)
+  void define(String name, Object? value)
+class ShakenModules
+  ShakenModules({required Map<String, String> sources, required List<String> removedFiles, required Map<String, List<String>> removedNames})
+  final List<String> removedFiles
+  final Map<String, List<String>> removedNames
+  final Map<String, String> sources
+class SourceEditor
+  (String, SourceMapping) apply()
+  SourceEditor(String text, {required String path})
+  final String path
+  final String text
+  void insert(int offset, String inserted)
+  void replace(int start, int end, String replacement)
+  void replaceAll(Pattern pattern, String Function(Match) replacement)
+class SourceLocation
+  SourceLocation({required int line, required int column, required int offset})
+  String toString()
+  bool ==(Object other)
+  final int column
+  final int line
+  final int offset
+  int get hashCode
+class SourceMapping
+  List<List<int>> toJson()
+  SourceLocation locate(int offset)
+  SourceMapping after(SourceMapping earlier)
+  SourceMapping.fromJson(List<Object?> json, String original)
+  SourceMapping.identity(String text)
+  int originalOffset(int offset)
+class SourceSpan
+  SourceSpan expand(SourceSpan other)
+  SourceSpan({required SourceLocation start, required SourceLocation end, String? file})
+  SourceSpan.offsets({required int startOffset, required int endOffset, required int line, required int column, String? file})
+  String toString()
+  bool ==(Object other)
+  bool contains(SourceSpan other)
+  final SourceLocation end
+  final SourceLocation start
+  final String? file
+  int get hashCode
+  int get length
+class SpreadExpression extends Expression
+  SpreadExpression(Expression target, {SourceSpan? span})
+  final Expression target
+class StateCell
+  Object? value
+  StateCell({required String slot, required Object? initial})
+  String get key
+  String? name
+  final Object? initial
+  final String slot
+sealed class Statement
+  Statement({SourceSpan? span})
+  final SourceSpan? span
+class StaticFile
+  StaticFile(String url, List<int> bytes)
+  String get text
+  final List<int> bytes
+  final String url
+abstract interface class StaticFiles
+  List<String> get urls
+  StaticFile? [](String url)
+  StaticFiles()
+  void remove(String url)
+  void write(String url, List<int> bytes)
+  void writeText(String url, String text)
+class StaticMarkup extends AstRewriter
+  JsxNode jsx(JsxNode node)
+  StaticMarkup({required String Function(JsxNode) render, required String Function(JsxElementNode) renderOpenTag, required bool Function(String) isComponent})
+  final String Function(JsxElementNode) renderOpenTag
+  final String Function(JsxNode) render
+  final bool Function(String) isComponent
+class TemplateExpression extends Expression
+  TemplateExpression(List<Object> parts, {SourceSpan? span})
+  final List<Object> parts
+class ThrowStatement extends Statement
+  ThrowStatement(Expression expression, {SourceSpan? span})
+  final Expression expression
+class Token
+  String toString()
+  Token(TokenType type, String value, int line, int column, int start, int end)
+  bool isIdentifier(String value)
+  bool isPunct(String value)
+  final String value
+  final TokenType type
+  final int column
+  final int end
+  final int line
+  final int start
+enum TokenType
+  TokenType()
+  value TokenType eof
+  value TokenType identifier
+  value TokenType number
+  value TokenType punct
+  value TokenType string
+  value TokenType template
+class TryStatement extends Statement
+  TryStatement({required List<Statement> body, String? catchParam, List<Statement>? catchBody, List<Statement>? finallyBody, SourceSpan? catchParamSpan, SourceSpan? span})
+  final List<Statement> body
+  final List<Statement>? catchBody
+  final List<Statement>? finallyBody
+  final SourceSpan? catchParamSpan
+  final String? catchParam
+class UICycle
+  CycleQuery query(Object? fn, [List<Object?>? deps])
+  CycleRef ref(Object? initial)
+  CycleServiceStub service(String name)
+  CycleState state(Object? initial, {String? key})
+  Object? memo(Object? fn, [List<Object?>? deps])
+  String id()
+  UICycle(InstanceFrame _frame, RenderContext _rc, {Object? Function(Object?, List<Object?>)? invoke})
+  final Object? Function(Object?, List<Object?>)? invoke
+  void cleanup(Object? fn)
+  void effect(Object? fn, [List<Object?>? deps])
+  void setFrameScope(Object? scope)
+class UnaryExpression extends Expression
+  UnaryExpression(String operator, Expression operand, {SourceSpan? span})
+  final Expression operand
+  final String operator
+class UpdateExpression extends Expression
+  UpdateExpression(Expression target, String operator, {bool prefix = false, SourceSpan? span})
+  final Expression target
+  final String operator
+  final bool prefix
+class VariableDeclaration extends Statement
+  VariableDeclaration({String? name, List<Binding>? pattern, required Expression initializer, SourceSpan? nameSpan, SourceSpan? span})
+  final Expression initializer
+  final List<Binding>? pattern
+  final SourceSpan? nameSpan
+  final String? name
+class WhileStatement extends Statement
+  WhileStatement({required Expression condition, required List<Statement> body, SourceSpan? span})
+  final Expression condition
+  final List<Statement> body
+Iterable<Object> childrenOf(Object node)
+String contentHash(String text)
+Diagnostic? diagnosticOf(Object error, {String? file})
+String escapeHtml(Object? value)
+String lahgCompilerVersion
+String minifyCss(String css)
+List<Statement> optimizeModule(List<Statement> statements, {required StaticMarkup staticMarkup})
+String? printExpression(Expression expression, {Map<String, String> rename = const <String, String>{}})
+Set<String> referencedNames(Iterable<Object> nodes)
+String rewriteCssUrls(String css, String? Function(String) replace)
+String rewriteHtmlAssets(String html, AssetManifest assets)
+ShakenModules shakeModules(Map<String, String> sources, {required Iterable<String> entries, required String? Function(String, String) resolve, bool Function(String) isNamedElsewhere = _nowhere})
+SourceSpan? sourceSpanOf(Object error)
+from lahg_core: styleObjectToCss
+
+library package:lahg_compiler/plugin_host.dart
+
+class PluginHost
+  Future<Map<String, Object?>> answer(Map<String, Object?> request)
+  Future<void> dispose()
+  PluginHost(PluginRegistry Function() _create)
+Future<void> runPluginHost(PluginRegistry Function() createPlugins, List<String> arguments)
+

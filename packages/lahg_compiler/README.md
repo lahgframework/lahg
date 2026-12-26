@@ -184,6 +184,8 @@ runtime.css.render();                                       // collected CSS
   `return`, `if`/`else`, `throw`, expression statements, blocks, `for`,
   `for...of`/`for...in`, `while`, `do...while`, `break`/`continue`,
   `try`/`catch`/`finally`.
+- What is missing and what differs from JavaScript is in
+  [the language](../../docs/language.md).
 - Expressions: literals, template literals with `${}`, objects with spreads
   and shorthand, arrays, arrow functions, calls, member access (with
   optional chaining `a?.b`, `a?.()`, `a?.[k]`), binary/logical/unary
@@ -239,6 +241,12 @@ function Counter() {
 - Handlers call setters and `rpc()`, one after the other, directly or through
   functions. What the browser cannot run — a loop, a variable, a condition around
   them — is reported as a warning, since the handler would do nothing.
+- Conditions (`&&`, `||`, `??`, `? :`) and `list.map((item, i) => …)` become blocks the
+  browser runtime can switch, in any combination: markup between comments, with
+  `<template>`s for what is not shown and for new rows. The same goes for what stands in
+  `<>…</>`. What cannot follow the state, such as `list.filter(…).map(…)`, is rendered
+  once and reported as a warning; see
+  [the language](../../docs/language.md#in-the-browser).
 - State stays alive in props: a component without state may use it in text,
   attributes, conditions, lists and handlers, also through `{...rest}` and through
   further components. An `if` or early `return` on such a prop is decided once, when
@@ -345,7 +353,7 @@ PackageConfig.find(Directory('app'));   // .dart_tool/package_config.json, or nu
 runtime.packageConfig;                  // the same, cached and re-read on change
 
 // Version traceability:
-lahgCompilerVersion;   // '0.4.0'
+lahgCompilerVersion;   // '0.9.0'
 ```
 
 ## Optimization
@@ -451,6 +459,7 @@ dart run test/assets_test.dart   # CSS minifier, addresses in CSS and HTML
 dart run test/streaming_test.dart # Deferred, <Await>, renderStreamed
 dart run test/props_test.dart    # state behind props, handlers, children, field values
 dart run test/plugins_test.dart  # compiler plugins
+dart run test/security_test.dart # hostile data, broken and endless source
 dart run test/e2e_test.dart      # end-to-end: Greeting/App -> document, CSS, payload, determinism
 ```
 

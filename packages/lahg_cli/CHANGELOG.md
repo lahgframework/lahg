@@ -1,11 +1,16 @@
 # Changelog
 
+## 0.9.0
+
+- The terminal of `lahg dev` shows warnings for lists and conditions that do not follow the
+  state in the browser.
+
 ## 0.8.0
 
 - `plugins` in the `lahg` section: compiler and build plugins of the application take
   part in `build`, `dev` and `analyze`. What they made of the modules is part of the
   build; a build machine needs no database or secret for it.
-- Handlers the browser cannot run are warnings. **With `strict` they fail the build.**
+- Handlers the browser cannot run are warnings in the terminal of `lahg dev`.
 
 ## 0.7.0
 

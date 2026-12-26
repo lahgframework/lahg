@@ -38,7 +38,7 @@ export 'src/assets/asset_manifest.dart' show AssetManifest;
 export 'src/compiler.dart';
 export 'src/compiler/compiler_options.dart';
 export 'src/css/css_minifier.dart' show minifyCss, rewriteCssUrls;
-export 'src/css/css_rules.dart';
+export 'src/css/css_rules.dart' hide styleElement;
 export 'src/diagnostics/diagnose.dart';
 export 'src/diagnostics/diagnostic.dart';
 export 'src/html/html_assets.dart' show rewriteHtmlAssets;
@@ -97,4 +97,4 @@ export 'src/shared/source_location.dart';
 /// Version of this package, mirrored in `pubspec.yaml` and the CHANGELOG so
 /// a dependency's behaviour can be traced to the exact release that
 /// introduced it.
-const String lahgCompilerVersion = '0.4.0';
+const String lahgCompilerVersion = '0.9.0';

@@ -8,8 +8,10 @@ library;
 import '../plugins/source_editor.dart';
 import '../shared/source_location.dart';
 import 'ast.dart';
+import 'entities.dart';
 import 'lexer.dart';
 
+/// Source code that breaks a rule of the language, and where.
 class ParseException implements Exception {
   ParseException(this.message, this.line, this.column, {this.file});
 
@@ -24,6 +26,7 @@ class ParseException implements Exception {
   String toString() => 'Parse error at $line:$column: $message';
 }
 
+/// Reads the source text of a `.lah` file into the nodes of `ast.dart`.
 class Parser {
   /// [file] names the module [source] comes from: it is part of every span
   /// and of the exceptions thrown here.
@@ -225,6 +228,9 @@ class Parser {
   T _located<T>(T Function() parse) {
     try {
       return parse();
+    } on StackOverflowError {
+      final at = _locationAt(_lastEnd);
+      throw ParseException('nested too deeply', at.line, at.column, file: file);
     } on ParseException catch (error) {
       if (_original(error.line, error.column) case final at?) {
         throw ParseException(error.message, at.line, at.column, file: file);
@@ -1092,7 +1098,7 @@ class Parser {
       if (_peek().type == TokenType.template) {
         final template = _advance();
         expression = CallExpression(expression, [
-          _parseTemplate(template.value, start: template),
+          _parseTemplate(template),
         ], span: _spanThrough(expression));
         continue;
       }
@@ -1106,10 +1112,14 @@ class Parser {
 
     if (token.type == TokenType.number) {
       _advance();
-      final raw = token.value;
-      final value = raw.contains('.')
-          ? double.parse(raw)
-          : int.tryParse(raw) ?? double.parse(raw);
+      final value = Lexer.numberOf(token.value);
+      if (value == null) {
+        throw ParseException(
+          'invalid number "${token.value}"',
+          token.line,
+          token.column,
+        );
+      }
       return LiteralExpression(value, span: _spanFrom(token));
     }
     if (token.type == TokenType.string) {
@@ -1118,7 +1128,7 @@ class Parser {
     }
     if (token.type == TokenType.template) {
       _advance();
-      return _parseTemplate(token.value, start: token);
+      return _parseTemplate(token);
     }
     if (token.isPunct('(')) {
       if (_isArrowAhead()) return _parseParenArrow();
@@ -1154,6 +1164,19 @@ class Parser {
             token.line,
             token.column,
           );
+        case 'new':
+          throw ParseException(
+            '"new" is not supported: throw a text, and create other objects '
+            'in Dart',
+            token.line,
+            token.column,
+          );
+        case 'switch':
+          throw ParseException(
+            '"switch" is not supported: use "if" or "? :"',
+            token.line,
+            token.column,
+          );
         case 'async':
           throw ParseException(
             'async functions are not supported: components are synchronous; '
@@ -1179,56 +1202,33 @@ class Parser {
     );
   }
 
-  /// True when the token stream ahead looks like `(a, b) =>`.
+  /// True when the token stream ahead looks like `(a, { b }) =>`.
   bool _isArrowAhead() {
     var depth = 0;
-    var index = 0;
-    while (true) {
+    for (var index = 0; ; index++) {
       final token = _peek(index);
       if (token.type == TokenType.eof) return false;
-      if (token.isPunct('(')) {
+      if (token.isPunct('(') || token.isPunct('{') || token.isPunct('[')) {
         depth++;
-      } else if (token.isPunct(')')) {
-        depth--;
-        if (depth == 0) return _peek(index + 1).isPunct('=>');
-      } else if (token.isPunct('{') || token.isPunct('[')) {
-        // Not a parameter list (object/array literal).
-        return false;
+      } else if (token.isPunct(')') ||
+          token.isPunct('}') ||
+          token.isPunct(']')) {
+        if (--depth == 0) return _peek(index + 1).isPunct('=>');
+      } else if (token.isPunct('<')) {
+        // Markup, whose text is not made of tokens: no parameter list.
+        final before = _peek(index - 1);
+        if (before.type == TokenType.punct &&
+            !before.isPunct(')') &&
+            !before.isPunct(']')) {
+          return false;
+        }
       }
-      index++;
     }
   }
 
   Expression _parseParenArrow() {
-    final open = _expectPunct('(');
-    final params = <Param>[];
-    var argIndex = 0;
-    while (!_atPunct(')')) {
-      var rest = false;
-      if (_atPunct('...')) {
-        _advance();
-        rest = true;
-      }
-      final token = _expect(TokenType.identifier, 'parameter name');
-      Expression? defaultValue;
-      if (_atPunct('=')) {
-        _advance();
-        defaultValue = _parseExpression();
-      }
-      params.add(
-        Param(
-          token.value,
-          argIndex: argIndex,
-          rest: rest,
-          defaultValue: defaultValue,
-          span: _spanOf(token),
-        ),
-      );
-      argIndex++;
-      if (_atPunct(',')) _advance();
-    }
-    _expectPunct(')');
-    return _parseArrowWithParams(params, start: open);
+    final open = _peek();
+    return _parseArrowWithParams(_parseParams(), start: open);
   }
 
   Expression _parseArrowWithParams(List<Param> params, {required Token start}) {
@@ -1339,100 +1339,47 @@ class Parser {
 
   bool _atSpread() => _atPunct('...');
 
-  Expression _parseTemplate(String raw, {Token? start}) {
+  /// Parses the template literal [token], whose value is what was written
+  /// between the backticks.
+  Expression _parseTemplate(Token token) {
+    final raw = token.value;
     final parts = <Object>[];
-    final literal = StringBuffer();
+    var text = 0;
     var index = 0;
-    while (index < raw.length) {
-      if (raw[index] == r'$' &&
-          index + 1 < raw.length &&
-          raw[index + 1] == '{') {
-        final end = _findTemplateEnd(raw, index + 2);
-        if (end < 0) {
-          literal.write(raw.substring(index));
-          break;
-        }
-        parts.add(literal.toString());
-        literal.clear();
-        parts.add(_parseInterpolation(raw, index + 2, end, start));
-        index = end + 1;
-        continue;
-      }
-      literal.write(raw[index]);
-      index++;
-    }
-    parts.add(literal.toString());
-    return TemplateExpression(
-      parts,
-      span: start == null ? null : _spanFrom(start),
-    );
-  }
-
-  /// Parses the interpolation `raw[from, to)` of the template literal [token].
-  ///
-  /// When the literal has no escapes, [raw] is the source text itself and the
-  /// nested parser reads it in place, so its positions are those of the
-  /// module. With escapes the offsets no longer correspond: nodes then carry
-  /// no span, and an error is reported at the template.
-  Expression _parseInterpolation(String raw, int from, int to, Token? token) {
-    if (token != null &&
-        source.substring(token.start + 1, token.end - 1) == raw) {
-      final base = token.start + 1;
-      return (Parser(
-              source.substring(0, base + to),
-              collectSpans: _collectSpans,
-              file: file,
-              mapping: mapping,
-            )
-            .._nested = true
-            .._seek(base + from))
-          .parseSingleExpression();
-    }
-    try {
-      return Parser(
-        raw.substring(from, to),
-        collectSpans: false,
-      ).parseSingleExpression();
-    } on ParseException catch (error) {
-      if (token == null) rethrow;
-      throw ParseException(error.message, token.line, token.column);
-    } on LexerException catch (error) {
-      if (token == null) rethrow;
-      throw LexerException(error.message, token.line, token.column);
-    }
-  }
-
-  int _findTemplateEnd(String raw, int start) {
-    var depth = 0;
-    var index = start;
-    while (index < raw.length) {
-      final char = raw[index];
-      if (char == "'" || char == '"') {
-        index = _skipString(raw, index);
-        continue;
-      }
-      if (char == '{') depth++;
-      if (char == '}') {
-        if (depth == 0) return index;
-        depth--;
-      }
-      index++;
-    }
-    return -1;
-  }
-
-  int _skipString(String raw, int index) {
-    final quote = raw[index];
-    index++;
     while (index < raw.length) {
       if (raw[index] == r'\') {
         index += 2;
         continue;
       }
-      if (raw[index] == quote) return index + 1;
-      index++;
+      if (!raw.startsWith(r'${', index)) {
+        index++;
+        continue;
+      }
+      final end = Lexer.substitutionEnd(raw, index + 2);
+      parts
+        ..add(Lexer.unescape(raw.substring(text, index)))
+        ..add(_parseInterpolation(token, index + 2, end));
+      text = index = end + 1;
     }
-    return index;
+    parts.add(Lexer.unescape(raw.substring(text)));
+    return TemplateExpression(parts, span: _spanFrom(token));
+  }
+
+  /// Parses the expression from [from] to [to] in the template literal
+  /// [token]. The nested parser reads it in place, so its positions are those
+  /// of the module.
+  Expression _parseInterpolation(Token token, int from, int to) {
+    final base = token.start + 1;
+    return (Parser(
+            source.substring(0, base + to),
+            collectSpans: _collectSpans,
+            file: file,
+            mapping: mapping,
+          )
+          .._nested = true
+          .._lexer.seekToken(token)
+          .._seek(base + from))
+        .parseSingleExpression();
   }
 
   // -------------------------------------------------------------------------
@@ -1560,7 +1507,10 @@ class Parser {
     final token = _peek();
     if (token.type == TokenType.string) {
       _advance();
-      return LiteralExpression(token.value, span: _spanFrom(token));
+      return LiteralExpression(
+        _attributeText(source.substring(token.start, token.end)),
+        span: _spanFrom(token),
+      );
     }
     if (token.isPunct('{')) {
       _advance();
@@ -1582,6 +1532,15 @@ class Parser {
       token.column,
     );
   }
+
+  /// The value of the attribute [quoted]. This is markup, not a string of the
+  /// language: entities count, and a backslash is a backslash. Only before a
+  /// quote it is not, which JSX does not have.
+  static String _attributeText(String quoted) => decodeEntities(
+    quoted
+        .substring(1, quoted.length - 1)
+        .replaceAll('\\${quoted[0]}', quoted[0]),
+  );
 
   /// Parses children up to (and including) the closing [closingTag] token
   /// sequence, e.g. `</div>`.
@@ -1608,7 +1567,7 @@ class Parser {
         final textSpan = _spanRange(offset, end);
         _seek(end);
         offset = end;
-        final text = _normalizeJsxText(raw);
+        final text = decodeEntities(_normalizeJsxText(raw));
         if (text.isNotEmpty) {
           children.add(JsxTextNode(text, span: textSpan));
         }

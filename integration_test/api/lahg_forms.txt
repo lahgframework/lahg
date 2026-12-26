@@ -1,0 +1,43 @@
+library package:lahg_forms/lahg_forms.dart
+
+final class FormDefinition
+  FormDefinition(ObjectValidator schema, {Map<String, Object?> initial = const {}, Set<String> secrets = const {}})
+  FormState start([Map<String, Object?> values = const {}])
+  Future<ValidationResult<Map<String, Object?>>> check(FormState state)
+  Map<String, Object?> props([Map<String, Object?> values = const {}])
+  final Map<String, Object?> initial
+  final ObjectValidator schema
+  final Set<String> secrets
+extension FormFunctions on Lahg
+  void formFunction(String name, FormDefinition form, {required Access access, required FutureOr<FormResult> Function(LahgContext, Map<String, Object?>) onSubmit})
+final class FormResult
+  FormResult.done({String? message, bool clear = false})
+  FormResult.invalid(Map<String, String> errors, {String? message})
+  final Map<String, String> errors
+  final String? message
+  final bool clear
+  final bool isAccepted
+final class FormState
+  FormState accept({String? message, bool clear = false})
+  FormState enter(String name, Object value)
+  FormState leave(String name, [String problem = ''])
+  FormState refuse(Map<String, String> errors, {String? message})
+  FormState reset()
+  FormState without(Set<String> names)
+  FormState.fromJson(Object? json, {required FormState blank})
+  FormState.start(Map<String, Object> values)
+  Map<String, Object?> toJson()
+  Set<String> get dirty
+  bool get isDirty
+  final FormStatus status
+  final Map<String, Object> initial
+  final Map<String, Object> values
+  final Map<String, String> errors
+  final Set<String> touched
+  final String? message
+enum FormStatus
+  FormStatus()
+  value FormStatus idle
+  value FormStatus invalid
+  value FormStatus submitted
+

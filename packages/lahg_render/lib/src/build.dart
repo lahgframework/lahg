@@ -156,6 +156,19 @@ class ClientRuntime {
     for (final source in _sources) {
       if (source.lastModifiedSync().isAfter(built)) return true;
     }
+    final compiled = File('${artifact.path}.deps');
+    if (!compiled.existsSync()) return true;
+    for (final line in compiled.readAsLinesSync()) {
+      final uri = Uri.tryParse(line);
+      if (uri == null || !uri.isScheme('file') || !line.endsWith('.dart')) {
+        continue;
+      }
+      final stat = File.fromUri(uri).statSync();
+      if (stat.type == FileSystemEntityType.notFound ||
+          stat.modified.isAfter(built)) {
+        return true;
+      }
+    }
     return false;
   }
 
@@ -317,6 +330,9 @@ class ClientRuntime {
   ///
   /// [options] are passed on to `dart compile js`.
   ///
+  /// [output] appears complete or not at all: servers may be reading it, and
+  /// another process may be compiling it at the same time.
+  ///
   /// Throws a [LahgClientException] when it does not compile, and when it
   /// reaches a server-only package (see [serverSources]).
   static Future<void> compileForBrowser(
@@ -336,6 +352,58 @@ class ClientRuntime {
       );
     }
     output.parent.createSync(recursive: true);
+    final scratch = output.parent.createTempSync('.building-');
+    final started = DateTime.now();
+    try {
+      final compiled = File('${scratch.path}/${output.uri.pathSegments.last}');
+      await _compile(
+        program,
+        entry,
+        output: compiled,
+        packages: packages,
+        workingDirectory: workingDirectory,
+        optimization: optimization,
+        options: options,
+      );
+      // A source edited meanwhile is newer than what was made of it.
+      compiled.setLastModifiedSync(started);
+      final name = compiled.uri.pathSegments.last;
+      for (final file in scratch.listSync().whereType<File>()) {
+        if (file.uri.pathSegments.last != name) {
+          await _moveInto(file, output.parent);
+        }
+      }
+      await _moveInto(compiled, output.parent); // the one that counts: last
+    } finally {
+      scratch.deleteSync(recursive: true);
+    }
+  }
+
+  /// Moves [file] into [directory], over what is there.
+  ///
+  /// Windows refuses while somebody reads the old file, which takes a moment.
+  static Future<void> _moveInto(File file, Directory directory) async {
+    final target = '${directory.path}/${file.uri.pathSegments.last}';
+    for (var attempt = 1; ; attempt++) {
+      try {
+        file.renameSync(target);
+        return;
+      } on FileSystemException {
+        if (attempt == 40) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
+  }
+
+  static Future<void> _compile(
+    File program,
+    File entry, {
+    required File output,
+    required File? packages,
+    required Directory? workingDirectory,
+    required int optimization,
+    required List<String> options,
+  }) async {
     // Absolute paths: the compiler runs in another directory.
     final process = await Process.run(program.path, <String>[
       'compile',
@@ -357,7 +425,6 @@ class ClientRuntime {
       File('${output.path}.deps').readAsStringSync(),
     );
     if (leaked.isNotEmpty) {
-      output.deleteSync();
       throw LahgClientException(
         'the client runtime must not contain server code, but it imports\n'
         '${leaked.join('\n')}',
@@ -385,8 +452,9 @@ class ClientRuntime {
   // Sources
   // -------------------------------------------------------------------------
 
-  /// Every file whose change should invalidate the artifact: the runtime's
-  /// own sources plus the dependency declarations that select them.
+  /// The files of this package whose change should invalidate the artifact:
+  /// its sources plus the dependency declarations. Those of other packages
+  /// are in the list the compiler wrote.
   Iterable<File> get _sources sync* {
     for (final directory in <String>['bin', 'lib']) {
       final dir = Directory(

@@ -11,6 +11,7 @@ import '../shared/source_location.dart';
 // Statements
 // ---------------------------------------------------------------------------
 
+/// A statement of a module or function.
 sealed class Statement {
   const Statement({this.span});
 
@@ -19,6 +20,7 @@ sealed class Statement {
   final SourceSpan? span;
 }
 
+/// `import Name, {other as alias} from 'path';`
 class ImportStatement extends Statement {
   const ImportStatement({
     required this.source,
@@ -49,6 +51,7 @@ class ImportStatement extends Statement {
   final Map<String, SourceSpan> namedSpans;
 }
 
+/// `function name(params) { ... }`
 class FunctionDeclaration extends Statement {
   const FunctionDeclaration({
     required this.name,
@@ -66,6 +69,7 @@ class FunctionDeclaration extends Statement {
   final List<Statement> body;
 }
 
+/// `const name = value;`, also with a destructuring pattern.
 class VariableDeclaration extends Statement {
   const VariableDeclaration({
     this.name,
@@ -123,6 +127,7 @@ class Binding {
   final SourceSpan? span;
 }
 
+/// `for (init; condition; update) body`
 class ForStatement extends Statement {
   const ForStatement({
     this.init,
@@ -169,6 +174,7 @@ class ForInOfStatement extends Statement {
   final bool declaration;
 }
 
+/// `while (condition) body`
 class WhileStatement extends Statement {
   const WhileStatement({
     required this.condition,
@@ -180,6 +186,7 @@ class WhileStatement extends Statement {
   final List<Statement> body;
 }
 
+/// `do body while (condition);`
 class DoWhileStatement extends Statement {
   const DoWhileStatement({
     required this.body,
@@ -191,10 +198,12 @@ class DoWhileStatement extends Statement {
   final Expression condition;
 }
 
+/// `break;`
 class BreakStatement extends Statement {
   const BreakStatement({super.span});
 }
 
+/// `continue;`
 class ContinueStatement extends Statement {
   const ContinueStatement({super.span});
 }
@@ -222,6 +231,7 @@ class TryStatement extends Statement {
   final List<Statement>? finallyBody;
 }
 
+/// `{ ... }`
 class BlockStatement extends Statement {
   const BlockStatement(this.statements, {super.span});
 
@@ -229,12 +239,14 @@ class BlockStatement extends Statement {
   final List<Statement> statements;
 }
 
+/// `return value;`
 class ReturnStatement extends Statement {
   const ReturnStatement(this.expression, {super.span});
 
   final Expression? expression;
 }
 
+/// `if (condition) { ... } else { ... }`
 class IfStatement extends Statement {
   const IfStatement({
     required this.condition,
@@ -248,18 +260,21 @@ class IfStatement extends Statement {
   final List<Statement>? elseBranch;
 }
 
+/// An expression on its own, for what it does: `list(1);`
 class ExpressionStatement extends Statement {
   const ExpressionStatement(this.expression, {super.span});
 
   final Expression expression;
 }
 
+/// `export default expression;`
 class ExportDefaultStatement extends Statement {
   const ExportDefaultStatement(this.expression, {super.span});
 
   final Expression expression;
 }
 
+/// `throw value;`
 class ThrowStatement extends Statement {
   const ThrowStatement(this.expression, {super.span});
 
@@ -270,6 +285,7 @@ class ThrowStatement extends Statement {
 // Expressions
 // ---------------------------------------------------------------------------
 
+/// Something with a value.
 sealed class Expression {
   const Expression({this.span});
 
@@ -312,18 +328,21 @@ class Param {
   final SourceSpan? span;
 }
 
+/// A value written out: `1`, `"text"`, `true`, `null`.
 class LiteralExpression extends Expression {
   const LiteralExpression(this.value, {super.span});
 
   final Object? value;
 }
 
+/// A name.
 class IdentifierExpression extends Expression {
   const IdentifierExpression(this.name, {super.span});
 
   final String name;
 }
 
+/// `object.name`, `object[expression]`, and both with `?.`.
 class MemberExpression extends Expression {
   const MemberExpression(
     this.object,
@@ -341,6 +360,7 @@ class MemberExpression extends Expression {
   final bool optional;
 }
 
+/// `callee(arguments)`
 class CallExpression extends Expression {
   const CallExpression(
     this.callee,
@@ -400,6 +420,7 @@ class SpreadExpression extends Expression {
   final Expression target;
 }
 
+/// `left + right`, and the other operators that need both sides.
 class BinaryExpression extends Expression {
   const BinaryExpression(this.operator, this.left, this.right, {super.span});
 
@@ -408,6 +429,7 @@ class BinaryExpression extends Expression {
   final Expression right;
 }
 
+/// `left && right`, `||` and `??`, which may leave [right] alone.
 class LogicalExpression extends Expression {
   const LogicalExpression(this.operator, this.left, this.right, {super.span});
 
@@ -416,6 +438,7 @@ class LogicalExpression extends Expression {
   final Expression right;
 }
 
+/// `!operand`, `-operand`, `+operand`, `typeof operand`.
 class UnaryExpression extends Expression {
   const UnaryExpression(this.operator, this.operand, {super.span});
 
@@ -423,6 +446,7 @@ class UnaryExpression extends Expression {
   final Expression operand;
 }
 
+/// `test ? consequent : alternate`
 class ConditionalExpression extends Expression {
   const ConditionalExpression(
     this.condition,
@@ -436,6 +460,7 @@ class ConditionalExpression extends Expression {
   final Expression alternate;
 }
 
+/// `{name: value}`, an object with fixed names.
 class ObjectExpression extends Expression {
   const ObjectExpression(this.properties, {super.span});
 
@@ -443,12 +468,14 @@ class ObjectExpression extends Expression {
   final Map<String, Expression> properties;
 }
 
+/// `[a, b]`
 class ArrayExpression extends Expression {
   const ArrayExpression(this.elements, {super.span});
 
   final List<Expression> elements;
 }
 
+/// `(params) => body`
 class ArrowFunctionExpression extends Expression {
   const ArrowFunctionExpression(
     this.params,
@@ -464,6 +491,7 @@ class ArrowFunctionExpression extends Expression {
   final bool isExpressionBody;
 }
 
+/// A template literal: texts and expressions in turn.
 class TemplateExpression extends Expression {
   const TemplateExpression(this.parts, {super.span});
 
@@ -476,6 +504,7 @@ class TemplateExpression extends Expression {
 // JSX
 // ---------------------------------------------------------------------------
 
+/// Markup used as a value.
 class JsxExpression extends Expression {
   const JsxExpression(this.element, {super.span});
 
@@ -500,6 +529,7 @@ class ComputedPropertyExpression extends Expression {
   final Expression value;
 }
 
+/// A piece of markup.
 sealed class JsxNode {
   const JsxNode({this.span});
 
@@ -507,6 +537,7 @@ sealed class JsxNode {
   final SourceSpan? span;
 }
 
+/// `<tag attribute={value}>children</tag>`, HTML or component.
 class JsxElementNode extends JsxNode {
   const JsxElementNode({
     required this.name,
@@ -555,18 +586,21 @@ class JsxStaticNode extends JsxNode {
   final String html;
 }
 
+/// `<>children</>`
 class JsxFragmentNode extends JsxNode {
   const JsxFragmentNode(this.children, {super.span});
 
   final List<JsxNode> children;
 }
 
+/// Text between tags.
 class JsxTextNode extends JsxNode {
   const JsxTextNode(this.text, {super.span});
 
   final String text;
 }
 
+/// `{expression}` between tags.
 class JsxExpressionContainerNode extends JsxNode {
   const JsxExpressionContainerNode(
     this.expression, {
@@ -578,6 +612,7 @@ class JsxExpressionContainerNode extends JsxNode {
   final bool spread; // `{...expr}` inside children (ignored)
 }
 
+/// What stands in a tag after its name.
 sealed class JsxAttribute {
   const JsxAttribute({this.span});
 
@@ -585,6 +620,7 @@ sealed class JsxAttribute {
   final SourceSpan? span;
 }
 
+/// `name="text"` or `name={expression}`
 class JsxNameAttribute extends JsxAttribute {
   const JsxNameAttribute(this.name, this.value, {super.span});
 
@@ -594,6 +630,7 @@ class JsxNameAttribute extends JsxAttribute {
   final Expression? value;
 }
 
+/// `{...expression}`
 class JsxSpreadAttributeNode extends JsxAttribute {
   const JsxSpreadAttributeNode(this.expression, {super.span});
 

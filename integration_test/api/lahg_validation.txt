@@ -1,0 +1,56 @@
+library package:lahg_validation/lahg_validation.dart
+
+abstract final class Field
+  Field()
+  static ObjectValidator object(Map<String, Validator<Object?>> fields, {bool ignoreUnknown = false})
+  static Validator<DateTime> date({DateTime? min, DateTime? max})
+  static Validator<List<T>> list<T>(Validator<T> item, {int min = 0, int? max})
+  static Validator<Map<String, T>> record<T>(Validator<T> value, {int max = 100})
+  static Validator<String> email({int max = 254})
+  static Validator<String> string({int min = 0, int? max, bool trim = false, RegExp? pattern, Set<String>? oneOf})
+  static Validator<T> anyOf<T>(List<Validator<T>> choices)
+  static Validator<bool> boolean()
+  static Validator<double> number({num? min, num? max})
+  static Validator<int> integer({int? min, int? max})
+  static Validator<void> nothing()
+class ObjectValidator extends Validator<Map<String, Object?>>
+  Map<String, Object?>? check(Object? value, Validation run, String path)
+  ObjectValidator extend(Map<String, Validator<Object?>> more)
+  ObjectValidator omit(Set<String> names)
+  ObjectValidator partial()
+  ObjectValidator pick(Set<String> names)
+  ObjectValidator refine(String field, String? Function(Map<String, Object?>) test)
+  final Map<String, Validator<Object?>> fields
+  final bool ignoreUnknown
+class Validation
+  Null fail(String path, String message)
+  Validation({bool fromText = false})
+  final Map<String, String> errors
+  final bool fromText
+  int failures
+  static const int maxErrors
+class ValidationException extends FrameworkException
+  String toString()
+  ValidationException(Map<String, String> errors)
+  final Map<String, String> errors
+class ValidationResult<T>
+  T get value
+  bool get isValid
+  final Map<String, String> errors
+abstract class Validator<T>
+  Future<T> parseAsync(Object? value, {bool fromText = false})
+  Future<ValidationResult<T>> validateAsync(Object? value, {bool fromText = false})
+  Map<String, Object> get constraints
+  T parse(Object? value, {bool fromText = false})
+  T? check(Object? value, Validation run, String path)
+  T? missing(Validation run, String path)
+  ValidationResult<T> validate(Object? value, {bool fromText = false})
+  Validator<R> map<R>(R Function(T) convert)
+  Validator<T> rule(String? Function(T) test)
+  Validator<T> ruleAsync(Future<String?> Function(T) test)
+  Validator<T> withDefault(T value)
+  Validator<T> withMessage(String message)
+  Validator<T>()
+  Validator<T?> optional()
+  bool get isOptional
+
