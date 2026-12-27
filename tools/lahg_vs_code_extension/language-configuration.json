@@ -37,5 +37,12 @@
       "end": "^\\s*//\\s*#?endregion\\b"
     }
   },
+  "onEnterRules": [
+    {
+      "beforeText": { "pattern": "(<[A-Za-z][\\w.-]*(\\s([^<]|<(?!/))*)?|<)(?<!/)>$" },
+      "afterText": { "pattern": "^</([A-Za-z][\\w.-]*)?>" },
+      "action": { "indent": "indentOutdent" }
+    }
+  ],
   "wordPattern": "(-?\\d*\\.\\d\\w*)|([^\\`\\~\\!\\@\\$\\^\\&\\*\\(\\)\\=\\+\\[\\{\\]\\}\\\\\\|\\;\\:\\'\\\"\\,\\.\\<\\>\\/\\s]+)"
 }

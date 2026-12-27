@@ -1,8 +1,8 @@
 {
   "name": "lahg-vscode-extension",
   "displayName": "Lahg",
-  "description": "Syntax highlighting, diagnostik, completion, go to definition, dan formatter untuk file .lah (Lahg framework)",
-  "version": "0.6.0",
+  "description": "Highlighting, diagnostics, completion, snippets, formatting and commands for .lah files of the Lahg framework",
+  "version": "0.7.0",
   "publisher": "lahg",
   "license": "MIT",
   "private": true,
@@ -16,17 +16,19 @@
     "vscode": "^1.91.0"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Snippets",
+    "Formatters"
   ],
   "main": "./extension.js",
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In an untrusted workspace .lah files are highlighted; the lahg command is not run."
+      "description": "In an untrusted workspace .lah files get colors and snippets; the lahg command is not run."
     },
     "virtualWorkspaces": {
       "supported": "limited",
-      "description": "Only syntax highlighting."
+      "description": "Only syntax highlighting, snippets and closing tags."
     }
   },
   "contributes": {
@@ -42,8 +44,8 @@
         ],
         "configuration": "./language-configuration.json",
         "icon": {
-          "light": "./icon.png",
-          "dark": "./icon.png"
+          "light": "./icons/file-light.svg",
+          "dark": "./icons/file-dark.svg"
         }
       }
     ],
@@ -64,8 +66,42 @@
     ],
     "commands": [
       {
+        "command": "lahg.dev",
+        "title": "Start Development Server",
+        "category": "Lahg",
+        "enablement": "isWorkspaceTrusted && workspaceFolderCount > 0"
+      },
+      {
+        "command": "lahg.build",
+        "title": "Build for Production",
+        "category": "Lahg",
+        "enablement": "isWorkspaceTrusted && workspaceFolderCount > 0"
+      },
+      {
+        "command": "lahg.analyze",
+        "title": "Check All Pages",
+        "category": "Lahg",
+        "enablement": "isWorkspaceTrusted && workspaceFolderCount > 0"
+      },
+      {
+        "command": "lahg.doctor",
+        "title": "Check Installation and Project",
+        "category": "Lahg",
+        "enablement": "isWorkspaceTrusted && workspaceFolderCount > 0"
+      },
+      {
         "command": "lahg.restartLanguageServer",
         "title": "Restart Language Server",
+        "category": "Lahg"
+      },
+      {
+        "command": "lahg.showOutput",
+        "title": "Show Output",
+        "category": "Lahg"
+      },
+      {
+        "command": "lahg.menu",
+        "title": "Show Commands",
         "category": "Lahg"
       }
     ],
@@ -82,6 +118,12 @@
           "type": "boolean",
           "default": true,
           "description": "Run the lahg language server: diagnostics, completion, go to definition, outline and formatting."
+        },
+        "lahg.autoClosingTags": {
+          "type": "boolean",
+          "default": true,
+          "scope": "language-overridable",
+          "description": "Add the closing tag when the \">\" of an opening one is typed."
         }
       }
     },
@@ -89,10 +131,30 @@
       "[lahg]": {
         "editor.tabSize": 2,
         "editor.insertSpaces": true
+      },
+      "emmet.includeLanguages": {
+        "lahg": "javascriptreact"
       }
-    }
+    },
+    "snippets": [
+      {
+        "language": "lahg",
+        "path": "./snippets/lahg.json"
+      }
+    ]
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
+  },
+  "keywords": [
+    "lahg",
+    "lah",
+    "dart",
+    "jsx",
+    "web framework"
+  ],
+  "galleryBanner": {
+    "color": "#1c1a18",
+    "theme": "dark"
   }
 }

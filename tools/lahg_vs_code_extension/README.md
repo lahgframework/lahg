@@ -9,6 +9,10 @@ Selalu tersedia:
 - Mengenali file `.lah` sebagai bahasa **Lahg**
 - Syntax highlighting berbasis grammar JavaScript/JSX (sesuai sintaks `.lah`)
 - Comment toggle (`//`, `/* */`), bracket matching, dan auto-closing pairs
+- Tag penutup ditambahkan saat `>` diketik
+- Emmet: `ul>li.item` menjadi markup dengan `className`
+- [Snippet](#snippet)
+- Ikon Lahg untuk file `.lah`, bila tema ikon Anda tidak punya ikon sendiri
 
 Dengan perintah `lahg` terpasang (language server):
 
@@ -19,7 +23,10 @@ Dengan perintah `lahg` terpasang (language server):
 - Outline (daftar deklarasi)
 - Format Document: indentasi, spasi di akhir baris, baris kosong
 
-Semua itu berasal dari `lahg language-server`, yang memakai parser compiler
+- Status bar menunjukkan versi `lahg` yang sedang berjalan. Klik untuk melihat
+  semua perintah.
+
+Diagnostik sampai Format Document berasal dari `lahg language-server`, yang memakai parser compiler
 Lahg yang sama. Ekstensi ini hanya menghubungkannya ke VS Code.
 
 ## Instalasi (lokal)
@@ -29,22 +36,56 @@ Pasang [perintah `lahg`](../../packages/lahg_cli/README.md#installation), lalu:
 ```powershell
 npm install
 npx @vscode/vsce package
-code --install-extension .\lahg-vscode-extension-0.6.0.vsix
+code --install-extension .\lahg-vscode-extension-0.7.0.vsix
 ```
 
 `lahg-vscode-extension-0.0.1.vsix` di folder ini adalah versi lama yang hanya
 berisi syntax highlighting.
+
+## Perintah
+
+Buka Command Palette dan ketik `Lahg`:
+
+| Perintah | Menjalankan |
+|---|---|
+| Start Development Server | `lahg dev` |
+| Build for Production | `lahg build` |
+| Check All Pages | `lahg analyze` |
+| Check Installation and Project | `lahg doctor` |
+| Restart Language Server | server bahasa, sekali lagi |
+| Show Output | catatan server bahasa |
+
+Empat yang pertama berjalan di terminal, di folder `pubspec.yaml` terdekat dari
+file yang terbuka.
+
+## Snippet
+
+| Ketik | Hasil |
+|---|---|
+| `page`, `component` | komponen dengan `export default`, bernama seperti filenya |
+| `route` | alamat halaman |
+| `state` | `useState` |
+| `field` | label dan field yang disimpan di state |
+| `each` | satu elemen untuk setiap item |
+| `when` | markup bersyarat |
+| `rpc`, `form` | formulir yang memanggil server function |
+| `style` | import stylesheet |
+| `copy` | tombol yang menyalin teks (lahg 1.1 atau yang lebih baru) |
 
 ## Pengaturan
 
 | Pengaturan | Arti |
 |---|---|
 | `lahg.path` | Path perintah `lahg`. Kosong: pakai yang ada di `PATH`. |
-| `lahg.languageServer.enabled` | Matikan untuk syntax highlighting saja. |
+| `lahg.languageServer.enabled` | Matikan untuk bekerja tanpa language server. |
+| `lahg.autoClosingTags` | Matikan bila tag penutup tidak perlu ditambahkan. |
 
 Perintah **Lahg: Restart Language Server** menjalankan ulang server, misalnya
 setelah memperbarui `lahg`. Di workspace yang tidak dipercaya, perintah `lahg`
 tidak dijalankan.
+
+Bila status bar masih menunjukkan versi lama setelah `lahg` diperbarui, tutup
+semua jendela VS Code lalu buka lagi: VS Code menyimpan `PATH` dari saat dibuka.
 
 ## Pengujian
 
@@ -53,3 +94,10 @@ node test/run.js [path ke lahg]
 ```
 
 Membuka VS Code sementara dengan profil sendiri, lalu menutupnya lagi.
+`node test/tags.js` hanya menguji tag penutup, tanpa VS Code.
+
+## Ikon
+
+Garisnya sama dengan favicon situs web. `icons/file-light.svg` dan
+`icons/file-dark.svg` adalah ikon file `.lah`. `icon.png` dibuat dari
+`icons/icon.svg`, berukuran 256 × 256.

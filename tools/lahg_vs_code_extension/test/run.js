@@ -5,6 +5,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+require('./tags');
+
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lahg_code_'));
 const write = (file, text) => {
   fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -16,7 +18,14 @@ write('user/User/settings.json', JSON.stringify({
   'telemetry.telemetryLevel': 'off',
   'update.mode': 'none',
 }));
-write('app/pubspec.yaml', 'name: app\n');
+const server = path.join(__dirname, '../../../packages/lahg_server').replaceAll('\\', '/');
+write('app/pubspec.yaml', `name: app
+environment:
+  sdk: ^3.14.0
+dependencies:
+  lahg_server:
+    path: ${server}
+`);
 write('app/components/card.lah', 'function Card({ title }) {\n  return <b>{title}</b>;\n}\n\nexport default Card;\n');
 write('app/views/index.lah', "import Card from '../components/card.lah';\n\nfunction Home() {\nreturn <Card title={missing} />;\n}\n\nexport default Home;\n");
 
