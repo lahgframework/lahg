@@ -59,6 +59,26 @@ The pipeline:
 the same markup posts normally and the server answers with a full-page
 redirect (Post/Redirect/Get) — one set of handlers, both modes.
 
+### Copying text
+
+```html
+<div>
+  <p><button type="button" data-lahg-copy="pre" data-lahg-copied="Copied"
+    data-lahg-uncopied="Selected, but not copied">Copy</button> <span role="status"></span></p>
+  <pre>dart pub get</pre>
+</div>
+```
+
+| Attribute | Meaning |
+| --- | --- |
+| `data-lahg-copy="pre"` | a click copies the text of the nearest element matching this CSS selector: the first in the closest element around the button that has one. Of a field it copies the value |
+| `data-lahg-copied`, `data-lahg-uncopied` | what the element with `role="status"` next to the button says for two seconds afterwards |
+
+White space at the end of the text is left out, so that a command does not run when it is
+pasted into a terminal. Browsers copy on `https:` and `localhost` only. Where they refuse,
+the text is selected. Handlers of the button run as well. The attributes also work in HTML
+that does not come from a component, like the one of a Markdown file.
+
 ## Islands
 
 Stateful components (`useState`) rendered by `lahg_server` become **islands**:

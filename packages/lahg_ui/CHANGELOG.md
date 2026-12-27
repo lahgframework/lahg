@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `CodeBlock`: source code with a title and a button that copies it.
+- New token `--lahg-font-mono`.
+
 ## 1.0.2
 
 - `ConfirmDialog` no longer calls `onCancel` once more when it is confirmed, opened again

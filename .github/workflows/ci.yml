@@ -267,4 +267,4 @@ jobs:
           sdk: 3.14.0
 
       - name: Versions, formatting, production build, vulnerabilities
-        run: dart run tools/check_release.dart --only versions,format,build,audit
+        run: dart run tools/check_release.dart --only versions,format,build,audit --unreleased

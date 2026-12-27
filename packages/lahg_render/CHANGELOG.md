@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `data-lahg-copy="pre"` on a button copies the text of the nearest `pre`, and an element
+  with `role="status"` next to it says how it went.
+
 ## 1.0.2
 
 - A dialog that the state closed, opened and closed again at once no longer reports that the

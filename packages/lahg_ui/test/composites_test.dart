@@ -56,6 +56,55 @@ void main() {
     );
   });
 
+  group('CodeBlock', () {
+    test('shows code as it is, with a button that copies it', () {
+      final view = show(
+        '<CodeBlock title="a.dart" language="dart" id="x" className="wide">{props.code}</CodeBlock>',
+        props: {'code': 'if (a < b) {\n  c("&amp;");\n}\n'},
+      );
+      expect(view, isAccessible);
+      expect(view.warnings, isEmpty);
+      final code = view.find('#x pre > code');
+      expect(code.text, 'if (a < b) {\n  c("&amp;");\n}\n');
+      expect(code.classes, {'language-dart'});
+      expect(view.find('#x').classes, {'lahg-code', 'wide'});
+      expect(view.find('figcaption').text, 'a.dart');
+      final button = view.role('button', name: 'Copy a.dart');
+      expect(button.attributes, containsPair('data-lahg-copy', 'pre'));
+      expect(button.attributes, containsPair('data-lahg-copied', 'Copied'));
+      expect(button.parent!.children.first.attributes['role'], 'status');
+    });
+
+    test('takes elements that color the code', () {
+      final view = show(
+        '<CodeBlock language="dart"><span dangerouslySetInnerHTML={{ __html: props.html }} /></CodeBlock>',
+        props: {'html': '<i class="k">var</i> a;'},
+      );
+      expect(view.find('pre .k').text, 'var');
+      expect(view.find('figcaption').text, 'dart');
+      expect(view.find('pre').text, 'var a;');
+    });
+
+    test('has labels of yours, or no button', () {
+      final button = show(
+        '<CodeBlock copyLabel="Salin" copiedLabel="Tersalin" failedLabel="Gagal">x</CodeBlock>',
+      ).role('button', name: 'Salin');
+      expect(button.attributes, containsPair('data-lahg-copied', 'Tersalin'));
+      expect(button.attributes, containsPair('data-lahg-uncopied', 'Gagal'));
+
+      final plain = show('<CodeBlock copy={false}>x</CodeBlock>');
+      expect(plain.html, isNot(contains('data-lahg-copy')));
+      expect(plain.html, isNot(contains('<figcaption')));
+    });
+
+    test('without code is refused', () {
+      expect(
+        () => show('<CodeBlock title="a" />'),
+        failsWith('CodeBlock: the code is missing'),
+      );
+    });
+  });
+
   test('DropdownField', () {
     final view = show(
       '<DropdownField label="Size" name="size" value="m" options={["s", "m"]} error="gone" />',

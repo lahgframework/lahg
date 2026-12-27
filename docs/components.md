@@ -57,7 +57,8 @@ function CopyLink({ href, className, ...rest }) {
   return (
     <p className={'copy-link' + (className ? ' ' + className : '')}>
       <a href={href}>{href}</a>
-      <Button {...rest} variant="outline" size="small">Copy</Button>
+      <Button {...rest} variant="outline" size="small" data-lahg-copy="a" data-lahg-copied="Copied">Copy</Button>
+      <span role="status"></span>
     </p>
   );
 }
@@ -67,6 +68,10 @@ function Page() {
 }
 export default Page;
 ```
+
+`data-lahg-copy` copies the text of the nearest `a`; the
+[README of lahg_render](../packages/lahg_render/README.md#copying-text) has the details.
+For source code there is `CodeBlock`.
 
 - Take out the props you use, pass on the rest, and add to `className` instead of
   replacing it. What comes after `{...rest}` cannot be overridden, what comes before can.

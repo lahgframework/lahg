@@ -11,6 +11,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:lahg_testing/lahg_testing.dart' show renderFile;
 import 'package:markdown/markdown.dart' as md;
 
 import 'highlight.dart';
@@ -181,6 +182,14 @@ class HtmlUnescape {
       .replaceAll('&amp;', '&');
 }
 
+/// `components/code.lah`, for pages that are Markdown.
+String _codeBlock(String html, String language) => renderFile(
+  'components/code.lah',
+  props: {
+    'code': {'html': html, 'language': language},
+  },
+).find('figure').outerHtml;
+
 /// Highlights code, lets tables scroll and gives headings a link.
 String _finish(String html) => html
     .replaceAllMapped(
@@ -198,8 +207,7 @@ String _finish(String html) => html
           const HtmlUnescape().convert(match[2]!),
           language,
         );
-        return '<div class="code" data-lang="$language">'
-            '<pre tabindex="0"><code>$code</code></pre></div>';
+        return _codeBlock(code, language);
       },
     )
     .replaceAll('<table>', '<div class="table" tabindex="0"><table>')

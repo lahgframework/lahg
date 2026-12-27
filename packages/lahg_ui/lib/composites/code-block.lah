@@ -1,0 +1,24 @@
+import '../styles/code.css';
+import Button from '../primitives/button.lah';
+import { required } from '../utilities/check.lah';
+
+// Source code with a button that copies it. What is inside is the code: a text,
+// or elements that color it. Without a `title`, the `language` stands above it.
+function CodeBlock({ title, language, copy = true, copyLabel = 'Copy', copiedLabel = 'Copied', failedLabel = 'Selected, but not copied', className, children, ...rest }) {
+  required('CodeBlock', 'the code', children);
+  const name = title || language;
+  return (
+    <figure {...rest} className={'lahg-code' + (className ? ' ' + className : '')}>
+      {name ? <figcaption className="lahg-code-name">{name}</figcaption> : null}
+      {copy ? (
+        <div className="lahg-code-copy">
+          <span role="status"></span>
+          <Button variant="ghost" size="small" aria-label={title ? copyLabel + ' ' + title : null}
+            data-lahg-copy="pre" data-lahg-copied={copiedLabel} data-lahg-uncopied={failedLabel}>{copyLabel}</Button>
+        </div>
+      ) : null}
+      <pre className="lahg-code-source" tabindex="0"><code className={language ? 'language-' + language : null}>{children}</code></pre>
+    </figure>
+  );
+}
+export default CodeBlock;

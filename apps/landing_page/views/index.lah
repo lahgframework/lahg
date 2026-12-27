@@ -106,7 +106,6 @@ function Home({ copy }) {
         </section>
         <Horizon />
       </main>
-      <script defer src="/site.js"></script>
     </Layout>
   );
 }

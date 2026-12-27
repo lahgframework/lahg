@@ -164,17 +164,6 @@
   }
 }
 
-.source {
-  min-width: 0;
-}
-
-.source figcaption {
-  margin-bottom: 0.5rem;
-  color: var(--muted);
-  font-family: var(--mono);
-  font-size: 0.875rem;
-}
-
 /* The form that runs */
 
 .greeting {
