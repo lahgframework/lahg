@@ -33,8 +33,9 @@ class _Program {
 
   static Future<_Program> start(
     String directory,
-    List<String> arguments,
-  ) async {
+    List<String> arguments, {
+    Map<String, String> environment = const {},
+  }) async {
     final program = _Program._(
       await Process.start(
         _lahg,
@@ -49,6 +50,7 @@ class _Program {
               '${File(Platform.resolvedExecutable).parent.path}'
               '${Platform.isWindows ? ';' : ':'}'
               '${Platform.environment['PATH'] ?? ''}',
+          ...environment,
         },
         includeParentEnvironment: false,
       ),
@@ -60,9 +62,10 @@ class _Program {
   /// Runs a command that ends by itself.
   static Future<(int, String)> run(
     String directory,
-    List<String> arguments,
-  ) async {
-    final program = await start(directory, arguments);
+    List<String> arguments, {
+    Map<String, String> environment = const {},
+  }) async {
+    final program = await start(directory, arguments, environment: environment);
     final code = await program._process.exitCode;
     await Future.wait(program._ends);
     return (code, program.output.join('\n'));
@@ -248,7 +251,12 @@ void main() {
     packages.parent.deleteSync(recursive: true);
     final (used, using) = await _Program.run(project, ['sdk', 'use']);
     expect(used, 0, reason: using);
-    final (healthy, doctor) = await _Program.run(project, ['doctor']);
+    // Something else may be using the port of the project here.
+    final (healthy, doctor) = await _Program.run(
+      project,
+      ['doctor'],
+      environment: {'LAHG_PORT': '0'},
+    );
     expect(healthy, 0, reason: doctor);
     expect(doctor, contains('Everything is in order'));
 

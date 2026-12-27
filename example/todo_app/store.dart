@@ -1,7 +1,7 @@
 // Persistensi aplikasi todo — SQLite lewat paket lahg_database.
 //
 // Database milik aplikasi, jadi filenya berada di dalam folder app:
-// `apps/todo_app/data/todos.db`. Direktori `data/` adalah area privat — lahg tidak
+// `example/todo_app/data/todos.db`. Direktori `data/` adalah area privat — lahg tidak
 // pernah menyervenya sebagai aset statis, jadi file ini tak bisa diunduh
 // lewat HTTP meski berada di bawah root web.
 //
@@ -10,7 +10,7 @@
 
 import 'package:lahg_database/lahg_database.dart';
 
-const _dbPath = 'apps/todo_app/data/todos.db';
+const _dbPath = 'example/todo_app/data/todos.db';
 
 late final SqliteDatabase _db;
 
