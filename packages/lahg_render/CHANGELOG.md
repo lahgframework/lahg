@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `data-lahg-scroll-to="[aria-current]"` on an element that scrolls shows the first match
+  in it when the page loads.
+
 ## 1.1.0
 
 - `data-lahg-copy="pre"` on a button copies the text of the nearest `pre`, and an element

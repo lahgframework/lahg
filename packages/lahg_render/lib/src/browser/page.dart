@@ -38,6 +38,7 @@ void startPage(IslandLayer islands) {
   // These do not bubble, but every event passes the document on its way down.
   document.addEventListener('blur', _onBlur.toJS, true.toJS);
   document.addEventListener('close', _onClose.toJS, true.toJS);
+  _scrollToItems();
 }
 
 /// Header carried by every request issued from here, so the server can tell
@@ -146,6 +147,42 @@ void _onBlur(Event event) => _route(event, 'blur');
 
 /// A `<dialog>` was closed: with Escape, by a form inside it or by the page.
 void _onClose(Event event) => _route(event, 'close');
+
+/// Elements that [_scrollToItems] has seen. From then on the visitor scrolls.
+final Expando<bool> _scrolled = Expando();
+
+/// `data-lahg-scroll-to="[aria-current]"` on an element that scrolls: shows
+/// the first match in it, in the middle if possible, when the page loads or a
+/// swap brings the element. The page itself stays where it is.
+void _scrollToItems() {
+  final lists = document.querySelectorAll('[${_prefix}scroll-to]');
+  for (var i = 0; i < lists.length; i++) {
+    final list = lists.item(i)! as Element;
+    if (_scrolled[list] ?? false) continue;
+    _scrolled[list] = true;
+
+    final selector = list.getAttribute('${_prefix}scroll-to')!;
+    final Element? item;
+    try {
+      item = list.querySelector(selector);
+    } catch (_) {
+      console.warn('lahg: "$selector" is not a CSS selector'.toJS);
+      continue;
+    }
+    // Nothing is selected, or it is not shown.
+    if (item == null || item.getClientRects().length == 0) continue;
+
+    final from = list.getBoundingClientRect();
+    final to = item.getBoundingClientRect();
+    list.scrollBy(
+      ScrollToOptions(
+        left: to.left + to.width / 2 - from.left - from.width / 2,
+        top: to.top + to.height / 2 - from.top - from.height / 2,
+        behavior: 'instant',
+      ),
+    );
+  }
+}
 
 /// What takes away the message in an element, see [_copy].
 final Expando<Timer> _messages = Expando();
@@ -452,6 +489,7 @@ void _swap(Element element, String html) {
   // The response carries its own islands: parse their state and apply their
   // bindings so the swapped-in markup is live immediately.
   _islands.rebind();
+  _scrollToItems();
 }
 
 /// Busy state while a request is in flight: a `lahg-loading` class plus a
