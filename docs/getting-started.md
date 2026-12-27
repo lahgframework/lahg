@@ -10,20 +10,24 @@ this documentation. Take the one for your platform from the
 [releases](https://github.com/lahgframework/lahg/releases), and the `.sha256` next to it:
 
 ```console
-sha256sum -c lahg-sdk-1.0.2-linux-x64.tar.gz.sha256
-tar -xzf lahg-sdk-1.0.2-linux-x64.tar.gz
-export PATH="$PATH:$PWD/lahg-sdk-1.0.2/bin"
+sha256sum -c lahg-sdk-1.1.0-linux-x64.tar.gz.sha256
+tar -xzf lahg-sdk-1.1.0-linux-x64.tar.gz
+export PATH="$PATH:$PWD/lahg-sdk-1.1.0/bin"
 lahg sdk verify
 ```
 
 On macOS `shasum -a 256 -c` does the first step. In PowerShell:
 
 ```powershell
-(Get-FileHash lahg-sdk-1.0.2-windows-x64.tar.gz).Hash   # compare with the .sha256 file
-tar -xzf lahg-sdk-1.0.2-windows-x64.tar.gz
-$env:PATH += ";$PWD\lahg-sdk-1.0.2\bin"
+(Get-FileHash lahg-sdk-1.1.0-windows-x64.tar.gz).Hash   # compare with the .sha256 file
+tar -xzf lahg-sdk-1.1.0-windows-x64.tar.gz
+$env:PATH += ";$PWD\lahg-sdk-1.1.0\bin"
 lahg sdk verify
 ```
+
+Both change the `PATH` of this terminal only. To have `lahg` in every terminal, also in that
+of an editor, add the folder to the profile of your shell, or on Windows to the environment
+variables of your account. Then restart the editor: it keeps the `PATH` it was started with.
 
 The programs are not signed. macOS and Windows may ask before they run one that a browser
 downloaded.

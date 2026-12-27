@@ -156,4 +156,4 @@ Event yang datang lebih awal disimpan, lalu dijalankan setelah island aktif.
 
 `lahg dev` menampilkan peringatan di terminal. `lahg analyze` dan `lahg build` melaporkannya dengan letaknya sebagai `LAHG2001`, dan gagal bila memakai `--strict`. Keduanya mencoba setiap halaman tanpa datanya. Masalah yang baru muncul bersama data tertangkap oleh `lahg dev` dan oleh pengujian dengan [`renderComponent`](/docs/testing#menguji-komponen), yang juga gagal karena peringatan ini.
 
-> Tidak semua kasus dilaporkan. Bila state hanya dibaca di dalam fungsi yang Anda berikan ke `filter`, misalnya `names.filter((name) => name.includes(query))` dengan `names` bukan state, v1.0.2 tidak memberi peringatan, dan daftarnya tetap tidak berubah di browser.
+> Tidak semua kasus dilaporkan. Bila state hanya dibaca di dalam fungsi yang Anda berikan ke `filter`, misalnya `names.filter((name) => name.includes(query))` dengan `names` bukan state, v1.1.0 tidak memberi peringatan, dan daftarnya tetap tidak berubah di browser.
