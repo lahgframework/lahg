@@ -1,0 +1,5 @@
+<!-- Source of ../icon.png, 256 by 256: the mark of the website's favicon on a tile, since a PNG cannot follow the theme. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" rx="208" fill="#1c1a18"/>
+  <path transform="translate(123 325)" d="M35 339V253C35 212 50 185 82 169C115 151 127 139 151 105C168 80 182 60 204 60C237 60 262 94 262 131V236C262 269 290 294 323 294C355 294 381 269 381 236V35C406 73 440 106 470 132H480V103C480 60 510 35 550 35C589 35 616 60 616 102C616 125 610 139 603 157H630C661 157 684 179 712 203C734 221 743 242 743 271V339" fill="none" stroke="#f0ece6" stroke-width="70" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

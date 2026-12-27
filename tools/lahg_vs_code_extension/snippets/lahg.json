@@ -1,0 +1,68 @@
+{
+  "Page or component": {
+    "prefix": ["page", "component"],
+    "description": "A component, exported from its file",
+    "body": [
+      "function ${1:${TM_FILENAME_BASE/(^|[-_])([a-z0-9]*)/${2:/capitalize}/g}}(${2:props}) {",
+      "  return (",
+      "    <main>",
+      "      $0",
+      "    </main>",
+      "  );",
+      "}",
+      "",
+      "export default ${1:${TM_FILENAME_BASE/(^|[-_])([a-z0-9]*)/${2:/capitalize}/g}};"
+    ]
+  },
+  "Address of a page": {
+    "prefix": "route",
+    "description": "The address this page is served at",
+    "body": "export const route = '/${1:items/:id}';"
+  },
+  "State": {
+    "prefix": ["state", "useState"],
+    "description": "A value that changes in the browser",
+    "body": "const [${1:value}, set${1/(.*)/${1:/capitalize}/}] = useState(${2:''});"
+  },
+  "Text field with state": {
+    "prefix": "field",
+    "description": "A labelled field that keeps its text in the state",
+    "body": [
+      "<label htmlFor=\"${1:value}\">${2:Label}</label>",
+      "<input id=\"${1:value}\" value={${1:value}} onInput={(e) => set${1/(.*)/${1:/capitalize}/}(e.target.value)} />"
+    ]
+  },
+  "List": {
+    "prefix": ["each", "map"],
+    "description": "An element for each item",
+    "body": "{${1:items}.map((${2:item}) => <li key={${2:item}.${3:id}}>{${2:item}.${4:name}}</li>)}"
+  },
+  "Shown when": {
+    "prefix": "when",
+    "description": "Markup that depends on a condition",
+    "body": "{${1:value} ? <p>$2</p> : null}"
+  },
+  "Form with a server function": {
+    "prefix": ["rpc", "form"],
+    "description": "Calls a server function without leaving the page",
+    "body": [
+      "<form onSubmit={() => rpc('${1:save}', {${2:value}}, {data: ${3:setAnswer}, error: ${4:setProblem}})}>",
+      "  $0",
+      "  <button type=\"submit\">${5:Send}</button>",
+      "</form>"
+    ]
+  },
+  "Stylesheet": {
+    "prefix": "style",
+    "description": "Imports a stylesheet",
+    "body": "import './${1:${TM_FILENAME_BASE}}.css';"
+  },
+  "Copy button": {
+    "prefix": "copy",
+    "description": "A button that copies the text of an element near it (lahg 1.1)",
+    "body": [
+      "<button type=\"button\" data-lahg-copy=\"${1:pre}\" data-lahg-copied=\"${2:Copied}\" data-lahg-uncopied=\"${3:Selected, but not copied}\">${4:Copy}</button>",
+      "<span role=\"status\"></span>"
+    ]
+  }
+}
