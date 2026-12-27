@@ -13,11 +13,17 @@ import '../bin/runtime.dart' as runtime;
 HTMLElement _el(String id) => document.getElementById(id)! as HTMLElement;
 HTMLDialogElement _dialog(String id) => _el(id) as HTMLDialogElement;
 
-/// Moves the focus from [field] to [next]. WebKit reports no `blur` in a window
-/// that is not the active one, as in a headless run: it is sent by hand there.
+/// Moves the focus from [field] to [next]. A browser reports no `blur` when
+/// [field] did not have the focus: WebKit gives none in a window that is not
+/// the active one, as in a headless run, and Firefox none below an open modal
+/// dialog or while another frame has it. It is sent by hand then.
 void _leave(HTMLElement field, HTMLElement next) {
+  var left = false;
+  final listener = ((Event _) => left = true).toJS;
+  field.addEventListener('blur', listener);
   next.focus();
-  if (!document.hasFocus()) field.dispatchEvent(FocusEvent('blur'));
+  field.removeEventListener('blur', listener);
+  if (!left) field.dispatchEvent(FocusEvent('blur'));
 }
 
 void main() {
