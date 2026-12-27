@@ -185,3 +185,17 @@ export default Todos;
 | `data-lahg-loading` | Class pada elemen sasaran selama request berjalan. |
 
 Server menjawab request itu seperti request biasa: ubah datanya, lalu alihkan dengan `303` ke halamannya. Tanpa JavaScript, formulir di atas tetap bekerja, asalkan [`methodOverride`](/docs/requests-and-results#put-dan-delete-dari-formulir) menyala. `request.isRuntimeRequest` memberi tahu apakah runtime yang mengirimnya.
+
+## Menyalin teks
+
+Tombol dengan `data-lahg-copy` menyalin teks elemen terdekat yang cocok dengan selector-nya:
+
+```html
+<p>
+  <button type="button" data-lahg-copy="code" data-lahg-copied="Tersalin" data-lahg-uncopied="Dipilih, tetapi tidak tersalin">Salin</button>
+  <span role="status"></span>
+  <code>dart pub get</code>
+</p>
+```
+
+Elemen `role="status"` di sebelah tombol menampilkan hasilnya selama dua detik. Browser hanya menyalin di `https:` dan `localhost`. Bila browser menolak, teksnya dipilih. Untuk kode sumber ada [`CodeBlock`](/docs/ui#composite).

@@ -2,6 +2,7 @@
 /// delegation, requests, swaps.
 library;
 
+import 'dart:async';
 import 'dart:js_interop';
 
 import 'package:web/web.dart';
@@ -130,7 +131,10 @@ Future<Response> sendRequest(
   return response;
 }
 
-void _onClick(Event event) => _route(event, 'click');
+void _onClick(Event event) {
+  _copy(event);
+  _route(event, 'click');
+}
 
 void _onSubmit(Event event) => _route(event, 'submit');
 
@@ -142,6 +146,63 @@ void _onBlur(Event event) => _route(event, 'blur');
 
 /// A `<dialog>` was closed: with Escape, by a form inside it or by the page.
 void _onClose(Event event) => _route(event, 'close');
+
+/// What takes away the message in an element, see [_copy].
+final Expando<Timer> _messages = Expando();
+
+/// A click on `data-lahg-copy="pre"` copies the text of the nearest `pre`: the
+/// first one in the closest element around the button that has one. The
+/// `role="status"` next to the button says for two seconds how it went.
+///
+/// Browsers copy on `https:` and `localhost` only. Where they refuse, the text
+/// is selected, so that the visitor can copy it.
+Future<void> _copy(Event event) async {
+  final target = event.target as Node?;
+  if (target == null || target.nodeType != 1) return; // ELEMENT_NODE
+  final button = (target as Element).closest('[${_prefix}copy]');
+  if (button == null) return;
+
+  final selector = button.getAttribute('${_prefix}copy')!;
+  Element? source;
+  for (
+    Element? near = button;
+    near != null && source == null;
+    near = near.parentElement
+  ) {
+    source = near.querySelector(selector);
+  }
+  if (source == null) {
+    console.warn('lahg: nothing to copy matches "$selector"'.toJS);
+    return;
+  }
+
+  var outcome = 'copied';
+  try {
+    // The end of the line after a command would run it in a terminal.
+    final text = _valueOf(source) ?? (source.textContent ?? '').trimRight();
+    await window.navigator.clipboard.writeText(text).toDart;
+  } catch (_) {
+    outcome = 'uncopied';
+    if (source.isA<HTMLInputElement>()) {
+      (source as HTMLInputElement).select();
+    } else if (source.isA<HTMLTextAreaElement>()) {
+      (source as HTMLTextAreaElement).select();
+    } else {
+      window.getSelection()?.selectAllChildren(source);
+    }
+  }
+
+  final status = button.parentElement?.querySelector(
+    ':scope > [role="status"]',
+  );
+  if (status == null) return;
+  status.textContent = button.getAttribute('$_prefix$outcome') ?? '';
+  _messages[status]?.cancel();
+  _messages[status] = Timer(
+    const Duration(seconds: 2),
+    () => status.textContent = '',
+  );
+}
 
 /// Delegated entry point: an explicit hypermedia action answers first (it
 /// always wins over an island binding on the same element), then the island

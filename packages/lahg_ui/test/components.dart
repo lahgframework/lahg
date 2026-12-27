@@ -16,6 +16,7 @@ const _primitives = {
 
 const _composites = {
   'AlertDialog': 'alert-dialog',
+  'CodeBlock': 'code-block',
   'ConfirmDialog': 'confirm-dialog',
   'DropdownField': 'dropdown-field',
   'FormField': 'form-field',

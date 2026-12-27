@@ -1,0 +1,64 @@
+/* Source code, with its name and the button above it. */
+.lahg-code {
+  display: grid;
+  grid-template: 'name copy' auto 'source source' auto / minmax(0, 1fr) auto;
+  align-items: center;
+  margin: 0;
+  border: 1px solid var(--lahg-color-line);
+  border-radius: var(--lahg-radius-large);
+  background: var(--lahg-color-surface);
+  color: var(--lahg-color-text);
+}
+
+.lahg-code-name {
+  grid-area: name;
+  padding: var(--lahg-space-2) var(--lahg-space-4) 0;
+  overflow-wrap: anywhere;
+  color: var(--lahg-color-muted);
+  font-family: var(--lahg-font-mono);
+  font-size: var(--lahg-text-small);
+}
+
+.lahg-code-copy {
+  grid-area: copy;
+  display: flex;
+  align-items: center;
+  gap: var(--lahg-space-2);
+  padding: var(--lahg-space-1) var(--lahg-space-1) 0 0;
+  font-family: var(--lahg-font);
+  font-size: var(--lahg-text-small);
+}
+
+/* A button that needs a script is of no use without one. */
+@media (scripting: none) {
+  .lahg-code-copy {
+    display: none;
+  }
+}
+
+@media print {
+  .lahg-code-copy {
+    display: none;
+  }
+}
+
+.lahg-code-source {
+  grid-area: source;
+  margin: 0;
+  padding: var(--lahg-space-3) var(--lahg-space-4) var(--lahg-space-4);
+  overflow-x: auto;
+  border-radius: inherit;
+  font-family: var(--lahg-font-mono);
+  font-size: var(--lahg-text-small);
+  line-height: var(--lahg-line-height);
+  tab-size: 2;
+}
+
+.lahg-code-source:focus-visible {
+  outline: var(--lahg-focus-width) solid var(--lahg-color-focus);
+  outline-offset: 0;
+}
+
+.lahg-code-source code {
+  font: inherit;
+}

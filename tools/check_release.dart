@@ -29,6 +29,7 @@ usage: dart run tools/check_release.dart [options]
                        runtime, tests, build, sdk, audit) or packages
   --browsers <a,b>     browsers for the tests of the runtime: chrome (default),
                        firefox, safari
+  --unreleased         changelogs may begin with "Unreleased", as between releases
   --jobs <n>           steps at the same time (default: a third of the cores)
   --help''';
 
@@ -73,7 +74,7 @@ Future<void> main(List<String> arguments) async {
   final options = <String, String>{};
   for (var i = 0; i < arguments.length; i++) {
     final name = arguments[i];
-    if (name == '--help' || name == '--quick') {
+    if (const {'--help', '--quick', '--unreleased'}.contains(name)) {
       options[name] = '';
     } else if (const {'--only', '--browsers', '--jobs'}.contains(name) &&
         i + 1 < arguments.length) {
@@ -105,7 +106,8 @@ Future<void> main(List<String> arguments) async {
   }
 
   final browsers = (options['--browsers'] ?? 'chrome').split(',');
-  final steps = _stepsFor(root, packages, browsers).where((step) {
+  final unreleased = options.containsKey('--unreleased');
+  final steps = _stepsFor(root, packages, browsers, unreleased).where((step) {
     if (options.containsKey('--quick') &&
         const {'versions', 'build', 'sdk', 'audit'}.contains(step.group)) {
       return false;
@@ -252,6 +254,7 @@ Iterable<_Step> _stepsFor(
   Directory root,
   List<Directory> packages,
   List<String> browsers,
+  bool unreleased,
 ) sync* {
   for (final package in packages) {
     final name = _nameOf(package);
@@ -270,7 +273,7 @@ Iterable<_Step> _stepsFor(
   }
 
   yield _Step('versions', null, 'versions agree', (log) async {
-    final problems = _versionProblems(root);
+    final problems = _versionProblems(root, unreleased);
     problems.forEach(log.writeln);
     return problems.isEmpty ? _passed : _failed('${problems.length} problems');
   });
@@ -447,7 +450,9 @@ Future<_Outcome> _test(
 
 /// All packages have one version, and changelogs, constants and the release
 /// notes know it.
-List<String> _versionProblems(Directory root) {
+///
+/// With [unreleased], a changelog may begin with what the next version brings.
+List<String> _versionProblems(Directory root, bool unreleased) {
   String read(String path) => File('${root.path}/$path').readAsStringSync();
   final problems = <String>[];
   final version = RegExp(
@@ -474,10 +479,11 @@ List<String> _versionProblems(Directory root) {
     final changelog = File('${package.path}/CHANGELOG.md');
     final latest = !changelog.existsSync()
         ? null
-        : RegExp(
-            r'^## (.+)$',
-            multiLine: true,
-          ).firstMatch(changelog.readAsStringSync())?[1];
+        : RegExp(r'^## (.+)$', multiLine: true)
+              .allMatches(changelog.readAsStringSync())
+              .map((match) => match[1])
+              .where((heading) => !unreleased || heading != 'Unreleased')
+              .firstOrNull;
     if (latest != version) {
       problems.add('$name: CHANGELOG.md begins with ${latest ?? 'nothing'}');
     }

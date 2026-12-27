@@ -34,6 +34,7 @@
   --lahg-color-backdrop: rgb(15 18 24 / 55%);
 
   --lahg-font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --lahg-font-mono: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace;
   --lahg-text-small: 0.875rem;
   --lahg-text-medium: 1rem;
   --lahg-text-large: 1.125rem;

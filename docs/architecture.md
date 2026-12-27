@@ -631,6 +631,9 @@ dart run tools/check_release.dart --quick              # analysis, formatting, a
 dart run tools/check_release.dart                      # what a release needs
 ```
 
+Changelogs collect what the next version brings under `## Unreleased`. The last command
+refuses that, `--unreleased` allows it.
+
 The program finds packages and test files by itself. It ends with 0 when everything
 passed, 1 when something failed and 3 when something could not be checked on this
 computer. CI runs it for each package; [CONTRIBUTING.md](../CONTRIBUTING.md) has the

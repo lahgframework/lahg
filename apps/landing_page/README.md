@@ -26,8 +26,8 @@ Then run
 dart run tool/build_content.dart
 ```
 
-It writes `lib/content.g.dart`, which is compiled into the program, highlights code and
-refuses links between documentation pages that lead nowhere. A test fails when it was forgotten.
+It writes `lib/content.g.dart`, which is compiled into the program, highlights code, puts it into
+`components/code.lah` and refuses links between documentation pages that lead nowhere. A test fails when it was forgotten.
 
 A documentation page begins with `title`, `description` and `section`; headings begin at `##`.
 
@@ -36,7 +36,7 @@ A documentation page begins with `title`, `description` and `section`; headings 
 | Path | What it is |
 |---|---|
 | `views/`, `components/`, `styles/` | pages, what they are made of, and how they look |
-| `public/` | static files |
+| `public/` | static files; `site.js` scrolls the list of pages to the current one |
 | `lib/app.dart` | props of the pages, and the server function of the demonstration |
 | `lib/plugins.dart` | marks pages as Indonesian (`<html lang="id">`) |
 | `tool/` | turns `content/` into Dart |

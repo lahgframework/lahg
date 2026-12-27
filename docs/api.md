@@ -140,7 +140,7 @@ Components, one per file, each the default export:
 
 | `package:lahg_ui/primitives/` | `package:lahg_ui/composites/` |
 |---|---|
-| `badge`, `button`, `card`, `checkbox`, `dialog`, `input`, `label`, `radio`, `select`, `spinner`, `textarea` | `alert-dialog`, `confirm-dialog`, `dropdown-field`, `form-field`, `login-form`, `pagination`, `password-field`, `search-field` |
+| `badge`, `button`, `card`, `checkbox`, `dialog`, `input`, `label`, `radio`, `select`, `spinner`, `textarea` | `alert-dialog`, `code-block`, `confirm-dialog`, `dropdown-field`, `form-field`, `login-form`, `pagination`, `password-field`, `search-field` |
 
 Props are in its [README](../packages/lahg_ui/README.md). `choice`, `field-frame`,
 `message-dialog` and `utilities/` are for the package itself and may change.

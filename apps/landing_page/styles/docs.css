@@ -363,7 +363,7 @@ html:has(.docs) {
   margin-top: 0.4rem;
 }
 
-.prose li > :is(p, ul, ol, .code, .table) {
+.prose li > :is(p, ul, ol, .lahg-code, .table) {
   margin-top: 0.5rem;
 }
 
@@ -383,8 +383,8 @@ html:has(.docs) {
   overflow-wrap: anywhere;
 }
 
-.prose .code {
-  background: var(--ground);
+.prose {
+  --lahg-color-surface: var(--ground);
 }
 
 .prose blockquote {

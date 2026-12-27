@@ -53,6 +53,21 @@ void main() {
     }
   });
 
+  test('code has a button that copies it', () async {
+    for (final path in ['/', '/docs/routing']) {
+      final (_, body) = await send('GET', path);
+      final blocks = '<figure class="lahg-code">'.allMatches(body).length;
+      expect(blocks, greaterThan(0), reason: path);
+      expect('<pre '.allMatches(body), hasLength(blocks), reason: path);
+      expect(
+        'data-lahg-copy="pre" data-lahg-copied="Tersalin"'.allMatches(body),
+        hasLength(blocks),
+        reason: path,
+      );
+      expect(body, contains('.lahg-code-source {'), reason: path);
+    }
+  });
+
   test('links of the landing page lead somewhere', () async {
     final hrefs = <String>{};
     void collect(Object? value) {

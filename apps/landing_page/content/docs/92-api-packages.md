@@ -350,6 +350,7 @@ Impor dari `package:lahg_ui/composites/<nama>.lah`. Teks bawaannya berbahasa Ing
 | `search-field` | `label` (`Search`), `buttonLabel` (`Search`), `name` (`q`), `action`, `onSearch`, `busy` |
 | `confirm-dialog` | `open`, `title`, `onConfirm`, `onCancel`, `confirmLabel` (`Confirm`), `cancelLabel` (`Cancel`), `destructive`, `busy` |
 | `alert-dialog` | `open`, `title`, `onClose`, `closeLabel` (`OK`) |
+| `code-block` | `title`, `language`, `copy` (`true`), `copyLabel` (`Copy`), `copiedLabel` (`Copied`), `failedLabel` (`Selected, but not copied`); isinya adalah kode |
 | `pagination` | `page`, `pages`, `href` atau `onPage`, `label` (`Pages`), `previousLabel` (`Previous`), `nextLabel` (`Next`), `pageLabel` (`Page`) |
 | `login-form` | `action` (`/login`), `csrfToken`, `next`, `problem`, `email`, `emailLabel` (`Email`), `passwordLabel` (`Password`), `submitLabel` (`Sign in`), `showText`, `showLabel` |
 

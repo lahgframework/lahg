@@ -235,6 +235,41 @@ void main() {
       );
     });
 
+    test('CodeBlock copies its code, and what the state made of it', () async {
+      final server = await serveFiles(
+        {
+          'views/index.lah': page(
+            '<CodeBlock id="a" title="a.dart">{props.code}</CodeBlock>'
+            '<CodeBlock id="b">{"n = " + n}</CodeBlock>'
+            '<Button id="more" onClick={() => setN(n + 1)}>More</Button>',
+            state: {'n': '0'},
+          ),
+        },
+        clientRuntime: runtime,
+        data: (_, _, _) => {'code': 'a < b;\n  c;\n'},
+      );
+      await browser.open('${server.uri('/')}');
+      // Not the clipboard of whoever runs this.
+      await browser.eval('''
+        window.copied = [];
+        Object.defineProperty(navigator, 'clipboard', {value: {
+          writeText: async (text) => { copied.push(text); },
+        }});
+      ''');
+      await browser.click('#more');
+      await browser.click('#a button');
+      await browser.until(
+        "document.querySelector('#a [role=status]').textContent === 'Copied'",
+      );
+      expect(await browser.text('#b [role=status]'), isEmpty);
+      await browser.click('#b button');
+      await browser.until('copied.length === 2');
+      expect(
+        await browser.eval('JSON.stringify(copied)'),
+        r'["a < b;\n  c;","n = 1"]',
+      );
+    });
+
     test('searching and paging', () async {
       await browser.open('${(await gallery()).uri('/')}');
       await browser.type('#q', 'dart');

@@ -9,10 +9,14 @@ environment:
 dependencies:
   lahg_server:
     path: ../../packages/lahg_server
+  lahg_ui:
+    path: ../../packages/lahg_ui
 
 dev_dependencies:
   lahg_cli:
     path: ../../packages/lahg_cli
+  lahg_testing:
+    path: ../../packages/lahg_testing
   markdown: ^7.3.0
   test: ^1.25.0
 

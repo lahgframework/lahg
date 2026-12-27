@@ -5,6 +5,7 @@ import Checkbox from 'package:lahg_ui/primitives/checkbox.lah';
 import Radio from 'package:lahg_ui/primitives/radio.lah';
 import Spinner from 'package:lahg_ui/primitives/spinner.lah';
 import AlertDialog from 'package:lahg_ui/composites/alert-dialog.lah';
+import CodeBlock from 'package:lahg_ui/composites/code-block.lah';
 import ConfirmDialog from 'package:lahg_ui/composites/confirm-dialog.lah';
 import DropdownField from 'package:lahg_ui/composites/dropdown-field.lah';
 import FormField from 'package:lahg_ui/composites/form-field.lah';
@@ -64,6 +65,10 @@ function Gallery({ page, found }) {
           <Pagination page={page} pages={12} href={(n) => '/?page=' + n} />
           <Pagination label="Steps" pageLabel="Step" page={step} pages={3} onPage={setStep} />
         </div>
+      </Card>
+
+      <Card title="Code">
+        <CodeBlock title="hello.dart" language="dart">{"void main() {\n  print('Hello');\n}"}</CodeBlock>
       </Card>
 
       <Card title="Dialogs">

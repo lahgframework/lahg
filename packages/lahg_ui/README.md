@@ -68,10 +68,20 @@ A `Button` is `type="button"` unless you say `type="submit"`.
 | `confirm-dialog` | Dialog, Card, Button | `open`, `title`, `onConfirm`, `onCancel`, `confirmLabel`, `cancelLabel`, `destructive`, `busy` |
 | `alert-dialog` | Dialog, Card, Button | `open`, `title`, `onClose`, `closeLabel` |
 | `pagination` | Button | `page`, `pages`, `href` or `onPage`, `label`, `previousLabel`, `nextLabel`, `pageLabel` |
+| `code-block` | Button | the code goes inside; `title`, `language`, `copy`, `copyLabel`, `copiedLabel`, `failedLabel` |
 | `login-form` | FormField, PasswordField, Button | `action`, `csrfToken`, `next`, `problem`, `email`, labels |
 
 Other props of the fields go to the native field. Its `id` is the `name` unless given.
 `search-field`, `pagination` with `href` and `login-form` work without a script.
+
+```jsx
+<CodeBlock title="hello.dart" language="dart">{"void main() {\n  print('Hello');\n}"}</CodeBlock>
+```
+
+`CodeBlock` shows its `title`, or else the `language`, and a button that copies the code;
+`copy={false}` leaves it out. It does not color anything. The `<code>` has the class
+`language-…`, which highlighters look for, and code colored on the server goes inside:
+`<span dangerouslySetInnerHTML={{ __html: html }} />`.
 
 They keep no state: what changes comes from the page, as `open` and `shown` do. The one
 exception is `LoginForm`, which remembers whether the password is shown. LAHG keeps the
@@ -123,6 +133,8 @@ Selectors are single classes, so a `className` of yours declared later wins.
 ## Limits
 
 - Dialogs need JavaScript.
+- So does the button of a `CodeBlock`, which is not there without. Browsers copy on
+  `https:` and `localhost` only; elsewhere the button selects the code and says so.
 - Props that decide which elements there are have to stay the same: `href`, `hint`,
   `level`, `title`, `options`, `multiline`, and whether there is an `onToggle`. The
   others may come from state, `variant` and `className` included.
