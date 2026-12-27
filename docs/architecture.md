@@ -653,7 +653,7 @@ rules. The Dart SDK is pinned to `3.14.0`.
 | Configuration system | ✅ typed domains, validation, precedence |
 | Unit testing | ✅ all packages |
 | Integration testing | ✅ `integration_test/` + server e2e |
-| CI/CD | ✅ GitHub Actions (no deployment — per scope) |
+| CI/CD | ✅ GitHub Actions; publishes the website with each release |
 | Architecture documentation | ✅ this file + root README |
 | `lahg_cli` package | ✅ since v0.6.0 |
 | SDK archives with checksums | ✅ since v1.0.0 |

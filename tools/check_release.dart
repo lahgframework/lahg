@@ -499,6 +499,14 @@ List<String> _versionProblems(Directory root, bool unreleased) {
       problems.add('$constant is not $version');
     }
   }
+  // The README lists releases only, never "Unreleased".
+  final listed = RegExp(
+    r'^### \[([^\]]+)\]',
+    multiLine: true,
+  ).firstMatch(read('README.md'))?[1];
+  if (listed != version) {
+    problems.add('README.md: the changelog begins with ${listed ?? 'nothing'}');
+  }
   final notes = 'docs/release-notes-v$version.md';
   if (!File('${root.path}/$notes').existsSync()) problems.add('no $notes');
   return problems;
