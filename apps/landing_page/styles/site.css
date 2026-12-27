@@ -235,15 +235,15 @@ pre {
 .site-header li a {
   color: var(--ink);
   font-weight: 600;
-  text-decoration: none;
+  /* Always there, so that it can fade in. */
+  text-decoration: underline 3px transparent;
+  text-underline-offset: 0.45em;
 }
 
 .site-header li a:hover,
 .site-header li a[aria-current] {
   color: var(--accent-strong);
-  text-decoration: underline;
-  text-decoration-thickness: 3px;
-  text-underline-offset: 0.45em;
+  text-decoration-color: currentcolor;
 }
 
 .home {
@@ -401,6 +401,43 @@ pre {
 .tok-y { color: var(--code-type); }
 .tok-f { color: var(--code-function); }
 .tok-a { color: var(--code-annotation); }
+
+/* Motion: short, and none for those who asked their system for less. */
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  a,
+  .button,
+  .lahg-code-copy button,
+  .search input,
+  .greeting input {
+    transition: 0.18s ease-out;
+    transition-property: color, background-color, border-color, text-decoration-color,
+      text-decoration-thickness, transform;
+  }
+
+  .button:active {
+    transform: scale(0.97);
+  }
+
+  /* One page fades into the next, below a header that stays. */
+  @view-transition {
+    navigation: auto;
+  }
+
+  .site-header {
+    view-transition-name: header;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0.2s;
+  }
+}
 
 @media print {
   .site-header nav,

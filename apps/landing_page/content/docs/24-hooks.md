@@ -66,7 +66,7 @@ Argumen ketiga adalah fungsi yang menghitung state awal dari argumen kedua.
 
 ## useMemo dan useCallback
 
-Keduanya ada agar kode dari React tetap berjalan. Nilai dari `useMemo` tetap mengikuti state, tetapi hanya bila ekspresinya dapat dihitung browser:
+Keduanya tersedia untuk kompatibilitas, sehingga kode yang sudah memakainya tetap berjalan. Nilai dari `useMemo` tetap mengikuti state, tetapi hanya bila ekspresinya dapat dihitung browser:
 
 ```lah
 function Total({ price }) {

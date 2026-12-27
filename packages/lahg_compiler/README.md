@@ -1,9 +1,10 @@
 # lahg_compiler
 
-The **lahg compiler** — translates `.lah` source modules into the target a
-browser renders: an HTML document + collected CSS + serialised island state
-+ the declarative `data-lahg-*` instructions that
-[`lahg_render`](../lahg_render) executes in the browser.
+The **lahg compiler** — translates modules written in LAH (Logic-Augmented
+Hypertext), the language of `.lah` files, into the target a browser renders:
+an HTML document + collected CSS + serialised island state + the declarative
+`data-lahg-*` instructions that [`lahg_render`](../lahg_render) executes in
+the browser.
 
 | Stage | Where | What happens |
 | --- | --- | --- |

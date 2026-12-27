@@ -164,6 +164,14 @@
   }
 }
 
+/* What the language is, before what it does */
+
+.definition {
+  color: var(--ink-strong);
+  font-size: 1.1875rem;
+  line-height: 1.55;
+}
+
 /* The component that runs */
 
 .greeting {
@@ -317,6 +325,19 @@
 .lost .hero {
   align-content: center;
   padding-bottom: 3rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .greeting-answer.is-answer {
+    animation: appear 0.25s ease-out;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(0.35rem);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

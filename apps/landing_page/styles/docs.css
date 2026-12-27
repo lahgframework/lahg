@@ -195,6 +195,26 @@ html:has(.docs) {
   padding: 0.45rem 0;
 }
 
+/* They open and close smoothly where browsers can animate up to `auto`. */
+@media (prefers-reduced-motion: no-preference) {
+  .docs-menu,
+  .docs-headings {
+    interpolate-size: allow-keywords;
+  }
+
+  .docs-menu::details-content,
+  .docs-headings::details-content {
+    height: 0;
+    overflow: clip;
+    transition: height 0.25s ease-out, content-visibility 0.25s allow-discrete;
+  }
+
+  .docs-menu[open]::details-content,
+  .docs-headings[open]::details-content {
+    height: auto;
+  }
+}
+
 .level-3 {
   padding-left: 1rem;
 }

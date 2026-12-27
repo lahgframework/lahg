@@ -27,6 +27,7 @@ function Home({ copy }) {
         <section className="demo" aria-labelledby="demo">
           <div className="demo-text">
             <h2 id="demo">{demo.title}</h2>
+            <p className="definition">{demo.definition}</p>
             <p>{demo.text}</p>
             <Greeting text={demo} />
           </div>
