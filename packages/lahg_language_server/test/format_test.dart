@@ -169,7 +169,7 @@ function a() {
   });
 
   test('the example apps are formatted, whatever is done to their layout', () {
-    final files = Directory('../../example')
+    final files = Directory('../../examples')
         .listSync(recursive: true)
         .whereType<File>()
         .where((f) => f.path.endsWith('.lah'))

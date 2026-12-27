@@ -1,4 +1,4 @@
-/// `example/library_app`, which uses all official packages and a plugin of its
+/// `examples/library_app`, which uses all official packages and a plugin of its
 /// own, built for production and used by a real browser.
 @Timeout(Duration(minutes: 4))
 library;
@@ -14,7 +14,7 @@ import 'command.dart';
 
 void main() {
   final chromePath = findBrowser();
-  final project = Directory('../example/library_app').absolute;
+  final project = Directory('../examples/library_app').absolute;
 
   test('a production build of an application with plugins', () async {
     final folder = Directory.systemTemp.createTempSync('lahg_ecosystem_');

@@ -47,7 +47,7 @@ lahg/
 │   ├── lahg_language_server/    ✅ editor support for .lah files
 │   ├── lahg_cli/                ✅ the lahg command
 │   └── lahg_{ui,forms,validation,db,session,auth,cache,testing}/  ✅ official packages
-├── example/               ✅ example apps
+├── examples/              ✅ example apps
 │   ├── todo_app/          ✅ used by e2e tests
 │   ├── fullstack_app/     ✅ used by browser tests
 │   └── library_app/       ✅ every official package
@@ -223,8 +223,8 @@ lahg_core
 
 lahg_ui ──► nothing
 
-example/todo_app ──► lahg_server, lahg_core, lahg_database, lahg_render
-example/library_app ──► lahg_server and the official packages
+examples/todo_app ──► lahg_server, lahg_core, lahg_database, lahg_render
+examples/library_app ──► lahg_server and the official packages
 integration_test ──► all of the above
 ```
 
@@ -594,13 +594,13 @@ the middle layer; plain constructors carry defaults (lowest). There is
 | Browser runtime | `packages/lahg_render/test/{runtime,hydration}_*_test.dart` | `dart test -p chrome`, `firefox`, `safari` | binding, events, swaps, RPC, focus, dialogs; memory (Chrome) |
 | Unit (server) | `packages/lahg_server/test` | harness executables + `dart test` | server, accounts, HTTP and routing, what stays in memory |
 | Same result | `integration_test/test/{expressions,blocks}_test.dart` | `dart test` | server and browser agree on expressions, and on a page after random actions |
-| Browsers | `integration_test/test/browsers_test.dart` | `dart test` | a production build of `example/library_app` in every installed browser |
+| Browsers | `integration_test/test/browsers_test.dart` | `dart test` | a production build of `examples/library_app` in every installed browser |
 | Public API | `integration_test/test/api_test.dart` | `dart test` | exports are those recorded in `integration_test/api/`, and documented |
 | Fullstack (server) | `packages/lahg_server/test/{fullstack,session,example}_test.dart` | `dart test` | server functions, REST, validation, access, sessions, CSRF, services, examples |
 | Unit (database) | `packages/lahg_database/test` | harness + `dart test` | driver contract, migrations, repositories |
 | Unit (PostgreSQL) | `packages/lahg_database_postgres/test` | `dart test` | the same contract against a real server, pool, TLS settings |
-| Browser | `integration_test/test/fullstack_test.dart` | `dart test` | `example/fullstack_app` in Chrome on SQLite and PostgreSQL, user isolation, nothing of the server in the browser |
-| Integration (server e2e) | `packages/lahg_server/test/integration.dart` | harness | boots `example/todo_app` over HTTP |
+| Browser | `integration_test/test/fullstack_test.dart` | `dart test` | `examples/fullstack_app` in Chrome on SQLite and PostgreSQL, user isolation, nothing of the server in the browser |
+| Integration (server e2e) | `packages/lahg_server/test/integration.dart` | harness | boots `examples/todo_app` over HTTP |
 | Unit (language server) | `packages/lahg_language_server/test` | `dart test` | analysis, completion, formatting, the protocol |
 | Unit (CLI) | `packages/lahg_cli/test` | `dart test` | exit codes, configuration, watcher, browser channel, `dev`, `build`, `start`, every template |
 | Browser (CLI) | `integration_test/test/cli_test.dart` | `dart test` | from `lahg create` through `dev`, `build` and `start` to `test`, in Chrome |
@@ -610,7 +610,7 @@ the middle layer; plain constructors carry defaults (lowest). There is
 | Browser (production) | `integration_test/test/production_test.dart` | `dart test` | the output of `lahg build` in Chrome: split runtime, islands, streaming, caching, graceful stop |
 | Unit (official packages) | `packages/lahg_{validation,cache,forms,db,session,auth,ui,testing}/test` | `dart test` | behavior, plugin lifecycle, settings, failures; forms and components also in Chrome |
 | Compiler plugins, props | `packages/lahg_compiler/test/{plugins,props}_test.dart` | harness executables | every hook, positions in changed text, state behind props |
-| Browser (ecosystem) | `integration_test/test/ecosystem_test.dart` | `dart test` | a production build of `example/library_app` in Chrome |
+| Browser (ecosystem) | `integration_test/test/ecosystem_test.dart` | `dart test` | a production build of `examples/library_app` in Chrome |
 | Documentation | `integration_test/test/docs_test.dart` | `dart test` | links, pages and programs in `docs/` |
 | Performance | `benchmarks/` | `bin/benchmark.dart` | compared with a stored baseline by hand; CI only tests the arithmetic |
 | Editor | `tools/lahg_vs_code_extension/test` | `node test/run.js` | the extension in VS Code; not part of CI |

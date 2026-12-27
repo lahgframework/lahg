@@ -132,7 +132,7 @@ Future<void> main(List<String> arguments) async {
 
 List<Directory> _packagesOf(Directory root) =>
     [
-          for (final parent in ['packages', 'example'])
+          for (final parent in ['packages', 'examples'])
             ...(Directory('${root.path}/$parent')
                 .listSync()
                 .whereType<Directory>()),
@@ -502,9 +502,9 @@ List<String> _versionProblems(Directory root) {
 // Production build
 // ---------------------------------------------------------------------------
 
-/// Builds `example/library_app` twice from nothing and compares every file.
+/// Builds `examples/library_app` twice from nothing and compares every file.
 Future<_Outcome> _reproducible(Directory root, IOSink log) async {
-  final app = Directory('${root.path}/example/library_app');
+  final app = Directory('${root.path}/examples/library_app');
   final outputs = ['build/check_1', 'build/check_2'];
   try {
     final files = <Map<String, List<int>>>[];
