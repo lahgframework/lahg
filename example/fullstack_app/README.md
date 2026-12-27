@@ -5,11 +5,11 @@ a REST API, sessions and a database.
 
 ```bash
 # from the repository root
-(cd apps/fullstack_app && dart pub get)
-dart run apps/fullstack_app/bin/main.dart
+(cd example/fullstack_app && dart pub get)
+dart run example/fullstack_app/bin/main.dart
 ```
 
-It uses SQLite in `apps/fullstack_app/data`; set `DATABASE_URL=postgres://...` for
+It uses SQLite in `example/fullstack_app/data`; set `DATABASE_URL=postgres://...` for
 PostgreSQL. Other variables: `PORT` (8080) and `APP_SECRET`, which production
 must set.
 

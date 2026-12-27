@@ -72,9 +72,10 @@ lahg/
 │   ├── lahg_cli/                the lahg command
 │   └── lahg_{ui,forms,validation,db,session,auth,cache,testing}/
 │                                official packages, used where wanted
-├── apps/todo_app/        example application
-├── apps/fullstack_app/   example with accounts, server functions, REST
-├── apps/library_app/     example with every official package and a plugin
+├── example/              example applications
+│   ├── todo_app/         a list of tasks
+│   ├── fullstack_app/    accounts, server functions, REST
+│   └── library_app/      every official package and a plugin
 ├── integration_test/     cross-package and browser tests
 ├── benchmarks/           measurements, compared with stored baselines
 ├── docs/                 guides, API reference, architecture
@@ -148,7 +149,7 @@ cd ../lahg_compiler && dart pub get && dart run test/engine.dart
 cd ../lahg_server && dart pub get && dart run test/test.dart
 
 # run the example app
-cd ../../apps/todo_app && dart pub get && dart run main.dart
+cd ../../example/todo_app && dart pub get && dart run main.dart
 ```
 
 Calling the server from a page:
@@ -168,7 +169,7 @@ lahg.serverFunction(
 
 The handler never leaves the server. See the
 [lahg_server README](packages/lahg_server/README.md#server-functions) and
-[apps/fullstack_app](apps/fullstack_app).
+[example/fullstack_app](example/fullstack_app).
 
 ## Testing
 
@@ -197,7 +198,7 @@ dart test -p chrome test/runtime_blocks_test.dart   # or -p firefox, -p safari
 cd integration_test && dart test
 ```
 
-`dart test` in `integration_test` drives `apps/fullstack_app` and `apps/library_app` in
+`dart test` in `integration_test` drives `example/fullstack_app` and `example/library_app` in
 Chrome. Set `LAHG_TEST_POSTGRES_URL` to include PostgreSQL there, in `lahg_db` and in
 `lahg_database_postgres`; without it those tests are skipped.
 

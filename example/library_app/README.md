@@ -4,7 +4,7 @@ Reading lists with accounts: every official package in one application, and a pl
 its own.
 
 ```bash
-cd apps/library_app
+cd example/library_app
 dart pub get
 dart run lahg_cli:lahg dev      # or build, then start with APP_SECRET set
 dart test

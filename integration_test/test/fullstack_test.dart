@@ -1,4 +1,4 @@
-/// The example application `apps/fullstack_app` in a real browser: rendering
+/// The example application `example/fullstack_app` in a real browser: rendering
 /// on the server, hydration, server functions, validation, database, session
 /// and CSRF — and nothing of the server in what the browser receives.
 ///
@@ -17,7 +17,7 @@ import 'package:test/test.dart';
 
 import '../../packages/lahg_database_postgres/test/support.dart';
 
-const _root = '../apps/fullstack_app';
+const _root = '../example/fullstack_app';
 const _secret = 'app-secret-that-must-stay-on-the-server';
 
 void main() {

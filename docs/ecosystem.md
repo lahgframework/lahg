@@ -75,7 +75,7 @@ LahgServer createApp() => LahgServer(
 ```
 
 With `DATABASE_URL=sqlite:app.db` this application has accounts, sessions and a guarded
-page. [apps/library_app](../apps/library_app) is a complete one with every package.
+page. [example/library_app](../example/library_app) is a complete one with every package.
 
 ## Official packages
 

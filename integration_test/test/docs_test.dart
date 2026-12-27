@@ -11,7 +11,7 @@ import 'command.dart';
 
 final List<File> _documents = [
   File('../README.md'),
-  for (final folder in ['../docs', '../packages', '../apps'])
+  for (final folder in ['../docs', '../packages', '../example'])
     for (final entry in Directory(folder).listSync())
       if (entry is File && entry.path.endsWith('.md'))
         entry

@@ -1,4 +1,4 @@
-/// The production build of `apps/library_app` in every browser engine:
+/// The production build of `example/library_app` in every browser engine:
 /// Chromium, Firefox and WebKit.
 ///
 /// `LAHG_TEST_BROWSERS=firefox,webkit` names the browsers that have to be
@@ -16,7 +16,7 @@ import 'browsers.dart';
 import 'command.dart';
 
 void main() {
-  final project = Directory('../apps/library_app').absolute;
+  final project = Directory('../example/library_app').absolute;
   final wanted = Platform.environment['LAHG_TEST_BROWSERS']?.split(',');
   final installed = {for (final one in installedBrowsers()) one.name: one};
 

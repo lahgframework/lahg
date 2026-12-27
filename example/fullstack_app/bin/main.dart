@@ -1,10 +1,10 @@
 // Run from the repository root:
 //
-//   dart run apps/fullstack_app/bin/main.dart
+//   dart run example/fullstack_app/bin/main.dart
 //
 // Environment:
 //   APP_SECRET     key protecting stored bearer tokens; required in production
-//   DATABASE_URL   postgres://...; without it SQLite in apps/fullstack_app/data
+//   DATABASE_URL   postgres://...; without it SQLite in example/fullstack_app/data
 //   PORT           8080 by default
 
 import 'dart:async';
@@ -15,7 +15,7 @@ import 'package:lahg_fullstack_app/app.dart';
 import 'package:lahg_render/lahg_render.dart';
 import 'package:lahg_server/lahg_server.dart';
 
-const _root = 'apps/fullstack_app';
+const _root = 'example/fullstack_app';
 
 Future<void> main() async {
   final env = Platform.environment;
