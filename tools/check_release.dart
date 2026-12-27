@@ -507,9 +507,33 @@ List<String> _versionProblems(Directory root, bool unreleased) {
   if (listed != version) {
     problems.add('README.md: the changelog begins with ${listed ?? 'nothing'}');
   }
+  problems.addAll(_websiteVersionProblems(root, version));
   final notes = 'docs/release-notes-v$version.md';
   if (!File('${root.path}/$notes').existsSync()) problems.add('no $notes');
   return problems;
+}
+
+/// Where the website names another version of LAHG than [version]: in commands
+/// that install it, and in its text. A plain "1.0.0", as in "since 1.0.0", is
+/// history and may stay.
+List<String> _websiteVersionProblems(Directory root, String version) {
+  const content = 'apps/landing_page/content';
+  final named = RegExp(
+    r'(?:\bv|\blahg-sdk-|\bLAHG |\b[Vv]ersi )(\d+\.\d+\.\d+)\b',
+  );
+  final files = [
+    File('${root.path}/$content/landing.json'),
+    ...Directory('${root.path}/$content/docs').listSync().whereType<File>(),
+  ]..sort((a, b) => a.path.compareTo(b.path));
+  return [
+    for (final file in files)
+      for (final (index, line) in file.readAsLinesSync().indexed)
+        if (named.allMatches(line).map((match) => match[1]!).toSet()
+              ..remove(version)
+            case final others when others.isNotEmpty)
+          '${file.path.substring(root.path.length + 1).replaceAll(r'\', '/')}'
+              ':${index + 1}: names ${others.join(', ')}',
+  ];
 }
 
 // ---------------------------------------------------------------------------

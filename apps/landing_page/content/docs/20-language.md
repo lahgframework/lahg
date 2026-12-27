@@ -1,10 +1,12 @@
 ---
-title: Bahasa .lah
-description: Sintaks yang tersedia di berkas .lah, yang tidak ada, dan perbedaannya dengan JavaScript.
+title: Bahasa LAH
+description: Definisi LAH (Logic-Augmented Hypertext), sintaks yang tersedia di berkas .lah, yang tidak ada, dan perbedaannya dengan JavaScript.
 section: Bahasa
 ---
 
-Berkas `.lah` adalah modul berisi komponen, ditulis dalam bahasa .lah. Bagi yang mengenal JSX: sintaksnya mirip. Berkas berakhiran `.jsx` juga diterima. LAHG menjalankannya sendiri di server, dan menghitung ulang ekspresi yang bergantung pada state di browser. Aturannya mengikuti JavaScript, kecuali yang disebut di halaman ini.
+**LAH (Logic-Augmented Hypertext)** adalah bahasa pemrograman deklaratif yang menggabungkan logika aplikasi dengan markup hiperteks untuk membangun antarmuka web interaktif.
+
+Kode LAH ditulis dalam berkas `.lah`, dan setiap berkas merupakan modul yang berisi komponen. Sintaksnya mirip dengan JSX, sehingga berkas berakhiran `.jsx` juga diterima. LAHG menjalankan modul tersebut di server, lalu browser menghitung ulang ekspresi yang bergantung pada state. Aturannya mengikuti JavaScript, kecuali yang disebutkan di halaman ini.
 
 ## Modul dan komponen
 

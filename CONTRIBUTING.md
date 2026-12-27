@@ -15,7 +15,7 @@ dart pub get
 
 ## Rules
 
-- **Independent.** No React, Vue, Angular, Svelte or other frontend framework, and no
+- **Independent.** No frontend framework from elsewhere, and no
   JavaScript written by hand: what runs in the browser is Dart. A new dependency needs a
   reason.
 - **One direction.** `lahg_core` depends on no other package, the compiler not on the
@@ -81,7 +81,8 @@ an improvement without numbers from there.
    the same steps on Linux and Windows and tests browsers on Linux and macOS.
 2. Compare the benchmarks with the last baseline and store a new one.
 3. Versions, changelogs and release notes agree. All packages have the same version. The
-   changelog in [README.md](README.md) begins with it too, in a line or two that say what is new.
+   changelog in [README.md](README.md) begins with it too, in a line or two that say what is new,
+   and the website names no other version. `--only versions` checks all of that.
 4. Tag the commit `v<version>`: projects made with the SDK name this tag.
 5. Attach the SDK archives and their checksums to the release on GitHub. The CI run of the
    tagged commit has them, built and tested on each platform (job `sdk`). Nothing is

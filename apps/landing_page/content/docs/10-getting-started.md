@@ -69,7 +69,7 @@ Template lain adalah `minimal`, `ssr`, dan `api`. Isi proyeknya dijelaskan di [S
 
 ## Menulis halaman
 
-Berkas `.lah` adalah modul dalam bahasa .lah. Export default-nya adalah halaman. Simpan kode ini sebagai `views/about.lah`, lalu buka `/about`:
+Berkas `.lah` adalah modul dalam [bahasa LAH](/docs/language). Export default-nya adalah halaman. Simpan kode ini sebagai `views/about.lah`, lalu buka `/about`:
 
 ```lah
 function About({ query }) {
@@ -173,8 +173,8 @@ Folder `build/` sudah lengkap: ia tidak membutuhkan proyek maupun Dart SDK. Cara
 
 ## Langkah berikutnya
 
-- [Bahasa .lah](/docs/language): apa saja yang dapat ditulis di berkas `.lah`.
+- [Bahasa LAH](/docs/language): apa saja yang dapat ditulis di berkas `.lah`.
 - [Routing](/docs/routing): alamat halaman dan route di Dart.
 - [Server function](/docs/server-functions): akses, masukan, dan kesalahan.
 - [Basis data](/docs/database): SQLite, PostgreSQL, dan migrasi.
-- Aplikasi untuk dibaca: [fullstack_app](https://github.com/lahgframework/lahg/tree/master/apps/fullstack_app) dan [library_app](https://github.com/lahgframework/lahg/tree/master/apps/library_app).
+- Aplikasi untuk dibaca: [fullstack_app](https://github.com/lahgframework/lahg/tree/master/examples/fullstack_app) dan [library_app](https://github.com/lahgframework/lahg/tree/master/examples/library_app).

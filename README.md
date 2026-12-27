@@ -1,9 +1,14 @@
 # LAHG
 
-LAHG is an independent fullstack web framework for Dart. Pages and components are written in
-`.lah` files, a language like JSX. The server renders them to HTML, and the browser only gets a
-script where something is interactive. Server functions, sessions, databases, forms, tests and the
-`lahg` command come with it. It needs no Node.js and no other frontend framework.
+LAHG is a fullstack web framework for Dart. Its pages and components are written in
+LAH, in files that end with `.lah`.
+
+> **LAH (Logic-Augmented Hypertext)** is a declarative programming language that combines
+> application logic with hypertext markup to build interactive web interfaces.
+
+The server renders LAH to HTML, and the browser loads a script only when a page has something
+interactive. LAHG also brings server functions, sessions, databases, forms, testing and the `lahg`
+command, and it does not need Node.js.
 
 **[Website and documentation](https://lahgframework.github.io/lahg/)** (in Indonesian) ·
 [Getting started](docs/getting-started.md) ·

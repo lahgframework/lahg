@@ -30,7 +30,7 @@ Mulailah dengan dua perintah: `lahg doctor` memeriksa pemasangan dan proyek, `la
 
 **`cannot call "map" of null`.** Halaman tidak menerima prop itu. Periksa fungsi `data` di `LahgServer`, atau tulis `(items ?? []).map(…)`.
 
-**`unexpected …` atau `"switch" is not supported`.** Bahasa .lah tidak memuat seluruh JavaScript. Lihat [yang tidak ada](/docs/language).
+**`unexpected …` atau `"switch" is not supported`.** Bahasa LAH tidak memuat seluruh JavaScript. Lihat [yang tidak ada](/docs/language).
 
 **Gaya satu halaman muncul di halaman lain.** Stylesheet dengan selector berlaku untuk setiap halaman. Awali selector dengan class milik komponennya.
 

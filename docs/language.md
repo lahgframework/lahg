@@ -1,4 +1,7 @@
-# The language of `.lah` files
+# The LAH language
+
+LAH (Logic-Augmented Hypertext) is a declarative programming language that combines
+application logic with hypertext markup to build interactive web interfaces.
 
 A `.lah` file (or `.jsx`) is a module that looks like JavaScript with JSX. It is evaluated
 by LAHG itself, on the server, and expressions that depend on state once more in the

@@ -5,7 +5,7 @@ What the packages export, and what you can rely on. Doc comments in the source s
 
 | | |
 |---|---|
-| language of `.lah` files | [language.md](language.md) |
+| the LAH language, in `.lah` files | [language.md](language.md) |
 | compiler | [lahg_compiler](../packages/lahg_compiler/README.md) |
 | rendering, streaming, browser runtime | [lahg_compiler](../packages/lahg_compiler/README.md#structured-and-async-rendering), [lahg_render](../packages/lahg_render/README.md) |
 | HTTP server, routing, sessions, RPC | [lahg_server](../packages/lahg_server/README.md) |
