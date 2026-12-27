@@ -68,6 +68,16 @@ void main() {
     }
   });
 
+  test('the list of pages scrolls to the current one', () async {
+    final (_, body) = await send('GET', '/docs/routing');
+    final list = RegExp(
+      r'<nav class="docs-nav" data-lahg-scroll-to="\[aria-current\]"[\s\S]*?</nav>',
+    ).firstMatch(body)?[0];
+    expect(list, isNotNull);
+    expect(' aria-current='.allMatches(list!), hasLength(1));
+    expect(body, isNot(contains('site.js')));
+  });
+
   test('links of the landing page lead somewhere', () async {
     final hrefs = <String>{};
     void collect(Object? value) {

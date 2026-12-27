@@ -36,7 +36,7 @@ A documentation page begins with `title`, `description` and `section`; headings 
 | Path | What it is |
 |---|---|
 | `views/`, `components/`, `styles/` | pages, what they are made of, and how they look |
-| `public/` | static files; `site.js` scrolls the list of pages to the current one |
+| `public/` | static files |
 | `lib/app.dart` | props of the pages, and the server function of the demonstration |
 | `lib/plugins.dart` | marks pages as Indonesian (`<html lang="id">`) |
 | `tool/` | turns `content/` into Dart |

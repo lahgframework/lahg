@@ -79,6 +79,20 @@ pasted into a terminal. Browsers copy on `https:` and `localhost` only. Where th
 the text is selected. Handlers of the button run as well. The attributes also work in HTML
 that does not come from a component, like the one of a Markdown file.
 
+### Showing an item of a long list
+
+```html
+<nav style="max-height: 20rem; overflow-y: auto" data-lahg-scroll-to="[aria-current]">
+  <a href="/a">A</a>
+  <a href="/b" aria-current="page">B</a>
+</nav>
+```
+
+`data-lahg-scroll-to` scrolls the element so that the first item in it matching this CSS
+selector is in the middle, as far as that is possible. It happens once, when the page loads or
+when a swap brings the element; afterwards the visitor scrolls. The page itself does not move.
+Nothing happens when the element is hidden or everything fits.
+
 ## Islands
 
 Stateful components (`useState`) rendered by `lahg_server` become **islands**:

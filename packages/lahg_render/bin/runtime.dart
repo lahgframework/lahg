@@ -26,6 +26,7 @@
 /// | `data-lahg-class` | expression rendered as the element's class |
 /// | `data-lahg-attrs` | attribute name → expression |
 /// | `data-lahg-modal` | on a `<dialog>` with a bound `open`: modal |
+/// | `data-lahg-scroll-to` | scrolls the element to the first item in it with this CSS selector, once |
 /// | `data-lahg-copy` | a click copies the text of the nearest element with this CSS selector |
 /// | `data-lahg-copied/uncopied` | what the `role="status"` next to it says afterwards |
 ///

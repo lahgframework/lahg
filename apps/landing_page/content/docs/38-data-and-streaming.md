@@ -186,6 +186,26 @@ export default Todos;
 
 Server menjawab request itu seperti request biasa: ubah datanya, lalu alihkan dengan `303` ke halamannya. Tanpa JavaScript, formulir di atas tetap bekerja, asalkan [`methodOverride`](/docs/requests-and-results#put-dan-delete-dari-formulir) menyala. `request.isRuntimeRequest` memberi tahu apakah runtime yang mengirimnya.
 
+## Menampilkan item dari daftar panjang
+
+`data-lahg-scroll-to` menggulir elemen ke item pertama di dalamnya yang cocok dengan selector:
+
+```lah
+function Menu({ pages, current }) {
+  return (
+    <nav className="menu" aria-label="Halaman" data-lahg-scroll-to="[aria-current]">
+      {pages.map((page) => (
+        <a key={page.href} href={page.href} aria-current={page.href === current ? 'page' : null}>{page.title}</a>
+      ))}
+    </nav>
+  );
+}
+
+export default Menu;
+```
+
+Elemen itu harus dapat digulir, misalnya dengan `max-height` dan `overflow-y: auto`. Ini terjadi satu kali, saat halaman dimuat atau saat elemennya baru masuk ke halaman. Halaman itu sendiri tidak ikut bergeser.
+
 ## Menyalin teks
 
 Tombol dengan `data-lahg-copy` menyalin teks elemen terdekat yang cocok dengan selector-nya:
