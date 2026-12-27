@@ -40,6 +40,9 @@ dart pub get
 | `integration_test` | `dart test`: every package together, in real browsers |
 | everything else | `dart test` |
 
+Tests that need PostgreSQL are skipped unless `LAHG_TEST_POSTGRES_URL` names a database, such as
+`postgres://postgres:lahg@127.0.0.1:5432/postgres`.
+
 Before a pull request:
 
 ```bash
@@ -63,7 +66,9 @@ a doc comment. Comments say why, not what.
 Branch from `master`. Begin the subject with `feat:`, `fix:`, `docs:`, `test:` or
 `refactor:`. Describe in the pull request what was wrong, how to see it, and what changes
 for applications. Add a line to `CHANGELOG.md` of the package, and to the
-[migration guide](docs/migration-v1.0.md) if somebody has to change code.
+[migration guide](docs/migration-v1.0.md) if somebody has to change code. What people who use
+LAHG can see goes into both sets of documentation: `docs/` in English, and
+`apps/landing_page/content/docs/` in Indonesian, which is the website.
 
 ## Performance
 
@@ -75,11 +80,14 @@ an improvement without numbers from there.
 1. `dart run tools/check_release.dart` ends with exit code 0, on a clean checkout. CI runs
    the same steps on Linux and Windows and tests browsers on Linux and macOS.
 2. Compare the benchmarks with the last baseline and store a new one.
-3. Versions, changelogs and release notes agree. All packages have the same version.
+3. Versions, changelogs and release notes agree. All packages have the same version. The
+   changelog in [README.md](README.md) begins with it too, in a line or two that say what is new.
 4. Tag the commit `v<version>`: projects made with the SDK name this tag.
 5. Attach the SDK archives and their checksums to the release on GitHub. The CI run of the
    tagged commit has them, built and tested on each platform (job `sdk`). Nothing is
    published to pub.dev.
+6. Publishing the release also publishes the
+   [website](apps/landing_page/README.md#publishing), from the tag.
 
 Build an SDK for the platform you are on with
 

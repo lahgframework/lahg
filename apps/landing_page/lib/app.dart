@@ -27,16 +27,7 @@ LahgServer createApp({int port = 8080}) {
       },
       _ => {'copy': content.landing},
     },
-    routes: (app) => app
-      ..use(securityHeaders(contentSecurityPolicy: hydrationSafeCsp))
-      // What the demonstration on the landing page calls with rpc().
-      ..serverFunction(
-        'greet',
-        access: Access.public,
-        input: Field.object({
-          'name': Field.string(min: 1, max: 40, trim: true),
-        }),
-        handler: (context, input) => 'Halo ${input['name']}!',
-      ),
+    routes: (app) =>
+        app.use(securityHeaders(contentSecurityPolicy: hydrationSafeCsp)),
   );
 }

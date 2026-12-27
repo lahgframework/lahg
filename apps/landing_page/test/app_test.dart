@@ -12,13 +12,9 @@ void main() {
   late LahgServer app;
   final client = HttpClient();
 
-  Future<(int, String)> send(String method, String path, [Object? body]) async {
+  Future<(int, String)> send(String method, String path) async {
     final port = app.server!.port;
     final request = await client.open(method, '127.0.0.1', port, path);
-    if (body != null) {
-      request.headers.contentType = ContentType.json;
-      request.write(jsonEncode(body));
-    }
     final response = await request.close();
     return (response.statusCode, await utf8.decodeStream(response));
   }
@@ -125,19 +121,5 @@ void main() {
   test('answers 404 for what does not exist', () async {
     expect((await send('GET', '/docs/nothing')).$1, 404);
     expect((await send('GET', '/nothing')).$1, 404);
-  });
-
-  test('greets, and refuses an empty name', () async {
-    final (status, body) = await send('POST', '/_lahg/rpc/greet', {
-      'args': {'name': 'Mira'},
-    });
-    expect(status, 200, reason: body);
-    expect(body, contains('Halo Mira!'));
-    expect(
-      (await send('POST', '/_lahg/rpc/greet', {
-        'args': {'name': ' '},
-      })).$1,
-      422,
-    );
   });
 }
