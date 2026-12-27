@@ -1,6 +1,6 @@
 # LAHG Framework Architecture
 
-> **Milestone:** v1.0.2 (sections below
+> **Milestone:** v1.1.0 (sections below
 > describe the v0.1.0 Foundation unless they say otherwise)
 > **Status legend:** ✅ Implemented · 🟡 Partially implemented · 📋 Planned
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - `data-lahg-copy="pre"` on a button copies the text of the nearest `pre`, and an element
   with `role="status"` next to it says how it went.

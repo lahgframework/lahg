@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - `CodeBlock`: source code with a title and a button that copies it.
 - New token `--lahg-font-mono`.

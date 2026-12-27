@@ -113,7 +113,7 @@
       "Bahasa .lah hanya mencakup sebagian JavaScript: tidak ada async, class, switch, dan ekspresi reguler, juga tidak ada Math, JSON, dan Date. Siapkan data di Dart, lalu kirim sebagai props.",
       "filter, reduce, dan fungsi buatan Anda di markup hanya dihitung di server, jadi hasilnya tidak mengikuti state di browser. useEffect juga hanya berjalan di server, dan tidak ada timer.",
       "Body multipart tidak diurai, sehingga formulir unggah berkas biasa tidak didukung.",
-      "Paket LAHG tidak ada di pub.dev, dan v1.0.2 tidak memiliki arsip SDK untuk macOS. Versi ini tidak diuji di macOS maupun di Safari sebelum dirilis."
+      "Paket LAHG tidak ada di pub.dev, dan v1.1.0 tidak memiliki arsip SDK untuk macOS. Versi ini tidak diuji di macOS maupun di Safari sebelum dirilis."
     ],
     "link": {
       "label": "Aturan lengkap bahasa .lah",
@@ -167,7 +167,7 @@
     ]
   },
   "install": {
-    "title": "Pasang LAHG 1.0.2",
+    "title": "Pasang LAHG 1.1.0",
     "text": "Anda memerlukan Dart SDK 3.14 atau yang lebih baru. Arsip SDK LAHG berisi perintah lahg, semua paket, dan dokumentasinya.",
     "options": [
       {
@@ -175,7 +175,7 @@
         "text": "sha256sum harus menjawab OK. Baris export berlaku untuk terminal ini saja; tambahkan ke profil shell agar menetap.",
         "code": {
           "language": "console",
-          "source": "url=https://github.com/lahgframework/lahg/releases/download/v1.0.2\nfile=lahg-sdk-1.0.2-linux-x64.tar.gz\ncurl -L -O \"$url/$file\" -O \"$url/$file.sha256\"\nsha256sum -c \"$file.sha256\"\ntar -xzf \"$file\"\nexport PATH=\"$PATH:$PWD/lahg-sdk-1.0.2/bin\"\nlahg sdk verify"
+          "source": "url=https://github.com/lahgframework/lahg/releases/download/v1.1.0\nfile=lahg-sdk-1.1.0-linux-x64.tar.gz\ncurl -L -O \"$url/$file\" -O \"$url/$file.sha256\"\nsha256sum -c \"$file.sha256\"\ntar -xzf \"$file\"\nexport PATH=\"$PATH:$PWD/lahg-sdk-1.1.0/bin\"\nlahg sdk verify"
         }
       },
       {
@@ -183,7 +183,7 @@
         "text": "Jalankan di PowerShell. Perbandingan checksum harus menghasilkan True, dan perubahan PATH berlaku untuk jendela ini saja.",
         "code": {
           "language": "powershell",
-          "source": "$url = 'https://github.com/lahgframework/lahg/releases/download/v1.0.2'\n$file = 'lahg-sdk-1.0.2-windows-x64.tar.gz'\ncurl.exe -L -O \"$url/$file\" -O \"$url/$file.sha256\"\n(Get-FileHash $file).Hash -eq (-split (Get-Content \"$file.sha256\"))[0]\ntar -xzf $file\n$env:PATH += \";$PWD\\lahg-sdk-1.0.2\\bin\"\nlahg sdk verify"
+          "source": "$url = 'https://github.com/lahgframework/lahg/releases/download/v1.1.0'\n$file = 'lahg-sdk-1.1.0-windows-x64.tar.gz'\ncurl.exe -L -O \"$url/$file\" -O \"$url/$file.sha256\"\n(Get-FileHash $file).Hash -eq (-split (Get-Content \"$file.sha256\"))[0]\ntar -xzf $file\n$env:PATH += \";$PWD\\lahg-sdk-1.1.0\\bin\"\nlahg sdk verify"
         }
       },
       {
@@ -191,7 +191,7 @@
         "text": "Dart mengompilasi perintah lahg dari git. Bila dart install menyebutkan sebuah folder, tambahkan folder itu ke PATH sebelum menjalankan lahg doctor.",
         "code": {
           "language": "console",
-          "source": "dart install 'lahg_cli@{git: {url: https://github.com/lahgframework/lahg.git, ref: v1.0.2, path: packages/lahg_cli}}'\nlahg doctor"
+          "source": "dart install 'lahg_cli@{git: {url: https://github.com/lahgframework/lahg.git, ref: v1.1.0, path: packages/lahg_cli}}'\nlahg doctor"
         }
       }
     ]
@@ -235,7 +235,7 @@
   },
   "docs": {
     "title": "Dokumentasi",
-    "lead": "Panduan menulis, menguji, dan menjalankan aplikasi LAHG, beserta referensi API untuk versi 1.0.2.",
+    "lead": "Panduan menulis, menguji, dan menjalankan aplikasi LAHG, beserta referensi API untuk versi 1.1.0.",
     "searchLabel": "Cari di dokumentasi",
     "searchPlaceholder": "routing, cookie, useState",
     "onThisPage": "Di halaman ini",

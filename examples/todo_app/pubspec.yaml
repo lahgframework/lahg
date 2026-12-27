@@ -4,16 +4,16 @@ description: app example of lahg
 dependencies:
   lahg_core:
     path: ../../packages/lahg_core
-    version: ^1.0.2
+    version: ^1.1.0
   lahg_server:
     path: ../../packages/lahg_server
-    version: ^1.0.2
+    version: ^1.1.0
   lahg_database:
     path: ../../packages/lahg_database
-    version: ^1.0.2
+    version: ^1.1.0
   lahg_render:
     path: ../../packages/lahg_render
-    version: ^1.0.2
+    version: ^1.1.0
 
 environment:
   sdk: ^3.14.0

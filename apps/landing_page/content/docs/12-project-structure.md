@@ -87,12 +87,12 @@ dependencies:
   lahg_server:
     git:
       url: https://github.com/lahgframework/lahg.git
-      ref: v1.0.2
+      ref: v1.1.0
       path: packages/lahg_server
   lahg_ui:
     git:
       url: https://github.com/lahgframework/lahg.git
-      ref: v1.0.2
+      ref: v1.1.0
       path: packages/lahg_ui
 ```
 

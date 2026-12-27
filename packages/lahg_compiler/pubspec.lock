@@ -7,6 +7,6 @@ packages:
       path: "../lahg_core"
       relative: true
     source: path
-    version: "1.0.2"
+    version: "1.1.0"
 sdks:
   dart: ">=3.14.0 <4.0.0"
