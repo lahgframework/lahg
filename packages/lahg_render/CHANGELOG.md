@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
 - `data-lahg-scroll-to="[aria-current]"` on an element that scrolls shows the first match
   in it when the page loads.
