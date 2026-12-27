@@ -1,4 +1,4 @@
-// Integration test: boots the real app server (dart run example/todo_app/main.dart) and
+// Integration test: boots the real app server (dart run examples/todo_app/main.dart) and
 // verifies the served todo application end-to-end.
 //
 // Run with: dart run test/integration.dart   (from packages/lahg_server)
@@ -11,7 +11,7 @@ int _failures = 0;
 int _checks = 0;
 
 Future<void> main() async {
-  stdout.writeln('== Integration (example/todo_app/main.dart over HTTP)');
+  stdout.writeln('== Integration (examples/todo_app/main.dart over HTTP)');
 
   // Repo root: packages/lahg_server -> packages -> repo root
   final packageDir = Directory.current.path;
@@ -29,13 +29,13 @@ Future<void> main() async {
 
   // The app reads its pages and writes its database relative to the working
   // directory. Running it in a temporary copy gives a fresh database, and never
-  // touches the one in example/todo_app/data.
+  // touches the one in examples/todo_app/data.
   final site = await _temporarySite(repoRoot);
-  final webRoot = '${site.path}/example/todo_app';
+  final webRoot = '${site.path}/examples/todo_app';
 
   final server = await Process.start('dart', [
     'run',
-    '$repoRoot/example/todo_app/main.dart',
+    '$repoRoot/examples/todo_app/main.dart',
   ], workingDirectory: site.path);
   server.stdout.transform(utf8.decoder).listen(stdout.write);
   server.stderr.transform(utf8.decoder).listen(stderr.write);
@@ -539,8 +539,8 @@ Future<Directory> _temporarySite(String repoRoot) async {
   final site = Directory.systemTemp.createTempSync('lahg_todo_app_');
   for (final folder in ['components', 'partials', 'public', 'views']) {
     _copy(
-      '$repoRoot/example/todo_app/$folder',
-      '${site.path}/example/todo_app',
+      '$repoRoot/examples/todo_app/$folder',
+      '${site.path}/examples/todo_app',
     );
   }
   // What the app needs to find the runtime; the artifact last, so that it is

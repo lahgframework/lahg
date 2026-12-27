@@ -174,5 +174,5 @@ server is in [deployment.md](deployment.md).
 - [Ecosystem](ecosystem.md): components, forms, validation, sessions, signing in
 - [The server](../packages/lahg_server/README.md): routes, middleware, REST, security
 - [Configuration](configuration.md) and [troubleshooting](troubleshooting.md)
-- Applications to read: [fullstack_app](../example/fullstack_app),
-  [library_app](../example/library_app)
+- Applications to read: [fullstack_app](../examples/fullstack_app),
+  [library_app](../examples/library_app)

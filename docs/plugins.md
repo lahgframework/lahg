@@ -77,7 +77,7 @@ Three small ones to run: [a plugin](../packages/lahg_core/example/plugin.dart),
 [for the server](../packages/lahg_server/example/server_plugin.dart),
 [for the compiler](../packages/lahg_compiler/example/compiler_plugin.dart). A compiler
 and build plugin of an application is
-[house_rules.dart](../example/library_app/lib/house_rules.dart).
+[house_rules.dart](../examples/library_app/lib/house_rules.dart).
 
 ## Settings
 

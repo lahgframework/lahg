@@ -14,7 +14,7 @@ dependencies:
   lahg_database_postgres:
     path: ../packages/lahg_database_postgres
   lahg_fullstack_app:
-    path: ../example/fullstack_app
+    path: ../examples/fullstack_app
   lahg_compiler:
     path: ../packages/lahg_compiler
   lahg_render:

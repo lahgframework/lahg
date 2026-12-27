@@ -259,7 +259,7 @@ packages:
   lahg_fullstack_app:
     dependency: "direct main"
     description:
-      path: "../example/fullstack_app"
+      path: "../examples/fullstack_app"
       relative: true
     source: path
     version: "0.0.0"

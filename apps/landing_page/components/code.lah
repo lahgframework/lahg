@@ -1,0 +1,13 @@
+/* Highlighted source: {language, html} as the build of the content makes it. */
+function Code({ code, title }) {
+  return (
+    <figure className="source">
+      {title ? <figcaption>{title}</figcaption> : null}
+      <div className="code" data-lang={code.language}>
+        <pre tabindex="0"><code dangerouslySetInnerHTML={{ __html: code.html }} /></pre>
+      </div>
+    </figure>
+  );
+}
+
+export default Code;

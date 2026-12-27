@@ -1,0 +1,24 @@
+import '../../styles/docs.css';
+import Layout from '../../components/layout.lah';
+import SearchOverview from '../../components/search.lah';
+
+function DocsIndex({ copy, navigation, query }) {
+  const sections = navigation.map((section, i) => ({
+    id: 'section-' + (i + 1),
+    title: section.title,
+    pages: section.pages.map((page) => ({
+      title: page.title, description: page.description, href: page.href, terms: page.terms,
+    })),
+  }));
+  return (
+    <Layout copy={copy} title={copy.docs.title + ' · LAHG'} description={copy.docs.lead} current="/docs">
+      <main id="content" tabindex="-1" className="docs-index">
+        <h1>{copy.docs.title}</h1>
+        <p className="lead">{copy.docs.lead}</p>
+        <SearchOverview sections={sections} text={copy.docs} first={query.q ?? ''} />
+      </main>
+    </Layout>
+  );
+}
+
+export default DocsIndex;

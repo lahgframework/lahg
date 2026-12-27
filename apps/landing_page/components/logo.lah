@@ -1,0 +1,16 @@
+/* The mark: one line with round ends, redrawn from assets/logo.png of the
+   framework. The word next to it is drawn the same way. */
+function Logo() {
+  return (
+    <span className="logo">
+      <svg className="logo-mark" viewBox="0 0 778 374" aria-hidden="true" focusable="false">
+        <path d="M23.500 350V253C23.500 212 46 183 80 167.500C115 151 127 139 151 105C168 80 182 66 204 66C237 66 263.500 94 263.500 131V236C263.500 269 290 294 323 294C355 294 379 269 379 236V29C406 73 440 102 470 126.500H478V103C478 60 510 24.500 550 24.500C589 24.500 618.500 60 618.500 102C618.500 125 610 139 603 153.500H630C661 153.500 684 179 717 203C741 221 754.500 242 754.500 271V350" />
+      </svg>
+      <svg className="logo-word" viewBox="290 636 518 242" aria-hidden="true" focusable="false">
+        <path d="M314 662V801M481 801V756M481 756A53 51 0 1 1 375 756A53 51 0 1 1 481 756M541 660V801M541 757C541 724 560 704 587 704C613 704 631 724 631 757V801M781 749A48 45 0 1 1 685 749A48 45 0 1 1 781 749M784 706V800C784 833 762 853 731 853C715 853 701 849 690 841" />
+      </svg>
+    </span>
+  );
+}
+
+export default Logo;

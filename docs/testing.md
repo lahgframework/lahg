@@ -63,7 +63,7 @@ void main() {
 }
 ```
 
-A database for one test is `sqlite::memory:`. `example/library_app/test/app_test.dart`
+A database for one test is `sqlite::memory:`. `examples/library_app/test/app_test.dart`
 tests an application with accounts that way.
 
 A `<dialog>` tells the page that it was closed a moment after it is gone. Wait for what

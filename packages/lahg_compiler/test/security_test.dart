@@ -349,7 +349,7 @@ void _source() {
 /// Damaged pages give an error with a place, whatever the damage.
 void _fuzz() {
   final files = [
-    for (final folder in ['../lahg_ui/lib', '../../example'])
+    for (final folder in ['../lahg_ui/lib', '../../examples'])
       for (final file in Directory(folder).listSync(recursive: true))
         if (file is File &&
             file.path.endsWith('.lah') &&

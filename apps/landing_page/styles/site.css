@@ -1,0 +1,486 @@
+@font-face {
+  font-family: 'SN Pro';
+  src: url('/fonts/sn-pro-latin.woff2') format('woff2');
+  font-weight: 400 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Sometype Mono';
+  src: url('/fonts/sometype-mono-latin.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* Paper above the line, a shade of it below, ink, and one accent. */
+  --sky: #fdfdfc;
+  --ground: #f3f2ee;
+  --panel: #fdfdfc;
+  --ink: #3b3733;
+  --ink-strong: #26221f;
+  --muted: #69625b;
+  --hairline: #dcd8d1;
+  --field-line: #8b837b;
+  --accent: #2a6a45;
+  --accent-strong: #1c5133;
+  --on-accent: #ffffff;
+  --accent-tint: #e4eee6;
+  --problem: #9c2f1f;
+
+  --code: #3b3733;
+  --code-comment: #716a62;
+  --code-string: #2a6a45;
+  --code-number: #8a4b00;
+  --code-keyword: #8b3560;
+  --code-tag: #2c5c87;
+  --code-type: #2c5c87;
+  --code-function: #5a4696;
+  --code-annotation: #8a4b00;
+
+  --font: 'SN Pro', ui-rounded, 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  --mono: 'Sometype Mono', ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace;
+
+  --gutter: clamp(1.25rem, 4vw, 3rem);
+  --page: 76rem;
+  --radius: 0.75rem;
+  --header: 4.25rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sky: #1c1a18;
+    --ground: #252220;
+    --panel: #1c1a18;
+    --ink: #dfdad3;
+    --ink-strong: #f5f1eb;
+    --muted: #aba39a;
+    --hairline: #3f3a36;
+    --field-line: #857d74;
+    --accent: #8fcfa6;
+    --accent-strong: #b3e2c3;
+    --on-accent: #14251a;
+    --accent-tint: #26382c;
+    --problem: #f0a08e;
+
+    --code: #dfdad3;
+    --code-comment: #9c948b;
+    --code-string: #9bd3ac;
+    --code-number: #e3b573;
+    --code-keyword: #eba3c4;
+    --code-tag: #93c3ea;
+    --code-type: #93c3ea;
+    --code-function: #c4b3f2;
+    --code-annotation: #e3b573;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--sky);
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  font: 400 1.0625rem/1.6 var(--font);
+  overflow-wrap: break-word;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  color: var(--ink-strong);
+  font-weight: 700;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(2.125rem, 1.5rem + 2.6vw, 3.25rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  font-size: clamp(1.625rem, 1.4rem + 1vw, 2.125rem);
+  letter-spacing: -0.012em;
+}
+
+h3 {
+  font-size: 1.1875rem;
+}
+
+p,
+ul,
+ol,
+figure {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+a:hover {
+  color: var(--accent-strong);
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 0.25rem;
+}
+
+main:focus {
+  outline: none;
+}
+
+code,
+pre {
+  font-family: var(--mono);
+  font-variant-ligatures: none;
+}
+
+.lead {
+  color: var(--ink);
+  font-size: 1.1875rem;
+  line-height: 1.55;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip {
+  position: absolute;
+  z-index: 3;
+  top: 0.5rem;
+  left: var(--gutter);
+  padding: 0.6rem 1rem;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent);
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  color: var(--on-accent);
+  transform: none;
+}
+
+.site {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.site > main,
+.docs-columns {
+  flex: 1 0 auto;
+}
+
+/* Header and footer */
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 2rem;
+  max-width: calc(var(--page) + 2 * var(--gutter));
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+.bar ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 clamp(1rem, 3vw, 1.75rem);
+}
+
+.bar li a {
+  display: block;
+  padding: 0.6rem 0;
+}
+
+.site-header {
+  position: relative;
+  z-index: 2;
+  background: var(--sky);
+}
+
+.site-header .bar {
+  min-height: var(--header);
+  gap: 0 1.5rem;
+}
+
+.site-header li a {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.site-header li a:hover,
+.site-header li a[aria-current] {
+  color: var(--accent-strong);
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 0.45em;
+}
+
+.home {
+  color: var(--ink);
+  padding: 0.5rem 0;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.logo svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 40;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.logo-mark {
+  width: 4rem;
+}
+
+.logo-word {
+  width: 3.25rem;
+  /* The letters stand on the line the mark ends on; the g goes below. */
+  margin-top: 0.5rem;
+}
+
+.logo .logo-word {
+  stroke-width: 38;
+}
+
+.site-footer {
+  padding: 1.75rem 0;
+  background: var(--ground);
+  border-top: 1px solid var(--hairline);
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.site-footer li a {
+  color: var(--ink);
+}
+
+@media (max-width: 26rem) {
+  .bar ul {
+    gap: 0 0.8rem;
+  }
+
+  .site-header li a {
+    font-size: 0.9375rem;
+  }
+
+  .logo {
+    gap: 0.45rem;
+  }
+
+  .logo-mark {
+    width: 3.1rem;
+  }
+
+  .logo-word {
+    width: 2.6rem;
+    margin-top: 0.4rem;
+  }
+}
+
+@media (max-width: 21.9rem) {
+  .logo-word {
+    display: none;
+  }
+}
+
+/* Links that start something, and buttons: round ends, like the line. */
+
+.button {
+  display: inline-block;
+  padding: 0.7rem 1.5rem;
+  border: 0;
+  border-radius: 2rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 600 1.0625rem/1.4 var(--font);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--accent-strong);
+  color: var(--on-accent);
+}
+
+.button:focus-visible {
+  border-radius: 2rem;
+}
+
+/* Fields */
+
+.search label,
+.greeting label {
+  display: block;
+  margin-bottom: 0.4rem;
+  color: var(--ink-strong);
+  font-weight: 600;
+}
+
+.search input,
+.greeting input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--ink-strong);
+  font: 400 1.0625rem/1.4 var(--font);
+}
+
+.search input:focus-visible,
+.greeting input:focus-visible {
+  outline-offset: 0;
+  border-color: var(--accent);
+  border-radius: var(--radius);
+}
+
+.search input::placeholder,
+.greeting input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* Code */
+
+.code {
+  position: relative;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.code pre {
+  margin: 0;
+  padding: 1rem 1.15rem;
+  overflow-x: auto;
+  border-radius: inherit;
+  color: var(--code);
+  font-size: 0.875rem;
+  line-height: 1.6;
+  tab-size: 2;
+}
+
+.code pre:focus-visible {
+  border-radius: var(--radius);
+  outline-offset: 0;
+}
+
+.code code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+
+/* The button that site.js adds has a row of its own, so it never covers code. */
+.code:has(.copy) {
+  display: grid;
+  grid-template: "language copy" auto "source source" auto / 1fr auto;
+  align-items: center;
+}
+
+.code:has(.copy)::before {
+  content: attr(data-lang);
+  grid-area: language;
+  padding-left: 1.15rem;
+  color: var(--muted);
+  font: 0.8125rem/1.4 var(--mono);
+}
+
+.source .code:has(.copy)::before {
+  content: "";
+}
+
+.code:has(.copy) pre {
+  grid-area: source;
+  min-width: 0;
+  padding-top: 0.35rem;
+}
+
+.copy {
+  grid-area: copy;
+  margin: 0.4rem 0.4rem 0 0;
+  padding: 0.3rem 0.75rem;
+  border: 0;
+  border-radius: 2rem;
+  background: none;
+  color: var(--ink);
+  font: 600 0.8125rem/1.4 var(--font);
+  cursor: pointer;
+}
+
+.copy:hover {
+  color: var(--accent-strong);
+  text-decoration: underline;
+}
+
+.copy:focus-visible {
+  outline-offset: -1px;
+  border-radius: 2rem;
+}
+
+.tok-c { color: var(--code-comment); }
+.tok-s { color: var(--code-string); }
+.tok-n { color: var(--code-number); }
+.tok-k { color: var(--code-keyword); }
+.tok-t { color: var(--code-tag); }
+.tok-y { color: var(--code-type); }
+.tok-f { color: var(--code-function); }
+.tok-a { color: var(--code-annotation); }
+
+@media print {
+  .site-header nav,
+  .site-footer,
+  .copy {
+    display: none;
+  }
+}

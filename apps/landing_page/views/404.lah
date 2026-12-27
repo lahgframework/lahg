@@ -1,0 +1,48 @@
+import '../styles/landing.css';
+import Layout from '../components/layout.lah';
+import { BrokenLandscape } from '../components/landscape.lah';
+
+/* LAHG renders error pages without the data of the application, so `copy` is
+   missing here; these texts repeat what content/landing.json says. */
+const fallback = {
+  nav: [
+    { label: 'Dokumentasi', href: '/docs' },
+    { label: 'API', href: '/docs/api-server' },
+    { label: 'GitHub', href: 'https://github.com/lahgframework/lahg' },
+  ],
+  footer: {
+    note: 'LAHG berlisensi MIT. Situs ini adalah aplikasi LAHG.',
+    links: [
+      { label: 'Dokumentasi', href: '/docs' },
+      { label: 'Pemecahan masalah', href: '/docs/troubleshooting' },
+      { label: 'GitHub', href: 'https://github.com/lahgframework/lahg' },
+    ],
+  },
+  docs: { skip: 'Langsung ke isi' },
+  notFound: {
+    title: 'Halaman ini tidak ada',
+    text: 'Periksa penulisan alamatnya, atau cari topiknya di dokumentasi.',
+    action: { label: 'Buka dokumentasi', href: '/docs' },
+  },
+};
+
+function NotFound({ copy }) {
+  const texts = copy ?? fallback;
+  const { title, text, action } = texts.notFound;
+  return (
+    <Layout copy={texts} title={title + ' · LAHG'} description={text} className="lost">
+      <main id="content" tabindex="-1">
+        <section className="hero">
+          <div className="hero-text">
+            <h1>{title}</h1>
+            <p className="lead">{text}</p>
+            <p className="actions"><a className="button" href={action.href}>{action.label}</a></p>
+          </div>
+          <BrokenLandscape />
+        </section>
+      </main>
+    </Layout>
+  );
+}
+
+export default NotFound;

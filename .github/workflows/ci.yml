@@ -38,6 +38,7 @@ jobs:
           - lahg_auth
           - lahg_testing
           - lahg_ui
+          - landing_page
           - library_app
           - todo_app
           - benchmarks
@@ -64,7 +65,7 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # The browser runtime in the other engines, and a production build of
-  # example/library_app with sign-in, forms, dialogs and navigation. Chrome is part
+  # examples/library_app with sign-in, forms, dialogs and navigation. Chrome is part
   # of the job above.
   # ---------------------------------------------------------------------------
   browsers:

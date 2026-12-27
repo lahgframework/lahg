@@ -1,0 +1,114 @@
+import '../styles/landing.css';
+import Layout from '../components/layout.lah';
+import Landscape, { Horizon } from '../components/landscape.lah';
+import Greeting from '../components/greeting.lah';
+import Code from '../components/code.lah';
+
+function Home({ copy }) {
+  const { hero, demo, features, limits, packages, install, closing } = copy;
+  return (
+    <Layout copy={copy} title={copy.meta.title} description={copy.meta.description} className="landing">
+      <main id="content" tabindex="-1">
+        <section className="hero" aria-labelledby="hero">
+          <div className="hero-text">
+            <h1 id="hero">{hero.title}</h1>
+            <p className="lead">{hero.lead}</p>
+            <p className="actions">
+              <a className="button" href={hero.primary.href}>{hero.primary.label}</a>
+              <a href={hero.secondary.href}>{hero.secondary.label}</a>
+            </p>
+          </div>
+          <Landscape />
+          <ol className="commands">
+            {hero.commands.map((command) => <li key={command}><code>{command}</code></li>)}
+          </ol>
+        </section>
+
+        <section className="demo" aria-labelledby="demo">
+          <div className="demo-text">
+            <h2 id="demo">{demo.title}</h2>
+            <p>{demo.text}</p>
+            <Greeting text={demo} />
+          </div>
+          <div className="demo-sources">
+            <Code code={demo.page} title={demo.page.title} />
+            <Code code={demo.server} title={demo.server.title} />
+          </div>
+        </section>
+
+        <section className="split" aria-labelledby="features">
+          <div className="split-text">
+            <h2 id="features">{features.title}</h2>
+          </div>
+          <ul className="features">
+            {features.items.map((item) => (
+              <li key={item.title}>
+                <h3>{item.title}</h3>
+                <div>
+                  <p>{item.text}</p>
+                  {item.link ? <p><a href={item.link.href}>{item.link.label}</a></p> : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="split" aria-labelledby="limits">
+          <div className="split-text">
+            <h2 id="limits">{limits.title}</h2>
+            <p>{limits.text}</p>
+            {limits.link ? <p><a href={limits.link.href}>{limits.link.label}</a></p> : null}
+          </div>
+          <ul className="limits">
+            {limits.items.map((item) => <li key={item}>{item}</li>)}
+          </ul>
+        </section>
+
+        <section className="split" aria-labelledby="packages">
+          <div className="split-text">
+            <h2 id="packages">{packages.title}</h2>
+            <p>{packages.text}</p>
+          </div>
+          <ul className="packages">
+            {packages.items.map((item) => (
+              <li key={item.name}>
+                <h3><a href={item.href}>{item.name}</a></h3>
+                <p>{item.text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="install" aria-labelledby="install">
+          <div className="install-text">
+            <h2 id="install">{install.title}</h2>
+            <p>{install.text}</p>
+          </div>
+          <ul className="options">
+            {install.options.map((option) => (
+              <li key={option.title}>
+                <div>
+                  <h3>{option.title}</h3>
+                  <p>{option.text}</p>
+                </div>
+                <Code code={option.code} />
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="closing" aria-labelledby="closing">
+          <div>
+            <h2 id="closing">{closing.title}</h2>
+            <p>{closing.text}</p>
+          </div>
+          <p><a className="button" href={closing.action.href}>{closing.action.label}</a></p>
+        </section>
+        <Horizon />
+      </main>
+      <script defer src="/site.js"></script>
+    </Layout>
+  );
+}
+
+export default Home;

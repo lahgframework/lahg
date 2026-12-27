@@ -868,7 +868,7 @@ routes — they are only used for error responses.
 - **Private paths are never served** — any segment starting with `_` and any
   directory named `data` are invisible to `GET`, even though they live under
   `root`. That is where databases and other app-internal files belong
-  (`example/todo_app/data/todos.db`), so they stay downloadable-by-nobody without
+  (`examples/todo_app/data/todos.db`), so they stay downloadable-by-nobody without
   special configuration:
 - **Security headers on every response**: `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`,
@@ -898,8 +898,8 @@ routes — they are only used for error responses.
 [server_functions.dart](example/server_functions.dart) (called from a page),
 [rest_api.dart](example/rest_api.dart), [auth.dart](example/auth.dart) and
 [server_plugin.dart](example/server_plugin.dart) are complete programs.
-[example/fullstack_app](../../example/fullstack_app) puts everything together,
-[example/library_app](../../example/library_app) does with plugins and the official packages.
+[examples/fullstack_app](../../examples/fullstack_app) puts everything together,
+[examples/library_app](../../examples/library_app) does with plugins and the official packages.
 
 ## Tests
 
@@ -908,5 +908,5 @@ dart analyze .
 dart run test/test.dart        # document rendering, routing, server errors
 dart test test/fullstack_test.dart test/session_test.dart test/example_test.dart
 dart test test/delivery_test.dart test/build_assets_test.dart # compression, caching, streaming, limits, logs
-dart run test/integration.dart # boots example/todo_app/main.dart over HTTP
+dart run test/integration.dart # boots examples/todo_app/main.dart over HTTP
 ```

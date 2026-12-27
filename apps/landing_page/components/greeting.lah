@@ -1,0 +1,26 @@
+/* The demonstration on the landing page. What it does has to stay what its
+   source in content/landing.json says; this one adds the look and `busy`.
+   The answer comes from the server function 'greet' in lib/app.dart. */
+function Greeting({ text }) {
+  const [name, setName] = useState('');
+  const [answer, setAnswer] = useState(text.empty);
+  const [problem, setProblem] = useState(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <form className="greeting" onSubmit={() => rpc('greet', {name}, {data: setAnswer, error: setProblem, busy: setBusy})}>
+      <label htmlFor="greeting-name">{text.label}</label>
+      <div className="greeting-row">
+        <input id="greeting-name" name="name" type="text" maxLength="40" autoComplete="given-name"
+          placeholder={text.placeholder} value={name} onInput={(event) => setName(event.target.value)}
+          aria-invalid={problem ? 'true' : 'false'} aria-describedby="greeting-answer" />
+        <button className="button" type="submit" aria-disabled={busy ? 'true' : 'false'}>{text.button}</button>
+      </div>
+      <p id="greeting-answer" role="status"
+        className={'greeting-answer' + (problem ? ' is-problem' : answer !== text.empty ? ' is-answer' : '')}>
+        {problem ? 'Ditolak: ' + problem.code : answer}
+      </p>
+    </form>
+  );
+}
+
+export default Greeting;
