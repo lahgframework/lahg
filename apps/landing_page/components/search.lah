@@ -1,8 +1,10 @@
-/* The search field of the documentation. Without scripts it is a form that asks
-   /docs for the answer. With them, rows appear and disappear while typing: each
-   row has its condition, since filter() does not follow the state in the browser,
-   and the list is state itself, since rows of any other list stay as they were
-   sent. A row matches when it has each of the first three words. */
+/* The search field of the documentation. Without scripts it is a form that leads
+   to /docs, where a server answers `?q=`. With them, rows appear and disappear
+   while typing and Enter only keeps them: the published website is plain files,
+   which cannot answer. Each row has its condition, since filter() does not
+   follow the state in the browser, and the list is state itself, since rows of
+   any other list stay as they were sent. A row matches when it has each of the
+   first three words. */
 
 /* Search beside a page of the documentation: the matches as a list of links. */
 export function SearchMenu({ pages, text }) {
@@ -10,7 +12,7 @@ export function SearchMenu({ pages, text }) {
   const [query, setQuery] = useState('');
   const words = query.toLowerCase().trim().split(' ');
   return (
-    <form className="search" role="search" action="/docs" method="get">
+    <form className="search" role="search" action="/docs" method="get" onSubmit={() => setQuery(query)}>
       <label htmlFor="search">{text.searchLabel}</label>
       <input id="search" name="q" type="search" autoComplete="off" placeholder={text.searchPlaceholder}
         value={query} onInput={(event) => setQuery(event.target.value)} />
@@ -33,7 +35,7 @@ export function SearchOverview({ sections, text, first }) {
   const words = query.toLowerCase().trim().split(' ');
   return (
     <div className="overview">
-      <form className="search" role="search" action="/docs" method="get">
+      <form className="search" role="search" action="/docs" method="get" onSubmit={() => setQuery(query)}>
         <label htmlFor="search">{text.searchLabel}</label>
         <input id="search" name="q" type="search" autoComplete="off" placeholder={text.searchPlaceholder}
           value={query} onInput={(event) => setQuery(event.target.value)} />

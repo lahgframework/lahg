@@ -35,21 +35,21 @@
     ]
   },
   "demo": {
-    "title": "Dari tombol di browser ke fungsi Dart",
-    "text": "Formulir ini berjalan di halaman ini. Kirim sebuah nama, lalu server function greet memeriksanya dan menjawab. Kirim tanpa nama untuk melihat server menolaknya.",
+    "title": "State di browser, tanpa JavaScript buatan Anda",
+    "text": "Komponen ini berjalan di halaman ini. Ketik sebuah nama, dan jawabannya ikut berubah tanpa permintaan ke server. LAHG menjadikannya interaktif karena memakai useState; tidak ada yang perlu didaftarkan.",
     "label": "Nama Anda",
     "placeholder": "Mira",
-    "button": "Sapa",
+    "button": "Hapus",
     "empty": "Jawaban muncul di sini.",
     "page": {
       "title": "components/greeting.lah",
       "language": "lah",
-      "source": "function Greeting() {\n  const [name, setName] = useState('');\n  const [answer, setAnswer] = useState('Jawaban muncul di sini.');\n  const [problem, setProblem] = useState(null);\n  return (\n    <form onSubmit={() =>\n      rpc('greet', {name}, {data: setAnswer, error: setProblem})}>\n      <label htmlFor=\"name\">Nama Anda</label>\n      <input id=\"name\" value={name} placeholder=\"Mira\"\n        onInput={(e) => setName(e.target.value)} />\n      <button type=\"submit\">Sapa</button>\n      <p role=\"status\">\n        {problem ? 'Ditolak: ' + problem.code : answer}\n      </p>\n    </form>\n  );\n}\n\nexport default Greeting;"
+      "source": "function Greeting() {\n  const [name, setName] = useState('');\n  return (\n    <div>\n      <label htmlFor=\"name\">Nama Anda</label>\n      <input id=\"name\" value={name} placeholder=\"Mira\"\n        onInput={(e) => setName(e.target.value)} />\n      <button type=\"button\" onClick={() => setName('')}>Hapus</button>\n      <p role=\"status\">\n        {name.trim() === ''\n          ? 'Jawaban muncul di sini.'\n          : 'Halo ' + name.trim() + '!'}\n      </p>\n    </div>\n  );\n}\n\nexport default Greeting;"
     },
-    "server": {
-      "title": "lib/app.dart",
-      "language": "dart",
-      "source": "app.serverFunction(\n  'greet',\n  access: Access.public,\n  input: Field.object({\n    'name': Field.string(min: 1, max: 40, trim: true),\n  }),\n  handler: (context, input) => 'Halo ${input['name']}!',\n);"
+    "view": {
+      "title": "views/index.lah",
+      "language": "lah",
+      "source": "import Greeting from '../components/greeting.lah';\n\nfunction Home() {\n  return (\n    <main>\n      <h1>Selamat datang</h1>\n      <Greeting />\n    </main>\n  );\n}\n\nexport default Home;"
     }
   },
   "features": {

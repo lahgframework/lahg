@@ -1,5 +1,6 @@
 .dart_tool/
 /build/
+/site/
 
 # Where the packages are on this computer
 pubspec_overrides.yaml

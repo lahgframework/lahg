@@ -32,7 +32,7 @@ function Home({ copy }) {
           </div>
           <div className="demo-sources">
             <Code code={demo.page} title={demo.page.title} />
-            <Code code={demo.server} title={demo.server.title} />
+            <Code code={demo.view} title={demo.view.title} />
           </div>
         </section>
 
