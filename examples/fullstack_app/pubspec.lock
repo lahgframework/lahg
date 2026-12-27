@@ -87,49 +87,49 @@ packages:
       path: "../../packages/lahg_compiler"
       relative: true
     source: path
-    version: "1.1.0"
+    version: "1.2.0"
   lahg_core:
     dependency: transitive
     description:
       path: "../../packages/lahg_core"
       relative: true
     source: path
-    version: "1.1.0"
+    version: "1.2.0"
   lahg_database:
     dependency: "direct main"
     description:
       path: "../../packages/lahg_database"
       relative: true
     source: path
-    version: "1.1.0"
+    version: "1.2.0"
   lahg_database_postgres:
     dependency: "direct main"
     description:
       path: "../../packages/lahg_database_postgres"
       relative: true
     source: path
-    version: "1.1.0"
+    version: "1.2.0"
   lahg_render:
     dependency: "direct main"
     description:
       path: "../../packages/lahg_render"
       relative: true
     source: path
-    version: "1.1.0"
+    version: "1.2.0"
   lahg_server:
     dependency: "direct main"
     description:
       path: "../../packages/lahg_server"
       relative: true
     source: path
-    version: "1.1.0"
+    version: "1.2.0"
   lahg_validation:
     dependency: transitive
     description:
       path: "../../packages/lahg_validation"
       relative: true
     source: path
-    version: "1.1.0"
+    version: "1.2.0"
   logging:
     dependency: transitive
     description:

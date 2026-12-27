@@ -1,4 +1,4 @@
 library;
 
 /// Version of this tool, as in `pubspec.yaml`.
-const String lahgCliVersion = '1.1.0';
+const String lahgCliVersion = '1.2.0';

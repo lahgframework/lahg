@@ -26,9 +26,9 @@ Future<void> main() async {
 
 ## Status
 
-**1.1.0.** All packages have this version; use them from the same
+**1.2.0.** All packages have this version; use them from the same
 release. What you can rely on is in [docs/api.md](docs/api.md#stability), what changed in the
-[release notes](docs/release-notes-v1.1.0.md). Milestones so far:
+[release notes](docs/release-notes-v1.2.0.md). Milestones so far:
 
 * **v0.1.0 — Foundation:** shared contracts, configuration, lifecycle, CI.
 * **v0.2.0 — Compiler & server-side rendering.**
@@ -53,6 +53,7 @@ release. What you can rely on is in [docs/api.md](docs/api.md#stability), what c
   what cannot work there fails a strict build.
 * **v1.0.2 — Corrections:** dialogs closed twice; the browser runtime after an update.
 * **v1.1.0 — Code blocks:** `CodeBlock` in `lahg_ui`, and buttons that copy text.
+* **v1.2.0 — Long lists:** `data-lahg-scroll-to` shows the current item of a list that scrolls.
 
 See
 [docs/architecture.md](docs/architecture.md) for what is *implemented* vs
@@ -228,7 +229,7 @@ same twice, and a check for known vulnerabilities. The Dart SDK is pinned to `3.
 | [Deployment](docs/deployment.md) | proxies, services, containers, more than one server |
 | [Troubleshooting](docs/troubleshooting.md) | |
 | [API and stability](docs/api.md) | what may change, and how |
-| [Migration](docs/migration-v1.0.md), [release notes](docs/release-notes-v1.1.0.md) | |
+| [Migration](docs/migration-v1.0.md), [release notes](docs/release-notes-v1.2.0.md) | |
 | [Architecture](docs/architecture.md), [contributing](CONTRIBUTING.md) | for work on LAHG itself |
 
 ## License

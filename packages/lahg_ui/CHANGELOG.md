@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0
+
+- No changes since 1.1.0.
+
 ## 1.1.0
 
 - `CodeBlock`: source code with a title and a button that copies it.
