@@ -63,7 +63,11 @@ String buildContent({bool draft = false}) {
   }
   // base64 keeps the generated source free of anything to escape.
   String encode(Object? value) {
-    final text = base64.encode(gzip.encode(utf8.encode(jsonEncode(value))));
+    final packed = [...gzip.encode(utf8.encode(jsonEncode(value)))];
+    // Names the system it was packed on. 255 is "unknown", so that the result
+    // is the same on all of them.
+    packed[9] = 255;
+    final text = base64.encode(packed);
     return [
       for (var i = 0; i < text.length; i += 76)
         "    '${text.substring(i, i + 76 > text.length ? text.length : i + 76)}'",
