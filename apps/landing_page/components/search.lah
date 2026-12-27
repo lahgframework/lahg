@@ -1,0 +1,61 @@
+/* The search field of the documentation. Without scripts it is a form that asks
+   /docs for the answer. With them, rows appear and disappear while typing: each
+   row has its condition, since filter() does not follow the state in the browser,
+   and the list is state itself, since rows of any other list stay as they were
+   sent. A row matches when it has each of the first three words. */
+
+/* Search beside a page of the documentation: the matches as a list of links. */
+export function SearchMenu({ pages, text }) {
+  const [rows] = useState(pages);
+  const [query, setQuery] = useState('');
+  const words = query.toLowerCase().trim().split(' ');
+  return (
+    <form className="search" role="search" action="/docs" method="get">
+      <label htmlFor="search">{text.searchLabel}</label>
+      <input id="search" name="q" type="search" autoComplete="off" placeholder={text.searchPlaceholder}
+        value={query} onInput={(event) => setQuery(event.target.value)} />
+      <div className="search-found" hidden={query.trim() === ''}>
+        <ul>
+          {rows.map((page) => page.terms.includes(words[0] ?? '') && page.terms.includes(words[1] ?? '') && page.terms.includes(words[2] ?? '') && (
+            <li key={page.href}><a href={page.href}>{page.title}</a></li>
+          ))}
+        </ul>
+        <p className="search-empty" role="status">{text.nothingFound ?? 'Tidak ada yang cocok.'}</p>
+      </div>
+    </form>
+  );
+}
+
+/* The overview of the documentation, which the search narrows down. */
+export function SearchOverview({ sections, text, first }) {
+  const [groups] = useState(sections);
+  const [query, setQuery] = useState(first);
+  const words = query.toLowerCase().trim().split(' ');
+  return (
+    <div className="overview">
+      <form className="search" role="search" action="/docs" method="get">
+        <label htmlFor="search">{text.searchLabel}</label>
+        <input id="search" name="q" type="search" autoComplete="off" placeholder={text.searchPlaceholder}
+          value={query} onInput={(event) => setQuery(event.target.value)} />
+      </form>
+      <div className="overview-sections">
+        {groups.map((section) => (
+          <section key={section.title} aria-labelledby={section.id}>
+            <h2 id={section.id}>{section.title}</h2>
+            <ul>
+              {section.pages.map((page) => page.terms.includes(words[0] ?? '') && page.terms.includes(words[1] ?? '') && page.terms.includes(words[2] ?? '') && (
+                <li key={page.href}>
+                  <a href={page.href}>{page.title}</a>
+                  <p>{page.description}</p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+      <p className="search-empty" role="status">{text.nothingFound ?? 'Tidak ada yang cocok.'}</p>
+    </div>
+  );
+}
+
+export default SearchOverview;

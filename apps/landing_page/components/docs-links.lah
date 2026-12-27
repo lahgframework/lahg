@@ -1,0 +1,21 @@
+/* The pages of the documentation by section, the current one marked. */
+function DocsLinks({ navigation, current }) {
+  return (
+    <ul className="docs-links">
+      {navigation.map((section) => (
+        <li key={section.title}>
+          <p>{section.title}</p>
+          <ul>
+            {section.pages.map((page) => (
+              <li key={page.slug}>
+                <a href={page.href} aria-current={page.slug === current ? 'page' : null}>{page.title}</a>
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default DocsLinks;

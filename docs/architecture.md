@@ -47,6 +47,7 @@ lahg/
 │   ├── lahg_language_server/    ✅ editor support for .lah files
 │   ├── lahg_cli/                ✅ the lahg command
 │   └── lahg_{ui,forms,validation,db,session,auth,cache,testing}/  ✅ official packages
+├── apps/landing_page/     ✅ the website of LAHG
 ├── examples/              ✅ example apps
 │   ├── todo_app/          ✅ used by e2e tests
 │   ├── fullstack_app/     ✅ used by browser tests

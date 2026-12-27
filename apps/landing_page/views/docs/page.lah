@@ -1,0 +1,70 @@
+import '../../styles/docs.css';
+import Layout from '../../components/layout.lah';
+import DocsLinks from '../../components/docs-links.lah';
+import { SearchMenu } from '../../components/search.lah';
+
+export const route = '/docs/:slug';
+
+function Headings({ headings }) {
+  return (
+    <ul>
+      {headings.map((heading) => (
+        <li key={heading.id} className={'level-' + heading.level}><a href={'#' + heading.id}>{heading.text}</a></li>
+      ))}
+    </ul>
+  );
+}
+
+function DocsPage({ copy, navigation, page }) {
+  const text = copy.docs;
+  const pages = navigation.reduce((all, section) => all.concat(section.pages.map((entry) => ({
+    title: entry.title, href: entry.href, terms: entry.terms,
+  }))), []);
+  const address = '/docs/' + page.slug;
+  return (
+    <Layout copy={copy} title={page.title + ' · LAHG'} description={page.description} className="docs"
+      current={copy.nav.some((item) => item.href === address) ? address : '/docs'}>
+      <div className="docs-columns">
+        <div className="docs-side">
+          <SearchMenu pages={pages} text={text} />
+          <nav className="docs-nav" aria-label={text.title}>
+            <DocsLinks navigation={navigation} current={page.slug} />
+          </nav>
+          <details className="docs-menu">
+            <summary>{text.menu}</summary>
+            <nav aria-label={text.title}>
+              <DocsLinks navigation={navigation} current={page.slug} />
+            </nav>
+          </details>
+        </div>
+        <main id="content" tabindex="-1">
+          <header className="docs-title">
+            <p><a href="/docs">{text.title}</a> <span aria-hidden="true">/</span> {page.section}</p>
+            <h1>{page.title}</h1>
+            <p className="lead">{page.description}</p>
+          </header>
+          {page.headings.length > 1 ? (
+            <details className="docs-headings">
+              <summary>{text.onThisPage}</summary>
+              <nav aria-label={text.onThisPage}><Headings headings={page.headings} /></nav>
+            </details>
+          ) : null}
+          <article className="prose" dangerouslySetInnerHTML={{ __html: page.html }} />
+          <nav className="docs-steps" aria-label="Halaman sebelumnya dan berikutnya">
+            {page.previous ? <a rel="prev" href={page.previous.href}><span>{text.previous}</span> {page.previous.title}</a> : null}
+            {page.next ? <a rel="next" href={page.next.href}><span>{text.next}</span> {page.next.title}</a> : null}
+          </nav>
+        </main>
+        {page.headings.length > 1 ? (
+          <nav className="docs-toc" aria-labelledby="toc">
+            <p id="toc">{text.onThisPage}</p>
+            <Headings headings={page.headings} />
+          </nav>
+        ) : null}
+      </div>
+      <script defer src="/site.js"></script>
+    </Layout>
+  );
+}
+
+export default DocsPage;

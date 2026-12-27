@@ -38,6 +38,7 @@ jobs:
           - lahg_auth
           - lahg_testing
           - lahg_ui
+          - landing_page
           - library_app
           - todo_app
           - benchmarks

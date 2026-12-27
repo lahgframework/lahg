@@ -1,0 +1,40 @@
+/* The landscape of the landing page: the line of the logo, with its ends drawn
+   out to the horizon on both sides. The svg is as wide as the hills; the horizon
+   runs over its edges, and .landscape cuts it off at those of the window. */
+const hills = 'M-3000 350H-560C-500 350 -478 312 -424 312C-366 312 -350 350 -290 350H-46C-2 350 23.500 330 23.500 290V253C23.500 212 46 183 80 167.500C115 151 127 139 151 105C168 80 182 66 204 66C237 66 263.500 94 263.500 131V236C263.500 269 290 294 323 294C355 294 379 269 379 236V29C406 73 440 102 470 126.500H478V103C478 60 510 24.500 550 24.500C589 24.500 618.500 60 618.500 102C618.500 125 610 139 603 153.500H630C661 153.500 684 179 717 203C741 221 754.500 242 754.500 271V290C754.500 330 780 350 824 350H3778';
+
+function Landscape() {
+  return (
+    <div className="landscape" aria-hidden="true">
+      <svg viewBox="0 0 778 374" focusable="false">
+        <path className="landscape-ground" d={hills + 'V374H-3000Z'} />
+        <path className="landscape-line" d={hills} pathLength="1000" />
+      </svg>
+    </div>
+  );
+}
+
+/* The end of the landing page: the line once more, on its way out. */
+export function Horizon() {
+  return (
+    <div className="landscape horizon" aria-hidden="true">
+      <svg viewBox="0 0 778 60" focusable="false">
+        <path className="landscape-ground" d="M-3000 48H420C480 48 502 10 556 10C614 10 630 48 690 48H3778V0H-3000Z" />
+        <path className="landscape-line" d="M-3000 48H420C480 48 502 10 556 10C614 10 630 48 690 48H3778" />
+      </svg>
+    </div>
+  );
+}
+
+/* The same land where a page was not found: the line ends on its way up. */
+export function BrokenLandscape() {
+  return (
+    <div className="landscape" aria-hidden="true">
+      <svg viewBox="0 0 778 374" focusable="false">
+        <path className="landscape-line" d="M-3000 350H-46C-2 350 23.500 330 23.500 290V253C23.500 212 46 183 80 167.500C115 151 127 139 151 105C168 80 182 66 204 66C237 66 263.500 94 263.500 131V236C263.500 269 290 294 323 294C355 294 379 269 379 236V150M618.500 350H3778" />
+      </svg>
+    </div>
+  );
+}
+
+export default Landscape;

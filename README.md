@@ -72,6 +72,7 @@ lahg/
 │   ├── lahg_cli/                the lahg command
 │   └── lahg_{ui,forms,validation,db,session,auth,cache,testing}/
 │                                official packages, used where wanted
+├── apps/landing_page/    the website of LAHG
 ├── examples/             example applications
 │   ├── todo_app/         a list of tasks
 │   ├── fullstack_app/    accounts, server functions, REST

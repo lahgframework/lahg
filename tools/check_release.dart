@@ -132,7 +132,7 @@ Future<void> main(List<String> arguments) async {
 
 List<Directory> _packagesOf(Directory root) =>
     [
-          for (final parent in ['packages', 'examples'])
+          for (final parent in ['packages', 'examples', 'apps'])
             ...(Directory('${root.path}/$parent')
                 .listSync()
                 .whereType<Directory>()),

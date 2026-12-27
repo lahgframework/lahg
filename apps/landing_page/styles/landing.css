@@ -1,0 +1,347 @@
+.landing main {
+  background: var(--ground);
+}
+
+.landing main > section:not(.hero),
+.hero-text,
+.commands {
+  width: 100%;
+  max-width: calc(var(--page) + 2 * var(--gutter));
+  margin: 0 auto;
+  padding-right: var(--gutter);
+  padding-left: var(--gutter);
+}
+
+/* The hero: text in the sky, the line as the horizon, the first commands in the
+   ground. */
+
+.hero {
+  display: grid;
+  background: var(--sky);
+}
+
+.hero-text {
+  display: grid;
+  gap: 1.5rem;
+  align-content: center;
+  padding-top: clamp(1.5rem, 4vw, 3.5rem);
+  padding-bottom: 1.5rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.75rem;
+  margin-top: 0.5rem;
+}
+
+.landscape {
+  width: 100%;
+  overflow: hidden;
+  overflow: clip;
+  padding: 0 var(--gutter);
+}
+
+.landscape svg {
+  display: block;
+  width: 100%;
+  max-width: 30rem;
+  margin: 0 auto;
+  overflow: visible;
+}
+
+.landscape-line {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 14;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  animation: draw 2s cubic-bezier(0.45, 0, 0.3, 1);
+}
+
+.landscape-ground {
+  fill: var(--ground);
+}
+
+/* Lengths are thousandths of the line, most of which is outside of the window. */
+@keyframes draw {
+  from {
+    stroke-dasharray: 1000;
+    stroke-dashoffset: 740;
+  }
+  to {
+    stroke-dasharray: 1000;
+    stroke-dashoffset: 200;
+  }
+}
+
+.commands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 2.5rem;
+  max-width: none;
+  padding-top: 1.25rem;
+  padding-bottom: 1rem;
+  padding-left: max(var(--gutter), calc((100% - var(--page)) / 2));
+  margin-top: -1px; /* covers the seam of the drawing above */
+  background: var(--ground);
+  color: var(--ink-strong);
+  font-size: clamp(0.75rem, 0.5rem + 1.2vw, 1rem);
+}
+
+.commands li::before {
+  content: '$ ' / '';
+  color: var(--muted);
+  font-family: var(--mono);
+}
+
+@media (min-width: 56rem) {
+  .hero-text,
+  .landscape {
+    grid-area: 1 / 1;
+  }
+
+  .hero-text {
+    z-index: 1;
+    min-height: 31rem;
+    padding-right: calc(var(--gutter) + min(44vw, 36rem) + 2rem);
+    padding-bottom: 5.5rem;
+  }
+
+  .landscape {
+    align-self: end;
+    max-width: none;
+    padding: 0 max(var(--gutter), calc((100% - var(--page)) / 2));
+  }
+
+  .landscape svg {
+    width: min(44vw, 36rem);
+    max-width: none;
+    margin: 0 0 0 auto;
+  }
+}
+
+/* Sections: what it is about on the left, the matter on the right. */
+
+.landing main > section:not(.hero) {
+  padding-top: clamp(3.5rem, 8vw, 6.5rem);
+}
+
+.demo,
+.split {
+  display: grid;
+  gap: 2rem clamp(2rem, 6vw, 5rem);
+}
+
+.split-text,
+.demo-text,
+.install-text {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+.demo-sources {
+  display: grid;
+  gap: 1.5rem;
+  min-width: 0;
+}
+
+@media (min-width: 62rem) {
+  .demo {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+
+  .split {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  }
+
+  .split-text {
+    position: sticky;
+    top: 2rem;
+    align-self: start;
+  }
+}
+
+.source {
+  min-width: 0;
+}
+
+.source figcaption {
+  margin-bottom: 0.5rem;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.875rem;
+}
+
+/* The form that runs */
+
+.greeting {
+  margin-top: 1rem;
+}
+
+.greeting-row {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.greeting-answer {
+  min-height: 3.4rem;
+  margin-top: 1rem;
+  color: var(--muted);
+}
+
+.greeting-answer.is-answer {
+  color: var(--ink-strong);
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.greeting-answer.is-problem {
+  color: var(--problem);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.greeting input[aria-invalid='true'] {
+  border-color: var(--problem);
+}
+
+/* Features: a title and what it means, in rows */
+
+.features li {
+  display: grid;
+  gap: 0.5rem 2.5rem;
+  padding: 1.5rem 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.features li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.features li > div {
+  display: grid;
+  gap: 0.5rem;
+}
+
+@media (min-width: 44rem) {
+  .features li {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+
+/* Limits: each behind a short stroke with round ends */
+
+.limits {
+  display: grid;
+  gap: 1.1rem;
+  max-width: 44rem;
+}
+
+.limits li {
+  position: relative;
+  padding-left: 2.25rem;
+}
+
+.limits li::before {
+  content: '';
+  position: absolute;
+  top: calc(0.8em - 2px);
+  left: 0;
+  width: 1.25rem;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+
+.packages {
+  display: grid;
+  gap: 1.75rem 2.5rem;
+}
+
+.packages h3 {
+  margin-bottom: 0.25rem;
+  font-family: var(--mono);
+  font-size: 1.0625rem;
+}
+
+@media (min-width: 44rem) {
+  .packages {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.install-text {
+  max-width: 44rem;
+}
+
+.options {
+  display: grid;
+  gap: 2.5rem;
+  margin-top: 2.5rem;
+}
+
+.options li {
+  display: grid;
+  gap: 1rem clamp(2rem, 6vw, 5rem);
+}
+
+.options h3 {
+  margin-bottom: 0.35rem;
+}
+
+@media (min-width: 62rem) {
+  .options li {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  }
+}
+
+.closing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem 3rem;
+  padding-bottom: clamp(3.5rem, 8vw, 6.5rem);
+}
+
+.closing > div {
+  display: grid;
+  gap: 1rem;
+  max-width: 42rem;
+}
+
+.horizon {
+  background: var(--sky);
+}
+
+.horizon .landscape-line {
+  animation: none;
+}
+
+.landing .site-footer {
+  border-top: 0;
+  background: var(--sky);
+}
+
+/* The page that is not there */
+
+.lost main {
+  display: grid;
+}
+
+.lost .hero {
+  align-content: center;
+  padding-bottom: 3rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landscape-line {
+    animation: none;
+  }
+}

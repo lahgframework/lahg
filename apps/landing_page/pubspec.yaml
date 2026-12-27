@@ -1,0 +1,26 @@
+name: landing_page
+description: The website of LAHG - landing page and API documentation, built with LAHG.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  lahg_server:
+    path: ../../packages/lahg_server
+
+dev_dependencies:
+  lahg_cli:
+    path: ../../packages/lahg_cli
+  markdown: ^7.3.0
+  test: ^1.25.0
+
+# Read by the lahg command. LAHG_HOST and LAHG_PORT win over what is written
+# here, and the options --host and --port over both.
+lahg:
+  entry: bin/server.dart
+  views: views
+  public: public
+  port: 8080
+  plugins: lib/plugins.dart
