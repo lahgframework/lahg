@@ -77,8 +77,9 @@ jobs:
         include:
           - browser: firefox
             os: ubuntu-latest
+          # GitHub often has no Mac with an Apple chip free, which macos-latest is.
           - browser: safari
-            os: macos-latest
+            os: macos-15-intel
     env:
       MOZ_HEADLESS: "1"
       # The browser has to be there: without it the test fails.
