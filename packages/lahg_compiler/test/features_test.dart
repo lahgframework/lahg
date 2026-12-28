@@ -672,6 +672,57 @@ export default App;
     first.hydration!.islands.map((i) => i.id).toList(),
     ['island-1', 'island-2'],
   );
+
+  // The payload describes what the page shows. What waits in a template
+  // starts from its own marker once the browser copies it.
+  const inBlocks = '''
+function Counter({ from }) {
+  const [n, setN] = useState(from);
+  return <button onClick={() => setN(n + 1)}>{n}</button>;
+}
+function App() {
+  const [open, setOpen] = useState(true);
+  const [more, setMore] = useState(false);
+  const [rows, setRows] = useState([1, 2]);
+  return <main>
+    {open && <Counter from={10} />}
+    {more && <Counter from={20} />}
+    {open ? <Counter from={30} /> : <Counter from={40} />}
+    {rows.map((row) => <div key={row}>{open && <Counter from={50} />}</div>)}
+    <button onClick={() => { setOpen(!open); setMore(!more); setRows([]); }}>x</button>
+  </main>;
+}
+export default App;
+''';
+  final blocks = LahgCompiler().compileDocument(
+    inBlocks,
+    filename: 'blocks.lah',
+  );
+  _expect('islands in blocks compile', blocks.success, true);
+  // Innermost templates first, until only what the page shows is left.
+  final template = RegExp(
+    r'<template\b[^>]*>(?:(?!<template\b).)*?</template>',
+    dotAll: true,
+  );
+  var shown = blocks.html;
+  while (template.hasMatch(shown)) {
+    shown = shown.replaceAll(template, '');
+  }
+  Set<String> idsIn(String html) => {
+    for (final match in RegExp('data-lahg-island="([^"]*)"').allMatches(html))
+      match[1]!,
+  };
+  _expect('the page shows five islands', idsIn(shown).length, 5);
+  _expect(
+    'templates hold more',
+    idsIn(blocks.html).length > idsIn(shown).length,
+    true,
+  );
+  _expect(
+    'the payload lists the islands the page shows',
+    ({for (final i in blocks.hydration!.islands) i.id}.toList()..sort()),
+    idsIn(shown).toList()..sort(),
+  );
 }
 
 // ---------------------------------------------------------------------------

@@ -28,7 +28,8 @@
 /// ```
 ///
 /// * `version` — schema version; consumers must reject unknown versions.
-/// * `islands` — in creation order (deterministic for a given render).
+/// * `islands` — those the page shows, not those in a `<template>`, in
+///   creation order (deterministic for a given render).
 /// * `state` — JSON-safe initial state (`Island.state` degrades unsupported
 ///   values to strings; [HydrationSerializer] reports those keys).
 /// * `events` / `updates` / `rpcs` — derived bindings merged from every
@@ -174,13 +175,17 @@ class HydrationSerializer {
     return warnings;
   }
 
-  /// Serializes every island of [rc] in creation order.
+  /// Serializes the islands of [rc] that the page shows, in creation order.
+  ///
+  /// Those in a template are left out: the browser would look for them in the
+  /// document, where they are not.
   ///
   /// [rc.islands] is an insertion-ordered map, so the payload is
   /// deterministic for a given render tree.
   static HydrationPayload fromRenderContext(RenderContext rc) {
     final islands = <HydrationIsland>[];
     for (final island in rc.islands.values) {
+      if (island.isExample) continue;
       islands.add(
         HydrationIsland(
           id: island.id,

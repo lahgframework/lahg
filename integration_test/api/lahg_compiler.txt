@@ -337,7 +337,7 @@ class InstanceFrame
   int hookIndex
   void addEffect(Object? Function() fn, Object? scope)
 class Island
-  Island(String id, InstanceFrame frame, {required bool decorateRoot})
+  Island(String id, InstanceFrame frame, {required bool decorateRoot, bool isExample = false})
   Map<String, List<String>> events
   Map<String, Map<String, String>> rpcs
   Map<String, Object?> get state
@@ -350,6 +350,7 @@ class Island
   final Set<String> stateKeys
   final String id
   final bool decorateRoot
+  final bool isExample
 sealed class JsxAttribute
   JsxAttribute({SourceSpan? span})
   final SourceSpan? span
