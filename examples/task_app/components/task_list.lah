@@ -1,0 +1,56 @@
+import Badge from 'package:lahg_ui/primitives/badge.lah';
+import Button from 'package:lahg_ui/primitives/button.lah';
+import Card from 'package:lahg_ui/primitives/card.lah';
+import ConfirmDialog from 'package:lahg_ui/composites/confirm-dialog.lah';
+import Spinner from 'package:lahg_ui/primitives/spinner.lah';
+
+const filters = [
+  { name: 'all', label: 'All' },
+  { name: 'open', label: 'Open' },
+  { name: 'done', label: 'Done' },
+];
+
+function TaskList(props, cycle) {
+  const show = cycle.state('all');
+  const removing = cycle.state(null);
+  const tasks = cycle.query('tasks.list');
+  const finish = cycle.action('tasks.finish', { reload: ['tasks.list', 'tasks.count'] });
+  const remove = cycle.action('tasks.remove', { reset: ['removing'], reload: ['tasks.list', 'tasks.count'] });
+  return (
+    <Card title="Tasks">
+      <div className="filters" role="group" aria-label="Show">
+        {filters.map((filter) => (
+          <Button key={filter.name} size="small" variant={show.value === filter.name ? 'secondary' : 'ghost'}
+            aria-pressed={show.value === filter.name ? 'true' : 'false'}
+            onClick={() => show.value = filter.name}>{filter.label}</Button>
+        ))}
+      </div>
+      {tasks.isBusy && !tasks.data && <Spinner label="Loading" />}
+      {tasks.isError && <p role="alert">{tasks.error.message}</p>}
+      {tasks.data?.length === 0 && <p id="empty">Nothing here.</p>}
+      <ul className="tasks">
+        {tasks.data?.map((task) => (
+          (show.value === 'all' || task.done === (show.value === 'done')) && <li key={task.id} className={finish.of(task.id).status}>
+            <span className="title">{task.title}</span>
+                        {task.done
+              ? <Badge tone="success">Done</Badge>
+              : <Button size="small" aria-label={'Finish ' + task.title} busy={finish.of(task.id).isBusy}
+                  onClick={() => finish.of(task.id).run({ id: task.id })}>{finish.of(task.id).isBusy ? 'Finishing…' : finish.of(task.id).isError ? 'Try again' : 'Finish'}</Button>}
+            <Button size="small" variant="ghost" aria-label={'Remove ' + task.title}
+              onClick={() => removing.value = task}>Remove</Button>
+            {finish.of(task.id).isError && <p role="alert">{finish.of(task.id).error.message}</p>}
+          </li>
+        ))}
+      </ul>
+      <ConfirmDialog id="remove" open={removing.value !== null} title="Remove this task?"
+        confirmLabel={remove.of(removing.value?.id).isBusy ? 'Removing…' : 'Remove'} destructive={true}
+        busy={remove.of(removing.value?.id).isBusy}
+        onConfirm={() => remove.of(removing.value.id).run({ id: removing.value.id })} onCancel={() => removing.value = null}>
+        {removing.value?.title}
+        {remove.of(removing.value?.id).isError && <span role="alert">{remove.of(removing.value?.id).error.message}</span>}
+      </ConfirmDialog>
+    </Card>
+  );
+}
+
+export default TaskList;

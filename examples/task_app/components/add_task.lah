@@ -1,0 +1,20 @@
+import Button from 'package:lahg_ui/primitives/button.lah';
+import FormField from 'package:lahg_ui/composites/form-field.lah';
+
+// Knows nothing of the list and the count. After a success, `reload` asks every
+// query of the page with these names again.
+function AddTask(props, cycle) {
+  const title = cycle.state('');
+  const add = cycle.action('tasks.add', { reset: ['title'], reload: ['tasks.list', 'tasks.count'] });
+  return (
+    <form className="add" noValidate onSubmit={() => add.run({ title: title.value })}>
+      <FormField label="New task" name="title" autocomplete="off" value={title.value}
+        error={add.error ? add.error.fields.title || add.error.message : null}
+        onInput={(e) => title.value = e.target.value} />
+      <Button id="add" type="submit" busy={add.isBusy}>{add.isBusy ? 'Adding…' : 'Add'}</Button>
+      {add.isSuccess && <p id="added" role="status">“{add.data.title}” is on the list.</p>}
+    </form>
+  );
+}
+
+export default AddTask;

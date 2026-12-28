@@ -1,0 +1,74 @@
+body {
+  margin: 0;
+  background: var(--lahg-color-background);
+  color: var(--lahg-color-text);
+  font-family: var(--lahg-font);
+  line-height: var(--lahg-line-height);
+}
+
+main {
+  display: grid;
+  gap: var(--lahg-space-6);
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: var(--lahg-space-6) var(--lahg-space-4);
+}
+
+main > header,
+.filters,
+.tasks li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lahg-space-2);
+}
+
+main > header {
+  justify-content: space-between;
+}
+
+.add {
+  display: grid;
+  gap: var(--lahg-space-3);
+  justify-items: start;
+}
+
+.add > :first-child {
+  width: 100%;
+}
+
+.add p,
+.tasks p {
+  margin: 0;
+}
+
+[role='alert'] {
+  display: block;
+  color: var(--lahg-color-danger);
+}
+
+/* Below the row it is about. */
+.tasks [role='alert'] {
+  flex-basis: 100%;
+}
+
+.tasks {
+  margin: var(--lahg-space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tasks li {
+  padding: var(--lahg-space-2) 0;
+  border-top: 1px solid var(--lahg-color-line);
+}
+
+.tasks .busy .title {
+  color: var(--lahg-color-muted);
+  font-style: italic;
+}
+
+.tasks .title {
+  flex: 1 1 6rem;
+  overflow-wrap: anywhere;
+}

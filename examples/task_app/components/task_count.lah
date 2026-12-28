@@ -1,0 +1,12 @@
+import Badge from 'package:lahg_ui/primitives/badge.lah';
+
+function TaskCount(props, cycle) {
+  const count = cycle.query('tasks.count');
+  return (
+    <p id="count" role="status">
+      {count.data && <Badge tone="info">{count.data.open} of {count.data.total} open</Badge>}
+    </p>
+  );
+}
+
+export default TaskCount;

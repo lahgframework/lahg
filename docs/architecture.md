@@ -50,6 +50,7 @@ lahg/
 ├── apps/landing_page/     ✅ the website of LAHG
 ├── examples/              ✅ example apps
 │   ├── todo_app/          ✅ used by e2e tests
+│   ├── task_app/          ✅ components with `cycle`
 │   ├── fullstack_app/     ✅ used by browser tests
 │   └── library_app/       ✅ every official package
 ├── integration_test/      ✅ cross-package and browser tests
@@ -225,6 +226,7 @@ lahg_core
 lahg_ui ──► nothing
 
 examples/todo_app ──► lahg_server, lahg_core, lahg_database, lahg_render
+examples/task_app ──► lahg_server, lahg_database, lahg_ui, lahg_testing
 examples/library_app ──► lahg_server and the official packages
 integration_test ──► all of the above
 ```
