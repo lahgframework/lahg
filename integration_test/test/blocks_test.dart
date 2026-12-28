@@ -308,6 +308,52 @@ void main() {
     );
   }, skip: skip);
 
+  test('a component with state in a conditional and in a list', () async {
+    final server = await serveFiles({
+      'views/index.lah': r'''
+function Counter({ id, from }) {
+  const [n, setN] = useState(from);
+  return <button id={id} onClick={() => setN(n + 1)}>{n}</button>;
+}
+function Page() {
+  const [open, setOpen] = useState(true);
+  const [more, setMore] = useState(false);
+  const [rows, setRows] = useState(['r1']);
+  return (
+    <main>
+      <div id="show">{open && <Counter id="a" from={10} />} {more && <Counter id="b" from={20} />} {rows.map((row) => <i key={row} id={row}><Counter from={30} /></i>)}</div>
+      <button id="open" onClick={() => setOpen(!open)}>open</button>
+      <button id="more" onClick={() => setMore(!more)}>more</button>
+      <button id="row" onClick={() => setRows([...rows, 'r2'])}>row</button>
+    </main>
+  );
+}
+export default Page;
+''',
+    }, clientRuntime: await buildClientRuntime());
+    final browser = await openBrowser();
+    await browser.open('${server.uri('/')}');
+    Future<Object?> after(List<String> clicks) async {
+      for (final button in clicks) {
+        await browser.eval('document.querySelector("$button").click()');
+        await browser.eval('new Promise((done) => setTimeout(done, 20))');
+      }
+      return browser.eval(
+        '[...document.querySelectorAll("#show button")]'
+        '.map((button) => button.textContent).join(" ")',
+      );
+    }
+
+    expect(await after([]), '10 30');
+    expect(await after(['#a', '#a', '#r1 button']), '12 31');
+    expect(await after(['#more', '#b', '#row']), '12 21 31 30');
+    expect(await after(['#open']), '21 31 30');
+    // What comes back starts anew, and works.
+    expect(await after(['#open', '#a', '#r2 button']), '11 21 31 31');
+    expect(browser.errors, isEmpty);
+    expect(browser.messages, isEmpty);
+  }, skip: skip);
+
   test('a query, once it is answered', () async {
     final server = await serveFiles(
       {

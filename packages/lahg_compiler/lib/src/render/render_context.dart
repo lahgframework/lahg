@@ -702,7 +702,12 @@ class InstanceFrame {
 /// is the scope every derived binding (`data-lahg-bind`, `data-lahg-update`)
 /// resolves against.
 class Island {
-  Island(this.id, this.frame, {required this.decorateRoot});
+  Island(
+    this.id,
+    this.frame, {
+    required this.decorateRoot,
+    this.isExample = false,
+  });
 
   /// DOM id of the island (`island-1`, ...), unique within the render.
   final String id;
@@ -714,6 +719,10 @@ class Island {
   /// (the component returned a single element). When `false` the output is
   /// wrapped instead, because a fragment has no element to decorate.
   final bool decorateRoot;
+
+  /// Whether the island lies in a template for the browser to copy. The page
+  /// does not show it, and each copy starts from the marker it carries.
+  final bool isExample;
 
   /// Set once the marker has been written, so nested components never claim
   /// the root of an island that already has one.
@@ -941,6 +950,7 @@ class RenderContext {
       'island-${++_islandSeq}',
       frame,
       decorateRoot: decorateRoot,
+      isExample: isExample,
     );
     // Transfer pending queries from the frame, filling in the island id.
     for (final query in frame.pendingQueries) {
