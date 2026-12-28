@@ -92,12 +92,12 @@ Let the page have the state, and pass it on:
 import AlertDialog from 'package:lahg_ui/composites/alert-dialog.lah';
 import Button from 'package:lahg_ui/primitives/button.lah';
 
-function Page() {
-  const [open, setOpen] = useState(false);
+function Page(props, cycle) {
+  const open = cycle.state(false);
   return (
     <main>
-      <Button onClick={() => setOpen(true)}>About</Button>
-      <AlertDialog open={open} title="About" onClose={() => setOpen(false)}>
+      <Button onClick={() => open.value = true}>About</Button>
+      <AlertDialog open={open.value} title="About" onClose={() => open.value = false}>
         Version 1
       </AlertDialog>
     </main>
@@ -106,12 +106,12 @@ function Page() {
 export default Page;
 ```
 
-A component that calls `useState` is an island of its own. Inside another island it
+A component that calls `cycle.state` or `useState` is an island of its own. Inside another island it
 cannot use the state or the handlers of that one; the compiler warns about it. Values
-that come from `useState` stay alive through any number of components without state,
+that come from state stay alive through any number of components without state,
 also when they go through expressions, class names or `{...rest}`.
 
-Handlers call setters one after the other, or run an [action](language.md#actions), or call
+Handlers change state, one after the other, or run an [action](language.md#actions), or call
 `rpc()`. Loops, variables and conditions
 around them cannot run in the browser, which the compiler reports as well.
 
@@ -124,7 +124,8 @@ export function useCounter(first) {
 }
 ```
 
-Each use has state of its own. What such a function returns follows the state like what
+Such a function is not given `cycle`, so it uses `useState`, which does the same with two
+names. Each use has state of its own. What the function returns follows the state like what
 is written in the component itself; [language.md](language.md#in-the-browser) has the rules.
 
 ## A page that talks to the server
@@ -140,13 +141,13 @@ import Button from 'package:lahg_ui/primitives/button.lah';
 import FormField from 'package:lahg_ui/composites/form-field.lah';
 
 function AddTask(props, cycle) {
-  const [title, setTitle] = useState('');
+  const title = cycle.state('');
   const add = cycle.action('tasks.add', { reset: ['title'], reload: ['tasks.list'] });
   return (
-    <form onSubmit={() => add.run({ title })}>
-      <FormField label="New task" name="title" value={title}
+    <form onSubmit={() => add.run({ title: title.value })}>
+      <FormField label="New task" name="title" value={title.value}
         error={add.error ? add.error.fields.title || add.error.message : null}
-        onInput={(e) => setTitle(e.target.value)} />
+        onInput={(e) => title.value = e.target.value} />
       <Button type="submit" busy={add.isBusy}>Add</Button>
     </form>
   );
@@ -168,7 +169,7 @@ import ConfirmDialog from 'package:lahg_ui/composites/confirm-dialog.lah';
 import Spinner from 'package:lahg_ui/primitives/spinner.lah';
 
 function TaskList(props, cycle) {
-  const [removing, setRemoving] = useState(null);
+  const removing = cycle.state(null);
   const tasks = cycle.query('tasks.list');
   const finish = cycle.action('tasks.finish', { reload: ['tasks.list'] });
   const remove = cycle.action('tasks.remove', { reset: ['removing'], reload: ['tasks.list'] });
@@ -184,14 +185,14 @@ function TaskList(props, cycle) {
               ? <Badge tone="success">done</Badge>
               : <Button size="small" busy={finish.of(task.id).isBusy}
                   onClick={() => finish.of(task.id).run({ id: task.id })}>Finish</Button>}
-            <Button size="small" variant="ghost" onClick={() => setRemoving(task)}>Remove</Button>
+            <Button size="small" variant="ghost" onClick={() => removing.value = task}>Remove</Button>
           </li>
         ))}
       </ul>
-      <ConfirmDialog open={removing !== null} title="Remove this task?" confirmLabel="Remove"
+      <ConfirmDialog open={removing.value !== null} title="Remove this task?" confirmLabel="Remove"
         destructive={true} busy={remove.isBusy}
-        onConfirm={() => remove.run({ id: removing.id })} onCancel={() => setRemoving(null)}>
-        {removing?.title}
+        onConfirm={() => remove.run({ id: removing.value.id })} onCancel={() => removing.value = null}>
+        {removing.value?.title}
       </ConfirmDialog>
     </Card>
   );
@@ -223,7 +224,7 @@ function Page() {
 export default Page;
 ```
 
-The page itself has no state. Each component that calls `useState` or a method of `cycle` is
+The page itself has no state. Each component that calls a method of `cycle` or `useState` is
 an island, and nothing has to be marked as one.
 
 ## Styling and theming

@@ -9,19 +9,21 @@ Komponen yang memiliki state disebut *island*. Server me-render-nya menjadi HTML
 ## Island pertama
 
 ```lah
-function Counter({ start = 0 }) {
-  const [count, setCount] = useState(start);
+function Counter({ start = 0 }, cycle) {
+  const count = cycle.state(start);
   return (
     <section>
-      <p>Jumlah: {count}</p>
-      <button type="button" disabled={count === 0} onClick={() => setCount(count - 1)}>Kurangi</button>
-      <button type="button" onClick={() => setCount(count + 1)}>Tambah</button>
+      <p>Jumlah: {count.value}</p>
+      <button type="button" disabled={count.value === 0} onClick={() => count.value--}>Kurangi</button>
+      <button type="button" onClick={() => count.value++}>Tambah</button>
     </section>
   );
 }
 
 export default Counter;
 ```
+
+State dibuat dengan `cycle.state`, lalu dibaca dan diubah lewat `.value`. [`useState`](/docs/hooks#usestate) melakukan hal yang sama dengan dua nama, `count` dan `setCount`; keduanya boleh dipakai.
 
 Server mengirim HTML dengan nilai awal, beserta state dan ekspresi yang memakainya sebagai data. Kode komponennya tidak dikirim. Bagaimana runtime menjalankan data itu dijelaskan di [API render](/docs/api-render#cara-runtime-bekerja).
 
@@ -50,14 +52,14 @@ Method yang menerima fungsi, selain `map` untuk daftar, tidak dihitung ulang di 
 Pindahkan kondisinya ke dalam baris:
 
 ```lah
-function Open() {
-  const [items, setItems] = useState([{ id: 1, name: 'Teh', done: false }]);
+function Open(props, cycle) {
+  const items = cycle.state([{ id: 1, name: 'Teh', done: false }]);
   return (
     <main>
       <title>Belum selesai</title>
       <h1>Belum selesai</h1>
-      <ul>{items.map((item) => !item.done && <li key={item.id}>{item.name}</li>)}</ul>
-      <button type="button" onClick={() => setItems([])}>Kosongkan</button>
+      <ul>{items.value.map((item) => !item.done && <li key={item.id}>{item.name}</li>)}</ul>
+      <button type="button" onClick={() => items.value = []}>Kosongkan</button>
     </main>
   );
 }
@@ -75,32 +77,32 @@ Pilihan lain: minta [server function](/docs/server-functions) mengembalikan daft
 
 ## Handler
 
-Handler memanggil setter, satu setelah yang lain. Nilainya dapat berupa:
+Handler mengubah state, satu setelah yang lain:
 
-- sebuah nilai: `setName('')`;
-- fungsi atas state sebelumnya: `setCount((count) => count + 1)`;
-- action untuk [reducer](/docs/hooks#usereducer).
+- `cycle.state` lewat `value`: `name.value = ''` atau `count.value++`;
+- `useState` lewat setter, dengan sebuah nilai atau fungsi atas state sebelumnya: `setName('')`, `setCount((count) => count + 1)`;
+- [reducer](/docs/hooks#usereducer) lewat action.
 
-Atau handler menjalankan satu [action](/docs/hooks#cycle-action), atau memanggil `rpc()` satu kali. `rpc()` mengubah state lewat `{data: setNote, error: setError, busy: setBusy}`. Setter lain di handler yang sama tidak berpengaruh.
+Atau handler menjalankan satu [action](/docs/hooks#cycle-action), atau memanggil `rpc()` satu kali. `rpc()` mengubah state lewat `{data: setNote, error: setError, busy: setBusy}`. Perubahan lain di handler yang sama tidak berpengaruh.
 
-Perulangan, kondisi di sekitar setter, dan variabel di dalam handler dilaporkan sebagai peringatan, karena handler seperti itu tidak akan berbuat apa-apa di browser. Taruh kondisinya di dalam nilainya: `setCount(count < 10 ? count + 1 : count)`.
+Perulangan, kondisi di sekitar perubahan, dan variabel di dalam handler dilaporkan sebagai peringatan, karena handler seperti itu tidak akan berbuat apa-apa di browser. Taruh kondisinya di dalam nilainya: `count.value = count.value < 10 ? count.value + 1 : count.value`.
 
 ### Yang dapat dibaca dari event
 
 `e.type`, dan dari `e.target`: `name`, `value`, `checked`, `type`, `href`, dan `validationMessage`.
 
 ```lah
-function Newsletter() {
-  const [email, setEmail] = useState('');
-  const [agreed, setAgreed] = useState(false);
+function Newsletter(props, cycle) {
+  const email = cycle.state('');
+  const agreed = cycle.state(false);
   return (
     <form method="post" action="/newsletter">
       <label htmlFor="email">Surel</label>
-      <input id="email" name="email" type="email" value={email} onInput={(e) => setEmail(e.target.value)} />
+      <input id="email" name="email" type="email" value={email.value} onInput={(e) => email.value = e.target.value} />
       <label>
-        <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> Saya setuju
+        <input type="checkbox" checked={agreed.value} onChange={(e) => agreed.value = e.target.checked} /> Saya setuju
       </label>
-      <button type="submit" disabled={email === '' || !agreed}>Daftar</button>
+      <button type="submit" disabled={email.value === '' || !agreed.value}>Daftar</button>
     </form>
   );
 }
@@ -114,7 +116,7 @@ Pengunjung dapat mengetik sebelum skrip halaman berjalan, dan browser mengisi ke
 
 ## Beberapa island
 
-Komponen dengan state sendiri adalah island sendiri. Komponen itu tidak dapat mengubah state island di sekelilingnya, dan compiler memperingatkan bila Anda mencobanya. Simpan state di halaman, lalu teruskan nilai dan setter-nya:
+Komponen dengan state sendiri adalah island sendiri. Komponen itu tidak dapat mengubah state island di sekelilingnya, dan compiler memperingatkan bila Anda mencobanya. Simpan state di halaman, lalu teruskan nilainya dan fungsi yang mengubahnya:
 
 ```lah
 function Toggle({ open, onToggle, children }) {
@@ -126,13 +128,13 @@ function Toggle({ open, onToggle, children }) {
   );
 }
 
-function Page() {
-  const [open, setOpen] = useState(false);
+function Page(props, cycle) {
+  const open = cycle.state(false);
   return (
     <main>
       <title>Rincian</title>
       <h1>Rincian</h1>
-      <Toggle open={open} onToggle={() => setOpen(!open)}>
+      <Toggle open={open.value} onToggle={() => open.value = !open.value}>
         <p>Dikirim dalam dua hari.</p>
       </Toggle>
     </main>

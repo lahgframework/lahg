@@ -110,9 +110,9 @@ import 'package:lahg_testing/lahg_testing.dart';
 import 'package:test/test.dart';
 
 const page = '''
-function Page() {
-  const [count, setCount] = useState(0);
-  return <main><button id="add" type="button" onClick={() => setCount(count + 1)}>{count}</button></main>;
+function Page(props, cycle) {
+  const count = cycle.state(0);
+  return <main><button id="add" type="button" onClick={() => count.value++}>{count.value}</button></main>;
 }
 
 export default Page;

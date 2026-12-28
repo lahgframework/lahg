@@ -3,7 +3,7 @@
     "prefix": ["page", "component"],
     "description": "A component, exported from its file",
     "body": [
-      "function ${1:${TM_FILENAME_BASE/(^|[-_])([a-z0-9]*)/${2:/capitalize}/g}}(${2:props}) {",
+      "function ${1:${TM_FILENAME_BASE/(^|[-_])([a-z0-9]*)/${2:/capitalize}/g}}(${2:props}, cycle) {",
       "  return (",
       "    <main>",
       "      $0",
@@ -20,8 +20,13 @@
     "body": "export const route = '/${1:items/:id}';"
   },
   "State": {
-    "prefix": ["state", "useState"],
+    "prefix": ["state", "cycle.state"],
     "description": "A value that changes in the browser",
+    "body": "const ${1:value} = cycle.state(${2:''});"
+  },
+  "State with a setter": {
+    "prefix": "useState",
+    "description": "A value that changes in the browser, for functions without cycle",
     "body": "const [${1:value}, set${1/(.*)/${1:/capitalize}/}] = useState(${2:''});"
   },
   "Text field with state": {
@@ -29,7 +34,7 @@
     "description": "A labelled field that keeps its text in the state",
     "body": [
       "<label htmlFor=\"${1:value}\">${2:Label}</label>",
-      "<input id=\"${1:value}\" value={${1:value}} onInput={(e) => set${1/(.*)/${1:/capitalize}/}(e.target.value)} />"
+      "<input id=\"${1:value}\" value={${1:value}.value} onInput={(e) => ${1:value}.value = e.target.value} />"
     ]
   },
   "List": {

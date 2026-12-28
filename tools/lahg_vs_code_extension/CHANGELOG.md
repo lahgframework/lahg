@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The snippets `state`, `field` and `page` use `cycle.state`. `useState` has a snippet of its
+  own.
+
 ## 0.8.0
 
 - Snippets `query` and `action` for `cycle.query()` and `cycle.action()`.

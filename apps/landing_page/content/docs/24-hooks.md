@@ -35,7 +35,7 @@ function Quantity() {
 export default Quantity;
 ```
 
-Setter menerima nilai baru, atau fungsi yang menerima nilai sebelumnya. Nilai awal harus dapat menjadi JSON. Nilai yang tidak dapat diubah menjadi teks, dengan peringatan `LAHG2002`.
+Setter menerima nilai baru, atau fungsi yang menerima nilai sebelumnya. [`cycle.state`](#cycle-state) melakukan hal yang sama dengan satu nama, dan dipakai di contoh lain di dokumentasi ini. Nilai awal harus dapat menjadi JSON. Nilai yang tidak dapat diubah menjadi teks, dengan peringatan `LAHG2002`.
 
 ## useReducer
 
@@ -182,7 +182,7 @@ Komponen dapat menerima `cycle` sebagai parameter kedua. Method-nya tidak bergan
 
 ### cycle.state
 
-`cycle.state` menyimpan nilai apa pun: teks, angka, daftar, atau objek. Baca nilainya lewat `value`:
+`cycle.state` menyimpan nilai apa pun: teks, angka, daftar, atau objek. Baca dan ubah nilainya lewat `value`:
 
 ```lah
 function Title(props, cycle) {
@@ -190,7 +190,7 @@ function Title(props, cycle) {
   return (
     <label>
       Judul
-      <input value={title.value} onInput={(event) => title.set(event.target.value)} />
+      <input value={title.value} onInput={(event) => title.value = event.target.value} />
       {title.value.length > 40 && <em>Terlalu panjang</em>}
     </label>
   );
@@ -199,7 +199,9 @@ function Title(props, cycle) {
 export default Title;
 ```
 
-Jika `{title}` ditulis tanpa `value`, LAHG menampilkan peringatan.
+`title.set('x')` sama dengan `title.value = 'x'`, dan `title.update((old) => …)` menerima fungsi atas nilai sebelumnya. Jika `{title}` ditulis tanpa `value`, LAHG menampilkan peringatan.
+
+Hook buatan sendiri tidak menerima `cycle`, jadi di sana dipakai [`useState`](#usestate).
 
 ### cycle.query
 
@@ -242,21 +244,21 @@ Untuk data halaman, [`data`](/docs/data-and-streaming) di server biasanya lebih 
 
 ```lah
 function Tasks({ start }, cycle) {
-  const [title, setTitle] = useState('');
-  const [tasks, setTasks] = useState(start);
-  const add = cycle.action('tasks.add', { data: setTasks, reset: ['title'] });
-  const finish = cycle.action('tasks.finish', { data: setTasks });
+  const title = cycle.state('');
+  const tasks = cycle.state(start);
+  const add = cycle.action('tasks.add', { data: tasks, reset: ['title'] });
+  const finish = cycle.action('tasks.finish', { data: tasks });
   return (
     <main>
       <title>Tugas</title>
       <h1>Tugas</h1>
-      <form onSubmit={() => add.run({ title })}>
-        <input aria-label="Judul" value={title} onInput={(e) => setTitle(e.target.value)} />
+      <form onSubmit={() => add.run({ title: title.value })}>
+        <input aria-label="Judul" value={title.value} onInput={(e) => title.value = e.target.value} />
         <button type="submit" disabled={add.isBusy}>{add.isBusy ? 'Menyimpan…' : 'Tambah'}</button>
       </form>
       {add.isError && <p role="alert">{add.error.message}</p>}
       <ul>
-        {tasks.map((task) => (
+        {tasks.value.map((task) => (
           <li key={task.id}>
             {task.title}{' '}
             <button
@@ -296,11 +298,11 @@ Dengan `reload`, formulir dan daftar dapat menjadi dua komponen yang tidak salin
 
 ```lah
 function AddTask(props, cycle) {
-  const [title, setTitle] = useState('');
+  const title = cycle.state('');
   const add = cycle.action('tasks.add', { reset: ['title'], reload: ['tasks.list'] });
   return (
-    <form onSubmit={() => add.run({ title })}>
-      <input aria-label="Judul" value={title} onInput={(e) => setTitle(e.target.value)} />
+    <form onSubmit={() => add.run({ title: title.value })}>
+      <input aria-label="Judul" value={title.value} onInput={(e) => title.value = e.target.value} />
       <button type="submit" disabled={add.isBusy}>Tambah</button>
     </form>
   );

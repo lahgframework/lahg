@@ -37,7 +37,7 @@
   "demo": {
     "title": "Bahasa LAH",
     "definition": "LAH (Logic-Augmented Hypertext) adalah bahasa pemrograman deklaratif yang menggabungkan logika aplikasi dengan markup hiperteks untuk membangun antarmuka web interaktif.",
-    "text": "Komponen yang menyimpan state dengan useState disebut island. Server menyusun tampilan awalnya, kemudian browser memperbarui bagian yang bergantung pada state tersebut tanpa menghubungi server. Komponen di bawah ini berjalan dari kode sumber yang ditampilkan.",
+    "text": "Komponen yang menyimpan state dengan cycle.state disebut island. Server menyusun tampilan awalnya, kemudian browser memperbarui bagian yang bergantung pada state tersebut tanpa menghubungi server. Komponen di bawah ini berjalan dari kode sumber yang ditampilkan.",
     "label": "Nama",
     "placeholder": "Mira",
     "button": "Hapus",
@@ -45,7 +45,7 @@
     "page": {
       "title": "components/greeting.lah",
       "language": "lah",
-      "source": "function Greeting() {\n  const [name, setName] = useState('');\n  return (\n    <div>\n      <label htmlFor=\"name\">Nama</label>\n      <input id=\"name\" value={name} placeholder=\"Mira\"\n        onInput={(e) => setName(e.target.value)} />\n      <button type=\"button\" onClick={() => setName('')}>Hapus</button>\n      <p role=\"status\">\n        {name.trim() === ''\n          ? 'Nama belum diisi.'\n          : 'Halo ' + name.trim() + '!'}\n      </p>\n    </div>\n  );\n}\n\nexport default Greeting;"
+      "source": "function Greeting(props, cycle) {\n  const name = cycle.state('');\n  return (\n    <div>\n      <label htmlFor=\"name\">Nama</label>\n      <input id=\"name\" value={name.value} placeholder=\"Mira\"\n        onInput={(e) => name.value = e.target.value} />\n      <button type=\"button\" onClick={() => name.value = ''}>Hapus</button>\n      <p role=\"status\">\n        {name.value.trim() === ''\n          ? 'Nama belum diisi.'\n          : 'Halo ' + name.value.trim() + '!'}\n      </p>\n    </div>\n  );\n}\n\nexport default Greeting;"
     },
     "view": {
       "title": "views/index.lah",
@@ -238,7 +238,7 @@
     "title": "Dokumentasi",
     "lead": "Panduan untuk menulis, menguji, dan menjalankan aplikasi LAHG, disertai referensi API versi 1.3.0.",
     "searchLabel": "Cari di dokumentasi",
-    "searchPlaceholder": "routing, cookie, useState",
+    "searchPlaceholder": "routing, cookie, cycle.state",
     "onThisPage": "Di halaman ini",
     "previous": "Sebelumnya",
     "next": "Berikutnya",

@@ -91,7 +91,9 @@ async function testSnippets(folder) {
   const all = JSON.parse(fs.readFileSync(path.join(__dirname, '..', snippets[0].path), 'utf8'));
   const frame = {
     top: '|\n\nfunction Page() {\n  return <main />;\n}\n\nexport default Page;\n',
-    state: 'function Page() {\n  |\n  return <main>{value}</main>;\n}\n\nexport default Page;\n',
+    state: 'function Page(props, cycle) {\n  |\n  return <main />;\n}\n\nexport default Page;\n',
+    field:
+      "function Page(props, cycle) {\n  const value = cycle.state('');\n  return <main>|</main>;\n}\n\nexport default Page;\n",
     markup:
       "function Page({ items }) {\n  const [value, setValue] = useState('');\n  const [answer, setAnswer] = useState('');\n" +
       '  const [problem, setProblem] = useState(null);\n' +
@@ -102,6 +104,10 @@ async function testSnippets(folder) {
     'Address of a page': frame.top,
     Stylesheet: frame.top,
     State: frame.state,
+    'State with a setter': frame.state,
+    'Text field with state': frame.field,
+    Query: frame.state,
+    Action: frame.state,
   };
   for (const [i, [name, { body }]] of Object.entries(all).entries()) {
     const file = `snippet-page${i}`;
@@ -111,7 +117,9 @@ async function testSnippets(folder) {
     // What repeats a field in another form follows when the field is left.
     for (let field = 0; field < 6; field++) await vscode.commands.executeCommand('jumpToNextSnippetPlaceholder');
     if (name === 'Page or component') assert.match(document.getText(), /function SnippetPage0\([\s\S]*default SnippetPage0;/);
-    if (name === 'State') assert(document.getText().includes("const [value, setValue] = useState('');"), document.getText());
+    if (name === 'State') assert(document.getText().includes("const value = cycle.state('');"), document.getText());
+    if (name === 'State with a setter') assert(document.getText().includes("const [value, setValue] = useState('');"), document.getText());
+    if (name === 'Text field with state') assert(document.getText().includes('onInput={(e) => value.value = e.target.value}'), document.getText());
     // Something wrong on purpose shows that this text was checked.
     const end = document.positionAt(document.getText().length);
     const wrong = new vscode.WorkspaceEdit();

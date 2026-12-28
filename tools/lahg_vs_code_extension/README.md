@@ -64,7 +64,8 @@ file yang terbuka.
 |---|---|
 | `page`, `component` | komponen dengan `export default`, bernama seperti filenya |
 | `route` | alamat halaman |
-| `state` | `useState` |
+| `state` | `cycle.state` |
+| `useState` | `useState`, untuk fungsi tanpa `cycle` |
 | `field` | label dan field yang disimpan di state |
 | `each` | satu elemen untuk setiap item |
 | `when` | markup bersyarat |

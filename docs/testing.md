@@ -18,9 +18,9 @@ import 'package:test/test.dart';
 
 const page = '''
 import Button from 'package:lahg_ui/primitives/button.lah';
-function Page() {
-  const [n, setN] = useState(0);
-  return <main><Button id="add" onClick={() => setN(n + 1)}>{n}</Button></main>;
+function Page(props, cycle) {
+  const n = cycle.state(0);
+  return <main><Button id="add" onClick={() => n.value++}>{n.value}</Button></main>;
 }
 export default Page;
 ''';
