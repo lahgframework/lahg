@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Snippet `action` for `cycle.action()`.
+- Snippets `query` and `action` for `cycle.query()` and `cycle.action()`.
 
 ## 0.7.0
 

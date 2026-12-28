@@ -353,7 +353,12 @@ class UICycle {
   /// On the server, [query] runs synchronously if it returns a non-Future
   /// value; Future results render as `status: 'busy'` and resolve on the
   /// client (the island runtime picks up the resolved value).
-  CycleQuery query(Object? fn, [List<Object?>? deps]) {
+  ///
+  /// In place of a function it takes the name of a server function, and in
+  /// place of its [deps] the input: `cycle.query('tasks.list', { page: 1 })`.
+  CycleQuery query(Object? fn, [Object? deps]) {
+    if (fn is String) return _queryByName(fn, deps);
+    if (deps is! List<Object?>?) deps = null;
     final slot = _frame.nextSlot();
     final existing = _frame.slots[slot];
 
@@ -412,13 +417,57 @@ class UICycle {
     return result;
   }
 
+  CycleQuery _queryByName(String name, Object? input) {
+    if (!_actionName.hasMatch(name)) {
+      throw LahgException(
+        'cycle.query() takes a function or the name of a server function '
+        "first, such as cycle.query('tasks.list')",
+      );
+    }
+    if (input is! Map?) {
+      throw LahgException(
+        "cycle.query('$name', …) takes an object as its input, "
+        'such as { page: 1 }',
+      );
+    }
+    final String source;
+    try {
+      source = jsonEncode(input ?? const <String, Object?>{});
+    } on JsonUnsupportedObjectError {
+      throw LahgException(
+        "the input of cycle.query('$name', …) cannot be sent: it takes texts, "
+        'numbers, booleans, lists and objects',
+      );
+    }
+    final slot = _frame.nextSlot();
+    final result = CycleQuery.busy();
+    final cell = StateCell(slot: slot, initial: _queryToState(result))
+      ..name = 'query_$slot'
+      ..isQuery = true;
+    _frame.cells.add(cell);
+    _frame.lastCell = cell;
+    final dot = name.lastIndexOf('.');
+    final isSplit = dot > 0 && dot < name.length - 1;
+    _frame.pendingQueries.add(
+      PendingQuery(
+        service: isSplit ? name.substring(0, dot) : '',
+        method: isSplit ? name.substring(dot + 1) : name,
+        argsSource: source,
+        islandId: '', // filled in when the island opens
+        stateKey: cell.name!,
+        slot: slot,
+      ),
+    );
+    return result;
+  }
+
   /// Serializes a [CycleQuery] into island state so the browser can read
   /// and update it.
   static Map<String, Object?> _queryToState(CycleQuery query) =>
       <String, Object?>{
         'status': query.status,
         'data': _jsonSafe(query.data),
-        'error': query.error != null ? '${query.error}' : null,
+        'error': query.failure,
       };
 
   // -------------------------------------------------------------------------
@@ -626,7 +675,7 @@ class PendingQuery {
     required this.slot,
   });
 
-  /// Service name (`'todos'`).
+  /// Service name (`'todos'`), empty when the function has a name without dot.
   final String service;
 
   /// Method name (`'list'`).
@@ -691,6 +740,17 @@ class CycleQuery {
 
   /// Error object, or `null` when not failed.
   Object? error;
+
+  /// [error] in the form a page has it, on the server like in the browser:
+  /// `{code, message, status, fields}`, or `null`.
+  Map<String, Object?>? get failure => error == null
+      ? null
+      : <String, Object?>{
+          'code': 'query_failed',
+          'message': '$error',
+          'status': 500,
+          'fields': const <String, Object?>{},
+        };
 
   bool get isIdle => status == 'idle';
   bool get isBusy => status == 'busy';
@@ -800,6 +860,9 @@ class InstanceFrame {
 
   /// Calls of `useEffect` and `cycle.effect`, and the scope they are in.
   final List<(Expression, Scope)> effectCalls = [];
+
+  /// The input of each `cycle.query('tasks.list', {…})`.
+  final List<(Expression, Scope)> queryInputs = [];
 
   /// How many contexts were read, by hooks of its own too.
   int contextReads = 0;

@@ -2175,6 +2175,11 @@ class Evaluator {
         return callTarget(method, args, scope, rc);
       }
       if (key == 'effect') frame.effectCalls.add((expression, scope));
+      if (key == 'query' && args.firstOrNull is String) {
+        if (expression.arguments case [_, final input, ...]) {
+          frame.queryInputs.add((input, scope));
+        }
+      }
       frame.lastCell = null;
       rc!.lastCall = null;
       final made = callTarget(method, args, scope, rc);
@@ -2761,7 +2766,7 @@ class Evaluator {
       case 'query':
         return (List<Object?> args) => cycle.query(
           args.isNotEmpty ? args.first : null,
-          args.length > 1 && args[1] is List ? args[1] as List : null,
+          args.elementAtOrNull(1),
         );
       case 'action':
         return (List<Object?> args) =>
@@ -2832,7 +2837,7 @@ class Evaluator {
       case 'data':
         return query.data;
       case 'error':
-        return query.error;
+        return query.failure;
       case 'isIdle':
         return query.isIdle;
       case 'isBusy':
@@ -3726,6 +3731,15 @@ class Evaluator {
         'is decided once, on the server: return one element, and put the '
         'condition into it',
         condition.span,
+      );
+    }
+    for (final (input, scope) in frame.queryInputs) {
+      if (resolver.isFixed(input, scope)) continue;
+      rc.warnWithoutEffect(
+        'the query with {${_sketch(input)}} is asked with the first value of '
+        'the state, and not again when that changes: run a cycle.action() in '
+        'the event handler that changes it',
+        input.span,
       );
     }
     for (final (call, scope) in frame.effectCalls) {

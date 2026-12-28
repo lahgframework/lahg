@@ -106,6 +106,11 @@ final _reload =
 </div>
 <div data-lahg-island="other" data-lahg-state='{"users":$_busy}' data-lahg-query='[{"service":"users","method":"list","args":"{}","key":"users","slot":"pending"}]'>
   <p id="users" data-lahg-bind="users.status"></p>
+</div>
+<div data-lahg-island="same" data-lahg-state='{"notes":$_busy,"one":$_busy,"two":$_busy,"who":$_busy}' data-lahg-query='[{"service":"notes","method":"list","args":"{}","key":"notes","slot":"h0"},{"service":"notes","method":"find","args":"{page: 1}","key":"one","slot":"h1"},{"service":"notes","method":"find","args":"{page: 2}","key":"two","slot":"h2"},{"service":"","method":"who","args":"{}","key":"who","slot":"h3"}]'>
+  <p id="same" data-lahg-bind="notes.status + ' ' + (notes.data || [])"></p>
+  <p id="same-error" data-lahg-bind="notes.error"></p>
+  <p id="same-code" data-lahg-bind="notes.error ? notes.error.code + ' ' + notes.error.status : 'none'"></p>
 </div>''';
 
 const _busy = '{"status":"busy","data":null,"error":null}';
@@ -129,10 +134,20 @@ void main() {
     document.body!.append(host);
     runtime.main();
     await pumpEventQueue();
-    expect(_waiting, ['notes.count', 'notes.list', 'users.list']);
+    // One request for the two islands that ask the same.
+    expect(_waiting, [
+      ...['notes.count', 'notes.list', 'users.list'],
+      ...['notes.find', 'notes.find', 'who'],
+    ]);
+    expect(_calls[4].body, {
+      'args': {'page': 2},
+    });
     await _succeed(1);
     await _succeed(['a']);
-    await _succeed([]);
+    expect([_text('notes'), _text('same')], ['success a', 'success a']);
+    for (var i = 0; i < 4; i++) {
+      await _succeed([]);
+    }
   });
 
   tearDown(() => expect(_calls, isEmpty, reason: 'a call without an answer'));
@@ -302,6 +317,21 @@ void main() {
     await _succeed(6);
     await _succeed(['new']);
     expect(_text('count'), 'success 6');
+  });
+
+  test('the error of a query says what went wrong', () async {
+    await _click('save');
+    await _succeed(null);
+    await _succeed(7);
+    await _refuse('The list is locked');
+    expect(_text('same-error'), 'The list is locked');
+    expect(_text('same-code'), 'conflict 409');
+    expect(_text('same'), 'error new', reason: 'the data stays');
+    await _click('save');
+    await _succeed(null);
+    await _succeed(7);
+    await _succeed(['new']);
+    expect(_text('same-code'), 'none');
   });
 
   test('an answer for an island that is gone is dropped', () async {

@@ -4,6 +4,14 @@ import 'package:test/test.dart';
 void main() {
   test('numbers read like in JavaScript', () {
     expect(stringify(2.0), '2');
+    const failure = {
+      'code': 'conflict',
+      'message': 'Try again',
+      'status': 409,
+      'fields': <String, Object?>{},
+    };
+    expect(stringify(failure), 'Try again');
+    expect(stringify({'message': 'a'}), '{message: a}');
     expect(stringify(-0.0), '0');
     expect(stringify(2.5), '2.5');
     expect(stringify(18446744073709551616.0), '18446744073709552000');

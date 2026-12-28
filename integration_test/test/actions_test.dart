@@ -71,8 +71,14 @@ function AddNote(props, cycle) {
 }
 
 function Notes({ id }, cycle) {
-  const notes = cycle.query(() => cycle.service('notes').call('list', {}), []);
-  return <p id={id}>{notes.isBusy ? 'wait' : notes.data.items.join(', ')}</p>;
+  const notes = cycle.query('notes.list', { from: 1 });
+  return (
+    <div>
+      <p id={id}>{notes.isBusy ? 'wait' : notes.data?.join(', ')}</p>
+      <ul>{notes.data?.map((note) => <li key={note}>{note}</li>)}</ul>
+      {notes.isError && <strong>{notes.error.message}/{notes.error}</strong>}
+    </div>
+  );
 }
 
 function Page() {
@@ -186,7 +192,9 @@ void main() {
   }, skip: skip);
 
   test('an action loads the lists of other components again', () async {
-    final notes = ['Tea'];
+    final notes = ['none', 'Tea'];
+    var asked = 0;
+    var isLocked = false;
     final server = await serveFiles(
       {'views/index.lah': _reload},
       clientRuntime: await buildClientRuntime(),
@@ -194,8 +202,12 @@ void main() {
         ..serverFunction(
           'notes.list',
           access: Access.public,
-          input: Field.nothing(),
-          handler: (context, input) => {'items': notes},
+          input: Field.object({'from': Field.integer()}),
+          handler: (context, input) {
+            asked++;
+            if (isLocked) throw ApiException.conflict('It is locked');
+            return notes.sublist(input['from']! as int);
+          },
         )
         ..serverFunction(
           'notes.add',
@@ -227,14 +239,32 @@ void main() {
         '+ (document.querySelector("em")?.textContent ?? "")';
 
     await shows('Tea');
+    expect(asked, 1, reason: 'both lists share one request');
     await add('Milk');
     await shows('Tea, Milk');
+    expect(asked, 2);
+    expect(
+      await browser.eval(
+        '[...document.querySelectorAll("li")].map((e) => e.textContent).join()',
+      ),
+      'Tea,Milk,Tea,Milk',
+    );
     expect(await browser.eval(left), '|false|');
 
     // Without a title it fails, and the dialog stays.
     await add('');
     await browser.until('document.querySelector("em") !== null');
     expect(await browser.eval(left), '|true|Some values are not valid');
+    expect(asked, 2, reason: 'a failure loads nothing again');
+
+    isLocked = true;
+    await add('Bread');
+    await browser.until('document.querySelector("strong") !== null');
+    expect(
+      await browser.eval('document.querySelector("strong").textContent'),
+      'It is locked/It is locked',
+    );
+    await shows('Tea, Milk');
   }, skip: skip);
 
   test('a query of a component that is a fragment', () async {

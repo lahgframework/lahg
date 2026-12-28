@@ -18,6 +18,7 @@ void main() {
   _cells();
   _actions();
   _markers();
+  _queries();
   _reported();
   _notReported();
   _private();
@@ -354,6 +355,12 @@ void _reported() {
     '$n useEffect(() => { if (n < 3) setN(n + 1); }); return <p>{n}</p>;',
     'effects do not run in the browser',
   );
+  reports(
+    'state in the input of a query',
+    "$n const t = cycle.query('a.b', { n }); "
+        'return <button onClick={() => setN(2)}>{n}{t.status}</button>;',
+    'is asked with the first value',
+  );
   const add = "const add = cycle.action('a.b');";
   reports(
     'an action shown as a whole',
@@ -678,6 +685,83 @@ void _markers() {
   _equal('the query of a query taken apart', _all(html, 'query'), [
     '[{"service":"a","method":"b","args":"{}","key":"query_h0","slot":"pending"}]',
   ]);
+}
+
+/// `cycle.query('tasks.list', {…})`, by name instead of through a function.
+void _queries() {
+  void asks(String what, String body, String expected, [String parts = '']) {
+    final result = _render(body, parts);
+    _equal(what, _all(result.html, 'query').firstOrNull, expected);
+    _equal('$what: warnings', result.warnings, const <String>[]);
+  }
+
+  const show = "return <p>{t.isBusy ? 'wait' : t.data.length}</p>;";
+  asks(
+    'a query by name',
+    "const t = cycle.query('tasks.list', { page: 2 }); $show",
+    '[{"service":"tasks","method":"list","args":"{\\"page\\":2}","key":"t","slot":"h0"}]',
+  );
+  asks(
+    'a query without input',
+    "const t = cycle.query('tasks.list'); $show",
+    '[{"service":"tasks","method":"list","args":"{}","key":"t","slot":"h0"}]',
+  );
+  asks(
+    'a query of a function without a dot',
+    "const t = cycle.query('tasks'); $show",
+    '[{"service":"","method":"tasks","args":"{}","key":"t","slot":"h0"}]',
+  );
+  asks(
+    'a query of a function with several dots',
+    "const t = cycle.query('shop.tasks.list'); $show",
+    '[{"service":"shop.tasks","method":"list","args":"{}","key":"t","slot":"h0"}]',
+  );
+  asks(
+    'a query of a hook, with a prop as input',
+    'return <Tasks page={3} />;',
+    '[{"service":"tasks","method":"list","args":"{\\"page\\":3}","key":"t","slot":"h0"}]',
+    'function useTasks(cycle, page) { '
+        "const t = cycle.query('tasks.list', { page }); return t; } "
+        'function Tasks({ page }, cycle) { const t = useTasks(cycle, page); $show }',
+  );
+  asks(
+    'both forms next to each other',
+    "const t = cycle.query('a.b'); "
+        "const u = cycle.query(() => cycle.service('c').call('d', {}), []); $show",
+    '[{"service":"a","method":"b","args":"{}","key":"t","slot":"h0"},'
+        '{"service":"c","method":"d","args":"{}","key":"u","slot":"pending"}]',
+  );
+  final html = _render(
+    "const t = cycle.query('tasks.list'); "
+    "return <p>{t.status}{t.isBusy ? '!' : '?'}</p>;",
+  ).html;
+  _equal(
+    'it is busy in the markup',
+    html.replaceAll(RegExp('<[^>]*>'), ''),
+    'busy!',
+  );
+
+  for (final (call, message) in const [
+    ("cycle.query('../x')", 'the name of a server function'),
+    ("cycle.query('')", 'the name of a server function'),
+    ("cycle.query('a.b', [])", 'an object as its input'),
+    ("cycle.query('a.b', 3)", 'an object as its input'),
+    ("cycle.query('a.b', { by: () => 1 })", 'cannot be sent'),
+  ]) {
+    try {
+      _render('$call; return <p/>;');
+      _equal(call, 'no error', message);
+    } catch (error) {
+      _equal('$call ($error)', '$error'.contains(message), true);
+    }
+  }
+
+  // Failed on the server already, it says so in the form the browser has.
+  final failed = _render(
+    "const t = cycle.query(() => { throw 'boom'; }, []); "
+    'return <p>{t.error.message}/{t.error}/{t.error.code}</p>;',
+  ).html.replaceAll(RegExp('<[^>]*>'), '');
+  _equal('the error of a query', failed, 'boom/boom/query_failed');
 }
 
 void _notReported() {

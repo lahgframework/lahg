@@ -164,6 +164,7 @@ class CycleQuery
   CycleQuery.failure(Object? error)
   CycleQuery.idle()
   CycleQuery.success(Object? data)
+  Map<String, Object?>? get failure
   Object? data
   Object? error
   String status
@@ -338,6 +339,7 @@ class InstanceFrame
   String nextSlot()
   final List<(Expression, Scope)> decisions
   final List<(Expression, Scope)> effectCalls
+  final List<(Expression, Scope)> queryInputs
   final List<(Object, StateCell)> setters
   final List<PendingQuery> pendingQueries
   final List<StateCell> cells
@@ -786,7 +788,7 @@ class TryStatement extends Statement
   final String? catchParam
 class UICycle
   CycleAction action(Object? name, [Object? options])
-  CycleQuery query(Object? fn, [List<Object?>? deps])
+  CycleQuery query(Object? fn, [Object? deps])
   CycleRef ref(Object? initial)
   CycleServiceStub service(String name)
   CycleState state(Object? initial, {String? key})

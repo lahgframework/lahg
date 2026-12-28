@@ -70,6 +70,7 @@ reads it. This follows the state:
 
 | constants | `const total = price * count`, also through `useMemo`, a context, or a hook of your own that returns a value, a list or an object |
 | `cycle.state` | `const title = cycle.state('')` is read as `{title.value}`, of any type, and changed with `title.set(…)` or `title.update((old) => …)` |
+| `cycle.query` | `const tasks = cycle.query('tasks.list', { page: 1 })` asks a server function when the page is open, and is read as `tasks.isBusy`, `tasks.data` or `tasks.error`; see [below](#queries) |
 | `cycle.action` | `const add = cycle.action('tasks.add')` calls a server function with `add.run({ title })` and is read as `add.isBusy`, `add.data` or `add.error`; see [below](#actions) |
 
 Give rows a `key`: a row that stays keeps its element, with focus and selection.
@@ -117,10 +118,47 @@ Nothing else in such a handler happens. Of the event they can read
 `validationMessage`. Loops, conditions around a setter and variables are reported, since
 the handler would do nothing.
 
+### Queries
+
+`cycle`, the second parameter of a component, asks a
+[server function](../packages/lahg_server/README.md#server-functions) for data as soon as
+the page is open:
+
+```jsx
+function TaskList({ page }, cycle) {
+  const tasks = cycle.query('tasks.list', { page });
+  return (
+    <div>
+      {tasks.isBusy && <p>Loading…</p>}
+      {tasks.isError && <p role="alert">{tasks.error.message}</p>}
+      <ul>{tasks.data?.map((task) => <li key={task.id}>{task.title}</li>)}</ul>
+    </div>
+  );
+}
+
+export default TaskList;
+```
+
+| | |
+|---|---|
+| `status` | `'busy'` in the page that is sent, then `'success'` or `'error'`; `isBusy`, `isSuccess` and `isError` ask for one of them |
+| `data` | the answer, or `null` before the first one |
+| `error` | `{code, message, status, fields}` after a failure, otherwise `null`; `{tasks.error}` shows the message |
+
+- The input is an object of texts, numbers, booleans, lists and objects. It is part of the
+  page, so a visitor can read and change it: the server function checks it.
+- The input is what it was when the page was rendered. State in it is reported, since the
+  query does not follow it; run an [action](#actions) where the state changes.
+- Queries of a page with the same name and input share one request.
+- An action asks a query again with [`reload`](#actions).
+
+`cycle.query(() => cycle.service('tasks').call('list', {}), [])` is the longer way to write
+`cycle.query('tasks.list')`.
+
 ### Actions
 
-`cycle`, the second parameter of a component, declares a call of a
-[server function](../packages/lahg_server/README.md#server-functions) and keeps track of it:
+`cycle.action` declares a call of a server function that an event starts, and keeps track
+of it:
 
 ```jsx
 function Tasks({ start }, cycle) {
@@ -188,12 +226,12 @@ function AddTask(props, cycle) {
 }
 
 function TaskList(props, cycle) {
-  const tasks = cycle.query(() => cycle.service('tasks').call('list', {}), []);
+  const tasks = cycle.query('tasks.list');
   return (
     <div>
       {tasks.isBusy
         ? <p>Loading…</p>
-        : <ul>{tasks.data?.items.map((task) => <li key={task.id}>{task.title}</li>)}</ul>}
+        : <ul>{tasks.data?.map((task) => <li key={task.id}>{task.title}</li>)}</ul>}
       {tasks.isError && <p role="alert">The list is not up to date</p>}
     </div>
   );

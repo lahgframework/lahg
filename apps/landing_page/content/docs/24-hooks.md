@@ -174,7 +174,7 @@ Komponen dapat menerima `cycle` sebagai parameter kedua. Method-nya tidak bergan
 | Method | Arti |
 |---|---|
 | `cycle.state(initial)` | Objek dengan `value`, `set(v)`, dan `update(fn)`. |
-| `cycle.query(fn, deps)` | Objek dengan `status`, `data`, `error`, `isIdle`, `isBusy`, `isSuccess`, dan `isError`. |
+| `cycle.query(name, input)` | Data dari [server function](/docs/server-functions) dengan keadaannya. Lihat [cycle.query](#cycle-query). |
 | `cycle.action(name, options)` | Pemanggilan [server function](/docs/server-functions) oleh sebuah event. Lihat [cycle.action](#cycle-action). |
 | `cycle.service(name)` | Perwakilan [layanan](/docs/api-server#rpc-dan-service) di server, dipanggil dengan `call(method, args)`. |
 | `cycle.memo(fn, deps)`, `cycle.ref(initial)`, `cycle.id()` | Sama seperti hook dengan nama itu. |
@@ -203,25 +203,37 @@ Jika `{title}` ditulis tanpa `value`, LAHG menampilkan peringatan.
 
 ### cycle.query
 
-`cycle.query` memanggil layanan setelah halaman tampil. Browser yang menjalankannya, dan halaman menampilkan keadaannya:
+`cycle.query` meminta data dari [server function](/docs/server-functions) segera setelah halaman terbuka. Halaman menampilkan keadaannya:
 
 ```lah
-function TodoList(props, cycle) {
-  const stub = cycle.service('todos');
-  const todos = cycle.query(() => stub.call('list', {}), []);
+function TaskList({ page }, cycle) {
+  const tasks = cycle.query('tasks.list', { page });
   return (
-    <section>
-      {todos.isBusy ? <p>Memuat…</p>
-        : todos.isError ? <p>Gagal: {todos.error}</p>
-        : <ul>{todos.data.items.map((todo) => <li key={todo.id}>{todo.title}</li>)}</ul>}
-    </section>
+    <div>
+      {tasks.isBusy && <p>Memuat…</p>}
+      {tasks.isError && <p role="alert">{tasks.error.message}</p>}
+      <ul>{tasks.data?.map((task) => <li key={task.id}>{task.title}</li>)}</ul>
+    </div>
   );
 }
 
-export default TodoList;
+export default TaskList;
 ```
 
-Layanan lewat `app.service` tidak memeriksa akses dan masukan. Untuk data halaman, [`data`](/docs/data-and-streaming) di server biasanya lebih sederhana; dengan [`Deferred`](/docs/data-and-streaming#streaming) data itu juga boleh menyusul.
+| Bagian | Arti |
+|---|---|
+| `status` | `'busy'` di halaman yang dikirim, lalu `'success'` atau `'error'`. `isBusy`, `isSuccess`, dan `isError` menanyakan salah satunya. |
+| `data` | Jawabannya, atau `null` sebelum jawaban pertama. |
+| `error` | `{code, message, status, fields}` setelah gagal, selain itu `null`. `{tasks.error}` menampilkan pesannya. |
+
+- Masukan adalah objek berisi teks, angka, boolean, daftar, dan objek. Masukan itu ada di dalam halaman, sehingga pengunjung dapat membaca dan mengubahnya. Server function yang memeriksanya.
+- Nilai masukan ditentukan saat halaman dirender. State di dalamnya dilaporkan sebagai peringatan, karena query tidak mengikutinya. Jalankan sebuah [action](#cycle-action) di tempat state itu berubah.
+- Query dengan nama dan masukan yang sama di satu halaman berbagi satu permintaan.
+- Sebuah action menjalankan query lagi lewat [`reload`](#cycle-action).
+
+Bentuk yang lebih panjang tetap berlaku: `cycle.query(() => cycle.service('tasks').call('list', {}), [])` sama dengan `cycle.query('tasks.list')`. Bentuk ini juga menerima layanan dari `app.service`, yang tidak memeriksa akses dan masukan.
+
+Untuk data halaman, [`data`](/docs/data-and-streaming) di server biasanya lebih sederhana; dengan [`Deferred`](/docs/data-and-streaming#streaming) data itu juga boleh menyusul.
 
 ### cycle.action
 
@@ -294,12 +306,12 @@ function AddTask(props, cycle) {
 }
 
 function TaskList(props, cycle) {
-  const tasks = cycle.query(() => cycle.service('tasks').call('list', {}), []);
+  const tasks = cycle.query('tasks.list');
   return (
     <div>
       {tasks.isBusy
         ? <p>Memuat…</p>
-        : <ul>{tasks.data?.items.map((task) => <li key={task.id}>{task.title}</li>)}</ul>}
+        : <ul>{tasks.data?.map((task) => <li key={task.id}>{task.title}</li>)}</ul>}
       {tasks.isError && <p role="alert">Daftar ini belum diperbarui</p>}
     </div>
   );

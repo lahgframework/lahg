@@ -1005,8 +1005,9 @@ void _setRowKey(Node row, String key) {
 }
 
 /// Reads `data-lahg-query` from the island [roots] and resolves each query
-/// using the browser-side ServiceStub, updating island state with results.
+/// on the server, updating island state with results.
 void _resolveQueries(Iterable<Element> roots) {
+  final requests = <String, Future<_Answer>>{};
   for (final node in roots) {
     final id = node.getAttribute('${_prefix}island');
     if (id == null || id.isEmpty) continue;
@@ -1016,7 +1017,7 @@ void _resolveQueries(Iterable<Element> roots) {
     try {
       final queries = islandQueries(querySource);
       for (final query in queries) {
-        unawaited(_resolveQuery(node, query));
+        unawaited(_resolveQuery(node, query, requests));
       }
     } catch (error) {
       console.warn('lahg: query parse failed: $error'.toJS);
@@ -1028,6 +1029,7 @@ void _resolveQueries(Iterable<Element> roots) {
 /// the page.
 void _reloadQueries(List<String> names) {
   if (names.isEmpty) return;
+  final requests = <String, Future<_Answer>>{};
   final roots = document.querySelectorAll(
     '[data-lahg-island][data-lahg-query]',
   );
@@ -1038,8 +1040,8 @@ void _reloadQueries(List<String> names) {
       for (final query in islandQueries(
         root.getAttribute('${_prefix}query')!,
       )) {
-        if (names.contains('${query.service}.${query.method}')) {
-          unawaited(_resolveQuery(root, query));
+        if (names.contains(_queryName(query))) {
+          unawaited(_resolveQuery(root, query, requests));
         }
       }
     } catch (error) {
@@ -1048,23 +1050,40 @@ void _reloadQueries(List<String> names) {
   }
 }
 
+typedef _Query = ({
+  String service,
+  String method,
+  String args,
+  String key,
+  String slot,
+});
+
+/// The name of the server function [query] calls.
+String _queryName(_Query query) =>
+    query.service.isEmpty ? query.method : '${query.service}.${query.method}';
+
 /// How often each query of a state was asked, by its key.
 final Expando<Map<String, int>> _asked = Expando();
 
-/// Resolves one pending query: calls ServiceStub, updates island state.
+/// Resolves one pending query: calls the server, updates island state.
+///
+/// Queries with the same name and input share one request, as far as they
+/// are asked together: [requests] has those that were sent. One that is on
+/// its way for longer may not know yet what an action has just changed.
 ///
 /// Asked again, it keeps the data it has until the answer is there, and also
 /// when that is a failure. Of several answers the one to the last question
 /// counts, whichever arrives last.
 Future<void> _resolveQuery(
   Element root,
-  ({String service, String method, String args, String key, String slot}) query,
+  _Query query,
+  Map<String, Future<_Answer>> requests,
 ) async {
   final state = _stateOf(root);
   if (state == null) return;
   final asked = _asked[state] ??= {};
   final turn = asked[query.key] = (asked[query.key] ?? 0) + 1;
-  void put(String status, Object? data, [String? error]) {
+  void put(String status, Object? data, [Object? error]) {
     if (query.key.isEmpty || asked[query.key] != turn) return;
     state[query.key] = <String, Object?>{
       'status': status,
@@ -1078,24 +1097,26 @@ Future<void> _resolveQuery(
   // After a failure there is nothing to show meanwhile.
   if (before is Map && before['status'] == 'error') put('busy', data);
 
+  final name = _queryName(query);
+  final _Answer answer;
   try {
-    // Evaluate args against island state (same as data-lahg-rpc args).
     final args = evaluateIsland(query.args, state: state);
-
-    // Call the service via ServiceStub.
-    final stub = service(query.service);
-    final result = await stub.invoke(
-      query.method,
-      args is Map ? args.map((k, v) => MapEntry('$k', v)) : <String, Object?>{},
-    );
-
-    put('success', result);
+    answer = await (requests['$name ${jsonEncode(args)}'] ??= _post(
+      name,
+      args,
+      anyObject: true,
+    ));
   } catch (error) {
-    console.error(
-      'lahg: query ${query.service}.${query.method} failed: $error'.toJS,
-    );
-    put('error', data, '$error');
+    console.error('lahg: query $name failed: $error'.toJS);
+    return put('error', data, const <String, Object?>{
+      'code': 'invalid_query',
+      'message': 'The request could not be made',
+      'status': 0,
+      'fields': <String, Object?>{},
+    });
   }
+  if (answer.failure case final failure?) return put('error', data, failure);
+  put('success', answer.data);
 }
 
 /// Nearest ancestor-or-self of [target] carrying an island event binding —
@@ -1299,7 +1320,14 @@ typedef _Answer = ({
 });
 
 /// Calls [action] with [args]. Never throws.
-Future<_Answer> _post(String action, Object? args) async {
+///
+/// With [anyObject], an object that is neither the answer of a server function
+/// nor that of an action is the data itself.
+Future<_Answer> _post(
+  String action,
+  Object? args, {
+  bool anyObject = false,
+}) async {
   _Answer failed(int status, String body, String detail) {
     console.error('lahg: rpc $action failed: $detail'.toJS);
     return (data: null, state: null, failure: rpcFailure(status, body));
@@ -1328,6 +1356,11 @@ Future<_Answer> _post(String action, Object? args) async {
       {'state': final Map<Object?, Object?> state} => (
         data: state,
         state: state,
+        failure: null,
+      ),
+      final Map<Object?, Object?> data when anyObject => (
+        data: data,
+        state: null,
         failure: null,
       ),
       _ => failed(response.status, text, 'no state in the answer'),

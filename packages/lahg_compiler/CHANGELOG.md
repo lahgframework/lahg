@@ -14,6 +14,11 @@
   each row of a list its own, and `{ data: setTasks }` puts the answer into other state.
 - After a success of an action, `{ reload: ['tasks.list'] }` asks the queries of the page
   with that name again, and `{ reset: ['title'] }` sets state to its first value.
+- `cycle.query('tasks.list', { page: 1 })` asks a server function by its name. The form
+  with a function stays.
+- **Changed:** the `error` of a query is `{code, message, status, fields}`, like that of an
+  action, and no longer a text. `{tasks.error}` shows the message; code that treats it as a
+  text, such as `tasks.error.includes(…)`, needs `tasks.error.message`.
 - `cycle.query()` in a component that returns `<>…</>` is answered. It stayed busy.
 - What `cycle.state()`, `cycle.query()` and `cycle.action()` return can be taken apart:
   `const { isBusy, error } = cycle.query(…)`.

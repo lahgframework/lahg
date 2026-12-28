@@ -270,14 +270,13 @@ twin of the hooks, with async queries and services built in:
 ```jsx
 function TodoList(props, cycle) {
   const filter = cycle.state('semua');                 // .value / .set(v) / .update(fn)
-  const stub = cycle.service('todos');                 // service stub
-  const todos = cycle.query(() => stub.call('list', {}), []); // busy / success / error
+  const todos = cycle.query('todos.list', { page: 1 }); // busy / success / error
 
   // One element, with the conditions inside: they change when the answer arrives.
   return (
     <section>
       {todos.isBusy ? <p>Memuat…</p>
-        : todos.isError ? <p>Gagal: {todos.error}</p>
+        : todos.isError ? <p>Gagal: {todos.error.message}</p>
         : <ul>{todos.data.items.map((t) => <li key={t.id}>{t.title}</li>)}</ul>}
     </section>
   );
@@ -289,8 +288,10 @@ function TodoList(props, cycle) {
   order. What it holds is its `value`: `{title}` in place of `{title.value}`
   is reported. It may be passed on whole, `<Field state={title} />`, to a
   component without state of its own.
-- `cycle.query(fn, deps)` → `{status, data, error, isIdle, isBusy,
-  isSuccess, isError}`. A synchronous result renders immediately; a
+- `cycle.query('todos.list', input)` → `{status, data, error, isIdle, isBusy,
+  isSuccess, isError}`: what a server function answers, asked by the browser; see
+  [queries](../../docs/language.md#queries). `cycle.query(fn, deps)` takes a
+  function instead. A synchronous result renders immediately; a
   `Future` renders as `busy` and is resolved by the browser runtime.
 - `cycle.action(name, {data, reset, reload})` → `{status, data, error, isIdle, isBusy,
   isSuccess, isError, of(key), run(input)}`: a call of a server function that

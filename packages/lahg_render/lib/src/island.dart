@@ -216,7 +216,8 @@ islandQueries(String source) {
     }
     final service = item['service'];
     final method = item['method'];
-    if (service is! String || service.isEmpty) {
+    // Empty for a function whose name has no dot.
+    if (service is! String) {
       throw IslandException('query entry needs a service name: $item');
     }
     if (method is! String || method.isEmpty) {
