@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A failed call, `{code, message, status, fields}`, reads as its message when it is shown
+  as text.
+
 ## 1.2.0
 
 - No changes since 1.1.0.

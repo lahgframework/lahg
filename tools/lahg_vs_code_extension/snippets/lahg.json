@@ -52,6 +52,16 @@
       "</form>"
     ]
   },
+  "Query": {
+    "prefix": ["query", "cycle.query"],
+    "description": "Asks a server function for data when the page is open",
+    "body": "const ${1:tasks} = cycle.query('${2:tasks.list}');"
+  },
+  "Action": {
+    "prefix": ["action", "cycle.action"],
+    "description": "Calls a server function and knows whether it is busy, done or failed",
+    "body": "const ${1:add} = cycle.action('${2:tasks.add}');"
+  },
   "Stylesheet": {
     "prefix": "style",
     "description": "Imports a stylesheet",

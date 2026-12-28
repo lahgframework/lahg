@@ -69,6 +69,9 @@ reads it. This follows the state:
 | components | the state may be passed on as props and `children`, through any number of components without state of their own |
 
 | constants | `const total = price * count`, also through `useMemo`, a context, or a hook of your own that returns a value, a list or an object |
+| `cycle.state` | `const title = cycle.state('')` is read as `{title.value}`, of any type, and changed with `title.set(…)` or `title.update((old) => …)` |
+| `cycle.query` | `const tasks = cycle.query('tasks.list', { page: 1 })` asks a server function when the page is open, and is read as `tasks.isBusy`, `tasks.data` or `tasks.error`; see [below](#queries) |
+| `cycle.action` | `const add = cycle.action('tasks.add')` calls a server function with `add.run({ title })` and is read as `add.isBusy`, `add.data` or `add.error`; see [below](#actions) |
 
 Give rows a `key`: a row that stays keeps its element, with focus and selection.
 
@@ -108,14 +111,175 @@ with the finished list, or keep a second piece of state.
 
 **Handlers** call setters, one after the other: with a value, a function of the state
 (`setCount((count) => count + 1)`), or an action for the reducer. A reducer may have
-constants and `if`, but no loop. Or they call `rpc()`, once: it changes the state through
-`{data: setNote, error: setError, busy: setBusy}`, and nothing else in that handler
-happens. Of the event they can read
+constants and `if`, but no loop. Or they run an [action](#actions) or call `rpc()`, once.
+`rpc()` changes the state through `{data: setNote, error: setError, busy: setBusy}`.
+Nothing else in such a handler happens. Of the event they can read
 `type` and, of `target`, `name`, `value`, `checked`, `type`, `href` and
 `validationMessage`. Loops, conditions around a setter and variables are reported, since
 the handler would do nothing.
 
-Further limits:
+### Queries
+
+`cycle`, the second parameter of a component, asks a
+[server function](../packages/lahg_server/README.md#server-functions) for data as soon as
+the page is open:
+
+```jsx
+function TaskList({ page }, cycle) {
+  const tasks = cycle.query('tasks.list', { page });
+  return (
+    <div>
+      {tasks.isBusy && <p>Loading…</p>}
+      {tasks.isError && <p role="alert">{tasks.error.message}</p>}
+      <ul>{tasks.data?.map((task) => <li key={task.id}>{task.title}</li>)}</ul>
+    </div>
+  );
+}
+
+export default TaskList;
+```
+
+| | |
+|---|---|
+| `status` | `'busy'` in the page that is sent, then `'success'` or `'error'`; `isBusy`, `isSuccess` and `isError` ask for one of them |
+| `data` | the answer, or `null` before the first one |
+| `error` | `{code, message, status, fields}` after a failure, otherwise `null`; `{tasks.error}` shows the message |
+
+- The input is an object of texts, numbers, booleans, lists and objects. It is part of the
+  page, so a visitor can read and change it: the server function checks it.
+- The input is what it was when the page was rendered. State in it is reported, since the
+  query does not follow it; run an [action](#actions) where the state changes.
+- Queries of a page with the same name and input share one request.
+- An action asks a query again with [`reload`](#actions).
+- When a visitor comes back to the page with the back or forward button, the queries are
+  asked again. The page shows the data it had until the answer is there.
+
+`cycle.query(() => cycle.service('tasks').call('list', {}), [])` is the longer way to write
+`cycle.query('tasks.list')`.
+
+### Actions
+
+`cycle.action` declares a call of a server function that an event starts, and keeps track
+of it:
+
+```jsx
+function Tasks({ start }, cycle) {
+  const [title, setTitle] = useState('');
+  const [tasks, setTasks] = useState(start);
+  const add = cycle.action('tasks.add', { data: setTasks, reset: ['title'] });
+  const finish = cycle.action('tasks.finish', { data: setTasks });
+  return (
+    <main>
+      <title>Tasks</title>
+      <h1>Tasks</h1>
+      <form onSubmit={() => add.run({ title })}>
+        <input aria-label="Title" value={title} onInput={(e) => setTitle(e.target.value)} />
+        <button type="submit" disabled={add.isBusy}>{add.isBusy ? 'Saving…' : 'Add'}</button>
+      </form>
+      {add.isError && <p role="alert">{add.error.message}</p>}
+      <ul>
+        {tasks.map((task) => (
+          <li key={task.id}>
+            {task.title}
+            <button
+              type="button"
+              disabled={finish.of(task.id).isBusy}
+              onClick={() => finish.of(task.id).run({ id: task.id })}
+            >
+              Finish
+            </button>
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+}
+
+export default Tasks;
+```
+
+| | |
+|---|---|
+| `run(input)` | calls the server function; for event handlers. While the action is busy, another `run` is ignored, so a second click adds nothing twice |
+| `status` | `'idle'` until the first run, then `'busy'`, then `'success'` or `'error'`; `isIdle`, `isBusy`, `isSuccess` and `isError` ask for one of them |
+| `data` | the last answer, or `null`. It stays while the next run is busy and when that fails |
+| `error` | `{code, message, status, fields}` after a failure, otherwise `null` |
+| `of(key)` | the same for one row of a list: each key has a status, data and error of its own |
+
+Three options say what happens after a success, in this order. After a failure none of it
+does.
+
+| | |
+|---|---|
+| `data: setTasks` | puts the answer into that state as well |
+| `reset: ['title']` | sets the state of this component with these names to its first value: empties fields, closes a dialog. What changed while the action was busy stays as it is |
+| `reload: ['tasks.list']` | asks every `cycle.query` of the page again that calls this server function, also in other components. They show the data they have until the answer is there |
+
+```jsx
+function AddTask(props, cycle) {
+  const [title, setTitle] = useState('');
+  const add = cycle.action('tasks.add', { reset: ['title'], reload: ['tasks.list'] });
+  return (
+    <form onSubmit={() => add.run({ title })}>
+      <input aria-label="Title" value={title} onInput={(e) => setTitle(e.target.value)} />
+      <button type="submit" disabled={add.isBusy}>Add</button>
+    </form>
+  );
+}
+
+function TaskList(props, cycle) {
+  const tasks = cycle.query('tasks.list');
+  return (
+    <div>
+      {tasks.isBusy
+        ? <p>Loading…</p>
+        : <ul>{tasks.data?.map((task) => <li key={task.id}>{task.title}</li>)}</ul>}
+      {tasks.isError && <p role="alert">The list is not up to date</p>}
+    </div>
+  );
+}
+
+function Page() {
+  return (
+    <main>
+      <title>Tasks</title>
+      <h1>Tasks</h1>
+      <AddTask />
+      <TaskList />
+    </main>
+  );
+}
+
+export default Page;
+```
+
+Actions run one after the other, in the order of the clicks. Each is busy from its click
+on, also while it waits for the one before.
+
+[Components](components.md#a-page-that-talks-to-the-server) has a larger example with
+`lahg_ui`, and [Services](services.md) the Dart code behind it.
+
+### Names and options that are wrong
+
+The server knows its functions, so it logs a warning when it renders a page that calls one
+there is not, whether in `cycle.query`, `cycle.action`, `reload` or `rpc`:
+
+```
+Lahg warning: there is no server function "tasks.ad", did you mean "tasks.add"? (views/tasks.lah:3:28)
+```
+
+`lahg analyze` and the editor do not know the functions, and say nothing about names. They
+report what `cycle` does not take, such as an option `relod` or a `reset` of a state the
+component does not have, as the error LAHG1018. `lahg build` fails for it.
+
+### Fields that are filled in already
+
+A visitor may type before the script of the page has run, and browsers fill in again what
+was typed when somebody comes back to a page. Such a text goes to the `onInput` and
+`onChange` of the field, as if it were typed now, so the state knows it. A handler that
+calls the server does not run for this: nothing is sent because a page is shown.
+
+### Limits
 
 - An `if`, an early `return` and `return a ? <B /> : <C />` are decided once, on the server.
   Return one element, and put the condition into it: `<div>{a ? <B /> : <C />}</div>`.

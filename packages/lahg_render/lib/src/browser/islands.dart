@@ -30,6 +30,27 @@ void bindIslands([Set<Element> wanted = const {}]) {
   // For imperative calls through ServiceStub.
   setFetchImpl(_browserFetch);
   _bindIslands();
+  if (_isListening) return;
+  _isListening = true;
+  window.addEventListener('pageshow', _onPageShow.toJS);
+}
+
+bool _isListening = false;
+
+/// The page is shown: for the first time, or again, when the visitor came
+/// back to it and the browser had kept it as it was.
+void _onPageShow(PageTransitionEvent event) {
+  if (event.persisted) {
+    // What the queries answered may be long ago.
+    _reloadQueries();
+    return;
+  }
+  // Some browsers fill in what was typed before only after the scripts ran.
+  _islandRoots.forEach((id, root) {
+    final state = _islandStates[id];
+    if (state == null || !_islandParts.containsKey(id)) return;
+    _passOn(root, state, _changedFields(root));
+  });
 }
 
 /// The islands as the page layer sees them.
@@ -84,6 +105,15 @@ final ReactiveContext _ctx = ReactiveContext(
 /// `applyIslandUpdates` keeps working unchanged — reads are tracked,
 /// writes wake exactly the effects that read the key.
 final Map<String, ReactiveState> _islandStates = <String, ReactiveState>{};
+
+/// What a state began with, for `reset` of a `cycle.action()`.
+final Expando<Map<String, Object?>> _firstValues = Expando();
+
+ReactiveState _newState(Map<String, Object?> values) {
+  final state = ReactiveState(_ctx, values);
+  _firstValues[state] = state.toPlain();
+  return state;
+}
 
 /// Root element each live island was bound to — how a rebind after a swap
 /// tells an island that stayed in the page from one the response brought.
@@ -370,7 +400,7 @@ void _hydrateFromPayload(
     if (root == null) continue; // reported as missingIsland above
     // ReactiveState copies the plan's map, so later writes never mutate
     // the payload record.
-    final state = ReactiveState(_ctx, island.state);
+    final state = _newState(island.state);
     _islandStates[island.id] = state;
     _islandRoots[island.id] = root;
     _scheduleIslandBind(root, island.id, state);
@@ -382,8 +412,7 @@ void _hydrateFromPayload(
 void _bindFromMarkers(Map<String, Element> rootsById) {
   rootsById.forEach((id, root) {
     try {
-      final state = ReactiveState(
-        _ctx,
+      final state = _newState(
         islandState(root.getAttribute('${_prefix}state') ?? '{}'),
       );
       _islandStates[id] = state;
@@ -637,6 +666,8 @@ void _disposeIslands() {
 /// only when state its expressions read changes.
 void _bindIslandNow(Element root, String id, ReactiveState state) {
   root.setAttribute('${_prefix}hydrate-status', 'hydrated');
+  // Binding writes the state into them.
+  final changed = _changedFields(root);
   _islandParts.remove(id)?.end();
   final part = _islandParts[id] = _Part(id, state, state);
   _bindNodes(root.firstChild, null, part, rendered: true);
@@ -651,6 +682,148 @@ void _bindIslandNow(Element root, String id, ReactiveState state) {
       console.warn('lahg: island state is not serialisable: $error'.toJS);
     }
   });
+  _passOn(root, state, changed);
+}
+
+// ---------------------------------------------------------------------------
+// Fields that were filled in before the island knew of it
+// ---------------------------------------------------------------------------
+
+/// What a field had in it: its text, or whether it was checked.
+typedef _Filled = ({Element field, String value, bool checked});
+
+/// What the handler of a field was told last.
+final Expando<String> _told = Expando();
+
+/// The fields of island [root] that do not have in them what the server
+/// rendered: the visitor was faster than the script, or came back to the page
+/// and the browser filled in what was typed before.
+List<_Filled> _changedFields(Element root) {
+  const fields = 'input,textarea,select';
+  final inside = root.querySelectorAll(fields);
+  return [
+    for (final field in [
+      if (root.matches(fields)) root,
+      for (var i = 0; i < inside.length; i++) inside.item(i)! as Element,
+    ])
+      if (_isChanged(field) && field.closest('[data-lahg-island]') == root)
+        (field: field, value: _valueOf(field), checked: _isChecked(field)),
+  ];
+}
+
+bool _isChanged(Element field) {
+  switch (field.tagName.toLowerCase()) {
+    case 'input':
+      field as HTMLInputElement;
+      switch (field.type) {
+        case 'hidden' || 'submit' || 'button' || 'reset' || 'image' || 'file':
+          return false;
+        case 'checkbox' || 'radio':
+          return field.checked != field.defaultChecked;
+      }
+      if (field.value == field.defaultValue) return false;
+      // Browsers correct what does not fit the type.
+      final same = field.cloneNode() as HTMLInputElement;
+      return field.value != (same..value = field.defaultValue).value;
+    case 'textarea':
+      field as HTMLTextAreaElement;
+      if (field.value == field.defaultValue) return false;
+      final same = field.cloneNode() as HTMLTextAreaElement;
+      return field.value != (same..value = field.defaultValue).value;
+    case 'select':
+      field as HTMLSelectElement;
+      var rendered = -1;
+      var first = -1;
+      for (var i = 0; i < field.options.length; i++) {
+        final option = field.options.item(i)! as HTMLOptionElement;
+        if (option.defaultSelected) rendered = i;
+        if (first < 0 && !option.matches(':disabled')) first = i;
+      }
+      // Several values have no event a handler could read them from.
+      return !field.multiple &&
+          field.selectedIndex >= 0 &&
+          field.selectedIndex != (rendered < 0 ? first : rendered);
+  }
+  return false;
+}
+
+String _valueOf(Element field) => switch (field.tagName.toLowerCase()) {
+  'input' => (field as HTMLInputElement).value,
+  'textarea' => (field as HTMLTextAreaElement).value,
+  'select' => (field as HTMLSelectElement).value,
+  _ => '',
+};
+
+bool _isCheckable(Element field) =>
+    field.matches('input[type=checkbox],input[type=radio]');
+
+bool _isChecked(Element field) =>
+    _isCheckable(field) && (field as HTMLInputElement).checked;
+
+/// Tells the state what is in the fields [filled], through the `onInput` and
+/// `onChange` they have.
+///
+/// Only what changes the state in the browser runs: nothing is sent to the
+/// server because a page is shown. A field without such a handler keeps its
+/// text, like one the visitor types into.
+void _passOn(Element root, ReactiveState state, List<_Filled> filled) {
+  for (final (:field, :value, :checked) in filled) {
+    if (!field.isConnected || _told[field] == '$checked $value') continue;
+    final scope = _scopeOf(field, root, state);
+    if (_shownBy(field, scope) case final shown?
+        when shown == (_isCheckable(field) ? '$checked' : value)) {
+      continue;
+    }
+    if (_isCheckable(field)) {
+      (field as HTMLInputElement).checked = checked;
+    } else {
+      _setInputValue(field, value);
+    }
+    // Of a group of radio buttons the one that is on now has the say.
+    if (!checked && field.matches('input[type=radio]')) continue;
+
+    final owner = _islandElementOf(field);
+    if (owner == null || owner.closest('[data-lahg-island]') != root) continue;
+    var isTold = false;
+    for (final type in const ['input', 'change']) {
+      if (_rpcOf(owner, type) != null) continue;
+      if (_runUpdates(owner, type, scope, {
+        'type': type,
+        'target': _elementState(field),
+      })) {
+        isTold = true;
+      }
+    }
+    if (!isTold) continue;
+    _told[field] = '$checked $value';
+    // The handler may have made something else of it.
+    if (_shownBy(field, scope) case final shown?) {
+      if (_isCheckable(field)) {
+        (field as HTMLInputElement).checked = shown == 'true';
+      } else {
+        _setInputValue(field, shown);
+      }
+    }
+  }
+}
+
+/// What the state [scope] wants in [field], as a text or `'true'`/`'false'`,
+/// or `null` when the field is not bound to it.
+String? _shownBy(Element field, Map<String, Object?> scope) {
+  try {
+    if (_isCheckable(field)) {
+      final source = islandAttributes(
+        field.getAttribute('${_prefix}attrs') ?? '',
+      )['checked'];
+      if (source == null) return null;
+      return '${attributeText('checked', evaluateIsland(source, state: scope)) != null}';
+    }
+    final source = field.getAttribute('${_prefix}value');
+    if (source == null) return null;
+    return islandInputValue(evaluateIsland(source, state: scope));
+  } catch (_) {
+    return null; // reported where it is bound
+  }
 }
 
 /// Binds the siblings from [first] up to [end], and what is below them.
@@ -997,8 +1170,9 @@ void _setRowKey(Node row, String key) {
 }
 
 /// Reads `data-lahg-query` from the island [roots] and resolves each query
-/// using the browser-side ServiceStub, updating island state with results.
+/// on the server, updating island state with results.
 void _resolveQueries(Iterable<Element> roots) {
+  final requests = <String, Future<_Answer>>{};
   for (final node in roots) {
     final id = node.getAttribute('${_prefix}island');
     if (id == null || id.isEmpty) continue;
@@ -1008,7 +1182,7 @@ void _resolveQueries(Iterable<Element> roots) {
     try {
       final queries = islandQueries(querySource);
       for (final query in queries) {
-        _resolveQuery(node, id, query);
+        unawaited(_resolveQuery(node, query, requests));
       }
     } catch (error) {
       console.warn('lahg: query parse failed: $error'.toJS);
@@ -1016,46 +1190,98 @@ void _resolveQueries(Iterable<Element> roots) {
   }
 }
 
-/// Resolves one pending query: calls ServiceStub, updates island state.
+/// Asks the queries [names], such as `tasks.list`, again, in every island of
+/// the page; without names, all of them.
+void _reloadQueries([List<String>? names]) {
+  if (names != null && names.isEmpty) return;
+  final requests = <String, Future<_Answer>>{};
+  final roots = document.querySelectorAll(
+    '[data-lahg-island][data-lahg-query]',
+  );
+  for (var i = 0; i < roots.length; i++) {
+    final root = roots.item(i)! as Element;
+    if (root.hasAttribute('${_prefix}disposed')) continue;
+    try {
+      for (final query in islandQueries(
+        root.getAttribute('${_prefix}query')!,
+      )) {
+        if (names == null || names.contains(_queryName(query))) {
+          unawaited(_resolveQuery(root, query, requests));
+        }
+      }
+    } catch (error) {
+      console.warn('lahg: query parse failed: $error'.toJS);
+    }
+  }
+}
+
+typedef _Query = ({
+  String service,
+  String method,
+  String args,
+  String key,
+  String slot,
+});
+
+/// The name of the server function [query] calls.
+String _queryName(_Query query) =>
+    query.service.isEmpty ? query.method : '${query.service}.${query.method}';
+
+/// How often each query of a state was asked, by its key.
+final Expando<Map<String, int>> _asked = Expando();
+
+/// Resolves one pending query: calls the server, updates island state.
+///
+/// Queries with the same name and input share one request, as far as they
+/// are asked together: [requests] has those that were sent. One that is on
+/// its way for longer may not know yet what an action has just changed.
+///
+/// Asked again, it keeps the data it has until the answer is there, and also
+/// when that is a failure. Of several answers the one to the last question
+/// counts, whichever arrives last.
 Future<void> _resolveQuery(
   Element root,
-  String islandId,
-  ({String service, String method, String args, String key, String slot}) query,
+  _Query query,
+  Map<String, Future<_Answer>> requests,
 ) async {
   final state = _stateOf(root);
   if (state == null) return;
-
-  try {
-    // Evaluate args against island state (same as data-lahg-rpc args).
-    final args = evaluateIsland(query.args, state: state);
-
-    // Call the service via ServiceStub.
-    final stub = service(query.service);
-    final result = await stub.invoke(
-      query.method,
-      args is Map ? args.map((k, v) => MapEntry('$k', v)) : <String, Object?>{},
-    );
-
-    // Update island state with the resolved query result (CycleQuery shape).
-    if (query.key.isNotEmpty) {
-      state[query.key] = <String, Object?>{
-        'status': 'success',
-        'data': result,
-        'error': null,
-      };
-    }
-  } catch (error) {
-    console.error(
-      'lahg: query ${query.service}.${query.method} failed: $error'.toJS,
-    );
-    if (query.key.isNotEmpty) {
-      state[query.key] = <String, Object?>{
-        'status': 'error',
-        'data': null,
-        'error': '$error',
-      };
-    }
+  final asked = _asked[state] ??= {};
+  final turn = asked[query.key] = (asked[query.key] ?? 0) + 1;
+  void put(String status, Object? data, [Object? error]) {
+    if (query.key.isEmpty || asked[query.key] != turn) return;
+    state[query.key] = <String, Object?>{
+      'status': status,
+      'data': data,
+      'error': error,
+    };
   }
+
+  final before = state[query.key];
+  final data = before is Map ? before['data'] : null;
+  // After a failure there is nothing to show meanwhile.
+  if (before is Map && before['status'] == 'error') put('busy', data);
+
+  final name = _queryName(query);
+  final _Answer answer;
+  try {
+    final args = evaluateIsland(query.args, state: state);
+    answer = await (requests['$name ${jsonEncode(args)}'] ??= _post(
+      name,
+      args,
+      anyObject: true,
+    ));
+  } catch (error) {
+    console.error('lahg: query $name failed: $error'.toJS);
+    return put('error', data, const <String, Object?>{
+      'code': 'invalid_query',
+      'message': 'The request could not be made',
+      'status': 0,
+      'fields': <String, Object?>{},
+    });
+  }
+  if (answer.failure case final failure?) return put('error', data, failure);
+  put('success', answer.data);
 }
 
 /// Nearest ancestor-or-self of [target] carrying an island event binding —
@@ -1092,6 +1318,9 @@ void _islandEvent(Element target, String type, Event event) {
   final state = _stateOf(root);
   if (state == null) return;
   final scope = _scopeOf(element, root, state);
+  if (type == 'input' || type == 'change') {
+    _told[target] = '${_isChecked(target)} ${_valueOf(target)}';
+  }
 
   // Following a link or submitting a form is the browser's default action;
   // the island handled it, so it must not happen a second time.
@@ -1111,15 +1340,44 @@ void _islandEvent(Element target, String type, Event event) {
       console.warn('lahg: rpc args failed: $error'.toJS);
       return;
     }
-    final targets = islandRpcTargets(
-      element.getAttribute('${_prefix}rpc') ?? '',
-    )[type];
+    final source = element.getAttribute('${_prefix}rpc') ?? '';
+    final targets = islandRpcTargets(source)[type];
+    if (islandActions(source)[type] case final action?) {
+      final String? key;
+      try {
+        key = switch (action.key) {
+          null => null,
+          final key => islandText(evaluateIsland(key, state: scope)),
+        };
+      } catch (error) {
+        console.warn('lahg: key of an action failed: $error'.toJS);
+        return;
+      }
+      _runAction(root, rpc.action, args, action, key, targets?['data']);
+      return;
+    }
     enqueue(
       () => _callRpc(element, root, rpc.action, args, targets ?? const {}),
     );
     return;
   }
 
+  if (_runUpdates(element, type, scope, _eventOf(event)) && followsDefault) {
+    event.preventDefault();
+  }
+}
+
+/// Runs what the handler [element] has for events of [type] changes in the
+/// state, and says whether it has one.
+///
+/// The writes wake the island's effects: only bindings that read a changed
+/// key run again, and `data-lahg-state` is rewritten by its own effect.
+bool _runUpdates(
+  Element element,
+  String type,
+  Map<String, Object?> scope,
+  Map<String, Object?> event,
+) {
   final Map<String, List<String>> on;
   final Map<String, String> updates;
   try {
@@ -1127,27 +1385,20 @@ void _islandEvent(Element target, String type, Event event) {
     updates = islandUpdates(element.getAttribute('${_prefix}update') ?? '');
   } catch (error) {
     console.warn('lahg: $error'.toJS);
-    return;
+    return false;
   }
   final keys = on[type];
-  if (keys == null || keys.isEmpty) return;
-
-  if (followsDefault) event.preventDefault();
-
-  final eventValue = _eventOf(event);
+  if (keys == null || keys.isEmpty) return false;
   try {
     applyIslandUpdates(
       islandUpdatesOf(type, keys, updates),
       scope,
-      event: eventValue,
+      event: event,
     );
   } catch (error) {
     console.warn('lahg: island update failed: $error'.toJS);
-    return;
   }
-  // The write above woke the island's effects: only bindings that read a
-  // changed key re-run, and data-lahg-state is rewritten by its keep-alive
-  // effect — no full rebind.
+  return true;
 }
 
 /// The `rpc()` binding of [element] for event [type], or `null` when it has
@@ -1158,6 +1409,141 @@ void _islandEvent(Element target, String type, Event event) {
   } catch (error) {
     console.warn('lahg: $error'.toJS);
     return null;
+  }
+}
+
+/// What the state [into] of a `cycle.action()` says about the run [key], or
+/// about the action itself.
+Map<Object?, Object?> _actionState(
+  ReactiveState state,
+  String into,
+  String? key,
+) {
+  final own = state[into];
+  if (own is! Map) return const {};
+  if (key == null) return own;
+  final runs = own['of'];
+  final run = runs is Map ? runs[key] : null;
+  return run is Map ? run : const {};
+}
+
+/// Runs a `cycle.action()`: says that it is busy at once, even when other
+/// calls are still to be answered, and how it went afterwards.
+///
+/// While it is busy, another run of the same action (and [key]) is ignored:
+/// a second click must not add a thing twice. The answer goes to `data`, and
+/// to the state [data] names; then the state in `reset` goes back to its first
+/// value, unless it changed meanwhile, and the queries in `reload` are asked
+/// again. A failure does none of this and keeps the data there was.
+void _runAction(
+  Element root,
+  String action,
+  Object? args,
+  IslandAction options,
+  String? key,
+  String? data,
+) {
+  final state = _stateOf(root);
+  if (state == null) return;
+  final into = options.into;
+  final before = _actionState(state, into, key);
+  if (before['status'] == 'busy') return;
+
+  void put(String status, Object? data, [Object? error]) {
+    final own = state[into];
+    final next = <String, Object?>{
+      'status': status,
+      'data': data,
+      'error': error,
+    };
+    // New maps, since a change inside the old one wakes nothing.
+    state[into] = <String, Object?>{
+      if (own is Map)
+        for (final entry in own.entries) '${entry.key}': entry.value,
+      if (key == null)
+        ...next
+      else
+        'of': <String, Object?>{
+          if (own case {'of': final Map<Object?, Object?> runs})
+            for (final entry in runs.entries) '${entry.key}': entry.value,
+          key: next,
+        },
+    };
+  }
+
+  final sent = {for (final name in options.reset) name: state[name]};
+  put('busy', before['data']);
+  enqueue(() async {
+    final answer = await _post(action, args);
+    if (answer.failure case final failure?) {
+      return put('error', before['data'], failure);
+    }
+    put('success', answer.data);
+    if (data != null) state[data] = answer.data;
+    sent.forEach((name, value) {
+      // What was typed or opened since belongs to the next run.
+      if (state[name] == value) state[name] = _firstValues[state]?[name];
+    });
+    _reloadQueries(options.reload);
+  });
+}
+
+/// The answer to a call of the server: what it returned, in `data` or, from
+/// an action that answers with state, in `state`; or why there is none.
+typedef _Answer = ({
+  Object? data,
+  Map<Object?, Object?>? state,
+  Map<String, Object?>? failure,
+});
+
+/// Calls [action] with [args]. Never throws.
+///
+/// With [anyObject], an object that is neither the answer of a server function
+/// nor that of an action is the data itself.
+Future<_Answer> _post(
+  String action,
+  Object? args, {
+  bool anyObject = false,
+}) async {
+  _Answer failed(int status, String body, String detail) {
+    console.error('lahg: rpc $action failed: $detail'.toJS);
+    return (data: null, state: null, failure: rpcFailure(status, body));
+  }
+
+  try {
+    final response = await sendRequest(
+      '$rpcPrefix$action',
+      'POST',
+      headers: const {'content-type': 'application/json'},
+      body: jsonEncode(<String, Object?>{
+        'args': args is Map ? args : <String, Object?>{},
+      }),
+    );
+    final text = (await response.text().toDart).toDart;
+    if (!response.ok) {
+      return failed(response.status, text, '${response.status}');
+    }
+    return switch (jsonDecode(text)) {
+      {'success': true, 'data': final data} => (
+        data: data,
+        state: null,
+        failure: null,
+      ),
+      {'success': true} => (data: null, state: null, failure: null),
+      {'state': final Map<Object?, Object?> state} => (
+        data: state,
+        state: state,
+        failure: null,
+      ),
+      final Map<Object?, Object?> data when anyObject => (
+        data: data,
+        state: null,
+        failure: null,
+      ),
+      _ => failed(response.status, text, 'no state in the answer'),
+    };
+  } catch (error) {
+    return failed(0, '', '$error');
   }
 }
 
@@ -1185,53 +1571,25 @@ Future<void> _callRpc(
     if (key != null) state[key] = value;
   }
 
-  void failed(int status, String body, String detail) {
-    console.error('lahg: rpc $action failed: $detail'.toJS);
-    element.classList.add('lahg-error');
-    put('error', rpcFailure(status, body));
-  }
-
   setBusy(element, true);
   put('busy', true);
   try {
-    final Response response;
-    final String text;
-    try {
-      response = await sendRequest(
-        '$rpcPrefix$action',
-        'POST',
-        headers: const {'content-type': 'application/json'},
-        body: jsonEncode(<String, Object?>{
-          'args': args is Map ? args : <String, Object?>{},
-        }),
-      );
-      text = (await response.text().toDart).toDart;
-    } catch (error) {
-      return failed(0, '', '$error');
+    final answer = await _post(action, args);
+    if (answer.failure case final failure?) {
+      element.classList.add('lahg-error');
+      put('error', failure);
+      return;
     }
-    if (!response.ok) {
-      return failed(response.status, text, '${response.status}');
-    }
-
-    final decoded = jsonDecode(text);
-    final Object? next;
-    if (decoded is Map && decoded['success'] == true) {
-      next = decoded['data'];
-      put('data', next);
-    } else if (decoded is Map && decoded['state'] is Map) {
-      next = decoded['state'];
-    } else {
-      return failed(response.status, text, 'no state in the answer');
-    }
-    if (next is Map && !targets.containsKey('data')) {
+    // Only a server function has an answer that is not state.
+    if (answer.state == null) put('data', answer.data);
+    if (answer.data case final Map<Object?, Object?> next
+        when !targets.containsKey('data')) {
       state.addAll(<String, Object?>{
         for (final entry in next.entries) '${entry.key}': entry.value,
       });
     }
     put('error', null);
     element.classList.remove('lahg-error');
-  } catch (error) {
-    failed(0, '', '$error');
   } finally {
     put('busy', false);
     setBusy(element, false);
@@ -1247,8 +1605,7 @@ ReactiveState? _stateOf(Element root) {
   final stored = _islandStates[id];
   if (stored != null) return stored;
   try {
-    final state = ReactiveState(
-      _ctx,
+    final state = _newState(
       islandState(root.getAttribute('${_prefix}state') ?? '{}'),
     );
     _islandStates[id] = state;

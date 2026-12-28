@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- Runs `cycle.action()`: `into` in `data-lahg-rpc` names the state that says how the call
+  goes, `key` tells the rows of a list apart, and `reset` and `reload` say what follows a
+  success. `islandActions` reads them.
+- Text in a field that the visitor typed before the script ran, or that the browser filled
+  in when they came back to the page, reaches the state through the field's own handler. It
+  was deleted, or stood in the field while the state was empty.
+- A page that the browser had kept and shows again asks its queries again. It showed the
+  data from before.
+- Queries with the same name and input that are asked together share one request.
+- The error of a query is `{code, message, status, fields}`.
+- A query that is asked again keeps its data until the answer is there. Of several answers
+  the one to the last question counts.
+
 ## 1.2.0
 
 - `data-lahg-scroll-to="[aria-current]"` on an element that scrolls shows the first match

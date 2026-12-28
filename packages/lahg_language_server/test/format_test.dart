@@ -169,11 +169,19 @@ function a() {
   });
 
   test('the example apps are formatted, whatever is done to their layout', () {
-    final files = Directory('../../examples')
-        .listSync(recursive: true)
-        .whereType<File>()
-        .where((f) => f.path.endsWith('.lah'))
-        .toList();
+    // What is in `build` is not theirs: a test that runs at the same time
+    // may be writing or deleting it.
+    Iterable<File> pagesIn(Directory folder) sync* {
+      for (final entry in folder.listSync()) {
+        if (entry is File && entry.path.endsWith('.lah')) yield entry;
+        if (entry is Directory &&
+            !RegExp(r'[\\/]build$').hasMatch(entry.path)) {
+          yield* pagesIn(entry);
+        }
+      }
+    }
+
+    final files = pagesIn(Directory('../../examples')).toList();
     expect(files, isNotEmpty);
     for (final file in files) {
       final source = file.readAsStringSync().replaceAll('\r\n', '\n');

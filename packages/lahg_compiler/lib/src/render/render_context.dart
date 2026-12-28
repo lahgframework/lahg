@@ -55,6 +55,16 @@ class StateCell {
   /// Whether this holds the outcome of `cycle.query()`.
   bool isQuery = false;
 
+  /// Whether this was made by `cycle.state()`, which gives an object: what
+  /// this holds is its `value`.
+  bool isCycle = false;
+
+  /// With `cycle.action()`, what it calls; this holds how that went.
+  ActionBinding? action;
+
+  /// Whether this holds a `status`, with `data` and `error`.
+  bool get hasStatus => isQuery || action != null;
+
   /// The key used in `data-lahg-state` and every derived binding.
   String get key => name ?? slot;
 }
@@ -96,6 +106,49 @@ class CycleState {
     if (fn is Object? Function(Object?)) return fn(prev);
     return prev;
   }
+}
+
+/// `cycle` was used in a way that is wrong whatever data a page has, so
+/// `lahg analyze` can tell without any.
+class CycleUseException extends LahgException {
+  CycleUseException(super.message, {super.span, super.file});
+}
+
+/// What a `cycle.action()` calls, and what happens with the answer.
+class ActionBinding {
+  ActionBinding(
+    this.name, {
+    this.data,
+    this.reload = const [],
+    this.reset = const [],
+  });
+
+  /// The server function, such as `tasks.add`.
+  final String name;
+
+  /// State that receives the answer as well, or `null`.
+  final StateCell? data;
+
+  /// Queries that are asked again after a success, such as `tasks.list`.
+  final List<String> reload;
+
+  /// The names of the state that goes back to its first value after a
+  /// success, as the code around the action calls it.
+  final List<String> reset;
+
+  /// Finds the state a name in [reset] stands for. That can be declared after
+  /// the action, so it is asked for when an event handler is written.
+  StateCell? Function(String name)? cellNamed;
+}
+
+/// The result of `UICycle.action()`. During a render nothing was run yet, so
+/// this one is always idle; the browser runs it and keeps its state.
+class CycleAction {
+  const CycleAction(this.name);
+
+  final String name;
+
+  String get status => 'idle';
 }
 
 /// The lifecycle object every component function receives as `cycle`.
@@ -160,7 +213,7 @@ class UICycle {
   /// deterministic slot key (`h0`, `h1`, ...) is used instead.
   CycleState state(Object? initial, {String? key}) {
     final slot = _frame.nextSlot();
-    final cell = StateCell(slot: slot, initial: initial);
+    final cell = StateCell(slot: slot, initial: initial)..isCycle = true;
     if (key != null) cell.name = key;
     _frame.cells.add(cell);
     _frame.lastCell = cell;
@@ -306,7 +359,12 @@ class UICycle {
   /// On the server, [query] runs synchronously if it returns a non-Future
   /// value; Future results render as `status: 'busy'` and resolve on the
   /// client (the island runtime picks up the resolved value).
-  CycleQuery query(Object? fn, [List<Object?>? deps]) {
+  ///
+  /// In place of a function it takes the name of a server function, and in
+  /// place of its [deps] the input: `cycle.query('tasks.list', { page: 1 })`.
+  CycleQuery query(Object? fn, [Object? deps]) {
+    if (fn is String) return _queryByName(fn, deps);
+    if (deps is! List<Object?>?) deps = null;
     final slot = _frame.nextSlot();
     final existing = _frame.slots[slot];
 
@@ -365,14 +423,164 @@ class UICycle {
     return result;
   }
 
+  CycleQuery _queryByName(String name, Object? input) {
+    if (_isIncomplete(name, _actionName)) name = 'example';
+    if (!_actionName.hasMatch(name)) {
+      throw CycleUseException(
+        'cycle.query() takes a function or the name of a server function '
+        "first, such as cycle.query('tasks.list')",
+      );
+    }
+    if (input is! Map?) {
+      throw CycleUseException(
+        "cycle.query('$name', …) takes an object as its input, "
+        'such as { page: 1 }',
+      );
+    }
+    final String source;
+    try {
+      source = jsonEncode(input ?? const <String, Object?>{});
+    } on JsonUnsupportedObjectError {
+      throw CycleUseException(
+        "the input of cycle.query('$name', …) cannot be sent: it takes texts, "
+        'numbers, booleans, lists and objects',
+      );
+    }
+    final slot = _frame.nextSlot();
+    final result = CycleQuery.busy();
+    final cell = StateCell(slot: slot, initial: _queryToState(result))
+      ..name = 'query_$slot'
+      ..isQuery = true;
+    _frame.cells.add(cell);
+    _frame.lastCell = cell;
+    final dot = name.lastIndexOf('.');
+    final isSplit = dot > 0 && dot < name.length - 1;
+    _frame.pendingQueries.add(
+      PendingQuery(
+        service: isSplit ? name.substring(0, dot) : '',
+        method: isSplit ? name.substring(dot + 1) : name,
+        argsSource: source,
+        islandId: '', // filled in when the island opens
+        stateKey: cell.name!,
+        slot: slot,
+      ),
+    );
+    return result;
+  }
+
   /// Serializes a [CycleQuery] into island state so the browser can read
   /// and update it.
   static Map<String, Object?> _queryToState(CycleQuery query) =>
       <String, Object?>{
         'status': query.status,
         'data': _jsonSafe(query.data),
-        'error': query.error != null ? '${query.error}' : null,
+        'error': query.failure,
       };
+
+  // -------------------------------------------------------------------------
+  // Actions (idle / busy / success / error)
+  // -------------------------------------------------------------------------
+
+  /// Declares a call of the server function [name] that an event starts, with
+  /// `status`, `data` and `error` like [query].
+  ///
+  /// ```jsx
+  /// const add = cycle.action('tasks.add');
+  ///
+  /// <button disabled={add.isBusy} onClick={() => add.run({ title: 'Tea' })}>
+  /// ```
+  ///
+  /// [options] say what happens after a success, in this order: `data` is
+  /// state that receives the answer too, as a setter of `useState` or what
+  /// `cycle.state()` returned; `reset` names state that goes back to its first
+  /// value; and `reload` names queries that are asked again, wherever on the
+  /// page they are.
+  CycleAction action(Object? name, [Object? options]) {
+    if (_isIncomplete(name, _actionName)) name = 'example';
+    if (name is! String || !_actionName.hasMatch(name)) {
+      throw CycleUseException(
+        'cycle.action() takes the name of a server function first, '
+        "such as cycle.action('tasks.add')",
+      );
+    }
+    final cell = StateCell(
+      slot: _frame.nextSlot(),
+      initial: const <String, Object?>{
+        'status': 'idle',
+        'data': null,
+        'error': null,
+      },
+    )..action = _actionBinding(name, options);
+    _frame.cells.add(cell);
+    _frame.lastCell = cell;
+    return CycleAction(name);
+  }
+
+  /// As the server wants it for a function.
+  static final RegExp _actionName = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$');
+
+  static final RegExp _stateName = RegExp(r'^[A-Za-z_$][A-Za-z0-9_$]*$');
+
+  /// Whether a page that is tried without its data lacks (the start of)
+  /// [name], as in `cycle.action(`${group}.add`)`.
+  bool _isIncomplete(Object? name, RegExp allowed) =>
+      _rc.isExample &&
+      (name == null ||
+          name is String &&
+              !allowed.hasMatch(name) &&
+              allowed.hasMatch('x$name'));
+
+  ActionBinding _actionBinding(String name, Object? options) {
+    if (options == null) return ActionBinding(name);
+    if (options is! Map) {
+      throw CycleUseException(
+        "cycle.action('$name', …) takes an object as its options, "
+        'such as { data: setTasks }',
+      );
+    }
+    for (final key in options.keys) {
+      if (!const {'data', 'reload', 'reset'}.contains(key)) {
+        throw CycleUseException(
+          "cycle.action('$name', …) has no option \"$key\": it takes data, "
+          'reload and reset',
+        );
+      }
+    }
+    List<String> names(String option, String example, RegExp allowed) {
+      final value = options[option];
+      final all = [
+        if (value != null)
+          for (final one in value is List ? value : [value])
+            if (!_isIncomplete(one, allowed)) one,
+      ];
+      if (all.every((one) => one is String && allowed.hasMatch(one))) {
+        return all.cast<String>();
+      }
+      throw CycleUseException(
+        "cycle.action('$name', …): $option takes names, such as "
+        "{ $option: ['$example'] }",
+      );
+    }
+
+    final target = options['data'];
+    final cell = switch (target) {
+      null => null,
+      _SyncedCycleState(_cell: final cell) => cell,
+      _ => RenderContext.cellSetBy(target),
+    };
+    if (target != null && (cell == null || !_frame.cells.contains(cell))) {
+      throw CycleUseException(
+        "cycle.action('$name', …): data is the setter of a useState, or a "
+        'cycle.state, of the same component',
+      );
+    }
+    return ActionBinding(
+      name,
+      data: cell,
+      reload: names('reload', 'tasks.list', _actionName),
+      reset: names('reset', 'title', _stateName),
+    );
+  }
 
   // -------------------------------------------------------------------------
   // IDs
@@ -488,7 +696,7 @@ class PendingQuery {
     required this.slot,
   });
 
-  /// Service name (`'todos'`).
+  /// Service name (`'todos'`), empty when the function has a name without dot.
   final String service;
 
   /// Method name (`'list'`).
@@ -553,6 +761,17 @@ class CycleQuery {
 
   /// Error object, or `null` when not failed.
   Object? error;
+
+  /// [error] in the form a page has it, on the server like in the browser:
+  /// `{code, message, status, fields}`, or `null`.
+  Map<String, Object?>? get failure => error == null
+      ? null
+      : <String, Object?>{
+          'code': 'query_failed',
+          'message': '$error',
+          'status': 500,
+          'fields': const <String, Object?>{},
+        };
 
   bool get isIdle => status == 'idle';
   bool get isBusy => status == 'busy';
@@ -662,6 +881,9 @@ class InstanceFrame {
 
   /// Calls of `useEffect` and `cycle.effect`, and the scope they are in.
   final List<(Expression, Scope)> effectCalls = [];
+
+  /// The input of each `cycle.query('tasks.list', {…})`.
+  final List<(Expression, Scope)> queryInputs = [];
 
   /// How many contexts were read, by hooks of its own too.
   int contextReads = 0;
@@ -824,6 +1046,9 @@ class RenderContext {
   /// How many more missing lists get an item while a page is tried without
   /// data (see `LahgRuntime.tryPage`); `null` in every other render.
   int? samples;
+
+  /// The wrong uses of `cycle` that were met while a page was tried.
+  final List<CycleUseException> misuses = [];
 
   BindingResolver? _resolver;
 

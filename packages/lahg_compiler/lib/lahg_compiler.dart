@@ -79,11 +79,14 @@ export 'src/plugins/source_editor.dart';
 export 'src/render/deferred.dart' show Deferred;
 export 'src/render/render_context.dart'
     show
+        ActionBinding,
         Context,
+        CycleAction,
         CycleQuery,
         CycleRef,
         CycleServiceStub,
         CycleState,
+        CycleUseException,
         HookSlot,
         InstanceFrame,
         Island,

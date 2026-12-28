@@ -174,27 +174,176 @@ Komponen dapat menerima `cycle` sebagai parameter kedua. Method-nya tidak bergan
 | Method | Arti |
 |---|---|
 | `cycle.state(initial)` | Objek dengan `value`, `set(v)`, dan `update(fn)`. |
-| `cycle.query(fn, deps)` | Objek dengan `status`, `data`, `error`, `isIdle`, `isBusy`, `isSuccess`, dan `isError`. |
+| `cycle.query(name, input)` | Data dari [server function](/docs/server-functions) dengan keadaannya. Lihat [cycle.query](#cycle-query). |
+| `cycle.action(name, options)` | Pemanggilan [server function](/docs/server-functions) oleh sebuah event. Lihat [cycle.action](#cycle-action). |
 | `cycle.service(name)` | Perwakilan [layanan](/docs/api-server#rpc-dan-service) di server, dipanggil dengan `call(method, args)`. |
 | `cycle.memo(fn, deps)`, `cycle.ref(initial)`, `cycle.id()` | Sama seperti hook dengan nama itu. |
 | `cycle.effect(fn, deps)`, `cycle.cleanup(fn)` | Efek di server. |
 
-`cycle.query` memanggil layanan setelah halaman tampil. Browser yang menjalankannya, dan halaman menampilkan keadaannya:
+### cycle.state
+
+`cycle.state` menyimpan nilai apa pun: teks, angka, daftar, atau objek. Baca nilainya lewat `value`:
 
 ```lah
-function TodoList(props, cycle) {
-  const stub = cycle.service('todos');
-  const todos = cycle.query(() => stub.call('list', {}), []);
+function Title(props, cycle) {
+  const title = cycle.state('');
   return (
-    <section>
-      {todos.isBusy ? <p>Memuat…</p>
-        : todos.isError ? <p>Gagal: {todos.error}</p>
-        : <ul>{todos.data.items.map((todo) => <li key={todo.id}>{todo.title}</li>)}</ul>}
-    </section>
+    <label>
+      Judul
+      <input value={title.value} onInput={(event) => title.set(event.target.value)} />
+      {title.value.length > 40 && <em>Terlalu panjang</em>}
+    </label>
   );
 }
 
-export default TodoList;
+export default Title;
 ```
 
-Layanan lewat `app.service` tidak memeriksa akses dan masukan. Untuk data halaman, [`data`](/docs/data-and-streaming) di server biasanya lebih sederhana; dengan [`Deferred`](/docs/data-and-streaming#streaming) data itu juga boleh menyusul.
+Jika `{title}` ditulis tanpa `value`, LAHG menampilkan peringatan.
+
+### cycle.query
+
+`cycle.query` meminta data dari [server function](/docs/server-functions) segera setelah halaman terbuka. Halaman menampilkan keadaannya:
+
+```lah
+function TaskList({ page }, cycle) {
+  const tasks = cycle.query('tasks.list', { page });
+  return (
+    <div>
+      {tasks.isBusy && <p>Memuat…</p>}
+      {tasks.isError && <p role="alert">{tasks.error.message}</p>}
+      <ul>{tasks.data?.map((task) => <li key={task.id}>{task.title}</li>)}</ul>
+    </div>
+  );
+}
+
+export default TaskList;
+```
+
+| Bagian | Arti |
+|---|---|
+| `status` | `'busy'` di halaman yang dikirim, lalu `'success'` atau `'error'`. `isBusy`, `isSuccess`, dan `isError` menanyakan salah satunya. |
+| `data` | Jawabannya, atau `null` sebelum jawaban pertama. |
+| `error` | `{code, message, status, fields}` setelah gagal, selain itu `null`. `{tasks.error}` menampilkan pesannya. |
+
+- Masukan adalah objek berisi teks, angka, boolean, daftar, dan objek. Masukan itu ada di dalam halaman, sehingga pengunjung dapat membaca dan mengubahnya. Server function yang memeriksanya.
+- Nilai masukan ditentukan saat halaman dirender. State di dalamnya dilaporkan sebagai peringatan, karena query tidak mengikutinya. Jalankan sebuah [action](#cycle-action) di tempat state itu berubah.
+- Query dengan nama dan masukan yang sama di satu halaman berbagi satu permintaan.
+- Sebuah action menjalankan query lagi lewat [`reload`](#cycle-action).
+- Saat pengunjung kembali ke halaman dengan tombol mundur atau maju, query dijalankan lagi. Data lama tetap tampil sampai jawabannya tiba.
+
+Bentuk yang lebih panjang tetap berlaku: `cycle.query(() => cycle.service('tasks').call('list', {}), [])` sama dengan `cycle.query('tasks.list')`. Bentuk ini juga menerima layanan dari `app.service`, yang tidak memeriksa akses dan masukan.
+
+Untuk data halaman, [`data`](/docs/data-and-streaming) di server biasanya lebih sederhana; dengan [`Deferred`](/docs/data-and-streaming#streaming) data itu juga boleh menyusul.
+
+### cycle.action
+
+`cycle.action` memanggil [server function](/docs/server-functions) saat sebuah event terjadi, dan mencatat keadaannya: `idle`, `busy`, `success`, atau `error`.
+
+```lah
+function Tasks({ start }, cycle) {
+  const [title, setTitle] = useState('');
+  const [tasks, setTasks] = useState(start);
+  const add = cycle.action('tasks.add', { data: setTasks, reset: ['title'] });
+  const finish = cycle.action('tasks.finish', { data: setTasks });
+  return (
+    <main>
+      <title>Tugas</title>
+      <h1>Tugas</h1>
+      <form onSubmit={() => add.run({ title })}>
+        <input aria-label="Judul" value={title} onInput={(e) => setTitle(e.target.value)} />
+        <button type="submit" disabled={add.isBusy}>{add.isBusy ? 'Menyimpan…' : 'Tambah'}</button>
+      </form>
+      {add.isError && <p role="alert">{add.error.message}</p>}
+      <ul>
+        {tasks.map((task) => (
+          <li key={task.id}>
+            {task.title}{' '}
+            <button
+              type="button"
+              disabled={finish.of(task.id).isBusy}
+              onClick={() => finish.of(task.id).run({ id: task.id })}
+            >
+              Selesai
+            </button>
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+}
+
+export default Tasks;
+```
+
+| Bagian | Arti |
+|---|---|
+| `run(input)` | Memanggil server function; hanya untuk handler event. Selama action masih `busy`, `run` berikutnya diabaikan, sehingga klik kedua tidak menambahkan data dua kali. |
+| `status` | `'idle'` sampai dijalankan pertama kali, lalu `'busy'`, kemudian `'success'` atau `'error'`. `isIdle`, `isBusy`, `isSuccess`, dan `isError` menanyakan salah satunya. |
+| `data` | Jawaban terakhir, atau `null`. Nilainya bertahan selama pemanggilan berikutnya berjalan, dan bila pemanggilan itu gagal. |
+| `error` | `{code, message, status, fields}` setelah gagal, selain itu `null`. |
+| `of(key)` | Hal yang sama untuk satu baris daftar. Setiap kunci memiliki keadaan sendiri. |
+
+Tiga opsi menentukan apa yang terjadi setelah berhasil, menurut urutan ini. Setelah gagal, tidak satu pun dijalankan.
+
+| Opsi | Arti |
+|---|---|
+| `data: setTasks` | Jawaban juga disimpan ke state itu. |
+| `reset: ['title']` | State komponen ini dengan nama tersebut kembali ke nilai awalnya: field dikosongkan, dialog ditutup. State yang berubah selama action berjalan tidak disentuh. |
+| `reload: ['tasks.list']` | Setiap `cycle.query` di halaman yang memanggil server function itu dijalankan lagi, juga di komponen lain. Data lama tetap tampil sampai jawabannya tiba. |
+
+Dengan `reload`, formulir dan daftar dapat menjadi dua komponen yang tidak saling mengenal:
+
+```lah
+function AddTask(props, cycle) {
+  const [title, setTitle] = useState('');
+  const add = cycle.action('tasks.add', { reset: ['title'], reload: ['tasks.list'] });
+  return (
+    <form onSubmit={() => add.run({ title })}>
+      <input aria-label="Judul" value={title} onInput={(e) => setTitle(e.target.value)} />
+      <button type="submit" disabled={add.isBusy}>Tambah</button>
+    </form>
+  );
+}
+
+function TaskList(props, cycle) {
+  const tasks = cycle.query('tasks.list');
+  return (
+    <div>
+      {tasks.isBusy
+        ? <p>Memuat…</p>
+        : <ul>{tasks.data?.map((task) => <li key={task.id}>{task.title}</li>)}</ul>}
+      {tasks.isError && <p role="alert">Daftar ini belum diperbarui</p>}
+    </div>
+  );
+}
+
+function Page() {
+  return (
+    <main>
+      <title>Tugas</title>
+      <h1>Tugas</h1>
+      <AddTask />
+      <TaskList />
+    </main>
+  );
+}
+
+export default Page;
+```
+
+Beberapa action berjalan satu per satu menurut urutan klik. Masing-masing `busy` sejak diklik, juga selama menunggu giliran.
+
+Satu handler menjalankan satu action, dan tidak memanggil setter lain.
+
+Contoh yang lebih lengkap dengan `lahg_ui` ada di [Komponen UI](/docs/ui#halaman-yang-berbicara-dengan-server), dan kode Dart di baliknya di [Service](/docs/services).
+
+### Nama dan opsi yang salah
+
+Server mengenal server function-nya. Saat merender halaman yang memanggil nama yang tidak ada, baik di `cycle.query`, `cycle.action`, `reload`, maupun `rpc`, server mencatat peringatan:
+
+```
+Lahg warning: there is no server function "tasks.ad", did you mean "tasks.add"? (views/tasks.lah:3:28)
+```
+
+`lahg analyze` dan editor tidak mengenal server function, jadi keduanya tidak memeriksa nama. Yang mereka laporkan adalah hal yang tidak diterima `cycle`, misalnya opsi `relod` atau `reset` untuk state yang tidak ada di komponen itu, sebagai error `LAHG1018`. `lahg build` gagal karenanya.

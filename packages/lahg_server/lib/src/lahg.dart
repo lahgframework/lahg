@@ -34,6 +34,7 @@ import 'package:lahg_validation/lahg_validation.dart';
 import 'access.dart';
 import 'build_assets.dart';
 import 'cache_policy.dart';
+import 'closest_name.dart';
 import 'context.dart';
 import 'delivery.dart';
 import 'errors.dart';
@@ -127,7 +128,7 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     bool pluginsApplied = false,
   }) : root = _anchored(root is Directory ? root : Directory('$root')),
        runtime = LahgRuntime(
-         root: root,
+         root: _anchored(root is Directory ? root : Directory('$root')),
          css: css,
          cacheModules: cacheModules,
          watchFiles: watchFiles,
@@ -139,6 +140,7 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
        ),
        log = log ?? ServerLog(),
        _delivery = Delivery(compression: compression, etags: etags) {
+    runtime.checkServerFunction = _checkFunction;
     runtime.plugins?.onWarning = (warning) =>
         this.log.add(LogLevel.warning, 'Lahg warning: $warning');
     plugins?.log ??= (message) =>
@@ -1483,6 +1485,16 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
         return const WrittenResult();
       },
     );
+  }
+
+  /// What to say about a page that calls the server function [name], or
+  /// `null` when there is one, or a route of its own for the address.
+  String? _checkFunction(String name) {
+    if (_rpc.contains(name)) return null;
+    if (routes.resolve('$rpcPrefix$name', 'POST').match != null) return null;
+    final close = closestName(name, _rpc.names);
+    return 'there is no server function ${jsonEncode(name)}'
+        '${close == null ? '' : ', did you mean "$close"?'}';
   }
 
   /// Registered RPC actions (`lahg.rpc`), exposed for introspection.

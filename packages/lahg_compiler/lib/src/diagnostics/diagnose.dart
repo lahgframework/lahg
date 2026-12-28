@@ -7,6 +7,7 @@ import '../jsx/interpreter.dart'
     show LahgException, ModuleRejected, sourceSpanOf;
 import '../jsx/lexer.dart' show LexerException;
 import '../jsx/parser.dart' show ParseException;
+import '../render/render_context.dart' show CycleUseException;
 import 'diagnostic.dart';
 
 /// [error] as a [Diagnostic], or `null` when it did not come from the
@@ -118,7 +119,9 @@ Diagnostic _parseDiagnostic(ParseException e, String? file) {
 Diagnostic _runtimeDiagnostic(LahgException e, String? file) {
   String code;
   String? suggestion;
-  if (e.message.contains('duplicate export')) {
+  if (e is CycleUseException) {
+    code = LahgErrorCodes.invalidCycleCall;
+  } else if (e.message.contains('duplicate export')) {
     code = LahgErrorCodes.duplicateExport;
     suggestion = 'remove the second export of the same name';
   } else if (e.message.contains('undefined variable')) {

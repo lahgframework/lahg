@@ -148,7 +148,8 @@ bool _ordered(Object? left, Object? right, bool Function(int order) test) {
   return test(x == y ? 0 : x.compareTo(y)); // 0.compareTo(-0.0) is not 0
 }
 
-/// How a value reads as text; whole numbers have no `.0`.
+/// How a value reads as text; whole numbers have no `.0`, and what a page is
+/// told about a failed call, `{code, message, status, fields}`, is its message.
 String stringify(Object? value) {
   if (value == null) return 'null';
   if (value is String) return value;
@@ -162,6 +163,16 @@ String stringify(Object? value) {
     return value.map((item) => item == null ? '' : stringify(item)).join(',');
   }
   if (value is Map) {
+    if (value
+        case {
+          'code': String(),
+          'message': final String message,
+          'status': num(),
+          'fields': Map(),
+        }
+        when value.length == 4) {
+      return message;
+    }
     return '{${[for (final MapEntry(:key, :value) in value.entries) '$key: ${stringify(value)}'].join(', ')}}';
   }
   return '$value';

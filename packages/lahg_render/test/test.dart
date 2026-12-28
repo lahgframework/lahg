@@ -157,6 +157,12 @@ void _islands() {
     '{click: {data: note, busy: b}}',
   );
   _expect(
+    'an rpc binding of an action names its state and the run',
+    '${islandActions('{"click":{"action":"x.y","into":"add"},"input":{"action":"x.z","into":"drop","key":"task.id","reset":"title open","reload":"a.b"},"blur":{"action":"x.y"}}')}',
+    '{click: (into: add, key: null, reload: [], reset: []), '
+        'input: (into: drop, key: task.id, reload: [a.b], reset: [title, open])}',
+  );
+  _expect(
     'server packages among the compiled files are found',
     ClientRuntime.serverSources(
       'file:///x/packages/lahg_render/lib/src/island.dart\n'
@@ -200,6 +206,11 @@ void _islands() {
     'a non-array query is an IslandException',
     () => islandQueries('{"service":"x"}'),
     (error) => error is IslandException,
+  );
+  _expect(
+    'a query of a function without a dot has no service',
+    islandQueries('[{"service":"","method":"list"}]').first.method,
+    'list',
   );
   _expectThrows(
     'a query without a service is an IslandException',
@@ -380,7 +391,11 @@ void _discovery() {
 // ---------------------------------------------------------------------------
 
 Future<void> _build() async {
-  final runtime = ClientRuntime();
+  // Not `build/lahg.js`: tests of other packages, which may run at the same
+  // time, serve that one to a browser.
+  final output = File('.dart_tool/lahg_render_test/lahg.js').absolute;
+  output.parent.createSync(recursive: true);
+  final runtime = ClientRuntime(output: output);
 
   // Start from a known state: no artifact.
   if (runtime.artifact.existsSync()) {
@@ -435,6 +450,7 @@ Future<void> _build() async {
       packageRoot: Directory(
         package.uri.pathSegments.lastWhere((segment) => segment.isNotEmpty),
       ),
+      output: output,
     ).build();
   } finally {
     Directory.current = package;

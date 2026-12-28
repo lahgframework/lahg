@@ -7,6 +7,7 @@ component are in the [README of lahg_ui](../packages/lahg_ui/README.md).
 - [Composing](#composing)
 - [Writing a reusable component](#writing-a-reusable-component)
 - [State](#state)
+- [A page that talks to the server](#a-page-that-talks-to-the-server)
 - [Styling and theming](#styling-and-theming)
 - [Accessibility](#accessibility)
 
@@ -110,7 +111,8 @@ cannot use the state or the handlers of that one; the compiler warns about it. V
 that come from `useState` stay alive through any number of components without state,
 also when they go through expressions, class names or `{...rest}`.
 
-Handlers call setters one after the other, or `rpc()`. Loops, variables and conditions
+Handlers call setters one after the other, or run an [action](language.md#actions), or call
+`rpc()`. Loops, variables and conditions
 around them cannot run in the browser, which the compiler reports as well.
 
 Logic that several components share goes into a function whose name begins with `use`:
@@ -124,6 +126,105 @@ export function useCounter(first) {
 
 Each use has state of its own. What such a function returns follows the state like what
 is written in the component itself; [language.md](language.md#in-the-browser) has the rules.
+
+## A page that talks to the server
+
+A form and a list that know nothing of each other. `cycle.query` loads the list,
+`cycle.action` calls the server, and `reload` asks the list again after a success. The states
+idle, busy, success and error come with them. The [functions behind it](services.md) are Dart.
+
+`components/add_task.lah`:
+
+```jsx
+import Button from 'package:lahg_ui/primitives/button.lah';
+import FormField from 'package:lahg_ui/composites/form-field.lah';
+
+function AddTask(props, cycle) {
+  const [title, setTitle] = useState('');
+  const add = cycle.action('tasks.add', { reset: ['title'], reload: ['tasks.list'] });
+  return (
+    <form onSubmit={() => add.run({ title })}>
+      <FormField label="New task" name="title" value={title}
+        error={add.error ? add.error.fields.title || add.error.message : null}
+        onInput={(e) => setTitle(e.target.value)} />
+      <Button type="submit" busy={add.isBusy}>Add</Button>
+    </form>
+  );
+}
+
+export default AddTask;
+```
+
+`error.fields` has a message for each field the server refused. `busy` disables the button
+and shows that something is going on.
+
+`components/task_list.lah`:
+
+```jsx
+import Badge from 'package:lahg_ui/primitives/badge.lah';
+import Button from 'package:lahg_ui/primitives/button.lah';
+import Card from 'package:lahg_ui/primitives/card.lah';
+import ConfirmDialog from 'package:lahg_ui/composites/confirm-dialog.lah';
+import Spinner from 'package:lahg_ui/primitives/spinner.lah';
+
+function TaskList(props, cycle) {
+  const [removing, setRemoving] = useState(null);
+  const tasks = cycle.query('tasks.list');
+  const finish = cycle.action('tasks.finish', { reload: ['tasks.list'] });
+  const remove = cycle.action('tasks.remove', { reset: ['removing'], reload: ['tasks.list'] });
+  return (
+    <Card title="Tasks">
+      {tasks.isBusy && <Spinner label="Loading" />}
+      {tasks.isError && <p role="alert">{tasks.error.message}</p>}
+      <ul>
+        {tasks.data?.map((task) => (
+          <li key={task.id}>
+            {task.title}{' '}
+            {task.done
+              ? <Badge tone="success">done</Badge>
+              : <Button size="small" busy={finish.of(task.id).isBusy}
+                  onClick={() => finish.of(task.id).run({ id: task.id })}>Finish</Button>}
+            <Button size="small" variant="ghost" onClick={() => setRemoving(task)}>Remove</Button>
+          </li>
+        ))}
+      </ul>
+      <ConfirmDialog open={removing !== null} title="Remove this task?" confirmLabel="Remove"
+        destructive={true} busy={remove.isBusy}
+        onConfirm={() => remove.run({ id: removing.id })} onCancel={() => setRemoving(null)}>
+        {removing?.title}
+      </ConfirmDialog>
+    </Card>
+  );
+}
+
+export default TaskList;
+```
+
+`finish.of(task.id)` gives each row a state of its own, so only the button that was clicked is
+busy. `reset: ['removing']` closes the dialog, and only after a success.
+
+`views/index.lah`:
+
+```jsx
+import AddTask from '../components/add_task.lah';
+import TaskList from '../components/task_list.lah';
+
+function Page() {
+  return (
+    <main>
+      <title>Tasks</title>
+      <h1>Tasks</h1>
+      <AddTask />
+      <TaskList />
+    </main>
+  );
+}
+
+export default Page;
+```
+
+The page itself has no state. Each component that calls `useState` or a method of `cycle` is
+an island, and nothing has to be marked as one.
 
 ## Styling and theming
 

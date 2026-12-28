@@ -236,6 +236,7 @@ Kode diagnostic sebagai konstanta.
 | `LAHG1015` | `exportNotFound` | Nama yang diimpor tidak diekspor modul itu |
 | `LAHG1016` | `duplicateExport` | Export yang sama dideklarasikan dua kali |
 | `LAHG1017` | `nativeError` | Fungsi Dart yang dipanggil halaman melempar error |
+| `LAHG1018` | `invalidCycleCall` | Method `cycle` diberi sesuatu yang tidak diterimanya, misalnya opsi yang tidak dikenal |
 | `LAHG2001` | `nonAnalyzableHandler` | Peringatan: bagian ini tidak dapat dijalankan atau mengikuti state di browser |
 | `LAHG2002` | `unserializableState` | Peringatan: nilai state tidak dapat menjadi JSON dan diubah menjadi teks |
 | `LAHG2003` | `unusedImport` | Peringatan: import tidak dipakai |

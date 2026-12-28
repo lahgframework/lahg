@@ -4,6 +4,31 @@
 
 - The browser console no longer says `LAHG3003 … has no root in the document` about a
   component with state inside a conditional or a list.
+- `cycle.state()` works in the browser with texts, lists and objects. Only numbers and
+  booleans did; a field emptied itself while somebody typed. `count.value = 2` in a handler
+  changes the state as well.
+- New warning for `{title}` where `{title.value}` was meant, with `title` from
+  `cycle.state()`.
+- `cycle.action('tasks.add')` calls a server function from an event handler with
+  `add.run({ title })` and has the states idle, busy, success and error. `of(task.id)` gives
+  each row of a list its own, and `{ data: setTasks }` puts the answer into other state.
+- After a success of an action, `{ reload: ['tasks.list'] }` asks the queries of the page
+  with that name again, and `{ reset: ['title'] }` sets state to its first value.
+- `cycle.query('tasks.list', { page: 1 })` asks a server function by its name. The form
+  with a function stays.
+- **Changed:** the `error` of a query is `{code, message, status, fields}`, like that of an
+  action, and no longer a text. `{tasks.error}` shows the message; code that treats it as a
+  text, such as `tasks.error.includes(…)`, needs `tasks.error.message`.
+- `cycle.query()` in a component that returns `<>…</>` is answered. It stayed busy.
+- What `cycle.state()`, `cycle.query()` and `cycle.action()` return can be taken apart:
+  `const { isBusy, error } = cycle.query(…)`.
+- New warning for `{tasks}` where a part such as `{tasks.data}` was meant, with `tasks` from
+  `cycle.query()` or `cycle.action()`.
+- `LahgRuntime.tryPage` returns the error `LAHG1018` for what `cycle` does not take: an
+  option that does not exist, a `reset` that names no state, `run()` outside of an event
+  handler. It throws a `CycleUseException`, which is a `LahgException`.
+- `LahgRuntime.checkServerFunction` lets a server report the names of server functions that
+  it does not have.
 
 ## 1.2.0
 

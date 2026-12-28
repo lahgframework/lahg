@@ -81,7 +81,7 @@ Handler memanggil setter, satu setelah yang lain. Nilainya dapat berupa:
 - fungsi atas state sebelumnya: `setCount((count) => count + 1)`;
 - action untuk [reducer](/docs/hooks#usereducer).
 
-Atau handler memanggil `rpc()` satu kali. Pemanggilan itu mengubah state lewat `{data: setNote, error: setError, busy: setBusy}`, dan setter lain di handler yang sama tidak berpengaruh.
+Atau handler menjalankan satu [action](/docs/hooks#cycle-action), atau memanggil `rpc()` satu kali. `rpc()` mengubah state lewat `{data: setNote, error: setError, busy: setBusy}`. Setter lain di handler yang sama tidak berpengaruh.
 
 Perulangan, kondisi di sekitar setter, dan variabel di dalam handler dilaporkan sebagai peringatan, karena handler seperti itu tidak akan berbuat apa-apa di browser. Taruh kondisinya di dalam nilainya: `setCount(count < 10 ? count + 1 : count)`.
 
@@ -107,6 +107,10 @@ function Newsletter() {
 
 export default Newsletter;
 ```
+
+### Field yang sudah terisi
+
+Pengunjung dapat mengetik sebelum skrip halaman berjalan, dan browser mengisi kembali apa yang pernah diketik saat pengunjung kembali ke halaman. Teks itu diteruskan ke `onInput` dan `onChange` milik field, seakan-akan baru diketik, sehingga state mengetahuinya. Handler yang memanggil server tidak dijalankan untuk ini: tidak ada yang dikirim hanya karena halaman ditampilkan.
 
 ## Beberapa island
 

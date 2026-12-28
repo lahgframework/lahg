@@ -2,6 +2,7 @@
 /// complete works.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:lahg_testing/lahg_testing.dart';
@@ -26,11 +27,56 @@ final Iterable<File> _guides = _documents.where(
   (file) => file.path.contains('docs'),
 );
 
-Iterable<String> _blocks(File file, String language) => RegExp(
-  '^```$language\\n(.*?)^```',
+/// The code in [language] of [file], with the name of the file it is when that
+/// stands above it, as in "`lib/app.dart`:".
+Iterable<(String?, String)> _blocks(File file, String language) => RegExp(
+  '(?:^`([\\w./-]+)`:\\n\\n)?^```$language\\n(.*?)^```',
   multiLine: true,
   dotAll: true,
-).allMatches(file.readAsStringSync()).map((match) => match[1]!);
+).allMatches(file.readAsStringSync()).map((match) => (match[1], match[2]!));
+
+/// Packages of others that examples show and this repository does not need.
+/// What uses them is not checked here.
+const Set<String> _foreign = {'redis'};
+
+/// Writes the files with a name into [folder]: all guides together show one
+/// application, `tasks_app`.
+void _writeApplication(Directory folder) {
+  for (final file in _guides) {
+    for (final language in ['dart', 'jsx']) {
+      for (final (name, code) in _blocks(file, language)) {
+        if (name == null || _isForeign(code)) continue;
+        final target = File('${folder.path}/$name');
+        expect(target.existsSync(), isFalse, reason: '$name is there twice');
+        target
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync(code);
+      }
+    }
+  }
+  // The packages of this one, and the application itself.
+  final config = File('.dart_tool/package_config.json').absolute;
+  final content = jsonDecode(config.readAsStringSync()) as Map<String, Object?>;
+  final packages = (content['packages']! as List).cast<Map<String, Object?>>();
+  final languageVersion = packages.first['languageVersion'];
+  for (final package in packages) {
+    package['rootUri'] = '${config.uri.resolve(package['rootUri']! as String)}';
+  }
+  packages.add({
+    'name': 'tasks_app',
+    'rootUri': '../',
+    'packageUri': 'lib/',
+    'languageVersion': languageVersion,
+  });
+  File('${folder.path}/.dart_tool/package_config.json')
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync(jsonEncode(content));
+  File('${folder.path}/pubspec.yaml')
+      .writeAsStringSync('name: tasks_app\nenvironment:\n  sdk: ^3.14.0\n');
+}
+
+bool _isForeign(String code) =>
+    _foreign.any((package) => code.contains("import 'package:$package/"));
 
 /// The anchor GitHub gives a heading.
 String _anchor(String heading) => heading
@@ -72,8 +118,8 @@ void main() {
   test('complete pages in the guides render, and are accessible', () {
     var count = 0;
     for (final file in _guides) {
-      for (final page in _blocks(file, 'jsx')) {
-        if (!page.contains('export default')) continue;
+      for (final (name, page) in _blocks(file, 'jsx')) {
+        if (name != null || !page.contains('export default')) continue;
         count++;
         final view = renderComponent(
           page,
@@ -89,19 +135,30 @@ void main() {
     expect(count, greaterThan(3));
   });
 
+  test('the application in the guides renders, and is accessible', () {
+    final folder = Directory.systemTemp.createTempSync('docs_app_');
+    addTearDown(() => deleteFolder(folder));
+    _writeApplication(folder);
+    final view = renderFile('views/index.lah', root: folder);
+    expect(view, isAccessible);
+    // Both of its components are in it.
+    expect(view.html, allOf(contains('New task'), contains('Loading')));
+  });
+
   test('complete programs in the guides are free of problems', () async {
     // Inside of this package, whose dependencies they use.
     final folder = Directory('.dart_tool').createTempSync('docs_');
     addTearDown(() => deleteFolder(folder));
     var count = 0;
     for (final file in _guides) {
-      for (final code in _blocks(file, 'dart')) {
-        if (!code.startsWith('import ')) continue;
+      for (final (written, code) in _blocks(file, 'dart')) {
+        if (written != null || !code.startsWith('import ')) continue;
         final name = file.uri.pathSegments.last.replaceAll(RegExp(r'\W'), '_');
         File('${folder.path}/${name}_${count++}.dart').writeAsStringSync(code);
       }
     }
     expect(count, greaterThan(5));
+    _writeApplication(Directory('${folder.path}/tasks_app')..createSync());
     final result = await Process.run(Platform.resolvedExecutable, [
       'analyze',
       folder.path,

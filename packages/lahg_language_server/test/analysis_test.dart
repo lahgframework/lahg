@@ -164,6 +164,81 @@ export default Page;
       );
     });
 
+    test('and tells what cycle does not take', () {
+      List<String> finds(String line) => check(
+        'function Page({ group, name }, cycle) {\n'
+        "  const [t, setT] = useState('');\n"
+        '  $line\n'
+        '  return <p onClick={() => setT(1)}>{t}</p>;\n'
+        '}\n'
+        'export default Page;\n',
+      );
+
+      expect(finds("const a = cycle.action('t.add', { relod: ['t.list'] });"), [
+        '3:13 LAHG1018 cycle.action(\'t.add\', …) has no option "relod": '
+            'it takes data, reload and reset',
+      ]);
+      expect(finds("const a = cycle.action('add a task');"), [
+        startsWith('3:13 LAHG1018 cycle.action() takes the name'),
+      ]);
+      expect(finds("const a = cycle.query('t.list', [1]);"), [
+        startsWith("3:13 LAHG1018 cycle.query('t.list', …) takes an object"),
+      ]);
+      expect(finds("const a = cycle.action('t.add'); a.run({});"), [
+        contains(' LAHG1018 run() of cycle.action('),
+      ]);
+      for (final fine in [
+        "const a = cycle.action('t.add', { data: setT, reload: 't.list' });",
+        "const a = cycle.action('t.add', { reload: ['t.list'], reset: ['t'] });",
+        // Known only with the data of the page.
+        'const a = cycle.action(name);',
+        'const a = cycle.action(`\${group}.add`);',
+        "const a = cycle.action('t.add', { reload: [name], reset: name });",
+        'const a = cycle.action(`\${group}.add`, { reload: `\${group}.list` });',
+        'const a = cycle.query(`\${group}.list`, { page: name });',
+      ]) {
+        expect(finds(fine), isEmpty, reason: fine);
+      }
+    });
+
+    test('and tells it of the component that has it, once', () {
+      write('add.lah', '''
+function Add({ to }, cycle) {
+  const add = cycle.action('t.add', { on: to });
+  return <b>{add.status}</b>;
+}
+export default Add;
+''');
+      final add = '${LahgRuntime.normalizePath(root.absolute.path)}/add.lah';
+      final page = write('views/p.lah', '''
+import Add from '../add.lah';
+function Other(props, cycle) {
+  const a = cycle.action('t.add', 1);
+  return <b/>;
+}
+function Page() { return <p><Add to={1} /><Add to={2} /><Other /></p>; }
+export default Page;
+''');
+      expect(project.check(page).map((d) => '${d.file} ${d.line} ${d.code}'), [
+        '$page 3 LAHG1018',
+        '$add 2 LAHG1018',
+      ]);
+    });
+
+    test('and tells of a reset that names no state', () {
+      expect(
+        check('''
+function Page(props, cycle) {
+  const [title, setTitle] = useState('');
+  const add = cycle.action('t.add', { reset: ['titel'] });
+  return <button onClick={() => add.run({ title })}>{title}</button>;
+}
+export default Page;
+'''),
+        [contains('LAHG1018 cycle.action(\'t.add\', …): reset names "titel"')],
+      );
+    });
+
     test('although its data is missing', () {
       write('card.lah', '''
 function Card({ of }) {

@@ -39,7 +39,7 @@ void routes(Lahg app) {
 | `input` | [Validator](/docs/validation) untuk argumennya; `Field.nothing()` bila tidak ada. |
 | `handler` | Menerima [`LahgContext`](/docs/api-server#lahgcontext) dan nilai yang sudah diperiksa. |
 
-Handler mengembalikan nilai JSON apa pun, atau `Future` yang menghasilkannya.
+Handler mengembalikan nilai JSON apa pun, atau `Future` yang menghasilkannya. Cara membagi kode di baliknya ada di [Service](/docs/services).
 
 ## Memanggil dari komponen
 
@@ -74,6 +74,8 @@ Argumen ketiga menamai setter state:
 Tanpa `data`, jawaban berupa objek digabungkan ke state island: jawaban `{'title': ''}` mengisi state `title`.
 
 `service('notes').add(args, {...})` adalah cara lain menulis `rpc('notes.add', args, {...})`.
+
+[`cycle.action`](/docs/hooks#cycle-action) mencatat ketiganya sendiri, tanpa `useState` untuk masing-masing, dan mengabaikan klik kedua selama pemanggilan berjalan.
 
 Satu handler memanggil `rpc` satu kali, dan tidak memanggil setter lain. Lihat [Handler](/docs/state-and-islands#handler).
 

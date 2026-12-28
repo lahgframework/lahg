@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- New warning when a rendered page calls a server function that does not exist, in
+  `cycle.query`, `cycle.action`, `reload` or `rpc`, with its place and the closest name.
+- **Security:** with a root such as `.`, which new applications have, the styles of a page
+  named the full path of the folder on the server in a comment. They name the file relative
+  to the root now, as with other roots.
+
 ## 1.2.0
 
 - No changes since 1.1.0.

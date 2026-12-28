@@ -1,5 +1,12 @@
 library package:lahg_compiler/lahg_compiler.dart
 
+class ActionBinding
+  ActionBinding(String name, {StateCell? data, List<String> reload = const [], List<String> reset = const []})
+  StateCell? Function(String)? cellNamed
+  final List<String> reload
+  final List<String> reset
+  final StateCell? data
+  final String name
 class ArrayExpression extends Expression
   ArrayExpression(List<Expression> elements, {SourceSpan? span})
   final List<Expression> elements
@@ -148,11 +155,16 @@ class CssRegistry
   void registerFile(String source, {String? path})
 class CssTag
   CssTag()
+class CycleAction
+  CycleAction(String name)
+  String get status
+  final String name
 class CycleQuery
   CycleQuery.busy()
   CycleQuery.failure(Object? error)
   CycleQuery.idle()
   CycleQuery.success(Object? data)
+  Map<String, Object?>? get failure
   Object? data
   Object? error
   String status
@@ -175,6 +187,8 @@ class CycleState
   final String key
   void set(Object? newValue)
   void update(Object? fn)
+class CycleUseException extends LahgException
+  CycleUseException(String message, {SourceSpan? span, String? file})
 class DeadCodeElimination extends AstRewriter
   List<Statement> statements(List<Statement> nodes)
   static List<Statement> run(List<Statement> module)
@@ -327,6 +341,7 @@ class InstanceFrame
   String nextSlot()
   final List<(Expression, Scope)> decisions
   final List<(Expression, Scope)> effectCalls
+  final List<(Expression, Scope)> queryInputs
   final List<(Object, StateCell)> setters
   final List<PendingQuery> pendingQueries
   final List<StateCell> cells
@@ -410,6 +425,7 @@ abstract final class LahgErrorCodes
   static const String exportNotFound
   static const String importNotFound
   static const String invalidAssignmentTarget
+  static const String invalidCycleCall
   static const String missingClosingTag
   static const String missingDefaultExport
   static const String nativeError
@@ -465,6 +481,7 @@ class LahgRuntime
   String renderJsx(String source, {Map<Object?, Object?> globals = const {}})
   String renderModule(String path, {String? exportName, Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
   String resolveSpecifier(String fromPath, String specifier)
+  String? Function(String)? checkServerFunction
   final AssetManifest assets
   final CssRegistry css
   final Directory root
@@ -617,6 +634,7 @@ class RenderContext
   bool isExample
   bool isReported
   final CssRegistry css
+  final List<CycleUseException> misuses
   final List<String> warnings
   final Map<Object?, Object?> globals
   final Map<String, Island> islands
@@ -709,11 +727,14 @@ class SpreadExpression extends Expression
   SpreadExpression(Expression target, {SourceSpan? span})
   final Expression target
 class StateCell
+  ActionBinding? action
   FunctionClosure? reducer
   Object? value
   StateCell({required String slot, required Object? initial})
   String get key
   String? name
+  bool get hasStatus
+  bool isCycle
   bool isQuery
   final Object? initial
   final String slot
@@ -771,7 +792,8 @@ class TryStatement extends Statement
   final SourceSpan? catchParamSpan
   final String? catchParam
 class UICycle
-  CycleQuery query(Object? fn, [List<Object?>? deps])
+  CycleAction action(Object? name, [Object? options])
+  CycleQuery query(Object? fn, [Object? deps])
   CycleRef ref(Object? initial)
   CycleServiceStub service(String name)
   CycleState state(Object? initial, {String? key})
