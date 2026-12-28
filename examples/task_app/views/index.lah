@@ -1,0 +1,22 @@
+import '../styles/site.css';
+import AddTask from '../components/add_task.lah';
+import TaskCount from '../components/task_count.lah';
+import TaskList from '../components/task_list.lah';
+
+// The page has no state. The three components below have, each its own.
+function Home() {
+  return (
+    <main>
+      <title>Tasks</title>
+      <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+      <header>
+        <h1>What to do</h1>
+        <TaskCount />
+      </header>
+      <AddTask />
+      <TaskList />
+    </main>
+  );
+}
+
+export default Home;

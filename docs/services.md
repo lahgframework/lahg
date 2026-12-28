@@ -1,7 +1,8 @@
 # Services
 
 How to divide the server side of an application, and how to use any Dart package in it. The
-example is the task page of [Components](components.md#a-page-that-talks-to-the-server).
+example is the task page of [Components](components.md#a-page-that-talks-to-the-server);
+[examples/task_app](../examples/task_app) is a complete application of this kind.
 
 - [Who does what](#who-does-what)
 - [The repository](#the-repository)
