@@ -230,6 +230,7 @@ export default TaskList;
 - Nilai masukan ditentukan saat halaman dirender. State di dalamnya dilaporkan sebagai peringatan, karena query tidak mengikutinya. Jalankan sebuah [action](#cycle-action) di tempat state itu berubah.
 - Query dengan nama dan masukan yang sama di satu halaman berbagi satu permintaan.
 - Sebuah action menjalankan query lagi lewat [`reload`](#cycle-action).
+- Saat pengunjung kembali ke halaman dengan tombol mundur atau maju, query dijalankan lagi. Data lama tetap tampil sampai jawabannya tiba.
 
 Bentuk yang lebih panjang tetap berlaku: `cycle.query(() => cycle.service('tasks').call('list', {}), [])` sama dengan `cycle.query('tasks.list')`. Bentuk ini juga menerima layanan dari `app.service`, yang tidak memeriksa akses dan masukan.
 

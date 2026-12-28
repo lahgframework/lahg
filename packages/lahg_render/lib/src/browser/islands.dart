@@ -30,6 +30,27 @@ void bindIslands([Set<Element> wanted = const {}]) {
   // For imperative calls through ServiceStub.
   setFetchImpl(_browserFetch);
   _bindIslands();
+  if (_isListening) return;
+  _isListening = true;
+  window.addEventListener('pageshow', _onPageShow.toJS);
+}
+
+bool _isListening = false;
+
+/// The page is shown: for the first time, or again, when the visitor came
+/// back to it and the browser had kept it as it was.
+void _onPageShow(PageTransitionEvent event) {
+  if (event.persisted) {
+    // What the queries answered may be long ago.
+    _reloadQueries();
+    return;
+  }
+  // Some browsers fill in what was typed before only after the scripts ran.
+  _islandRoots.forEach((id, root) {
+    final state = _islandStates[id];
+    if (state == null || !_islandParts.containsKey(id)) return;
+    _passOn(root, state, _changedFields(root));
+  });
 }
 
 /// The islands as the page layer sees them.
@@ -645,6 +666,8 @@ void _disposeIslands() {
 /// only when state its expressions read changes.
 void _bindIslandNow(Element root, String id, ReactiveState state) {
   root.setAttribute('${_prefix}hydrate-status', 'hydrated');
+  // Binding writes the state into them.
+  final changed = _changedFields(root);
   _islandParts.remove(id)?.end();
   final part = _islandParts[id] = _Part(id, state, state);
   _bindNodes(root.firstChild, null, part, rendered: true);
@@ -659,6 +682,148 @@ void _bindIslandNow(Element root, String id, ReactiveState state) {
       console.warn('lahg: island state is not serialisable: $error'.toJS);
     }
   });
+  _passOn(root, state, changed);
+}
+
+// ---------------------------------------------------------------------------
+// Fields that were filled in before the island knew of it
+// ---------------------------------------------------------------------------
+
+/// What a field had in it: its text, or whether it was checked.
+typedef _Filled = ({Element field, String value, bool checked});
+
+/// What the handler of a field was told last.
+final Expando<String> _told = Expando();
+
+/// The fields of island [root] that do not have in them what the server
+/// rendered: the visitor was faster than the script, or came back to the page
+/// and the browser filled in what was typed before.
+List<_Filled> _changedFields(Element root) {
+  const fields = 'input,textarea,select';
+  final inside = root.querySelectorAll(fields);
+  return [
+    for (final field in [
+      if (root.matches(fields)) root,
+      for (var i = 0; i < inside.length; i++) inside.item(i)! as Element,
+    ])
+      if (_isChanged(field) && field.closest('[data-lahg-island]') == root)
+        (field: field, value: _valueOf(field), checked: _isChecked(field)),
+  ];
+}
+
+bool _isChanged(Element field) {
+  switch (field.tagName.toLowerCase()) {
+    case 'input':
+      field as HTMLInputElement;
+      switch (field.type) {
+        case 'hidden' || 'submit' || 'button' || 'reset' || 'image' || 'file':
+          return false;
+        case 'checkbox' || 'radio':
+          return field.checked != field.defaultChecked;
+      }
+      if (field.value == field.defaultValue) return false;
+      // Browsers correct what does not fit the type.
+      final same = field.cloneNode() as HTMLInputElement;
+      return field.value != (same..value = field.defaultValue).value;
+    case 'textarea':
+      field as HTMLTextAreaElement;
+      if (field.value == field.defaultValue) return false;
+      final same = field.cloneNode() as HTMLTextAreaElement;
+      return field.value != (same..value = field.defaultValue).value;
+    case 'select':
+      field as HTMLSelectElement;
+      var rendered = -1;
+      var first = -1;
+      for (var i = 0; i < field.options.length; i++) {
+        final option = field.options.item(i)! as HTMLOptionElement;
+        if (option.defaultSelected) rendered = i;
+        if (first < 0 && !option.matches(':disabled')) first = i;
+      }
+      // Several values have no event a handler could read them from.
+      return !field.multiple &&
+          field.selectedIndex >= 0 &&
+          field.selectedIndex != (rendered < 0 ? first : rendered);
+  }
+  return false;
+}
+
+String _valueOf(Element field) => switch (field.tagName.toLowerCase()) {
+  'input' => (field as HTMLInputElement).value,
+  'textarea' => (field as HTMLTextAreaElement).value,
+  'select' => (field as HTMLSelectElement).value,
+  _ => '',
+};
+
+bool _isCheckable(Element field) =>
+    field.matches('input[type=checkbox],input[type=radio]');
+
+bool _isChecked(Element field) =>
+    _isCheckable(field) && (field as HTMLInputElement).checked;
+
+/// Tells the state what is in the fields [filled], through the `onInput` and
+/// `onChange` they have.
+///
+/// Only what changes the state in the browser runs: nothing is sent to the
+/// server because a page is shown. A field without such a handler keeps its
+/// text, like one the visitor types into.
+void _passOn(Element root, ReactiveState state, List<_Filled> filled) {
+  for (final (:field, :value, :checked) in filled) {
+    if (!field.isConnected || _told[field] == '$checked $value') continue;
+    final scope = _scopeOf(field, root, state);
+    if (_shownBy(field, scope) case final shown?
+        when shown == (_isCheckable(field) ? '$checked' : value)) {
+      continue;
+    }
+    if (_isCheckable(field)) {
+      (field as HTMLInputElement).checked = checked;
+    } else {
+      _setInputValue(field, value);
+    }
+    // Of a group of radio buttons the one that is on now has the say.
+    if (!checked && field.matches('input[type=radio]')) continue;
+
+    final owner = _islandElementOf(field);
+    if (owner == null || owner.closest('[data-lahg-island]') != root) continue;
+    var isTold = false;
+    for (final type in const ['input', 'change']) {
+      if (_rpcOf(owner, type) != null) continue;
+      if (_runUpdates(owner, type, scope, {
+        'type': type,
+        'target': _elementState(field),
+      })) {
+        isTold = true;
+      }
+    }
+    if (!isTold) continue;
+    _told[field] = '$checked $value';
+    // The handler may have made something else of it.
+    if (_shownBy(field, scope) case final shown?) {
+      if (_isCheckable(field)) {
+        (field as HTMLInputElement).checked = shown == 'true';
+      } else {
+        _setInputValue(field, shown);
+      }
+    }
+  }
+}
+
+/// What the state [scope] wants in [field], as a text or `'true'`/`'false'`,
+/// or `null` when the field is not bound to it.
+String? _shownBy(Element field, Map<String, Object?> scope) {
+  try {
+    if (_isCheckable(field)) {
+      final source = islandAttributes(
+        field.getAttribute('${_prefix}attrs') ?? '',
+      )['checked'];
+      if (source == null) return null;
+      return '${attributeText('checked', evaluateIsland(source, state: scope)) != null}';
+    }
+    final source = field.getAttribute('${_prefix}value');
+    if (source == null) return null;
+    return islandInputValue(evaluateIsland(source, state: scope));
+  } catch (_) {
+    return null; // reported where it is bound
+  }
 }
 
 /// Binds the siblings from [first] up to [end], and what is below them.
@@ -1026,9 +1191,9 @@ void _resolveQueries(Iterable<Element> roots) {
 }
 
 /// Asks the queries [names], such as `tasks.list`, again, in every island of
-/// the page.
-void _reloadQueries(List<String> names) {
-  if (names.isEmpty) return;
+/// the page; without names, all of them.
+void _reloadQueries([List<String>? names]) {
+  if (names != null && names.isEmpty) return;
   final requests = <String, Future<_Answer>>{};
   final roots = document.querySelectorAll(
     '[data-lahg-island][data-lahg-query]',
@@ -1040,7 +1205,7 @@ void _reloadQueries(List<String> names) {
       for (final query in islandQueries(
         root.getAttribute('${_prefix}query')!,
       )) {
-        if (names.contains(_queryName(query))) {
+        if (names == null || names.contains(_queryName(query))) {
           unawaited(_resolveQuery(root, query, requests));
         }
       }
@@ -1153,6 +1318,9 @@ void _islandEvent(Element target, String type, Event event) {
   final state = _stateOf(root);
   if (state == null) return;
   final scope = _scopeOf(element, root, state);
+  if (type == 'input' || type == 'change') {
+    _told[target] = '${_isChecked(target)} ${_valueOf(target)}';
+  }
 
   // Following a link or submitting a form is the browser's default action;
   // the island handled it, so it must not happen a second time.
@@ -1194,6 +1362,22 @@ void _islandEvent(Element target, String type, Event event) {
     return;
   }
 
+  if (_runUpdates(element, type, scope, _eventOf(event)) && followsDefault) {
+    event.preventDefault();
+  }
+}
+
+/// Runs what the handler [element] has for events of [type] changes in the
+/// state, and says whether it has one.
+///
+/// The writes wake the island's effects: only bindings that read a changed
+/// key run again, and `data-lahg-state` is rewritten by its own effect.
+bool _runUpdates(
+  Element element,
+  String type,
+  Map<String, Object?> scope,
+  Map<String, Object?> event,
+) {
   final Map<String, List<String>> on;
   final Map<String, String> updates;
   try {
@@ -1201,27 +1385,20 @@ void _islandEvent(Element target, String type, Event event) {
     updates = islandUpdates(element.getAttribute('${_prefix}update') ?? '');
   } catch (error) {
     console.warn('lahg: $error'.toJS);
-    return;
+    return false;
   }
   final keys = on[type];
-  if (keys == null || keys.isEmpty) return;
-
-  if (followsDefault) event.preventDefault();
-
-  final eventValue = _eventOf(event);
+  if (keys == null || keys.isEmpty) return false;
   try {
     applyIslandUpdates(
       islandUpdatesOf(type, keys, updates),
       scope,
-      event: eventValue,
+      event: event,
     );
   } catch (error) {
     console.warn('lahg: island update failed: $error'.toJS);
-    return;
   }
-  // The write above woke the island's effects: only bindings that read a
-  // changed key re-run, and data-lahg-state is rewritten by its keep-alive
-  // effect — no full rebind.
+  return true;
 }
 
 /// The `rpc()` binding of [element] for event [type], or `null` when it has

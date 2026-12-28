@@ -151,6 +151,8 @@ export default TaskList;
   query does not follow it; run an [action](#actions) where the state changes.
 - Queries of a page with the same name and input share one request.
 - An action asks a query again with [`reload`](#actions).
+- When a visitor comes back to the page with the back or forward button, the queries are
+  asked again. The page shows the data it had until the answer is there.
 
 `cycle.query(() => cycle.service('tasks').call('list', {}), [])` is the longer way to write
 `cycle.query('tasks.list')`.
@@ -253,6 +255,13 @@ export default Page;
 
 Actions run one after the other, in the order of the clicks. Each is busy from its click
 on, also while it waits for the one before.
+
+### Fields that are filled in already
+
+A visitor may type before the script of the page has run, and browsers fill in again what
+was typed when somebody comes back to a page. Such a text goes to the `onInput` and
+`onChange` of the field, as if it were typed now, so the state knows it. A handler that
+calls the server does not run for this: nothing is sent because a page is shown.
 
 ### Limits
 

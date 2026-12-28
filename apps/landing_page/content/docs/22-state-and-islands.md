@@ -108,6 +108,10 @@ function Newsletter() {
 export default Newsletter;
 ```
 
+### Field yang sudah terisi
+
+Pengunjung dapat mengetik sebelum skrip halaman berjalan, dan browser mengisi kembali apa yang pernah diketik saat pengunjung kembali ke halaman. Teks itu diteruskan ke `onInput` dan `onChange` milik field, seakan-akan baru diketik, sehingga state mengetahuinya. Handler yang memanggil server tidak dijalankan untuk ini: tidak ada yang dikirim hanya karena halaman ditampilkan.
+
 ## Beberapa island
 
 Komponen dengan state sendiri adalah island sendiri. Komponen itu tidak dapat mengubah state island di sekelilingnya, dan compiler memperingatkan bila Anda mencobanya. Simpan state di halaman, lalu teruskan nilai dan setter-nya:
