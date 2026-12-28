@@ -32,10 +32,10 @@ function TaskList(props, cycle) {
         {tasks.data?.map((task) => (
           (show.value === 'all' || task.done === (show.value === 'done')) && <li key={task.id} className={finish.of(task.id).status}>
             <span className="title">{task.title}</span>
-                        {task.done
+            {task.done
               ? <Badge tone="success">Done</Badge>
               : <Button size="small" aria-label={'Finish ' + task.title} busy={finish.of(task.id).isBusy}
-                  onClick={() => finish.of(task.id).run({ id: task.id })}>{finish.of(task.id).isBusy ? 'Finishing…' : finish.of(task.id).isError ? 'Try again' : 'Finish'}</Button>}
+                onClick={() => finish.of(task.id).run({ id: task.id })}>{finish.of(task.id).isBusy ? 'Finishing…' : finish.of(task.id).isError ? 'Try again' : 'Finish'}</Button>}
             <Button size="small" variant="ghost" aria-label={'Remove ' + task.title}
               onClick={() => removing.value = task}>Remove</Button>
             {finish.of(task.id).isError && <p role="alert">{finish.of(task.id).error.message}</p>}
