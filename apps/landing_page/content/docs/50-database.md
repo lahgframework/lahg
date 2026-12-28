@@ -1,210 +1,190 @@
 ---
 title: Basis data
-description: Menyambungkan SQLite atau PostgreSQL, menulis migrasi, dan menjalankan SQL dari aplikasi LAHG.
-section: Paket
+description: Penyimpanan data dengan SQLite atau PostgreSQL, migrasi, repository, dan service.
+section: Aplikasi
 ---
 
-`lahg_db` membuka basis data saat server mulai, menjalankan migrasi, dan menutupnya setelah request terakhir. SQLite sudah termasuk, PostgreSQL adalah paket tambahan. Tidak ada ORM: Anda menulis SQL. Tambahkan paketnya seperti dijelaskan di [Struktur proyek](/docs/project-structure#menambah-paket).
+Tambahkan [paket](/docs/getting-started#menambah-paket-lahg) `lahg_database`. SQLite sudah termasuk di dalamnya. Contoh berikut memindahkan daftar tugas dari memori ke basis data.
 
-## Menyambungkan
+## Tabel dan migrasi
+
+`lib/tasks.dart`:
 
 ```dart
-import 'dart:io';
+import 'package:lahg_database/lahg_database.dart';
 
-import 'package:lahg_db/lahg_db.dart';
+class Task {
+  const Task(this.id, this.title, {required this.done});
+
+  final int id;
+  final String title;
+  final bool done;
+
+  Map<String, Object?> toJson() => {'id': id, 'title': title, 'done': done};
+}
+
+class Tasks extends Repository<Task> {
+  Tasks(super.database) : super(table: 'tasks');
+
+  static final Migration migration = Migration.sql('0001_tasks', '''
+    CREATE TABLE tasks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      done INTEGER NOT NULL DEFAULT 0
+    );
+  ''');
+
+  @override
+  Task fromRow(Map<String, Object?> row) =>
+      Task(row['id']! as int, row['title']! as String, done: row['done'] == 1);
+}
+```
+
+`Repository` menyediakan `find`, `list`, `count`, `insert`, `update`, dan `delete` untuk satu tabel.
+
+Setiap migrasi dijalankan satu kali menurut urutan id-nya. Jangan mengubah migrasi yang sudah dijalankan; tambahkan migrasi baru, misalnya `0002_due_date`. Migrasi yang menghapus data, seperti `DROP`, ditolak kecuali dijalankan dengan `migrate(allowDestructive: true)`.
+
+## Aturan aplikasi
+
+Tempatkan aturan aplikasi di sebuah service, yaitu class Dart biasa:
+
+`lib/task_service.dart`:
+
+```dart
 import 'package:lahg_server/lahg_server.dart';
 
-PluginRegistry createPlugins() => PluginRegistry(environment: Platform.environment)
-  ..register(
-    DatabasePlugin(
-      migrations: (dialect) => [
-        Migration.sql(
-          '0001_notes',
-          'CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)',
-        ),
-      ],
-    ),
-  );
+import 'tasks.dart';
 
-LahgServer createApp({int port = 8080}) => LahgServer(
+class TaskService {
+  TaskService(this._tasks);
+
+  final Tasks _tasks;
+
+  Future<List<Task>> list() => _tasks.list(orderBy: 'id');
+
+  Future<void> add(String title) async {
+    if (await _tasks.count({'done': 0}) >= 20) {
+      throw ApiException(
+        status: 409,
+        code: 'too_many_tasks',
+        message: 'Selesaikan satu tugas terlebih dahulu',
+      );
+    }
+    await _tasks.insert({'title': title});
+  }
+
+  Future<void> finish(int id) => _tasks.update(id, {'done': 1});
+
+  Future<void> remove(int id) => _tasks.delete(id);
+}
+```
+
+`lib/task_functions.dart`:
+
+```dart
+import 'package:lahg_server/lahg_server.dart';
+
+import 'task_service.dart';
+
+void taskFunctions(Lahg app) {
+  final id = Field.object({'id': Field.integer()});
+  app
+    ..serverFunction(
+      'tasks.list',
+      access: Access.public,
+      input: Field.nothing(),
+      handler: (context, input) async => [
+        for (final task in await context.read<TaskService>().list())
+          task.toJson(),
+      ],
+    )
+    ..serverFunction(
+      'tasks.add',
+      access: Access.public,
+      input: Field.object({'title': Field.string(min: 1, max: 80, trim: true)}),
+      handler: (context, input) =>
+          context.read<TaskService>().add(input['title']! as String),
+    )
+    ..serverFunction(
+      'tasks.finish',
+      access: Access.public,
+      input: id,
+      handler: (context, input) =>
+          context.read<TaskService>().finish(input['id']! as int),
+    )
+    ..serverFunction(
+      'tasks.remove',
+      access: Access.public,
+      input: id,
+      handler: (context, input) =>
+          context.read<TaskService>().remove(input['id']! as int),
+    );
+}
+```
+
+## Menghubungkan basis data
+
+`lib/app.dart`:
+
+```dart
+import 'package:lahg_database/lahg_database.dart';
+import 'package:lahg_server/lahg_server.dart';
+
+import 'task_functions.dart';
+import 'task_service.dart';
+import 'tasks.dart';
+
+LahgServer createApp({
+  int port = 8080,
+  String database = 'sqlite:data/app.db',
+}) => LahgServer(
   root: '.',
   port: port,
   views: 'views',
   publicDir: 'public',
-  plugins: createPlugins(),
-  health: HealthChecks(checks: {'database': databaseAnswers}),
-  routes: (app) => app.get(
-    '/api/notes',
-    handler: (request, params) async {
-      final database = request.context.read<Database>();
-      return JsonResult(await database.select('SELECT id, body FROM notes'));
-    },
-  ),
+  routes: (app) {
+    app
+      ..provide<Database>((_) async {
+        final opened = Database.connect(database);
+        await Migrator(opened, [Tasks.migration]).migrate();
+        return opened;
+      }, dispose: (database) => database.close())
+      ..provide<TaskService>((app) => TaskService(Tasks(app.read<Database>())));
+    taskFunctions(app);
+  },
 );
 ```
 
-Berikan alamatnya lewat variabel lingkungan:
+`provide` membuat satu objek saat server dimulai, dan `context.read` mengambilnya. Objek tersebut melayani semua permintaan, sehingga tidak boleh menyimpan data milik satu pengguna.
 
-```console
-DATABASE_URL=sqlite:data/app.db lahg dev
-```
+Paket lain dari pub.dev, misalnya klien Redis, didaftarkan dengan cara yang sama. Jalankan perhitungan yang lama dengan `Isolate.run` agar server tetap dapat melayani permintaan lain.
 
-Di PowerShell:
-
-```console
-$env:DATABASE_URL = 'sqlite:data/app.db'
-lahg dev
-```
-
-| Alamat | Basis data |
-|---|---|
-| `sqlite:data/app.db` | Berkas, relatif terhadap folder tempat server dijalankan. Foldernya dibuat bila belum ada. |
-| `sqlite::memory:` | Di memori; cocok untuk pengujian |
-| `postgres://user:password@host/name` | PostgreSQL, setelah [drivernya didaftarkan](#postgresql) |
-
-## Pengaturan
-
-| Pengaturan | Variabel | Bawaan |
-|---|---|---|
-| `url` | `DATABASE_URL` | wajib |
-| `connectAttempts` | `DATABASE_CONNECT_ATTEMPTS` | 5 |
-| `migrate` | `DATABASE_MIGRATE` | `true` |
-
-Bila server basis data belum dapat dihubungi, plugin mencoba lagi dengan jeda yang terus berlipat dua. Bila basis data tidak dapat dibuka atau dimigrasikan, server LAHG tidak berjalan.
-
-## Membaca dan menulis
+## SQL
 
 ```dart
-import 'package:lahg_db/lahg_db.dart';
+import 'package:lahg_database/lahg_database.dart';
 
-Future<void> example(Database database) async {
-  await database.execute('INSERT INTO notes (body) VALUES (?)', ['Beli susu']);
-  final rows = await database.select(
-    'SELECT id, body FROM notes WHERE body LIKE ?',
-    ['%susu%'],
-  );
-  for (final row in rows) {
-    print('${row['id']}: ${row['body']}');
-  }
-}
+Future<List<Map<String, Object?>>> search(Database database, String text) =>
+    database.select('SELECT id, title FROM tasks WHERE title LIKE ?', ['%$text%']);
+
+Future<void> finishAll(Database database) => database.transaction((tx) async {
+  await tx.execute('UPDATE tasks SET done = ?', [1]);
+});
 ```
 
-`select` mengembalikan daftar map, `execute` jumlah baris yang berubah. Berikan nilai lewat `?`, juga di PostgreSQL. Jangan menyusun SQL dari teks milik pengunjung.
-
-## Transaksi
-
-```dart
-import 'package:lahg_db/lahg_db.dart';
-
-Future<void> transfer(Database database, int from, int to, int amount) =>
-    database.transaction((tx) async {
-      await tx.execute(
-        'UPDATE accounts SET balance = balance - ? WHERE id = ?',
-        [amount, from],
-      );
-      await tx.execute(
-        'UPDATE accounts SET balance = balance + ? WHERE id = ?',
-        [amount, to],
-      );
-    });
-```
-
-Transaksi disimpan saat fungsinya selesai, dan dibatalkan saat fungsinya melempar. `transaction` di dalam transaksi menjadi savepoint. `database.retryTransaction(...)` mengulanginya bila kalah dari transaksi lain yang berjalan bersamaan, sampai tiga kali secara keseluruhan.
-
-## Migrasi
-
-Setiap migrasi berjalan satu kali, menurut urutan id-nya. Id yang sudah dijalankan dicatat di tabel `lahg_migrations`.
-
-- Jangan mengubah atau menghapus migrasi yang sudah dijalankan: server menolak berjalan. Tulis migrasi baru.
-- Migrasi baru harus berada di urutan setelah yang sudah dijalankan. Awali id dengan nomor berdigit tetap, misalnya `0002_tags`.
-- SQL dengan `DROP`, `TRUNCATE`, atau `DELETE FROM` tidak pernah dijalankan plugin. Jalankan sendiri dengan `Migrator(database, migrations).migrate(allowDestructive: true)`.
-- Beberapa proses boleh mulai bersamaan. Yang lain menunggu proses yang sedang bermigrasi.
-- Tidak ada migrasi mundur.
-
-`Migration.fromDirectory(Directory('migrations'))` membaca berkas `.sql`. `Migration.run(id, (db) async {...})` menjalankan kode Dart. Paket lain menyediakan migrasinya sendiri, misalnya `DatabaseSessionStore.migration('0002_sessions')`, dan Anda memilih id-nya.
-
-Dengan `migrate: false`, server menolak berjalan selama ada migrasi yang belum dijalankan. Cara ini cocok bila migrasi adalah langkah terpisah dalam deployment.
-
-## Repository
-
-`Repository` menyediakan operasi umum untuk satu tabel:
-
-```dart
-import 'package:lahg_db/lahg_db.dart';
-
-typedef Note = ({int id, String body});
-
-class Notes extends Repository<Note> {
-  Notes(super.database) : super(table: 'notes');
-
-  @override
-  Note fromRow(Map<String, Object?> row) =>
-      (id: row['id']! as int, body: row['body']! as String);
-}
-
-Future<void> example(Database database, int user) async {
-  final notes = Notes(database);
-  final note = await notes.insert({'user_id': user, 'body': 'Beli susu'});
-  await notes.update(note.id, {'body': 'Beli kopi'}, where: {'user_id': user});
-  final latest = await notes.list(
-    where: {'user_id': user},
-    orderBy: 'id',
-    descending: true,
-    limit: 20,
-  );
-  print(latest.length);
-}
-```
-
-Dengan menulis pemiliknya di `where:`, pemeriksaan kepemilikan menjadi bagian dari pernyataan SQL-nya.
+Kirimkan nilai melalui `?`. Jangan menggabungkan teks dari pengguna ke dalam SQL. Transaksi dibatalkan jika fungsinya gagal.
 
 ## PostgreSQL
 
-Tambahkan `lahg_database_postgres`, lalu daftarkan sebelum server mulai:
+Tambahkan paket `lahg_database_postgres`, kemudian daftarkan di `bin/server.dart` sebelum server dimulai:
 
 ```dart
 import 'package:lahg_database_postgres/lahg_database_postgres.dart';
 
-Future<void> main() async {
+void main() {
   PostgresDatabase.register();
-  // lalu: await createApp().start();
+  // Kemudian jalankan createApp(database: 'postgres://…').start().
 }
 ```
 
-Perbedaannya dengan SQLite:
-
-- Bawaan `sslmode` adalah `verify-full`, dan `disable` untuk localhost.
-- Setelah satu pernyataan gagal, transaksinya hanya dapat dibatalkan. Bungkus pernyataan itu dalam `transaction` di dalam transaksi bila Anda ingin melanjutkan.
-- Bilangan `int` tidak masuk ke kolom `TEXT`.
-- `NUMERIC` tiba sebagai `String`, waktu sebagai `DateTime`, dan `JSON` sudah diurai.
-- `?` selalu berarti parameter. Untuk operator JSON `?`, tulis `jsonb_exists(col, 'key')`.
-
-`dialect` di `migrations: (dialect) => [...]` memberi tahu basis data mana yang dipakai, untuk SQL yang berbeda.
-
-## Kesalahan
-
-Driver melempar [`DatabaseException`](/docs/api-database#databaseexception) dengan `kind`, misalnya `uniqueViolation`:
-
-```dart
-import 'package:lahg_db/lahg_db.dart';
-import 'package:lahg_server/lahg_server.dart';
-
-Future<void> addTag(Database database, String name) async {
-  try {
-    await database.execute('INSERT INTO tags (name) VALUES (?)', [name]);
-  } on DatabaseException catch (error) {
-    if (error.kind != DatabaseErrorKind.uniqueViolation) rethrow;
-    throw ApiException(
-      status: 409,
-      code: 'tag_exists',
-      message: 'Tag ini sudah ada',
-    );
-  }
-}
-```
-
-Pesannya menyebut tabel dan kolom, tidak pernah nilai atau alamat basis data. `cause` adalah error asli drivernya dan dapat memuat nilai.
-
-## SQLite tanpa await
-
-`SqliteDatabase` juga memiliki `selectSync`, `executeSync`, dan `transactionSync`. `executeSync` melempar `StateError` selama transaksi async milik pemanggil lain masih terbuka. Kunci asing hanya diperiksa bila basis data dibuka dengan `foreignKeys: true`. Rinciannya ada di [`SqliteDatabase`](/docs/api-database#sqlitedatabase).
+Ambil alamat basis data dari variabel lingkungan, karena alamat tersebut memuat kata sandi. SQL di dalam migrasi harus sesuai dengan basis data yang digunakan.

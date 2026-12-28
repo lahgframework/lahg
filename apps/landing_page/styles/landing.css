@@ -135,17 +135,10 @@
 }
 
 .split-text,
-.demo-text,
-.install-text {
+.demo-text {
   display: grid;
   gap: 1rem;
   align-content: start;
-}
-
-.demo-sources {
-  display: grid;
-  gap: 1.5rem;
-  min-width: 0;
 }
 
 @media (min-width: 62rem) {
@@ -244,48 +237,6 @@
   height: 4px;
   border-radius: 2px;
   background: var(--ink);
-}
-
-.packages {
-  display: grid;
-  gap: 1.75rem 2.5rem;
-}
-
-.packages h3 {
-  margin-bottom: 0.25rem;
-  font-family: var(--mono);
-  font-size: 1.0625rem;
-}
-
-@media (min-width: 44rem) {
-  .packages {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.install-text {
-  max-width: 44rem;
-}
-
-.options {
-  display: grid;
-  gap: 2.5rem;
-  margin-top: 2.5rem;
-}
-
-.options li {
-  display: grid;
-  gap: 1rem clamp(2rem, 6vw, 5rem);
-}
-
-.options h3 {
-  margin-bottom: 0.35rem;
-}
-
-@media (min-width: 62rem) {
-  .options li {
-    grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
-  }
 }
 
 .closing {

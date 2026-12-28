@@ -1,199 +1,182 @@
 ---
 title: Server function
-description: Fungsi Dart yang dipanggil browser menurut namanya, dengan aturan akses dan pemeriksaan masukan yang wajib.
-section: Server
+description: Fungsi Dart yang dipanggil komponen berdasarkan namanya, dengan pemeriksaan akses dan masukan.
+section: Aplikasi
 ---
 
-Server function adalah kode Dart yang dipanggil komponen lewat `rpc()`. Setiap fungsi menyatakan siapa yang boleh memanggilnya dan masukan apa yang diterimanya. LAHG memeriksa keduanya sebelum kode Anda berjalan.
+Mulai dari halaman ini sampai [Pengujian](/docs/testing), contoh-contohnya membangun satu aplikasi daftar tugas dari proyek yang dibuat dengan `lahg create tugas`.
 
-## Mendaftarkan
+## Mendaftarkan server function
+
+`lib/task_functions.dart`:
 
 ```dart
 import 'package:lahg_server/lahg_server.dart';
 
-class Notes {
-  final Map<String, List<String>> _byUser = {};
+final _tasks = <Map<String, Object?>>[];
 
-  List<String> add(String user, String title) =>
-      (_byUser[user] ??= [])..add(title);
-}
-
-void routes(Lahg app) {
-  app.provide<Notes>((app) => Notes());
-  app.serverFunction(
-    'notes.add',
-    access: Access.authenticated,
+void taskFunctions(Lahg app) => app
+  ..serverFunction(
+    'tasks.list',
+    access: Access.public,
+    input: Field.nothing(),
+    handler: (context, input) => _tasks,
+  )
+  ..serverFunction(
+    'tasks.add',
+    access: Access.public,
     input: Field.object({'title': Field.string(min: 1, max: 80, trim: true)}),
-    handler: (context, input) => context.read<Notes>().add(
-      context.principal!.id, // tidak pernah dari input
-      input['title']! as String,
-    ),
+    handler: (context, input) {
+      final task = {'id': _tasks.length + 1, 'title': input['title']};
+      _tasks.add(task);
+      return task;
+    },
   );
-}
 ```
 
-| Argumen | Arti |
-|---|---|
-| Nama | Huruf, angka, `.`, `_`, dan `-`. Titik berguna untuk mengelompokkan: `notes.add`. |
-| `access` | [Siapa yang boleh memanggil](#akses). |
-| `input` | [Validator](/docs/validation) untuk argumennya; `Field.nothing()` bila tidak ada. |
-| `handler` | Menerima [`LahgContext`](/docs/api-server#lahgcontext) dan nilai yang sudah diperiksa. |
+`lib/app.dart`:
 
-Handler mengembalikan nilai JSON apa pun, atau `Future` yang menghasilkannya. Cara membagi kode di baliknya ada di [Service](/docs/services).
+```dart
+import 'package:lahg_server/lahg_server.dart';
 
-## Memanggil dari komponen
+import 'task_functions.dart';
+
+LahgServer createApp({int port = 8080}) => LahgServer(
+  root: '.',
+  port: port,
+  views: 'views',
+  publicDir: 'public',
+  routes: taskFunctions,
+);
+```
+
+Akses dan masukan diperiksa sebelum `handler` dijalankan. Browser hanya dapat memanggil nama yang terdaftar.
+
+## Memuat data
+
+`components/task_list.lah`:
 
 ```lah
-function NewNote() {
-  const [title, setTitle] = useState('');
-  const [notes, setNotes] = useState([]);
-  const [problem, setProblem] = useState(null);
-  const [busy, setBusy] = useState(false);
+function TaskList(props, cycle) {
+  const tasks = cycle.query('tasks.list');
   return (
-    <form onSubmit={() => rpc('notes.add', { title: title }, { data: setNotes, error: setProblem, busy: setBusy })}>
-      <label htmlFor="title">Judul</label>
-      <input id="title" value={title} onInput={(e) => setTitle(e.target.value)} />
-      <button type="submit" disabled={busy}>Simpan</button>
-      {problem && <p role="alert">{problem.fields ? problem.fields.title : problem.message}</p>}
-      <ul>{notes.map((note) => <li>{note}</li>)}</ul>
+    <section>
+      {tasks.isBusy && <p>Memuat…</p>}
+      {tasks.isError && <p role="alert">{tasks.error.message}</p>}
+      <ul>{tasks.data?.map((task) => <li key={task.id}>{task.title}</li>)}</ul>
+    </section>
+  );
+}
+
+export default TaskList;
+```
+
+`cycle.query(nama, masukan)` memanggil server function segera setelah halaman terbuka. Masukan ditentukan saat halaman disusun dan tidak mengikuti state. Untuk masukan yang berubah, misalnya pencarian, gunakan `cycle.action` dengan opsi `data`.
+
+## Mengubah data
+
+`components/add_task.lah`:
+
+```lah
+function AddTask(props, cycle) {
+  const title = cycle.state('');
+  const add = cycle.action('tasks.add', { reset: ['title'], reload: ['tasks.list'] });
+  return (
+    <form onSubmit={() => add.run({ title: title.value })}>
+      <label htmlFor="title">Tugas baru</label>
+      <input id="title" value={title.value} onInput={(e) => title.value = e.target.value} />
+      <button type="submit" disabled={add.isBusy}>Tambah</button>
+      {add.isError && <p role="alert">{add.error.message}</p>}
     </form>
   );
 }
 
-export default NewNote;
+export default AddTask;
 ```
 
-Argumen ketiga menamai setter state:
+`views/index.lah`:
 
-| Nama | Menerima |
+```lah
+import AddTask from '../components/add_task.lah';
+import TaskList from '../components/task_list.lah';
+
+function Home() {
+  return (
+    <main>
+      <title>Tugas</title>
+      <h1>Tugas</h1>
+      <AddTask />
+      <TaskList />
+    </main>
+  );
+}
+
+export default Home;
+```
+
+`cycle.action(nama, opsi)` menyiapkan pemanggilan, dan `run(masukan)` menjalankannya dari sebuah handler. Setelah berhasil, opsi berikut dijalankan secara berurutan:
+
+| Opsi | Akibat |
 |---|---|
-| `data` | Jawaban fungsi |
-| `error` | `{code, message, status, fields}`, atau `null` setelah berhasil. `fields` berisi pesan per field. |
-| `busy` | `true` selama pemanggilan berjalan |
+| `data: tasks` | Jawaban disimpan ke state `tasks`. |
+| `reset: ['title']` | State `title` kembali ke nilai awalnya. |
+| `reload: ['tasks.list']` | Setiap query dengan nama tersebut di halaman dimuat ulang, termasuk di komponen lain. |
 
-Tanpa `data`, jawaban berupa objek digabungkan ke state island: jawaban `{'title': ''}` mengisi state `title`.
+## Status pemanggilan
 
-`service('notes').add(args, {...})` adalah cara lain menulis `rpc('notes.add', args, {...})`.
+| Properti | Isi |
+|---|---|
+| `isIdle` | `true` sebelum action dijalankan; hanya pada action |
+| `isBusy` | `true` selama pemanggilan berjalan |
+| `isSuccess`, `isError` | Hasil pemanggilan terakhir |
+| `data` | Jawaban terakhir, atau `null` |
+| `error` | `message`, `code`, `status`, dan `fields` yang memuat pesan untuk setiap kolom |
 
-[`cycle.action`](/docs/hooks#cycle-action) mencatat ketiganya sendiri, tanpa `useState` untuk masing-masing, dan mengabaikan klik kedua selama pemanggilan berjalan.
-
-Satu handler memanggil `rpc` satu kali, dan tidak memanggil setter lain. Lihat [Handler](/docs/state-and-islands#handler).
+Selama `isBusy` bernilai `true`, `run` berikutnya diabaikan. Untuk tombol di dalam daftar, gunakan `action.of(task.id)` agar setiap baris memiliki status sendiri.
 
 ## Akses
 
-```dart
-import 'package:lahg_server/lahg_server.dart';
-
-final everyone = Access.public;
-final members = Access.authenticated;
-final editors = Access.anyRole({'editor', 'admin'});
-final adults = Access.where(
-  (context, principal) => (principal.claims['age'] as int? ?? 0) >= 18,
-);
-```
-
-Pemanggil anonim mendapat `401 authentication_required`, pemanggil tanpa hak `403 permission_denied`. Siapa pemanggilnya ditentukan oleh [session](/docs/sessions-and-sign-in), atau oleh `authenticate(...)`.
-
-Aturan ini memeriksa pemanggil, bukan datanya. Untuk satu data tertentu, periksa pemiliknya di handler:
-
-```dart
-import 'package:lahg_server/lahg_server.dart';
-
-void routes(Lahg app, Map<int, String> owners) {
-  app.serverFunction(
-    'notes.remove',
-    access: Access.authenticated,
-    input: Field.object({'id': Field.integer()}),
-    handler: (context, input) {
-      final owner = owners[input['id']];
-      context.ensure(owner == context.principal!.id, hide: true);
-      return owners.remove(input['id']) != null;
-    },
-  );
-}
-```
-
-Dengan `hide: true` jawabannya `404`, sehingga pemanggil tidak mengetahui bahwa data itu ada.
-
-## Urutan pemeriksaan
-
-| Langkah | Bila gagal |
+| Aturan | Pemanggil yang diizinkan |
 |---|---|
-| `Content-Type` harus `application/json` | `415` |
-| Nama terdaftar | `404 unknown_action` |
-| `access` | `401` atau `403` |
-| `input` | `422 validation_error` |
-| `handler` | Sesuai error yang dilempar |
+| `Access.public` | Semua orang |
+| `Access.authenticated` | Pengguna yang sudah masuk |
+| `Access.role('admin')` | Pengguna dengan peran tersebut |
 
-Halaman hanya memuat nama fungsinya. Yang dapat dipanggil hanya nama yang terdaftar.
+Aturan ini memeriksa pemanggil, bukan datanya. Periksa pemilik data di dalam handler:
+
+```dart
+import 'package:lahg_server/lahg_server.dart';
+
+void checkOwner(LahgContext context, String ownerId) =>
+    context.ensure(ownerId == context.principal?.id, hide: true);
+```
+
+Dengan `hide: true`, pemanggil lain menerima jawaban `404`. Identitas pengguna selalu diambil dari `context.principal`, tidak pernah dari masukan.
+
+## Pemeriksaan masukan
+
+| Validator | Masukan yang diterima |
+|---|---|
+| `Field.string(min:, max:, trim:)` | Teks |
+| `Field.integer(min:, max:)`, `Field.number()` | Bilangan |
+| `Field.boolean()` | `true` atau `false` |
+| `Field.email()`, `Field.date()` | Alamat surel, tanggal `2026-01-31` |
+| `Field.list(item)` | Daftar |
+| `Field.object({...})` | Objek; kolom yang tidak disebutkan ditolak |
+| `Field.nothing()` | Tanpa masukan |
+
+Semua kolom wajib diisi. Gunakan `.optional()` atau `.withDefault(nilai)` untuk kolom yang boleh kosong. Pesan bawaan berbahasa Inggris dan dapat diganti dengan `.withMessage('…')`.
 
 ## Kesalahan
 
-Lempar [`ApiException`](/docs/api-server#apiexception) untuk memberi tahu pemanggil apa yang terjadi. `message`-nya sampai ke browser. Error lain menjadi `500 internal_error` tanpa detail.
+`ApiException` mengirim pesan kepada pemanggil. Kesalahan lain dijawab `500` tanpa rincian dan dicatat di log server.
 
 ```dart
 import 'package:lahg_server/lahg_server.dart';
 
-void routes(Lahg app) {
-  app.serverFunction(
-    'coupon.use',
-    access: Access.public,
-    input: Field.object({'code': Field.string(min: 1, max: 20)}),
-    handler: (context, input) {
-      if (input['code'] != 'HEMAT') {
-        throw ApiException(
-          status: 409,
-          code: 'coupon_unknown',
-          message: 'Kode ini tidak berlaku',
-        );
-      }
-      return {'discount': 10};
-    },
-  );
-}
-```
-
-## Lewat HTTP
-
-Klien lain memanggil fungsi yang sama dengan `POST`:
-
-```console
-curl -X POST http://127.0.0.1:8080/_lahg/rpc/greet \
-  -H 'Content-Type: application/json' \
-  -d '{"args": {"name": "Mira"}}'
-```
-
-```json
-{"success": true, "data": "Halo Mira!"}
-```
-
-```json
-{"success": false, "error": {"code": "validation_error", "message": "Some values are not valid", "details": {"fields": {"name": "is required"}}}}
-```
-
-Bila session terpasang, pemanggilan juga melewati [perlindungan CSRF](/docs/security#csrf). Alamat di bawah `/_lahg/` bersifat internal dan dapat berubah di versi minor. Untuk klien di luar halaman LAHG, buat API dengan [`app.api`](/docs/routing#group).
-
-## Pengujian
-
-```dart
-import 'package:lahg_server/lahg_server.dart';
-import 'package:lahg_testing/lahg_testing.dart';
-import 'package:test/test.dart';
-
-void main() {
-  test('menyapa menurut nama', () async {
-    final server = await serveFiles(
-      const {},
-      routes: (app) => app.serverFunction(
-        'greet',
-        access: Access.public,
-        input: Field.object({'name': Field.string(min: 1)}),
-        handler: (context, input) => 'Halo ${input['name']}!',
-      ),
-    );
-    final client = server.client();
-    expect((await client.call('greet', {'name': 'Mira'})).data, 'Halo Mira!');
-    expect((await client.call('greet', {'name': ''})).status, 422);
-  });
-}
+Never tooMany() => throw ApiException(
+  status: 409,
+  code: 'too_many_tasks',
+  message: 'Selesaikan satu tugas terlebih dahulu',
+);
 ```

@@ -1,38 +1,34 @@
 ---
-title: Routing
-description: Bagaimana sebuah alamat menemukan halaman atau handler-nya, dari berkas di views sampai route di Dart.
-section: Server
+title: Halaman dan data
+description: Alamat halaman, data dari Dart, formulir, dan API JSON.
+section: Aplikasi
 ---
 
-Sebuah halaman mendapat alamat dari letak berkasnya, dari deklarasi di dalam berkas itu, atau dari kode Dart. Signature lengkap ada di [API server](/docs/api-server#routing).
-
-## Alamat dari letak berkas
-
-Dengan `views: 'views'`, setiap berkas `.lah` dan `.html` di folder itu menjadi route:
+Setiap berkas di folder `views/` menjadi halaman dengan alamat yang sesuai:
 
 | Berkas | Alamat |
 |---|---|
 | `views/index.lah` | `/` |
 | `views/about.lah` | `/about` |
 | `views/blog/index.lah` | `/blog` |
-| `views/blog/first.lah` | `/blog/first` |
-| `views/_draft.lah` | tidak ada; segmen yang diawali `_` bersifat privat |
-| `views/404.lah`, `views/500.lah` | tidak ada; dipakai sebagai halaman kesalahan |
+| `views/_draft.lah` | Tidak tersedia, karena diawali `_` |
+| `views/404.lah`, `views/500.lah` | Halaman kesalahan |
 
-Bila `about.html` dan `about.lah` sama-sama ada, `about.lah` yang dipakai. Bila `about.lah` berdampingan dengan `about/index.lah`, server memberi peringatan saat mulai dan menyebutkan berkas yang dilayani.
+## Alamat dengan parameter
 
-## Alamat di dalam berkas
+Tuliskan pola alamat di dalam berkas. `:slug` cocok dengan satu bagian alamat:
 
-Tulis pola alamat sebagai export agar tidak bergantung pada letak berkas:
+`views/article.lah`:
 
 ```lah
 export const route = '/articles/:slug';
 
-function Article({ params }) {
+function Article({ title, params, query }) {
   return (
     <main>
-      <title>{params.slug}</title>
-      <h1>{params.slug}</h1>
+      <title>{title}</title>
+      <h1>{title}</h1>
+      <p>Alamat: {params.slug}, halaman {query.page ?? 1}</p>
     </main>
   );
 }
@@ -40,95 +36,78 @@ function Article({ params }) {
 export default Article;
 ```
 
-Beberapa alamat sekaligus:
+Setiap halaman menerima `params` dari pola alamat dan `query` dari bagian setelah `?`. Keduanya berisi teks.
 
-```lah
-export const routes = [{ route: '/team' }, { route: '/people', file: 'views/people.lah' }];
-```
+## Data halaman
 
-Nilainya harus berupa string literal, karena dibaca tanpa menjalankan modulnya.
+Fungsi `data` di `lib/app.dart` menentukan props setiap halaman. Parameter `page` berisi lokasi berkas halaman, misalnya `views/article.lah`:
 
-## Route di Dart
+`lib/app.dart`:
 
 ```dart
 import 'package:lahg_server/lahg_server.dart';
 
+const articles = {'dart': 'Mengenal Dart', 'lah': 'Mengenal LAH'};
+
+LahgServer createApp({int port = 8080}) => LahgServer(
+  root: '.',
+  port: port,
+  views: 'views',
+  publicDir: 'public',
+  data: (page, params, query) async => switch (page) {
+    'views/article.lah' => {
+      'title': articles[params['slug']] ?? (throw NotFoundException()),
+    },
+    _ => const {},
+  },
+);
+```
+
+- Nilainya berupa teks, bilangan, boolean, daftar, dan map.
+- Fungsi `data` dapat menggunakan `await`. Ambil layanan yang didaftarkan dengan [`provide`](/docs/database#menghubungkan-basis-data) melalui `LahgContext.current!.read<TaskService>()`.
+- `NotFoundException` menampilkan halaman 404.
+
+Data yang dimuat atau diubah setelah halaman terbuka menggunakan [server function](/docs/server-functions).
+
+## Formulir
+
+Formulir biasa bekerja tanpa skrip. Daftarkan penerimanya di `routes`, kemudian alihkan pengguna dengan status `303` agar pemuatan ulang halaman tidak mengirim formulir dua kali:
+
+```dart
+import 'package:lahg_server/lahg_server.dart';
+
+final contact = Field.object({
+  'email': Field.email(),
+  'message': Field.string(min: 1, max: 1000),
+});
+
 void routes(Lahg app) {
-  app.get('/about-us', file: 'views/about.lah');
-  app.get('/search', handler: (request, params) {
-    return TextResult('hasil untuk ${request.query['q'] ?? ''}');
-  });
   app.post('/contact', handler: (request, params) async {
-    final fields = await request.form();
-    app.log.add(LogLevel.info, 'pesan dari ${fields['email']}');
+    final input = await request.context.validBody(contact);
+    app.log.add(LogLevel.info, 'pesan dari ${input['email']}');
     return const RedirectResult('/thanks', status: 303);
   });
-  app.redirect('/post/:slug', to: '/articles/:slug');
 }
 ```
 
-Berikan fungsi ini sebagai `LahgServer(routes: routes)`. Method yang tersedia: `get`, `post`, `put`, `patch`, `delete`, `options`, `any`, `route`, `redirect`, `group`, dan `api`.
+Berikan fungsi tersebut sebagai `LahgServer(routes: routes)`. `validBody` memeriksa masukan. Jika masukan tidak sesuai, jawabannya berupa JSON dengan status `422`, bukan halaman. Gunakan atribut seperti `required` dan `type="email"` untuk mencegahnya, atau [server function](/docs/server-functions) untuk menampilkan pesan di dalam formulir.
 
-## Pola
+Formulir dengan unggahan berkas (multipart) tidak didukung.
 
-| Segmen | Contoh | Cocok dengan |
-|---|---|---|
-| Tetap | `/about` | teks itu saja |
-| `:param` | `/articles/:slug` | satu segmen |
-| `*rest` | `/files/*path` | semua sisanya; hanya di akhir |
+## API JSON
 
-Handler menerima parameter sebagai map. Halaman menerimanya sebagai prop `params`, dan query string sebagai prop `query`. Path di-decode sebelum dicocokkan, jadi `/` yang di-encode tetap memisahkan segmen.
-
-## Urutan pencarian
-
-1. Route dari Dart.
-2. Route yang dideklarasikan di berkas halaman.
-3. Halaman menurut letak berkasnya.
-4. Berkas statis.
-5. Route dari plugin.
-6. Halaman 404.
-
-Lapisan yang lebih tinggi selalu menang untuk method yang dijawabnya, sekalipun polanya kurang spesifik. Di dalam satu lapisan, pola yang lebih spesifik menang: segmen tetap, lalu `:param`, lalu `*rest`.
-
-## Route yang bertabrakan
-
-Dua route di lapisan yang sama untuk request yang sama adalah kesalahan. `LahgException` menyebutkan keduanya: saat pendaftaran untuk route dari Dart, saat `start()` untuk route di berkas halaman. Yang termasuk tabrakan atau pola tidak valid:
-
-- pola dan method yang sama dua kali; `GET /x` bersama `POST /x` tidak bertabrakan;
-- pola yang hanya berbeda nama parameter, seperti `/users/:id` dan `/users/:name`;
-- pola yang tidak mungkin, seperti `/a//b`, `/*rest/x`, `/:id/:id`, atau `/a?b`.
-
-## Group
+Gunakan `app.api` untuk klien selain halaman LAH:
 
 ```dart
 import 'package:lahg_server/lahg_server.dart';
 
 void routes(Lahg app) {
-  app.group('/admin', middleware: [authorize(Access.role('admin'))], (admin) {
-    admin.get('/dashboard', file: 'views/_admin/dashboard.lah');
-    admin.group('/reports', (reports) {
-      reports.get('/daily', file: 'views/_admin/daily.lah');
+  app.api('/api', (api) {
+    api.get('/articles/:id', handler: (request, params) {
+      return JsonResult({'id': params['id']});
     });
   });
 }
 ```
 
-Group dapat bersarang: route terakhir di atas berada di `/admin/reports/daily`.
-
-> Middleware sebuah group hanya berlaku untuk route yang didaftarkan di dalamnya. Halaman di `views/admin/` tidak ikut terjaga hanya karena alamatnya sama. Taruh halaman seperti itu di folder berawalan `_`, atau jaga dengan `app.use`.
-
-Untuk API JSON, pakai `app.api('/api', ...)`. Semua kegagalan di bawah awalan itu, termasuk alamat yang tidak dikenal, dijawab sebagai JSON.
-
-## Jawaban otomatis
-
-| Request | Jawaban |
-|---|---|
-| `HEAD` | Header yang sama dengan `GET`, tanpa body |
-| `OPTIONS` | `204` dengan `Allow`, kecuali Anda mendaftarkan route `options` |
-| Path ada, method tidak | `405` dengan `Allow` |
-| Method tidak dikenal | `501` |
-| Tidak ada apa-apa di path itu | `404` |
-
-## Pengalihan
-
-`redirect` dan `RedirectResult` hanya menerima alamat di situs yang sama. Alamat seperti `//evil.example` dan `javascript:` ditolak, sehingga `RedirectResult(request.query['next'] ?? '/')` aman. Untuk alamat tetap di situs lain, isi `allowExternal: true`.
+Kesalahan di bawah `/api` dijawab dalam bentuk JSON.

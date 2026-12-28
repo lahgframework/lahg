@@ -1,121 +1,88 @@
 ---
-title: Bahasa LAH
-description: Definisi LAH (Logic-Augmented Hypertext), sintaks yang tersedia di berkas .lah, yang tidak ada, dan perbedaannya dengan JavaScript.
-section: Bahasa
+title: Pengantar LAH
+description: Definisi LAH, bagian-bagian sebuah berkas .lah, dan komponen pertama.
+section: Bahasa LAH
 ---
 
 **LAH (Logic-Augmented Hypertext)** adalah bahasa pemrograman deklaratif yang menggabungkan logika aplikasi dengan markup hiperteks untuk membangun antarmuka web interaktif.
 
-Kode LAH ditulis dalam berkas `.lah`, dan setiap berkas merupakan modul yang berisi komponen. Sintaksnya mirip dengan JSX, sehingga berkas berakhiran `.jsx` juga diterima. LAHG menjalankan modul tersebut di server, lalu browser menghitung ulang ekspresi yang bergantung pada state. Aturannya mengikuti JavaScript, kecuali yang disebutkan di halaman ini.
+Kode LAH ditulis dalam berkas berakhiran `.lah`. Setiap berkas merupakan modul yang umumnya berisi *komponen*, yaitu fungsi yang menerima data dan mengembalikan markup. Dengan demikian, struktur tampilan, data, dan tanggapan terhadap tindakan pengguna ditulis di satu tempat.
 
-## Modul dan komponen
+## Komponen pertama
 
-Komponen adalah fungsi dengan nama berhuruf kapital yang mengembalikan markup. Export default sebuah berkas di `views/` menjadi halaman.
+`components/greeting.lah`:
 
 ```lah
-import Badge from 'package:lahg_ui/primitives/badge.lah';
-import '../styles/site.css';
-
-function Product({ name, price, children }) {
-  return (
-    <article>
-      <h2>{name}</h2>
-      <p>Rp{price} {price < 10000 && <Badge tone="success">hemat</Badge>}</p>
-      {children}
-    </article>
-  );
+function Greeting({ name }) {
+  return <p>Selamat datang, {name}.</p>;
 }
 
-function Products({ products = [] }) {
+export default Greeting;
+```
+
+`views/index.lah`:
+
+```lah
+import Greeting from '../components/greeting.lah';
+
+function Home() {
   return (
     <main>
-      <title>Produk</title>
-      <h1>Produk</h1>
-      {products.map((product) => (
-        <Product key={product.id} name={product.name} price={product.price}>
-          <a href={'/products/' + product.id}>Lihat</a>
-        </Product>
-      ))}
+      <title>Beranda</title>
+      <h1>Beranda</h1>
+      <Greeting name="Mira" />
     </main>
   );
 }
 
-export default Products;
+export default Home;
 ```
 
-- Berkas ini tidak memuat `<html>` atau `<body>`. Server menambahkannya, lalu memindahkan `<title>`, `<meta>`, dan `<link>` ke `<head>`.
-- Tanpa `<title>`, nama berkas menjadi judul.
-- Berkas yang sama menjadi komponen biasa saat diimpor modul lain.
-- `children` adalah isi di antara tag, dan `undefined` bila tidak ada.
+Komponen `Home` adalah halaman, karena berkasnya berada di folder `views/`. Halaman tersebut menggunakan `Greeting` seperti sebuah elemen HTML dan mengirimkan nilai `name` kepadanya.
 
-## Yang tersedia
+## Bagian sebuah berkas
 
-| Bagian | Isi |
-|---|---|
-| Modul | `import` berkas `.lah` dan `.css` dengan path relatif atau `package:name/path`; `export`, `export default` |
-| Deklarasi | `function`, `const`, `let`, `var`, arrow function, destructuring satu tingkat dengan nilai bawaan dan `...rest` |
-| Pernyataan | `if`, `for`, `for…of`, `for…in`, `while`, `do…while`, `break`, `continue`, `return`, `throw`, `try…catch…finally` |
-| Ekspresi | Literal, template, `?:`, `&&`, `\|\|`, `??`, `?.`, spread, computed key, penugasan, `++`, `typeof` |
-| Pada teks | `length`, `at`, `charAt`, `charCodeAt`, `concat`, `endsWith`, `includes`, `indexOf`, `lastIndexOf`, `padEnd`, `padStart`, `repeat`, `replace`, `replaceAll`, `slice`, `split`, `startsWith`, `substring`, `toLowerCase`, `toUpperCase`, `trim`, `trimEnd`, `trimStart` |
-| Pada daftar | `length`, `at`, `concat`, `fill`, `includes`, `indexOf`, `join`, `lastIndexOf`, `reverse`, `slice`; dengan fungsi: `every`, `filter`, `forEach`, `map`, `reduce`, `some` |
-| Pada bilangan | `toFixed`, `toPrecision`, `toString` |
-| Hook | `useState`, `useReducer`, `useMemo`, `useCallback`, `useRef`, `useEffect`, `useId`, `createContext` dengan `useContext`; lihat [Hook](/docs/hooks) |
+| Bagian | Contoh | Fungsi |
+|---|---|---|
+| Import | `import Greeting from '…'` | Mengambil komponen atau CSS dari berkas lain |
+| Komponen | `function Greeting(…)` | Fungsi dengan nama berhuruf awal kapital |
+| Props | `{ name }` | Data yang diterima komponen |
+| Markup | `return <p>…</p>` | Struktur tampilan |
+| Ekspresi | `{name}` | Nilai yang disisipkan ke dalam markup |
+| Export | `export default Greeting` | Komponen yang dapat digunakan berkas lain |
 
-## Yang tidak ada
+## Menambah interaksi
 
-- `async` dan `await`, `class`, `new`, `switch`, dan ekspresi reguler.
-- Objek global JavaScript: `Math`, `JSON`, `Object`, `Date`, `console`, `window`.
-- `sort`, `find`, `findIndex`, dan `flat` pada daftar.
+Komponen menerima objek `cycle` sebagai parameter kedua. Method `cycle.state` membuat *state*, yaitu nilai yang dapat berubah selama halaman terbuka.
 
-Memakainya adalah kesalahan, dan untuk sebagian pesannya menyebutkan penggantinya. Siapkan data di Dart, lalu kirim sebagai [props](/docs/data-and-streaming).
-
-## Perbedaan dengan JavaScript
-
-- `==` sama dengan `===`: `1 == '1'` bernilai `false`. Daftar dan objek dianggap sama bila isinya sama.
-- `undefined` adalah `null`.
-- Menulis ke indeks daftar yang bukan bilangan bulat, atau jauh melewati akhirnya, adalah kesalahan.
-- Props dan nilai lain dari Dart yang tidak dapat diubah menolak perubahan dengan pesan.
-- Perulangan berhenti dengan kesalahan setelah 1.000.000 putaran. Rekursi tanpa akhir juga berakhir dengan kesalahan.
-
-## Markup
-
-`className` menjadi `class`, dan `htmlFor` menjadi `for`. `style={{ fontSize: 12 }}` menjadi `font-size: 12px`. Nilai `true` menghasilkan atribut kosong; `false`, `null`, dan `undefined` tidak menghasilkan atribut. Pengecualiannya `aria-*`, `contentEditable`, `draggable`, dan `spellCheck`, yang mendapat teks `true` atau `false`.
-
-`value` pada `<select>` dan `<textarea>` bekerja seperti pada `<input>`.
-
-### Nilai dari pengunjung
-
-| Tulisan | Keamanan |
-|---|---|
-| `{text}`, `title={text}` | Aman, apa pun isinya. |
-| `href={text}` | Alamat yang diawali `javascript:` dilumpuhkan, juga di `src`, `action`, dan sejenisnya. |
-| `{...values}` | Nama yang menjadi skrip (`onclick`) atau merusak tag dibuang. Nama lain lolos, termasuk `srcdoc` dan `data-lahg-*`. **Jangan melakukan spread atas objek kiriman pengunjung.** |
-| `dangerouslySetInnerHTML={{ __html: text }}` | Tidak di-escape sama sekali. |
-| `` css`color: ${text}` `` | Tidak dapat keluar dari stylesheet, tetapi dapat mengubah tampilan dan memuat alamat. **Jangan menaruh teks pengunjung di sini.** Pakai `style={{ color: text }}`. |
-
-Teks di dalam `<script>` dan `<style>` juga di-escape. Pakai berkas untuk keduanya.
-
-## CSS
+`components/greeting.lah`:
 
 ```lah
-import './price.css';
-
-function Price({ value }) {
+function Greeting({ name }, cycle) {
+  const open = cycle.state(false);
   return (
-    <p className="price">
-      <span style={{ fontSize: 12 }}>Harga</span>
-      <strong className={css`color: #2456c7;`}>Rp{value}</strong>
-    </p>
+    <section>
+      <p>Selamat datang, {name}.</p>
+      <button type="button" onClick={() => open.value = !open.value}>
+        {open.value ? 'Tutup' : 'Selengkapnya'}
+      </button>
+      {open.value && <p>Anda masuk sebagai anggota.</p>}
+    </section>
   );
 }
 
-export default Price;
+export default Greeting;
 ```
 
-- Stylesheet yang diimpor masuk ke `<head>` satu kali, menurut urutan import.
-- `` css`...` `` dengan deklarasi menghasilkan nama class. Template yang berisi `{` didaftarkan sebagai aturan biasa.
-- Awali selector dengan class milik komponen. Selector umum seperti `body` berlaku untuk seluruh halaman.
+Tombol mengubah `open.value`. Teks tombol dan paragraf terakhir mengikuti nilai tersebut secara otomatis, tanpa kode untuk mencari dan mengubah elemen.
 
-## JavaScript buatan sendiri
+## Cara kerja
 
-Skrip di `public/` bekerja seperti di halaman mana pun. Dari sebuah komponen, Anda tidak dapat menjalankan JavaScript buatan sendiri.
+Server menyusun halaman menjadi HTML yang lengkap. Jika halaman memiliki state, browser memperbarui bagian yang bergantung pada state tersebut. Jika tidak, halaman dikirim tanpa skrip.
+
+LAH digunakan untuk tampilan dan interaksi. Pekerjaan lain, seperti membaca basis data dan memeriksa hak akses, ditulis dengan Dart di server.
+
+## Langkah berikutnya
+
+- [Sintaks LAH](/docs/syntax): ekspresi, kondisi, daftar, dan CSS.
+- [State dan event](/docs/state-and-islands): interaksi di browser.

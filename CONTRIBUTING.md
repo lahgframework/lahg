@@ -67,8 +67,9 @@ Branch from `master`. Begin the subject with `feat:`, `fix:`, `docs:`, `test:` o
 `refactor:`. Describe in the pull request what was wrong, how to see it, and what changes
 for applications. Add a line to `CHANGELOG.md` of the package, and to the
 [migration guide](docs/migration-v1.0.md) if somebody has to change code. What people who use
-LAHG can see goes into both sets of documentation: `docs/` in English, and
-`apps/landing_page/content/docs/` in Indonesian, which is the website.
+LAHG can see goes into `docs/`, in English. The website,
+`apps/landing_page/content/docs/`, is a short guide in Indonesian: change it when something it
+shows changes, or when every developer needs what is new.
 
 ## Performance
 

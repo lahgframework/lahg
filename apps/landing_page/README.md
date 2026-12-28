@@ -1,7 +1,7 @@
 # landing_page
 
-The website of [LAHG](https://github.com/lahgframework/lahg): a landing page and the API
-documentation, in Indonesian. It is a LAHG application itself.
+The website of [LAHG](https://github.com/lahgframework/lahg): a landing page and a short
+guide for developers, in Indonesian. It is a LAHG application itself.
 
 ```console
 lahg dev      # run it at http://localhost:8080
@@ -31,9 +31,13 @@ It writes `lib/content.g.dart`, which is compiled into the program, highlights c
 
 A documentation page begins with `title`, `description` and `section`; headings begin at `##`.
 
-Whatever changes for people who use LAHG belongs here as well as in `docs/`, in the same pull
-request: a component, a command, an option, something the language can do. No check notices when
-one of the two was forgotten.
+The guide is short on purpose: what somebody needs to build an application, one way for each
+task, in formal Indonesian. References, plugins and internals stay in `docs/`. A page has a
+small example first, then its rules. When something the guide shows changes, change it here as
+well as in `docs/`, in the same pull request. No check notices when one was forgotten.
+
+From "Server function" on, the pages build one application out of `lahg create tugas`. Code
+below a file name, as `` `lib/app.dart`: ``, replaces that file of the pages before.
 
 `v1.3.0`, `lahg-sdk-1.3.0`, "LAHG 1.3.0" and "versi 1.3.0" have to name the current version;
 `tools/check_release.dart` compares them. Write a version of the past without any of that, as in
