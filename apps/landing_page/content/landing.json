@@ -1,16 +1,16 @@
 {
   "meta": {
     "title": "LAHG: framework web fullstack untuk Dart",
-    "description": "LAHG adalah framework web fullstack untuk Dart yang mencakup bahasa LAH, compiler, server HTTP, runtime browser, dan perintah lahg."
+    "description": "Panduan LAHG, framework web fullstack untuk Dart, dan LAH, bahasa untuk menulis antarmukanya."
   },
   "nav": [
     {
-      "label": "Dokumentasi",
+      "label": "Panduan",
       "href": "/docs"
     },
     {
-      "label": "API",
-      "href": "/docs/api-server"
+      "label": "Bahasa LAH",
+      "href": "/docs/language"
     },
     {
       "label": "GitHub",
@@ -19,86 +19,65 @@
   ],
   "hero": {
     "title": "Framework web fullstack untuk Dart",
-    "lead": "LAHG menyatukan bahasa LAH, compiler, server HTTP, dan runtime browser dalam satu perangkat pengembangan. Server menyusun setiap halaman menjadi HTML, sedangkan browser memuat skrip hanya ketika halaman memiliki bagian yang interaktif.",
+    "lead": "Bangun antarmuka, logika server, dan akses basis data dalam satu proyek. Antarmuka ditulis dengan LAH, sedangkan kode server ditulis dengan Dart.",
     "primary": {
-      "label": "Memulai",
+      "label": "Mulai",
       "href": "/docs/getting-started"
     },
     "secondary": {
-      "label": "Referensi API",
-      "href": "/docs/api-server"
+      "label": "Pelajari LAH",
+      "href": "/docs/language"
     },
     "commands": [
-      "lahg create shop --template fullstack",
-      "cd shop",
+      "lahg create tugas",
+      "cd tugas",
       "lahg dev"
     ]
   },
   "demo": {
     "title": "Bahasa LAH",
     "definition": "LAH (Logic-Augmented Hypertext) adalah bahasa pemrograman deklaratif yang menggabungkan logika aplikasi dengan markup hiperteks untuk membangun antarmuka web interaktif.",
-    "text": "Komponen yang menyimpan state dengan cycle.state disebut island. Server menyusun tampilan awalnya, kemudian browser memperbarui bagian yang bergantung pada state tersebut tanpa menghubungi server. Komponen di bawah ini berjalan dari kode sumber yang ditampilkan.",
+    "text": "Contoh berikut adalah satu komponen lengkap. Isi kolom nama untuk melihat hasilnya: teks sapaan mengikuti nilai yang disimpan dengan cycle.state.",
     "label": "Nama",
     "placeholder": "Mira",
     "button": "Hapus",
     "empty": "Nama belum diisi.",
-    "page": {
+    "source": {
       "title": "components/greeting.lah",
       "language": "lah",
       "source": "function Greeting(props, cycle) {\n  const name = cycle.state('');\n  return (\n    <div>\n      <label htmlFor=\"name\">Nama</label>\n      <input id=\"name\" value={name.value} placeholder=\"Mira\"\n        onInput={(e) => name.value = e.target.value} />\n      <button type=\"button\" onClick={() => name.value = ''}>Hapus</button>\n      <p role=\"status\">\n        {name.value.trim() === ''\n          ? 'Nama belum diisi.'\n          : 'Halo ' + name.value.trim() + '!'}\n      </p>\n    </div>\n  );\n}\n\nexport default Greeting;"
-    },
-    "view": {
-      "title": "views/index.lah",
-      "language": "lah",
-      "source": "import Greeting from '../components/greeting.lah';\n\nfunction Home() {\n  return (\n    <main>\n      <h1>Selamat datang</h1>\n      <Greeting />\n    </main>\n  );\n}\n\nexport default Home;"
     }
   },
   "features": {
-    "title": "Arsitektur",
+    "title": "Fitur utama",
     "items": [
       {
-        "title": "Rendering di server",
-        "text": "Server mengirim setiap halaman sebagai HTML yang sudah lengkap. Runtime browser hanya disertakan ketika halaman memerlukannya.",
+        "title": "Halaman dari server",
+        "text": "Setiap halaman dikirim sebagai HTML yang lengkap. Skrip hanya dimuat jika halaman memiliki bagian yang interaktif.",
         "link": {
-          "label": "State dan island",
+          "label": "Halaman dan data",
+          "href": "/docs/routing"
+        }
+      },
+      {
+        "title": "Interaksi di browser",
+        "text": "Tampilan mengikuti state secara otomatis, tanpa kode untuk mencari dan mengubah elemen.",
+        "link": {
+          "label": "State dan event",
           "href": "/docs/state-and-islands"
         }
       },
       {
-        "title": "Runtime browser",
-        "text": "Kode aplikasi tidak dikompilasi untuk browser. Server mengirim penjelasan tentang perubahan state dalam bentuk data, lalu runtime yang sama di setiap halaman menjalankannya.",
-        "link": {
-          "label": "API render",
-          "href": "/docs/api-render"
-        }
-      },
-      {
         "title": "Server function",
-        "text": "Browser dapat memanggil fungsi Dart berdasarkan namanya. Setiap fungsi wajib menyatakan siapa yang boleh memanggilnya dan masukan apa yang diterimanya. Keduanya diperiksa sebelum fungsi dijalankan.",
+        "text": "Komponen memanggil fungsi Dart berdasarkan namanya. Akses dan masukan diperiksa sebelum fungsi dijalankan.",
         "link": {
           "label": "Server function",
           "href": "/docs/server-functions"
         }
       },
       {
-        "title": "Routing",
-        "text": "Alamat halaman mengikuti letak berkasnya, sehingga views/about.lah tersedia di /about. Alamat lain dapat ditentukan di berkas halaman atau didaftarkan di Dart. Jika keduanya berlaku, route dari Dart didahulukan.",
-        "link": {
-          "label": "Routing",
-          "href": "/docs/routing"
-        }
-      },
-      {
-        "title": "Pemeriksaan sebelum deployment",
-        "text": "Perintah lahg analyze memeriksa setiap halaman tanpa datanya, lalu menunjukkan berkas dan baris yang tidak dapat mengikuti state di browser. Dengan opsi --strict, build gagal jika ada peringatan tersebut.",
-        "link": {
-          "label": "CLI",
-          "href": "/docs/cli"
-        }
-      },
-      {
-        "title": "Build produksi",
-        "text": "Perintah lahg build menghasilkan satu folder yang berisi server terkompilasi, halaman, berkas statis, dan runtime browser. Folder tersebut dapat dijalankan tanpa Dart SDK pada mesin dengan sistem operasi dan arsitektur prosesor yang sama.",
+        "title": "Satu folder hasil build",
+        "text": "Hasil build berisi program, halaman, dan berkas statis. Dart SDK tidak diperlukan di server dengan sistem operasi dan jenis prosesor yang sama.",
         "link": {
           "label": "Deployment",
           "href": "/docs/deployment"
@@ -107,99 +86,17 @@
     ]
   },
   "limits": {
-    "title": "Batasan",
-    "text": "Batasan berikut perlu dipertimbangkan sebelum memulai proyek dengan LAHG.",
+    "title": "Sebelum memulai",
+    "text": "Pertimbangkan batasan berikut sebelum memilih LAHG.",
     "items": [
-      "Komponen tidak dapat menjalankan JavaScript buatan sendiri. Skrip di folder public/ tetap dapat digunakan seperti pada halaman web biasa.",
-      "LAH mengenal sebagian sintaks JavaScript, tetapi tidak mencakup async, class, switch, dan ekspresi reguler, maupun objek Math, JSON, dan Date. Data yang memerlukannya disiapkan di Dart, lalu diteruskan ke komponen sebagai props.",
-      "Hasil filter, reduce, dan fungsi buatan sendiri di dalam markup dihitung di server, sehingga tidak ikut berubah ketika state berubah di browser. useEffect juga hanya berjalan di server, dan timer tidak tersedia.",
-      "Body multipart tidak diurai, sehingga formulir unggah berkas biasa tidak didukung.",
-      "Paket LAHG tidak tersedia di pub.dev. Versi v1.3.0 juga tidak menyediakan arsip SDK untuk macOS, serta tidak diuji di macOS dan Safari sebelum dirilis."
-    ],
-    "link": {
-      "label": "Bahasa LAH",
-      "href": "/docs/language"
-    }
-  },
-  "packages": {
-    "title": "Paket resmi",
-    "text": "Setiap paket dapat ditambahkan ke pubspec.yaml sesuai kebutuhan. Nomor versinya sama dengan versi LAHG, dan semua paket harus berasal dari rilis yang sama.",
-    "items": [
-      {
-        "name": "lahg_ui",
-        "text": "Menyediakan komponen antarmuka seperti tombol, kolom isian, dialog, dan paginasi. Tampilannya dapat disesuaikan melalui custom property CSS.",
-        "href": "/docs/ui"
-      },
-      {
-        "name": "lahg_forms",
-        "text": "Mengelola isi dan pesan kesalahan formulir, lalu mengirimkannya melalui server function.",
-        "href": "/docs/forms"
-      },
-      {
-        "name": "lahg_validation",
-        "text": "Memeriksa body JSON, formulir, query string, dan konfigurasi, serta menolak field yang tidak dikenal.",
-        "href": "/docs/validation"
-      },
-      {
-        "name": "lahg_db",
-        "text": "Mengatur koneksi, migrasi, dan health check basis data. SQLite sudah termasuk, sedangkan PostgreSQL tersedia melalui lahg_database_postgres. ORM tidak disediakan.",
-        "href": "/docs/database"
-      },
-      {
-        "name": "lahg_session",
-        "text": "Mengingat pengunjung dengan session melalui cookie HttpOnly dan Secure, disertai perlindungan CSRF.",
-        "href": "/docs/sessions-and-sign-in"
-      },
-      {
-        "name": "lahg_auth",
-        "text": "Menangani proses masuk dan keluar, serta membatasi halaman untuk pengguna yang sudah masuk.",
-        "href": "/docs/sessions-and-sign-in"
-      },
-      {
-        "name": "lahg_cache",
-        "text": "Menyimpan sementara hasil yang mahal dihitung, dengan batas waktu dan tag untuk menghapusnya. Isinya berlaku untuk satu proses.",
-        "href": "/docs/cache"
-      },
-      {
-        "name": "lahg_testing",
-        "text": "Menguji komponen, server, plugin, dan halaman di Chrome melalui dart test.",
-        "href": "/docs/testing"
-      }
-    ]
-  },
-  "install": {
-    "title": "Instalasi LAHG 1.3.0",
-    "text": "LAHG memerlukan Dart SDK 3.14 atau yang lebih baru. Arsip SDK LAHG memuat perintah lahg, semua paket, dan dokumentasinya.",
-    "options": [
-      {
-        "title": "Linux x64",
-        "text": "Perintah sha256sum harus menampilkan OK. Baris export hanya berlaku di terminal yang sedang digunakan. Agar berlaku seterusnya, tambahkan baris tersebut ke profil shell.",
-        "code": {
-          "language": "console",
-          "source": "url=https://github.com/lahgframework/lahg/releases/download/v1.3.0\nfile=lahg-sdk-1.3.0-linux-x64.tar.gz\ncurl -L -O \"$url/$file\" -O \"$url/$file.sha256\"\nsha256sum -c \"$file.sha256\"\ntar -xzf \"$file\"\nexport PATH=\"$PATH:$PWD/lahg-sdk-1.3.0/bin\"\nlahg sdk verify"
-        }
-      },
-      {
-        "title": "Windows x64",
-        "text": "Jalankan perintah berikut di PowerShell. Perbandingan checksum harus menampilkan True. Perubahan PATH hanya berlaku di jendela yang sedang digunakan.",
-        "code": {
-          "language": "powershell",
-          "source": "$url = 'https://github.com/lahgframework/lahg/releases/download/v1.3.0'\n$file = 'lahg-sdk-1.3.0-windows-x64.tar.gz'\ncurl.exe -L -O \"$url/$file\" -O \"$url/$file.sha256\"\n(Get-FileHash $file).Hash -eq (-split (Get-Content \"$file.sha256\"))[0]\ntar -xzf $file\n$env:PATH += \";$PWD\\lahg-sdk-1.3.0\\bin\"\nlahg sdk verify"
-        }
-      },
-      {
-        "title": "macOS dan platform lain",
-        "text": "Dart mengompilasi perintah lahg langsung dari git. Jika dart install menyebutkan sebuah folder, tambahkan folder tersebut ke PATH sebelum menjalankan lahg doctor.",
-        "code": {
-          "language": "console",
-          "source": "dart install 'lahg_cli@{git: {url: https://github.com/lahgframework/lahg.git, ref: v1.3.0, path: packages/lahg_cli}}'\nlahg doctor"
-        }
-      }
+      "Komponen LAH tidak dapat menjalankan JavaScript buatan sendiri.",
+      "Formulir dengan unggahan berkas tidak didukung.",
+      "Paket LAHG tidak tersedia di pub.dev. Versi 1.3.0 tidak menyediakan arsip untuk macOS dan tidak diuji di macOS maupun Safari."
     ]
   },
   "closing": {
-    "title": "Panduan memulai",
-    "text": "Panduan ini menjelaskan cara memasang LAHG, membuat aplikasi, dan menulis halaman yang memanggil server. Sebagai titik awal, template fullstack menyediakan daftar tugas lengkap dengan basis data SQLite, server function, dan pengujian.",
+    "title": "Buat aplikasi pertama",
+    "text": "LAHG 1.3.0 memerlukan Dart SDK 3.14 atau yang lebih baru. Panduan menjelaskan pemasangan di Linux, Windows, dan macOS.",
     "action": {
       "label": "Buka panduan",
       "href": "/docs/getting-started"
@@ -209,24 +106,20 @@
     "note": "LAHG dirilis dengan lisensi MIT. Situs ini dibangun dengan LAHG.",
     "links": [
       {
-        "label": "Dokumentasi",
+        "label": "Panduan",
         "href": "/docs"
-      },
-      {
-        "label": "Stabilitas API",
-        "href": "/docs/api-stability"
       },
       {
         "label": "Pemecahan masalah",
         "href": "/docs/troubleshooting"
       },
       {
-        "label": "Rilis",
-        "href": "https://github.com/lahgframework/lahg/releases"
+        "label": "Dokumentasi lanjutan (bahasa Inggris)",
+        "href": "https://github.com/lahgframework/lahg/tree/master/docs"
       },
       {
-        "label": "GitHub",
-        "href": "https://github.com/lahgframework/lahg"
+        "label": "Rilis",
+        "href": "https://github.com/lahgframework/lahg/releases"
       },
       {
         "label": "Lisensi",
@@ -235,10 +128,10 @@
     ]
   },
   "docs": {
-    "title": "Dokumentasi",
-    "lead": "Panduan untuk menulis, menguji, dan menjalankan aplikasi LAHG, disertai referensi API versi 1.3.0.",
-    "searchLabel": "Cari di dokumentasi",
-    "searchPlaceholder": "routing, cookie, cycle.state",
+    "title": "Panduan",
+    "lead": "Panduan membangun aplikasi web dengan LAH dan LAHG 1.3.0.",
+    "searchLabel": "Cari di panduan",
+    "searchPlaceholder": "state, formulir, basis data",
     "onThisPage": "Di halaman ini",
     "previous": "Sebelumnya",
     "next": "Berikutnya",
@@ -247,9 +140,9 @@
   },
   "notFound": {
     "title": "Halaman tidak ditemukan",
-    "text": "Alamat yang diminta tidak tersedia. Periksa kembali penulisannya, atau cari topiknya di dokumentasi.",
+    "text": "Alamat yang diminta tidak tersedia. Periksa kembali penulisannya, atau cari topiknya di panduan.",
     "action": {
-      "label": "Buka dokumentasi",
+      "label": "Buka panduan",
       "href": "/docs"
     }
   }

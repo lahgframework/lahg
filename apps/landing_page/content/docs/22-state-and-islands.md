@@ -1,12 +1,12 @@
 ---
-title: State dan island
-description: Apa yang mengikuti state di browser, apa yang hanya dihitung di server, dan cara menulis handler.
-section: Bahasa
+title: State dan event
+description: Menyimpan nilai yang berubah, menanggapi tindakan pengguna, dan membagikan state antarkomponen.
+section: Bahasa LAH
 ---
 
-Komponen yang memiliki state disebut *island*. Server me-render-nya menjadi HTML, dan browser memperbarui bagian yang membaca state itu. Halaman ini menjelaskan apa yang dapat berubah di browser dan apa yang tidak.
+Contoh berikut menyimpan jumlah di dalam state:
 
-## Island pertama
+`components/counter.lah`:
 
 ```lah
 function Counter({ start = 0 }, cycle) {
@@ -14,8 +14,8 @@ function Counter({ start = 0 }, cycle) {
   return (
     <section>
       <p>Jumlah: {count.value}</p>
-      <button type="button" disabled={count.value === 0} onClick={() => count.value--}>Kurangi</button>
       <button type="button" onClick={() => count.value++}>Tambah</button>
+      <button type="button" disabled={count.value === 0} onClick={() => count.value = 0}>Ulangi</button>
     </section>
   );
 }
@@ -23,73 +23,37 @@ function Counter({ start = 0 }, cycle) {
 export default Counter;
 ```
 
-State dibuat dengan `cycle.state`, lalu dibaca dan diubah lewat `.value`. [`useState`](/docs/hooks#usestate) melakukan hal yang sama dengan dua nama, `count` dan `setCount`; keduanya boleh dipakai.
+`cycle.state` menerima nilai awal: teks, bilangan, boolean, daftar, atau objek. Nilainya dibaca dan diubah melalui `.value`. Komponen yang memiliki state disebut *island*.
 
-Server mengirim HTML dengan nilai awal, beserta state dan ekspresi yang memakainya sebagai data. Kode komponennya tidak dikirim. Bagaimana runtime menjalankan data itu dijelaskan di [API render](/docs/api-render#cara-runtime-bekerja).
+> State dikirim ke browser. Jangan menyimpan data rahasia di dalamnya.
 
-> State ikut dikirim ke browser. Jangan menaruh sesuatu yang rahasia di dalamnya.
+## Event
 
-## Yang mengikuti state
+Fungsi pada atribut seperti `onClick`, `onInput`, `onChange`, dan `onSubmit` disebut *handler*. Handler berisi salah satu dari dua hal berikut:
 
-| Bagian | Contoh |
-|---|---|
-| Teks dan atribut | `{count + 1}`, `disabled={name === ''}`, `className={open ? 'on' : 'off'}`, `style={{ width: size }}` |
-| Kondisi | `open && <p />`, `a ? <A /> : b ? <B /> : <C />`, `name \|\| <i>tanpa nama</i>` |
-| Daftar | `items.map((item, i) => …)` dengan satu elemen, beberapa elemen dalam `<>…</>`, kondisi, teks, atau daftar lain per baris |
-| Komponen | State boleh diteruskan sebagai props dan `children` melalui komponen yang tidak memiliki state sendiri |
-| Konstanta | `const total = price * count`, juga lewat `useMemo`, context, atau hook buatan Anda |
+- satu atau beberapa perubahan state;
+- satu pemanggilan [action](/docs/server-functions).
 
-Beri setiap baris sebuah `key`. Baris yang bertahan menyimpan elemennya, beserta fokus dan teks yang sedang dipilih.
-
-## Yang hanya dihitung di server
-
-Method yang menerima fungsi, selain `map` untuk daftar, tidak dihitung ulang di browser. `items.filter((i) => i.done)` benar pada halaman yang dikirim, lalu tidak berubah lagi. Hal yang sama berlaku untuk fungsi buatan Anda, dan untuk `map` yang callback-nya memiliki variabel atau `if` sebelum `return`. Server mencatat peringatan:
-
-```text
-{items.filter(…).map(…)} does not follow the state in the browser, which cannot evaluate it
-```
-
-Pindahkan kondisinya ke dalam baris:
+Perulangan, `if`, dan variabel tidak didukung di dalam handler. Tuliskan kondisi di dalam nilainya:
 
 ```lah
-function Open(props, cycle) {
-  const items = cycle.state([{ id: 1, name: 'Teh', done: false }]);
+function Stepper(props, cycle) {
+  const count = cycle.state(1);
   return (
-    <main>
-      <title>Belum selesai</title>
-      <h1>Belum selesai</h1>
-      <ul>{items.value.map((item) => !item.done && <li key={item.id}>{item.name}</li>)}</ul>
-      <button type="button" onClick={() => items.value = []}>Kosongkan</button>
-    </main>
+    <button type="button" onClick={() => count.value = count.value < 10 ? count.value + 1 : 10}>
+      {count.value}
+    </button>
   );
 }
 
-export default Open;
+export default Stepper;
 ```
 
-Pilihan lain: minta [server function](/docs/server-functions) mengembalikan daftar yang sudah jadi, atau simpan hasilnya sebagai state kedua.
+## Kolom isian
 
-### Keputusan yang dibuat sekali
+Hubungkan `value` atau `checked` dengan state, kemudian perbarui state melalui event:
 
-- `if`, `return` lebih awal, dan `return a ? <B /> : <C />` diputuskan satu kali di server. Kembalikan satu elemen dan taruh kondisinya di dalam: `<div>{a ? <B /> : <C />}</div>`.
-- Variabel yang diisi ulang, seperti `let label = 'a'; if (open) label = 'b';`, mempertahankan nilainya. Tulis `const label = open ? 'b' : 'a'`.
-- `useEffect` berjalan di server dan tidak pernah di browser. Lihat [Hook](/docs/hooks#useeffect).
-
-## Handler
-
-Handler mengubah state, satu setelah yang lain:
-
-- `cycle.state` lewat `value`: `name.value = ''` atau `count.value++`;
-- `useState` lewat setter, dengan sebuah nilai atau fungsi atas state sebelumnya: `setName('')`, `setCount((count) => count + 1)`;
-- [reducer](/docs/hooks#usereducer) lewat action.
-
-Atau handler menjalankan satu [action](/docs/hooks#cycle-action), atau memanggil `rpc()` satu kali. `rpc()` mengubah state lewat `{data: setNote, error: setError, busy: setBusy}`. Perubahan lain di handler yang sama tidak berpengaruh.
-
-Perulangan, kondisi di sekitar perubahan, dan variabel di dalam handler dilaporkan sebagai peringatan, karena handler seperti itu tidak akan berbuat apa-apa di browser. Taruh kondisinya di dalam nilainya: `count.value = count.value < 10 ? count.value + 1 : count.value`.
-
-### Yang dapat dibaca dari event
-
-`e.type`, dan dari `e.target`: `name`, `value`, `checked`, `type`, `href`, dan `validationMessage`.
+`components/newsletter.lah`:
 
 ```lah
 function Newsletter(props, cycle) {
@@ -98,9 +62,11 @@ function Newsletter(props, cycle) {
   return (
     <form method="post" action="/newsletter">
       <label htmlFor="email">Surel</label>
-      <input id="email" name="email" type="email" value={email.value} onInput={(e) => email.value = e.target.value} />
+      <input id="email" name="email" type="email" value={email.value}
+        onInput={(e) => email.value = e.target.value} />
       <label>
-        <input type="checkbox" checked={agreed.value} onChange={(e) => agreed.value = e.target.checked} /> Saya setuju
+        <input type="checkbox" checked={agreed.value} onChange={(e) => agreed.value = e.target.checked} />
+        Saya setuju
       </label>
       <button type="submit" disabled={email.value === '' || !agreed.value}>Daftar</button>
     </form>
@@ -110,16 +76,53 @@ function Newsletter(props, cycle) {
 export default Newsletter;
 ```
 
-### Field yang sudah terisi
+## Daftar
 
-Pengunjung dapat mengetik sebelum skrip halaman berjalan, dan browser mengisi kembali apa yang pernah diketik saat pengunjung kembali ke halaman. Teks itu diteruskan ke `onInput` dan `onChange` milik field, seakan-akan baru diketik, sehingga state mengetahuinya. Handler yang memanggil server tidak dijalankan untuk ini: tidak ada yang dikirim hanya karena halaman ditampilkan.
+Ganti daftar dengan daftar baru untuk menambah atau mengosongkan isinya:
 
-## Beberapa island
-
-Komponen dengan state sendiri adalah island sendiri. Komponen itu tidak dapat mengubah state island di sekelilingnya, dan compiler memperingatkan bila Anda mencobanya. Simpan state di halaman, lalu teruskan nilainya dan fungsi yang mengubahnya:
+`components/basket.lah`:
 
 ```lah
-function Toggle({ open, onToggle, children }) {
+function Basket(props, cycle) {
+  const items = cycle.state([{ id: 1, name: 'Teh', done: false }]);
+  const name = cycle.state('');
+  return (
+    <section>
+      <input aria-label="Barang" value={name.value} onInput={(e) => name.value = e.target.value} />
+      <button type="button" disabled={name.value === ''}
+        onClick={() => { items.value = [...items.value, { id: items.value.length + 1, name: name.value, done: false }]; name.value = ''; }}>
+        Tambah
+      </button>
+      <button type="button" onClick={() => items.value = []}>Kosongkan</button>
+      <ul>{items.value.map((item) => !item.done && <li key={item.id}>{item.name}</li>)}</ul>
+    </section>
+  );
+}
+
+export default Basket;
+```
+
+## Bagian yang mengikuti state
+
+Browser memperbarui teks, atribut, `&&`, `? :`, `map`, dan konstanta seperti `const total = price * count.value`.
+
+Bagian berikut hanya dihitung satu kali di server:
+
+| Penulisan | Pengganti |
+|---|---|
+| `items.value.filter(…).map(…)` | Kondisi di dalam `map`, seperti pada contoh `Basket` |
+| `if (open.value) return <A />` | `<div>{open.value ? <A /> : <B />}</div>` |
+| `let label` yang diisi ulang di dalam `if` | `const label = open.value ? 'a' : 'b'` |
+| `{format(count.value)}` dengan fungsi buatan sendiri | Ekspresi langsung di dalam markup |
+
+Perintah `lahg dev` dan `lahg analyze` menampilkan peringatan `does not follow the state in the browser` untuk penulisan tersebut. Peringatan ini tidak mencakup semua kasus, sehingga hasilnya tetap perlu diperiksa di browser.
+
+## Berbagi state
+
+Simpan state di komponen induk, kemudian kirimkan nilai dan fungsi pengubahnya sebagai props:
+
+```lah
+function Panel({ open, onToggle, children }) {
   return (
     <section>
       <button type="button" aria-expanded={open} onClick={onToggle}>{open ? 'Tutup' : 'Buka'}</button>
@@ -128,38 +131,16 @@ function Toggle({ open, onToggle, children }) {
   );
 }
 
-function Page(props, cycle) {
+function Details(props, cycle) {
   const open = cycle.state(false);
   return (
-    <main>
-      <title>Rincian</title>
-      <h1>Rincian</h1>
-      <Toggle open={open.value} onToggle={() => open.value = !open.value}>
-        <p>Dikirim dalam dua hari.</p>
-      </Toggle>
-    </main>
+    <Panel open={open.value} onToggle={() => open.value = !open.value}>
+      <p>Dikirim dalam dua hari.</p>
+    </Panel>
   );
 }
 
-export default Page;
+export default Details;
 ```
 
-Di dalam baris sebuah daftar, komponen dengan state sendiri memulai baris baru dengan state yang dikirim bersama baris pertama.
-
-## Menunda sebuah island
-
-Atribut `data-lahg-hydrate` pada elemen terluar komponen menunda island itu:
-
-| Nilai | Island aktif saat |
-|---|---|
-| `visibility` | terlihat di layar |
-| `interaction` | pengunjung menyentuhnya |
-| `idle` | browser sedang tidak sibuk |
-
-Event yang datang lebih awal disimpan, lalu dijalankan setelah island aktif.
-
-## Menemukan masalah
-
-`lahg dev` menampilkan peringatan di terminal. `lahg analyze` dan `lahg build` melaporkannya dengan letaknya sebagai `LAHG2001`, dan gagal bila memakai `--strict`. Keduanya mencoba setiap halaman tanpa datanya. Masalah yang baru muncul bersama data tertangkap oleh `lahg dev` dan oleh pengujian dengan [`renderComponent`](/docs/testing#menguji-komponen), yang juga gagal karena peringatan ini.
-
-> Tidak semua kasus dilaporkan. Bila state hanya dibaca di dalam fungsi yang Anda berikan ke `filter`, misalnya `names.filter((name) => name.includes(query))` dengan `names` bukan state, v1.3.0 tidak memberi peringatan, dan daftarnya tetap tidak berubah di browser.
+Komponen anak yang memiliki state sendiri tidak dapat mengubah state induknya. Komponen yang membaca data yang sama dari server tidak perlu berbagi state; gunakan [`cycle.query`](/docs/server-functions).

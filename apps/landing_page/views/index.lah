@@ -5,7 +5,7 @@ import Greeting from '../components/greeting.lah';
 import Code from '../components/code.lah';
 
 function Home({ copy }) {
-  const { hero, demo, features, limits, packages, install, closing } = copy;
+  const { hero, demo, features, limits, closing } = copy;
   return (
     <Layout copy={copy} title={copy.meta.title} description={copy.meta.description} className="landing">
       <main id="content" tabindex="-1">
@@ -31,10 +31,7 @@ function Home({ copy }) {
             <p>{demo.text}</p>
             <Greeting text={demo} />
           </div>
-          <div className="demo-sources">
-            <Code code={demo.page} title={demo.page.title} />
-            <Code code={demo.view} title={demo.view.title} />
-          </div>
+          <Code code={demo.source} title={demo.source.title} />
         </section>
 
         <section className="split" aria-labelledby="features">
@@ -58,43 +55,9 @@ function Home({ copy }) {
           <div className="split-text">
             <h2 id="limits">{limits.title}</h2>
             <p>{limits.text}</p>
-            {limits.link ? <p><a href={limits.link.href}>{limits.link.label}</a></p> : null}
           </div>
           <ul className="limits">
             {limits.items.map((item) => <li key={item}>{item}</li>)}
-          </ul>
-        </section>
-
-        <section className="split" aria-labelledby="packages">
-          <div className="split-text">
-            <h2 id="packages">{packages.title}</h2>
-            <p>{packages.text}</p>
-          </div>
-          <ul className="packages">
-            {packages.items.map((item) => (
-              <li key={item.name}>
-                <h3><a href={item.href}>{item.name}</a></h3>
-                <p>{item.text}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="install" aria-labelledby="install">
-          <div className="install-text">
-            <h2 id="install">{install.title}</h2>
-            <p>{install.text}</p>
-          </div>
-          <ul className="options">
-            {install.options.map((option) => (
-              <li key={option.title}>
-                <div>
-                  <h3>{option.title}</h3>
-                  <p>{option.text}</p>
-                </div>
-                <Code code={option.code} />
-              </li>
-            ))}
           </ul>
         </section>
 
