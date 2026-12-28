@@ -98,9 +98,13 @@ Service adalah class biasa. Yang dibutuhkannya datang lewat constructor. [`ApiEx
 
 ## Server function
 
-Di `lib/app.dart`:
+`lib/task_functions.dart`:
 
 ```dart
+import 'package:lahg_server/lahg_server.dart';
+
+import 'task_service.dart';
+
 void taskFunctions(Lahg app) {
   final id = Field.object({'id': Field.integer()});
   app
@@ -145,12 +149,13 @@ void taskFunctions(Lahg app) {
 
 ## Menyatukannya
 
-Bagian awal `lib/app.dart`:
+`lib/app.dart`:
 
 ```dart
 import 'package:lahg_database/lahg_database.dart';
 import 'package:lahg_server/lahg_server.dart';
 
+import 'task_functions.dart';
 import 'task_service.dart';
 import 'tasks.dart';
 
@@ -180,7 +185,9 @@ LahgServer createApp({int port = 8080, String database = 'data/app.db'}) =>
 
 ## Paket lain: Redis
 
-Klien untuk layanan luar juga sebuah service. Dengan paket `redis` dari pub.dev:
+Klien untuk layanan luar juga sebuah service. Dengan paket `redis` dari pub.dev.
+
+`lib/visits.dart`:
 
 ```dart
 import 'package:redis/redis.dart';
@@ -225,6 +232,8 @@ Untuk hasil yang mahal dihitung ada [`lahg_cache`](/docs/cache). `CacheStore`-ny
 
 `Future` tidak membuat perhitungan berjalan berdampingan: selama menghitung, server tidak menjawab siapa pun. Dengan `Isolate.run`, server tetap menjawab.
 
+`lib/reports.dart`:
+
 ```dart
 import 'dart:isolate';
 
@@ -251,7 +260,9 @@ Action yang menunggunya berstatus `busy` selama itu, dan action lain di halaman 
 
 ## Pengujian
 
-Service tidak memerlukan server:
+Service tidak memerlukan server.
+
+`test/task_service_test.dart`:
 
 ```dart
 import 'package:lahg_database/lahg_database.dart';

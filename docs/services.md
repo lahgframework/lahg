@@ -109,9 +109,13 @@ error arrives there without details, and is logged.
 
 ## Server functions
 
-In `lib/app.dart`:
+`lib/task_functions.dart`:
 
 ```dart
+import 'package:lahg_server/lahg_server.dart';
+
+import 'task_service.dart';
+
 void taskFunctions(Lahg app) {
   final id = Field.object({'id': Field.integer()});
   app
@@ -160,12 +164,13 @@ The name before the dot is a convention. `cycle.query('tasks.list')`,
 
 ## Putting it together
 
-The beginning of `lib/app.dart`:
+`lib/app.dart`:
 
 ```dart
 import 'package:lahg_database/lahg_database.dart';
 import 'package:lahg_server/lahg_server.dart';
 
+import 'task_functions.dart';
 import 'task_service.dart';
 import 'tasks.dart';
 
@@ -198,7 +203,10 @@ one visitor.
 
 ## Other packages: Redis
 
-A client of something outside is a service, too. With `redis` from pub.dev:
+A client of something outside is a service, too. This one uses the
+package `redis` from pub.dev.
+
+`lib/visits.dart`:
 
 ```dart
 import 'package:redis/redis.dart';
@@ -241,6 +249,8 @@ implemented with Redis.
 A `Future` does not make a computation run next to others: while it computes, the server
 answers nobody. `Isolate.run` does.
 
+`lib/reports.dart`:
+
 ```dart
 import 'dart:isolate';
 
@@ -271,7 +281,9 @@ their turn.
 
 ## Testing
 
-A service needs no server:
+A service needs no server.
+
+`test/task_service_test.dart`:
 
 ```dart
 import 'package:lahg_database/lahg_database.dart';
