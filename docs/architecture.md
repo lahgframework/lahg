@@ -8,7 +8,7 @@
 
 ## 1. Framework overview
 
-LAHG is an independent fullstack web framework. A `.lah` file is a JSX
+LAHG is a fullstack web framework. A `.lah` file is a JSX
 module that can act as a page entry point; the compiler turns it into
 HTML + CSS + serialised island state + declarative `data-lahg-*`
 instructions; the server routes HTTP traffic to rendered pages; the
