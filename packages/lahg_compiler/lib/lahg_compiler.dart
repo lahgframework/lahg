@@ -86,6 +86,7 @@ export 'src/render/render_context.dart'
         CycleRef,
         CycleServiceStub,
         CycleState,
+        CycleUseException,
         HookSlot,
         InstanceFrame,
         Island,

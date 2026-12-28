@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- New error LAHG1018 for what `cycle` does not take, such as an option that does not exist.
+
 ## 1.2.0
 
 - No changes since 1.1.0.

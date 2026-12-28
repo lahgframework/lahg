@@ -24,6 +24,11 @@
   `const { isBusy, error } = cycle.query(…)`.
 - New warning for `{tasks}` where a part such as `{tasks.data}` was meant, with `tasks` from
   `cycle.query()` or `cycle.action()`.
+- `LahgRuntime.tryPage` returns the error `LAHG1018` for what `cycle` does not take: an
+  option that does not exist, a `reset` that names no state, `run()` outside of an event
+  handler. It throws a `CycleUseException`, which is a `LahgException`.
+- `LahgRuntime.checkServerFunction` lets a server report the names of server functions that
+  it does not have.
 
 ## 1.2.0
 

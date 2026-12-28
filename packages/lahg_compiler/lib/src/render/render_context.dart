@@ -108,6 +108,12 @@ class CycleState {
   }
 }
 
+/// `cycle` was used in a way that is wrong whatever data a page has, so
+/// `lahg analyze` can tell without any.
+class CycleUseException extends LahgException {
+  CycleUseException(super.message, {super.span, super.file});
+}
+
 /// What a `cycle.action()` calls, and what happens with the answer.
 class ActionBinding {
   ActionBinding(
@@ -418,14 +424,15 @@ class UICycle {
   }
 
   CycleQuery _queryByName(String name, Object? input) {
+    if (_isIncomplete(name, _actionName)) name = 'example';
     if (!_actionName.hasMatch(name)) {
-      throw LahgException(
+      throw CycleUseException(
         'cycle.query() takes a function or the name of a server function '
         "first, such as cycle.query('tasks.list')",
       );
     }
     if (input is! Map?) {
-      throw LahgException(
+      throw CycleUseException(
         "cycle.query('$name', …) takes an object as its input, "
         'such as { page: 1 }',
       );
@@ -434,7 +441,7 @@ class UICycle {
     try {
       source = jsonEncode(input ?? const <String, Object?>{});
     } on JsonUnsupportedObjectError {
-      throw LahgException(
+      throw CycleUseException(
         "the input of cycle.query('$name', …) cannot be sent: it takes texts, "
         'numbers, booleans, lists and objects',
       );
@@ -489,8 +496,9 @@ class UICycle {
   /// value; and `reload` names queries that are asked again, wherever on the
   /// page they are.
   CycleAction action(Object? name, [Object? options]) {
+    if (_isIncomplete(name, _actionName)) name = 'example';
     if (name is! String || !_actionName.hasMatch(name)) {
-      throw LahgException(
+      throw CycleUseException(
         'cycle.action() takes the name of a server function first, '
         "such as cycle.action('tasks.add')",
       );
@@ -513,17 +521,26 @@ class UICycle {
 
   static final RegExp _stateName = RegExp(r'^[A-Za-z_$][A-Za-z0-9_$]*$');
 
+  /// Whether a page that is tried without its data lacks (the start of)
+  /// [name], as in `cycle.action(`${group}.add`)`.
+  bool _isIncomplete(Object? name, RegExp allowed) =>
+      _rc.isExample &&
+      (name == null ||
+          name is String &&
+              !allowed.hasMatch(name) &&
+              allowed.hasMatch('x$name'));
+
   ActionBinding _actionBinding(String name, Object? options) {
     if (options == null) return ActionBinding(name);
     if (options is! Map) {
-      throw LahgException(
+      throw CycleUseException(
         "cycle.action('$name', …) takes an object as its options, "
         'such as { data: setTasks }',
       );
     }
     for (final key in options.keys) {
       if (!const {'data', 'reload', 'reset'}.contains(key)) {
-        throw LahgException(
+        throw CycleUseException(
           "cycle.action('$name', …) has no option \"$key\": it takes data, "
           'reload and reset',
         );
@@ -531,11 +548,15 @@ class UICycle {
     }
     List<String> names(String option, String example, RegExp allowed) {
       final value = options[option];
-      final all = value is List ? value : [?value];
+      final all = [
+        if (value != null)
+          for (final one in value is List ? value : [value])
+            if (!_isIncomplete(one, allowed)) one,
+      ];
       if (all.every((one) => one is String && allowed.hasMatch(one))) {
         return all.cast<String>();
       }
-      throw LahgException(
+      throw CycleUseException(
         "cycle.action('$name', …): $option takes names, such as "
         "{ $option: ['$example'] }",
       );
@@ -548,7 +569,7 @@ class UICycle {
       _ => RenderContext.cellSetBy(target),
     };
     if (target != null && (cell == null || !_frame.cells.contains(cell))) {
-      throw LahgException(
+      throw CycleUseException(
         "cycle.action('$name', …): data is the setter of a useState, or a "
         'cycle.state, of the same component',
       );
@@ -1025,6 +1046,9 @@ class RenderContext {
   /// How many more missing lists get an item while a page is tried without
   /// data (see `LahgRuntime.tryPage`); `null` in every other render.
   int? samples;
+
+  /// The wrong uses of `cycle` that were met while a page was tried.
+  final List<CycleUseException> misuses = [];
 
   BindingResolver? _resolver;
 

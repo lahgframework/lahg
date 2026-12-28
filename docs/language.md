@@ -256,6 +256,19 @@ export default Page;
 Actions run one after the other, in the order of the clicks. Each is busy from its click
 on, also while it waits for the one before.
 
+### Names and options that are wrong
+
+The server knows its functions, so it logs a warning when it renders a page that calls one
+there is not, whether in `cycle.query`, `cycle.action`, `reload` or `rpc`:
+
+```
+Lahg warning: there is no server function "tasks.ad", did you mean "tasks.add"? (views/tasks.lah:3:28)
+```
+
+`lahg analyze` and the editor do not know the functions, and say nothing about names. They
+report what `cycle` does not take, such as an option `relod` or a `reset` of a state the
+component does not have, as the error LAHG1018. `lahg build` fails for it.
+
 ### Fields that are filled in already
 
 A visitor may type before the script of the page has run, and browsers fill in again what

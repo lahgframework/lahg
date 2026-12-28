@@ -197,6 +197,9 @@ abstract final class LahgErrorCodes {
   /// A Dart function called from a page threw.
   static const String nativeError = 'LAHG1017';
 
+  /// A method of `cycle` was given something it does not take.
+  static const String invalidCycleCall = 'LAHG1018';
+
   /// An island state value could not be represented in JSON with its type
   /// intact and was degraded to a string.
   static const String unserializableState = 'LAHG2002';

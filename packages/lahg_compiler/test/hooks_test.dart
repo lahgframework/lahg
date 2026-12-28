@@ -21,6 +21,7 @@ void main() {
   _queries();
   _reported();
   _notReported();
+  _unknownFunctions();
   _private();
   stdout.writeln('');
   stdout.writeln('$_checks checks, $_failures failed');
@@ -809,6 +810,71 @@ void _notReported() {
     'a function that returns markup',
     '$n return <div>{row(n)}</div>;',
     'function row(x) { return <b>{x}</b>; }',
+  );
+}
+
+/// Names of server functions are checked by whoever has the functions.
+void _unknownFunctions() {
+  const known = {'tasks.list', 'tasks.add'};
+  List<String> warnings(String body, {bool checked = true}) {
+    final runtime = LahgRuntime(root: Directory.current);
+    if (checked) {
+      runtime.checkServerFunction = (name) =>
+          known.contains(name) ? null : 'no $name';
+    }
+    return runtime
+        .renderModuleSourceResult(
+          '${Directory.current.path}/page.lah',
+          'function App(props, cycle) {\n$body\n}\nexport default App;',
+        )
+        .warnings;
+  }
+
+  void warns(String what, String body, List<String> expected) =>
+      _equal(what, warnings(body), expected);
+
+  warns(
+    'known names',
+    "const list = cycle.query('tasks.list'); "
+        "const add = cycle.action('tasks.add', { reload: ['tasks.list'] }); "
+        'return <button onClick={() => add.run({})}>{list.status}</button>;',
+    [],
+  );
+  warns(
+    'an unknown query',
+    "const list = cycle.query('tasks.lst'); return <p>{list.status}</p>;",
+    ['no tasks.lst (page.lah:2:26)'],
+  );
+  warns(
+    'an unknown action',
+    "const add = cycle.action('tasks.ad'); return <p>{add.isBusy}</p>;",
+    ['no tasks.ad (page.lah:2:26)'],
+  );
+  warns(
+    'unknown names to reload',
+    "const add = cycle.action('tasks.add', "
+        "{ reload: ['tasks.list', 'tasks.all'] }); return <p>{add.isBusy}</p>;",
+    ['no tasks.all (page.lah:2:64)'],
+  );
+  warns(
+    'one unknown name to reload',
+    "const add = cycle.action('tasks.add', { reload: 'tasks.all' }); "
+        'return <p>{add.isBusy}</p>;',
+    ['no tasks.all (page.lah:2:49)'],
+  );
+  warns(
+    'an unknown name in rpc()',
+    "const [n, setN] = useState(1); return <button onClick={() => "
+        "rpc('tasks.ad', { n }, { data: setN })}>{n}</button>;",
+    ['no tasks.ad (page.lah:2:66)'],
+  );
+  _equal(
+    'without a server nothing is said',
+    warnings(
+      "const list = cycle.query('tasks.lst'); return <p>{list.status}</p>;",
+      checked: false,
+    ),
+    const <String>[],
   );
 }
 

@@ -335,3 +335,13 @@ export default Page;
 Beberapa action berjalan satu per satu menurut urutan klik. Masing-masing `busy` sejak diklik, juga selama menunggu giliran.
 
 Satu handler menjalankan satu action, dan tidak memanggil setter lain.
+
+### Nama dan opsi yang salah
+
+Server mengenal server function-nya. Saat merender halaman yang memanggil nama yang tidak ada, baik di `cycle.query`, `cycle.action`, `reload`, maupun `rpc`, server mencatat peringatan:
+
+```
+Lahg warning: there is no server function "tasks.ad", did you mean "tasks.add"? (views/tasks.lah:3:28)
+```
+
+`lahg analyze` dan editor tidak mengenal server function, jadi keduanya tidak memeriksa nama. Yang mereka laporkan adalah hal yang tidak diterima `cycle`, misalnya opsi `relod` atau `reset` untuk state yang tidak ada di komponen itu, sebagai error `LAHG1018`. `lahg build` gagal karenanya.

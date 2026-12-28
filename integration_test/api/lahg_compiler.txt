@@ -187,6 +187,8 @@ class CycleState
   final String key
   void set(Object? newValue)
   void update(Object? fn)
+class CycleUseException extends LahgException
+  CycleUseException(String message, {SourceSpan? span, String? file})
 class DeadCodeElimination extends AstRewriter
   List<Statement> statements(List<Statement> nodes)
   static List<Statement> run(List<Statement> module)
@@ -423,6 +425,7 @@ abstract final class LahgErrorCodes
   static const String exportNotFound
   static const String importNotFound
   static const String invalidAssignmentTarget
+  static const String invalidCycleCall
   static const String missingClosingTag
   static const String missingDefaultExport
   static const String nativeError
@@ -478,6 +481,7 @@ class LahgRuntime
   String renderJsx(String source, {Map<Object?, Object?> globals = const {}})
   String renderModule(String path, {String? exportName, Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
   String resolveSpecifier(String fromPath, String specifier)
+  String? Function(String)? checkServerFunction
   final AssetManifest assets
   final CssRegistry css
   final Directory root
@@ -630,6 +634,7 @@ class RenderContext
   bool isExample
   bool isReported
   final CssRegistry css
+  final List<CycleUseException> misuses
   final List<String> warnings
   final Map<Object?, Object?> globals
   final Map<String, Island> islands

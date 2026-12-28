@@ -85,6 +85,21 @@ Future<TestServer> start({
 );
 
 void main() {
+  test('a page does not name the folder of the server', () async {
+    // Relative, with a segment like the `.` that applications start with.
+    final parent = Directory('.dart_tool')..createSync();
+    final folder = parent.createTempSync('lahg_root_');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    write(folder, 'site.css', 'p { color: red; }');
+    write(folder, 'views/index.lah', "import '../site.css';\n${page('hi')}");
+    final server = await serve(
+      root: Directory('./${folder.path.replaceAll(r'\', '/')}'),
+    );
+    final body = (await server.send('GET', '/')).body;
+    expect(body, contains('/* site.css */'));
+    expect(body, isNot(contains('lahg_root_')));
+  });
+
   final long = List.generate(400, (i) => 'line $i of a text').join('\n');
 
   group('Accept-Encoding', () {

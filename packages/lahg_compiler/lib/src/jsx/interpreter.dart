@@ -14,6 +14,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../css/css_rules.dart';
+import '../diagnostics/diagnose.dart' show diagnosticOf;
 import '../diagnostics/diagnostic.dart';
 import '../packages/package_config.dart';
 import '../plugins/compiler_plugin.dart';
@@ -399,6 +400,11 @@ class LahgRuntime {
 
   /// Addresses of the static files, for the markup and styles to use.
   final AssetManifest assets;
+
+  /// Says what is wrong with the name of a server function a page calls, or
+  /// `null` when it is known. A server that has the functions sets it; what it
+  /// says becomes a warning of the render.
+  String? Function(String name)? checkServerFunction;
 
   /// Who imports whom among the cached modules.
   final ModuleGraph graph = ModuleGraph();
@@ -850,10 +856,13 @@ class LahgRuntime {
       } else {
         _evaluator.renderValue(target, _scopeOf(module), rc);
       }
+    } on CycleUseException catch (error) {
+      rc.misuses.add(error);
     } catch (_) {
       // Without data that was to be expected.
     }
     return [
+      for (final error in rc.misuses) ?diagnosticOf(error, file: path),
       for (final (message, span) in rc.withoutEffect)
         Diagnostic(
           code: LahgErrorCodes.nonAnalyzableHandler,
@@ -2162,6 +2171,9 @@ class Evaluator {
       final result = callMethod(target, '$key', args);
       if (!identical(result, noSuchMethodResult)) return result;
       final method = _member(target, key);
+      if (rc != null && runtime.checkServerFunction != null) {
+        _checkCycleCall(target, key, expression, args, rc);
+      }
       if (method == null) {
         if (expression.optional) return null;
         throw LahgException(
@@ -2822,7 +2834,7 @@ class Evaluator {
     'isIdle' => true,
     'isBusy' || 'isSuccess' || 'isError' => false,
     'of' => (List<Object?> args) => action,
-    'run' => (List<Object?> args) => throw LahgException(
+    'run' => (List<Object?> args) => throw CycleUseException(
       "run() of cycle.action('${action.name}') is for event handlers, such as "
       'onClick={() => add.run({ title: title })}',
     ),
@@ -3281,6 +3293,11 @@ class Evaluator {
       // Goes on with what is next to a component that fails without data.
       try {
         return _instance(target, args, name, scope, pass, out, rc, origins);
+      } on CycleUseException catch (error) {
+        if (!rc.misuses.any((other) => other.span == error.span)) {
+          rc.misuses.add(error);
+        }
+        return null;
       } on LahgException {
         return null;
       }
@@ -4836,6 +4853,7 @@ class Evaluator {
         );
         return null;
       }
+      _checkFunction('$serviceName.$methodName', call.span, rc);
       return {'action': '$serviceName.$methodName', 'args': args, ...targets};
     }
 
@@ -4872,7 +4890,56 @@ class Evaluator {
       );
       return null;
     }
+    _checkFunction(name.value as String, name.span ?? call.span, rc);
     return {'action': name.value as String, 'args': args, ...targets};
+  }
+
+  /// Checks the names of server functions in a call of `cycle.query`,
+  /// `cycle.action` or `cycle.service('…').call`.
+  void _checkCycleCall(
+    Object? target,
+    Object? key,
+    CallExpression call,
+    List<Object?> args,
+    RenderContext rc,
+  ) {
+    if (args.firstOrNull case final String name) {
+      final span = call.arguments.first.span ?? call.span;
+      if (target is CycleServiceStub && key == 'call') {
+        _checkFunction('${target.name}.$name', span, rc);
+      }
+      if (target is! UICycle || key != 'query' && key != 'action') return;
+      _checkFunction(name, span, rc);
+      if (key == 'query') return;
+    }
+    if (target is! UICycle || key != 'action') return;
+    if (args.elementAtOrNull(1) case {'reload': final reload?}) {
+      final written = switch (call.arguments.elementAtOrNull(1)) {
+        ObjectExpression(:final properties) => properties['reload'],
+        _ => null,
+      };
+      final names = reload is List ? reload : [reload];
+      for (final (i, name) in names.indexed) {
+        if (name is! String) continue;
+        final place = written is ArrayExpression
+            ? written.elements.elementAtOrNull(i)
+            : written;
+        _checkFunction(name, place?.span ?? written?.span ?? call.span, rc);
+      }
+    }
+  }
+
+  /// Warns when the server knows no function [name], written at [span].
+  void _checkFunction(String name, SourceSpan? span, RenderContext rc) {
+    final problem = runtime.checkServerFunction?.call(name);
+    if (problem == null) return;
+    final file = span?.file;
+    rc.warn(
+      span == null
+          ? problem
+          : '$problem (${file == null ? '' : '${runtime._displayPath(file)}:'}'
+                '${span.start.line}:${span.start.column})',
+    );
   }
 
   /// `add.run({title: title})` → what [_rpcCall] gives for `rpc()`, and
@@ -4912,7 +4979,7 @@ class Evaluator {
           final cell?
               when !cell.hasStatus && island.frame.cells.contains(cell) =>
             cell.key,
-          _ => throw LahgException(
+          _ => throw CycleUseException(
             "cycle.action('${binding.name}', …): reset names \"$name\", which is "
             'no state of this component',
           ),
