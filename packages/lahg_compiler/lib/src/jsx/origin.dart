@@ -37,7 +37,17 @@ sealed class Origin {
 class StateOrigin extends Origin {
   const StateOrigin(this.cell);
 
+  /// What a variable holds that was given what a call for [cell] returned.
+  factory StateOrigin.of(StateCell cell) =>
+      cell.isCycle ? CycleStateOrigin(cell) : StateOrigin(cell);
+
   final StateCell cell;
+}
+
+/// The object `cycle.state()` returns. The browser has no such object, only
+/// what the [cell] holds: the `value` of it.
+class CycleStateOrigin extends StateOrigin {
+  const CycleStateOrigin(super.cell);
 }
 
 /// The value of [expression], read in [scope].
@@ -149,6 +159,7 @@ Origin _memberOf(Expression object, Scope scope, Object key) {
         PropsOrigin(:final props) => props['$key'] ?? const FixedOrigin(),
         TupleOrigin(:final items) when key is int && key >= 0 =>
           key < items.length ? items[key] : const FixedOrigin(),
+        CycleStateOrigin(:final cell) when key == 'value' => StateOrigin(cell),
         ExpressionOrigin(
           fallback: null,
           :final expression,
@@ -227,6 +238,9 @@ Origin originOfBinding(Binding binding, Origin origin, Scope scope) {
 /// One attribute of a host element, with the scope its value is read in.
 typedef ResolvedAttribute = ({String name, Expression? value, Scope scope});
 
+/// A `cycle.action()` and, of `action.of(key)`, the key, read in [scope].
+typedef ResolvedAction = ({StateCell cell, Expression? key, Scope scope});
+
 /// One statement of an event handler, with the scope it runs in.
 typedef HandlerStep = ({Expression expression, Scope scope});
 
@@ -277,6 +291,7 @@ class BindingResolver {
       _depth = 0;
       _replaced = false;
       _wholeValues = isNewState;
+      withoutValue = null;
       resolved = _resolve(expression, scope);
     } on _Unresolvable {
       return null;
@@ -333,6 +348,10 @@ class BindingResolver {
   /// Whether a name was replaced by something else.
   bool _replaced = false;
 
+  /// What of the expression [resolve] saw last is the object of a
+  /// `cycle.state()`, where the `value` of it was meant.
+  Expression? withoutValue;
+
   // -------------------------------------------------------------------------
   // Names
   // -------------------------------------------------------------------------
@@ -378,6 +397,7 @@ class BindingResolver {
             when cell.key == node.name &&
                 _isOwn(cell) &&
                 !_rc.items.containsKey(node.name)) {
+          if (origin is CycleStateOrigin) withoutValue ??= node;
           return node;
         }
         return origin == null ? node : _value(origin, node, scope);
@@ -393,20 +413,29 @@ class BindingResolver {
           return target.properties['${key.value}'] ??
               const LiteralExpression(null);
         }
-        // The browser has the status of a query, not what is derived from it.
-        if ((target, key)
-            case (
-              IdentifierExpression(:final name),
-              LiteralExpression(
-                value: final String asked &&
-                    ('isIdle' || 'isBusy' || 'isSuccess' || 'isError'),
-              ),
+        // The browser has the status of a query or an action, not what is
+        // derived from it.
+        if (key
+            case LiteralExpression(
+              value: final String asked &&
+                  ('isIdle' || 'isBusy' || 'isSuccess' || 'isError'),
             )
-            when island.frame.cells.any((c) => c.key == name && c.isQuery)) {
+            when hasStatus(target)) {
           _replaced = true;
+          final status = MemberExpression(
+            target,
+            const LiteralExpression('status'),
+          );
           return BinaryExpression(
             '===',
-            MemberExpression(target, const LiteralExpression('status')),
+            // A row whose action never ran has none.
+            asked == 'isIdle' && target is MemberExpression
+                ? LogicalExpression(
+                    '??',
+                    status,
+                    const LiteralExpression('idle'),
+                  )
+                : status,
             LiteralExpression(asked.substring(2).toLowerCase()),
           );
         }
@@ -419,6 +448,25 @@ class BindingResolver {
         );
       case CallExpression() when scope.originOfCall(node) != null:
         return _value(scope.originOfCall(node)!, node, scope);
+      // `finish.of(task.id)`: the browser keeps one state for each key.
+      case CallExpression(
+            callee: MemberExpression(
+              :final object,
+              property: LiteralExpression(value: 'of'),
+              computed: false,
+            ),
+            arguments: [final key],
+          )
+          when cellOf(object, scope)?.action != null:
+        _replaced = true;
+        return MemberExpression(
+          MemberExpression(
+            _partly(object, scope),
+            const LiteralExpression('of'),
+          ),
+          _partly(key, scope),
+          computed: true,
+        );
       case CallExpression(callee: MemberExpression callee):
         return CallExpression(
           MemberExpression(
@@ -490,6 +538,23 @@ class BindingResolver {
     }
   }
 
+  /// Whether [target], in terms of the state, holds a status: a query, an
+  /// action or one key of an action.
+  bool hasStatus(Expression target) => switch (target) {
+    IdentifierExpression(:final name) => island.frame.cells.any(
+      (cell) => cell.key == name && cell.hasStatus,
+    ),
+    MemberExpression(
+      object: MemberExpression(
+        object: IdentifierExpression(:final name),
+        property: LiteralExpression(value: 'of'),
+      ),
+      computed: true,
+    ) =>
+      island.frame.cells.any((cell) => cell.key == name && cell.action != null),
+    _ => false,
+  };
+
   /// [_resolve], for something of which only a part is used: the rest of an
   /// object must not end up in the page.
   Expression _partly(Expression node, Scope scope) {
@@ -521,6 +586,7 @@ class BindingResolver {
       case FixedOrigin():
         return _freeze(node, scope);
       case StateOrigin(:final cell):
+        if (origin is CycleStateOrigin) withoutValue ??= node;
         // State of an island around this one is known only as the value this
         // one was rendered with.
         if (!_isOwn(cell)) return _freeze(node, scope);
@@ -779,10 +845,11 @@ class BindingResolver {
       _mentions(
         handler,
         scope,
-        (callee, at) => switch (cellSetBy(callee, at)) {
-          final cell? => !_isOwn(cell),
-          null => false,
-        },
+        (callee, at) =>
+            switch (cellSetBy(callee, at) ?? actionRunBy(callee, at)?.cell) {
+              final cell? => !_isOwn(cell),
+              null => false,
+            },
       );
 
   /// Whether [handler] is meant to do something in the browser: change the
@@ -794,6 +861,7 @@ class BindingResolver {
   /// Whether calling [callee] changes state of this island, or the server.
   bool _isEffect(Expression callee, Scope scope) =>
       setterCell(callee, scope) != null ||
+      actionRunBy(callee, scope) != null ||
       callee is IdentifierExpression &&
           const {'rpc', 'service'}.contains(callee.name) &&
           !scope.contains(callee.name);
@@ -1109,6 +1177,60 @@ class BindingResolver {
     if (origin is! FixedOrigin && origin is! UnknownOrigin) return null;
     final value = _isDeclared(callee, scope) ? _try(callee, scope) : null;
     return value == null ? null : RenderContext.cellSetBy(value);
+  }
+
+  /// The action [callee] runs, of whatever island: `add.run`,
+  /// `finish.of(task.id).run`, or another name for one of these.
+  ResolvedAction? actionRunBy(Expression callee, Scope scope) {
+    if (callee case MemberExpression(
+      :final object,
+      property: LiteralExpression(value: 'run'),
+      computed: false,
+    )) {
+      final action = _actionOf(object, scope);
+      if (action != null) return action;
+    }
+    return switch (_named(callee, scope)) {
+      (final expression, final from) => actionRunBy(expression, from),
+      null => null,
+    };
+  }
+
+  ResolvedAction? _actionOf(Expression node, Scope scope) {
+    final cell = cellOf(node, scope);
+    if (cell != null) {
+      return cell.action == null ? null : (cell: cell, key: null, scope: scope);
+    }
+    if (node
+        case CallExpression(
+          callee: MemberExpression(
+            :final object,
+            property: LiteralExpression(value: 'of'),
+            computed: false,
+          ),
+          arguments: [final key],
+        )
+        when key is! SpreadExpression) {
+      final cell = cellOf(object, scope);
+      if (cell?.action != null) return (cell: cell!, key: key, scope: scope);
+    }
+    return switch (_named(node, scope)) {
+      (final expression, final from) => _actionOf(expression, from),
+      null => null,
+    };
+  }
+
+  /// What [node], a name or a property of one, was given.
+  (Expression, Scope)? _named(Expression node, Scope scope) {
+    if (node is! IdentifierExpression && node is! MemberExpression) return null;
+    return switch (settle(_follow(node, scope) ?? const UnknownOrigin())) {
+      ExpressionOrigin(fallback: null, :final expression, scope: final from)
+          when expression is IdentifierExpression ||
+              expression is MemberExpression ||
+              expression is CallExpression =>
+        (expression, from),
+      _ => null,
+    };
   }
 
   /// Whether [node] is a name [scope] knows, or a property of one. Asking for

@@ -157,6 +157,12 @@ void _islands() {
     '{click: {data: note, busy: b}}',
   );
   _expect(
+    'an rpc binding of an action names its state and the run',
+    '${islandActions('{"click":{"action":"x.y","into":"add"},"input":{"action":"x.z","into":"drop","key":"task.id","reset":"title open","reload":"a.b"},"blur":{"action":"x.y"}}')}',
+    '{click: (into: add, key: null, reload: [], reset: []), '
+        'input: (into: drop, key: task.id, reload: [a.b], reset: [title, open])}',
+  );
+  _expect(
     'server packages among the compiled files are found',
     ClientRuntime.serverSources(
       'file:///x/packages/lahg_render/lib/src/island.dart\n'

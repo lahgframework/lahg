@@ -156,6 +156,47 @@ Map<String, Map<String, String>> islandRpcTargets(String source) {
   };
 }
 
+/// `data-lahg-rpc` → DOM event name → the state that follows the call, for
+/// those that are a `cycle.action()`: `into` is its key, and `key` the source
+/// of what tells one run from another, as in `finish.of(task.id)`. After a
+/// success the state `reset` names goes back to its first value, and the
+/// queries `reload` names are asked again.
+///
+/// ```dart
+/// islandActions('{"click":{"action":"tasks.add","into":"add","reset":"title open"}}');
+/// // → {click: (into: add, key: null, reload: [], reset: [title, open])}
+/// ```
+Map<String, IslandAction> islandActions(String source) {
+  if (source.trim().isEmpty) return const {};
+  final decoded = _json(source, 'rpc');
+  if (decoded is! Map) {
+    throw IslandException('rpc is not an object: $source');
+  }
+  List<String> names(Object? value) =>
+      value is String && value.isNotEmpty ? value.split(' ') : const [];
+  return {
+    for (final MapEntry(:key, :value) in decoded.entries)
+      if (value case {'into': final String into})
+        '$key': (
+          into: into,
+          key: switch (value['key']) {
+            final String source => source,
+            _ => null,
+          },
+          reload: names(value['reload']),
+          reset: names(value['reset']),
+        ),
+  };
+}
+
+/// What [islandActions] tells about one event.
+typedef IslandAction = ({
+  String into,
+  String? key,
+  List<String> reload,
+  List<String> reset,
+});
+
 /// `data-lahg-query` → list of pending queries the browser must resolve
 /// via ServiceStub.
 ///

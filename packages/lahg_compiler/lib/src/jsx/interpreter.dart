@@ -1541,7 +1541,7 @@ class Evaluator {
           // The browser knows the state by the name of the variable.
           if (claimed != null && frame.cells.indexOf(claimed) >= before) {
             _nameCell(frame, claimed, local);
-            origin = StateOrigin(claimed);
+            origin = settled is StateOrigin ? settled : StateOrigin.of(claimed);
           }
         }
         _track(scope, local, origin);
@@ -1595,6 +1595,10 @@ class Evaluator {
       };
     } else if (value is Map) {
       extracted = value[binding.key ?? binding.name];
+    } else if (value is CycleState ||
+        value is CycleQuery ||
+        value is CycleAction) {
+      extracted = _member(value, binding.key ?? binding.name);
     }
     if (extracted == null && binding.defaultValue != null) {
       return evalExpr(binding.defaultValue!, scope, rc);
@@ -2174,9 +2178,13 @@ class Evaluator {
       frame.lastCell = null;
       rc!.lastCall = null;
       final made = callTarget(method, args, scope, rc);
+      frame.lastCell?.action?.cellNamed = (name) =>
+          rc.resolver(this)?.cellOf(IdentifierExpression(name), scope) ??
+          // A name a hook was given is one of the component around it.
+          frame.cells.where((cell) => cell.key == name).firstOrNull;
       (scope.calls ??= Map.identity())[expression] = switch (key) {
-        'state' || 'query' => switch (frame.lastCell) {
-          final cell? => StateOrigin(cell),
+        'state' || 'query' || 'action' => switch (frame.lastCell) {
+          final cell? => StateOrigin.of(cell),
           null => const UnknownOrigin(),
         },
         'memo' => _returnedLast(rc),
@@ -2718,6 +2726,7 @@ class Evaluator {
     if (object is UICycle) return _cycleMember(object, '$key');
     if (object is CycleState) return _cycleStateMember(object, '$key');
     if (object is CycleQuery) return _cycleQueryMember(object, '$key');
+    if (object is CycleAction) return _cycleActionMember(object, '$key');
     if (object is CycleServiceStub)
       return _cycleServiceStubMember(object, '$key');
     return null;
@@ -2754,6 +2763,9 @@ class Evaluator {
           args.isNotEmpty ? args.first : null,
           args.length > 1 && args[1] is List ? args[1] as List : null,
         );
+      case 'action':
+        return (List<Object?> args) =>
+            cycle.action(args.elementAtOrNull(0), args.elementAtOrNull(1));
       case 'id':
         return (List<Object?> args) => cycle.id();
       case 'service':
@@ -2798,6 +2810,19 @@ class Evaluator {
         return null;
     }
   }
+
+  /// Methods and properties exposed on a `CycleAction`.
+  Object? _cycleActionMember(CycleAction action, String key) => switch (key) {
+    'status' => action.status,
+    'isIdle' => true,
+    'isBusy' || 'isSuccess' || 'isError' => false,
+    'of' => (List<Object?> args) => action,
+    'run' => (List<Object?> args) => throw LahgException(
+      "run() of cycle.action('${action.name}') is for event handlers, such as "
+      'onClick={() => add.run({ title: title })}',
+    ),
+    _ => null, // data and error: there are none yet
+  };
 
   /// Methods and properties exposed on a `CycleQuery`.
   Object? _cycleQueryMember(CycleQuery query, String key) {
@@ -3162,10 +3187,22 @@ class Evaluator {
   /// Adds the island marker to [inner] unless an element inside already
   /// carried it.
   String _finishIsland(Island island, String inner) {
-    if (island.rootConsumed) return inner;
-    final state = escapeHtml(RenderContext.encodeState(island.state));
-    return '<div data-lahg-island="${island.id}" data-lahg-state="$state">'
-        '$inner</div>';
+    return island.rootConsumed
+        ? inner
+        : '<div${_rootMarker(island)}>$inner</div>';
+  }
+
+  /// The attributes of the element that stands for [island]: its id and state,
+  /// and the queries the browser has to send.
+  static String _rootMarker(Island island) {
+    final state = RenderContext.encodeState(island.state);
+    final marker =
+        ' data-lahg-island="${island.id}" data-lahg-state="${escapeHtml(state)}"';
+    if (island.pendingQueries.isEmpty) return marker;
+    final queries = jsonEncode([
+      for (final query in island.pendingQueries) query.toJson(),
+    ]);
+    return '$marker data-lahg-query="${escapeHtml(queries)}"';
   }
 
   FutureOr<void> _element(
@@ -4368,17 +4405,7 @@ class Evaluator {
     final isRoot = island.decorateRoot && !island.rootConsumed;
     if (isRoot) {
       island.rootConsumed = true;
-      final state = escapeHtml(RenderContext.encodeState(island.state));
-      out.write(' data-lahg-island="${island.id}"');
-      out.write(' data-lahg-state="$state"');
-
-      // Emit pending queries for the browser to resolve via ServiceStub.
-      if (island.pendingQueries.isNotEmpty) {
-        final queryJson = jsonEncode(
-          island.pendingQueries.map((q) => q.toJson()).toList(),
-        );
-        out.write(' data-lahg-query="${escapeHtml(queryJson)}"');
-      }
+      out.write(_rootMarker(island));
     }
 
     final derived = _writeIslandHandlers(out, attributes, rc, explicit);
@@ -4408,7 +4435,11 @@ class Evaluator {
     bool isPerItem(String? source) =>
         source != null && (perItem?.hasMatch(source) ?? false);
     if (derived.updates.values.any(isPerItem)) return;
-    if (derived.rpcs.values.any((rpc) => isPerItem(rpc['args']))) return;
+    if (derived.rpcs.values.any(
+      (rpc) => isPerItem(rpc['args']) || isPerItem(rpc['key']),
+    )) {
+      return;
+    }
 
     derived.events.forEach((event, keys) {
       final merged = island.events.putIfAbsent(event, () => <String>[]);
@@ -4476,9 +4507,15 @@ class Evaluator {
           );
           if (effects.length > 1) {
             rc.warnWithoutEffect(
-              'event handler ${attribute.name} calls the server, and nothing '
-              'else it does happens: rpc(name, args, {data: setNote, error: '
-              'setError, busy: setBusy}) changes the state meanwhile and after',
+              call.containsKey('into')
+                  ? 'event handler ${attribute.name} runs an action, and '
+                        'nothing else it does happens: the action has its own '
+                        'state, and {data: setNote} as an option of '
+                        'cycle.action() puts the answer into another one'
+                  : 'event handler ${attribute.name} calls the server, and '
+                        'nothing else it does happens: rpc(name, args, {data: '
+                        'setNote, error: setError, busy: setBusy}) changes '
+                        'the state meanwhile and after',
               attribute.value?.span,
               nested: true,
             );
@@ -4494,7 +4531,8 @@ class Evaluator {
           rc.warnWithoutEffect(
             'event handler ${attribute.name} does something the browser '
             'runtime cannot evaluate: call setters one after the other, or '
-            'rpc(), without loops, conditions or variables',
+            'rpc() or run() of an action, without loops, conditions or '
+            'variables',
             attribute.value?.span,
             nested: true,
           );
@@ -4630,9 +4668,31 @@ class Evaluator {
     RenderContext rc, {
     bool requireState = true,
   }) {
-    final resolved = rc
-        .resolver(this)!
-        .resolve(expression, scope, requireState: requireState);
+    final resolver = rc.resolver(this)!;
+    final resolved = resolver.resolve(
+      expression,
+      scope,
+      requireState: requireState,
+    );
+    if (requireState) {
+      if (resolver.withoutValue case final state?) {
+        final name = _sketch(state);
+        rc.warnWithoutEffect(
+          '{$name} is what cycle.state() returned, not what it holds: write '
+          '{$name.value}',
+          state.span ?? expression.span,
+          nested: true,
+        );
+      } else if (resolved != null && resolver.hasStatus(resolved)) {
+        final name = _sketch(expression);
+        rc.warnWithoutEffect(
+          '{$name} is a query or an action as a whole: use a part of it, such '
+          'as {$name.data}, {$name.status} or {$name.isBusy}',
+          expression.span,
+          nested: true,
+        );
+      }
+    }
     return resolved == null ? null : printExpression(resolved);
   }
 
@@ -4707,6 +4767,12 @@ class Evaluator {
         methodName = serviceCall.$2;
         call = serviceCall.$3;
         break;
+      }
+      if (statement is CallExpression) {
+        final action = rc.resolver(this)!.actionRunBy(statement.callee, scope);
+        if (action != null) {
+          return _actionCall(action, statement, scope, rc, attribute);
+        }
       }
     }
     if (call == null) return null;
@@ -4793,6 +4859,60 @@ class Evaluator {
       return null;
     }
     return {'action': name.value as String, 'args': args, ...targets};
+  }
+
+  /// `add.run({title: title})` → what [_rpcCall] gives for `rpc()`, and
+  /// `into`, the state that says how it goes; of `finish.of(task.id)` also the
+  /// `key`, as a source like `args`.
+  Map<String, String>? _actionCall(
+    ResolvedAction action,
+    CallExpression call,
+    Scope scope,
+    RenderContext rc,
+    String attribute,
+  ) {
+    final binding = action.cell.action!;
+    final arguments = call.arguments;
+    final args = arguments.isEmpty
+        ? '{}'
+        : arguments.length > 1 || arguments.first is SpreadExpression
+        ? null
+        : _bindingSource(arguments.first, scope, rc, requireState: false);
+    final key = switch (action.key) {
+      null => null,
+      final key => _bindingSource(key, action.scope, rc, requireState: false),
+    };
+    if (args == null || action.key != null && key == null) {
+      rc.warnWithoutEffect(
+        "event handler $attribute: run() of cycle.action('${binding.name}') "
+        'takes one object, and may only read island state and list items',
+        call.span,
+        nested: true,
+      );
+      return null;
+    }
+    final island = rc.resolver(this)!.island;
+    final reset = [
+      for (final name in binding.reset)
+        switch (binding.cellNamed?.call(name)) {
+          final cell?
+              when !cell.hasStatus && island.frame.cells.contains(cell) =>
+            cell.key,
+          _ => throw LahgException(
+            "cycle.action('${binding.name}', …): reset names \"$name\", which is "
+            'no state of this component',
+          ),
+        },
+    ];
+    return {
+      'action': binding.name,
+      'args': args,
+      'into': action.cell.key,
+      'key': ?key,
+      'data': ?binding.data?.key,
+      if (reset.isNotEmpty) 'reset': reset.join(' '),
+      if (binding.reload.isNotEmpty) 'reload': binding.reload.join(' '),
+    };
   }
 
   /// `{data: setNote, error: setError}` → `{data: note, error: error}`: the
@@ -4937,7 +5057,9 @@ class Evaluator {
       case CallExpression(callee: IdentifierExpression(name: 'rpc'))
           when scope.lookup('rpc') == null:
         return; // malformed, which was reported
-      case final CallExpression call when _serviceCallOf(call, scope) != null:
+      case final CallExpression call
+          when _serviceCallOf(call, scope) != null ||
+              resolver.actionRunBy(call.callee, scope) != null:
         return;
       default:
         // `start(() => setCount(1))`, `ok || setCount(1)`: never silently.

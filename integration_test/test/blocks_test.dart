@@ -161,6 +161,45 @@ function Page({ start }) {
 export default Page;
 ''';
 
+const _cycle = r'''
+function Field({ label, state }) {
+  return <label>{label} <input value={state.value} onInput={(event) => state.set(event.target.value)} /></label>;
+}
+
+function Page({ start }, cycle) {
+  const title = cycle.state(start.title);
+  const items = cycle.state(start.items);
+  const user = cycle.state(start.user);
+  const open = cycle.state(start.open);
+  const n = cycle.state(start.n);
+  const asking = cycle.state(start.asking);
+  const long = title.value.length > 3;
+  return (
+    <main>
+      <section id="show">
+        <h1 className={long ? 'long' : 'short'}>{title.value}</h1>
+        <p>{title.value ? <b>{title.value.toUpperCase()}</b> : <i>no title</i>}</p>
+        <ul>{items.value.map((item) => <li key={item.id}>{item.name} {n.value}</li>)}</ul>
+        <p>{items.value.length}: {user.value.name}, {user.value.tags.join('/')}</p>
+        <div>{open.value && <nav>{title.value} {n.value}</nav>}</div>
+        <div>{asking.value !== null && <em>{asking.value.name}?</em>}</div>
+        <Field label="Title" state={title} />
+      </section>
+      <button id="title" onClick={() => title.set(title.value + 'x')}>title</button>
+      <button id="empty" onClick={() => title.set('')}>empty</button>
+      <button id="add" onClick={() => items.set([...items.value, { id: n.value + 10, name: title.value }])}>add</button>
+      <button id="drop" onClick={() => items.update((list) => list.slice(1))}>drop</button>
+      <button id="user" onClick={() => user.set({ ...user.value, name: title.value, tags: [...user.value.tags, 'n'] })}>user</button>
+      <button id="open" onClick={() => open.set(!open.value)}>open</button>
+      <button id="n" onClick={() => n.update((value) => value + 1)}>n</button>
+      <div>{items.value.map((item) => <button key={item.id} className="pick" onClick={() => asking.set(item)}>ask</button>)}</div>
+      <button id="answer" onClick={() => asking.set(null)}>answer</button>
+    </main>
+  );
+}
+export default Page;
+''';
+
 /// What `#show` displays: tags, classes and text, without what is only there
 /// for the runtime.
 const _shown = r'''
@@ -352,6 +391,60 @@ export default Page;
     expect(await after(['#open', '#a', '#r2 button']), '11 21 31 31');
     expect(browser.errors, isEmpty);
     expect(browser.messages, isEmpty);
+  }, skip: skip);
+
+  test('the state of a cycle, whatever its type', () async {
+    const start = {
+      'title': 'Tea',
+      'items': [
+        {'id': 1, 'name': 'a'},
+      ],
+      'user': {
+        'name': 'Ada',
+        'tags': ['x', 'y'],
+      },
+      'open': false,
+      'n': 0,
+      'asking': null,
+    };
+    await _compare(
+      _cycle,
+      starts: [
+        start,
+        {...start, 'title': '', 'items': <Object?>[], 'open': true},
+      ],
+      buttons: const [
+        ...['title', 'empty', 'add', 'add', 'drop', 'user', 'open', 'n'],
+        ...['pick', 'pick', 'answer'],
+      ],
+    );
+  }, skip: skip);
+
+  test('a field shows what is typed into the state of a cycle', () async {
+    final server = await serveFiles({
+      'views/index.lah': r'''
+function Page(props, cycle) {
+  const title = cycle.state('');
+  return <main><input value={title.value} onInput={(event) => title.set(event.target.value)} /><p>{title.value}</p></main>;
+}
+export default Page;
+''',
+    }, clientRuntime: await buildClientRuntime());
+    final browser = await openBrowser();
+    await browser.open('${server.uri('/')}');
+    expect(
+      await browser.eval('''
+(async () => {
+  const field = document.querySelector('input');
+  for (const letter of 'Milk') {
+    field.value += letter;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise((done) => setTimeout(done, 0));
+  }
+  return field.value + ' ' + document.querySelector('p').textContent;
+})()'''),
+      'Milk Milk',
+    );
   }, skip: skip);
 
   test('a query, once it is answered', () async {

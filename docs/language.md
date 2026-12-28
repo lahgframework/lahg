@@ -69,6 +69,8 @@ reads it. This follows the state:
 | components | the state may be passed on as props and `children`, through any number of components without state of their own |
 
 | constants | `const total = price * count`, also through `useMemo`, a context, or a hook of your own that returns a value, a list or an object |
+| `cycle.state` | `const title = cycle.state('')` is read as `{title.value}`, of any type, and changed with `title.set(…)` or `title.update((old) => …)` |
+| `cycle.action` | `const add = cycle.action('tasks.add')` calls a server function with `add.run({ title })` and is read as `add.isBusy`, `add.data` or `add.error`; see [below](#actions) |
 
 Give rows a `key`: a row that stays keeps its element, with focus and selection.
 
@@ -108,14 +110,113 @@ with the finished list, or keep a second piece of state.
 
 **Handlers** call setters, one after the other: with a value, a function of the state
 (`setCount((count) => count + 1)`), or an action for the reducer. A reducer may have
-constants and `if`, but no loop. Or they call `rpc()`, once: it changes the state through
-`{data: setNote, error: setError, busy: setBusy}`, and nothing else in that handler
-happens. Of the event they can read
+constants and `if`, but no loop. Or they run an [action](#actions) or call `rpc()`, once.
+`rpc()` changes the state through `{data: setNote, error: setError, busy: setBusy}`.
+Nothing else in such a handler happens. Of the event they can read
 `type` and, of `target`, `name`, `value`, `checked`, `type`, `href` and
 `validationMessage`. Loops, conditions around a setter and variables are reported, since
 the handler would do nothing.
 
-Further limits:
+### Actions
+
+`cycle`, the second parameter of a component, declares a call of a
+[server function](../packages/lahg_server/README.md#server-functions) and keeps track of it:
+
+```jsx
+function Tasks({ start }, cycle) {
+  const [title, setTitle] = useState('');
+  const [tasks, setTasks] = useState(start);
+  const add = cycle.action('tasks.add', { data: setTasks, reset: ['title'] });
+  const finish = cycle.action('tasks.finish', { data: setTasks });
+  return (
+    <main>
+      <title>Tasks</title>
+      <h1>Tasks</h1>
+      <form onSubmit={() => add.run({ title })}>
+        <input aria-label="Title" value={title} onInput={(e) => setTitle(e.target.value)} />
+        <button type="submit" disabled={add.isBusy}>{add.isBusy ? 'Saving…' : 'Add'}</button>
+      </form>
+      {add.isError && <p role="alert">{add.error.message}</p>}
+      <ul>
+        {tasks.map((task) => (
+          <li key={task.id}>
+            {task.title}
+            <button
+              type="button"
+              disabled={finish.of(task.id).isBusy}
+              onClick={() => finish.of(task.id).run({ id: task.id })}
+            >
+              Finish
+            </button>
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+}
+
+export default Tasks;
+```
+
+| | |
+|---|---|
+| `run(input)` | calls the server function; for event handlers. While the action is busy, another `run` is ignored, so a second click adds nothing twice |
+| `status` | `'idle'` until the first run, then `'busy'`, then `'success'` or `'error'`; `isIdle`, `isBusy`, `isSuccess` and `isError` ask for one of them |
+| `data` | the last answer, or `null`. It stays while the next run is busy and when that fails |
+| `error` | `{code, message, status, fields}` after a failure, otherwise `null` |
+| `of(key)` | the same for one row of a list: each key has a status, data and error of its own |
+
+Three options say what happens after a success, in this order. After a failure none of it
+does.
+
+| | |
+|---|---|
+| `data: setTasks` | puts the answer into that state as well |
+| `reset: ['title']` | sets the state of this component with these names to its first value: empties fields, closes a dialog. What changed while the action was busy stays as it is |
+| `reload: ['tasks.list']` | asks every `cycle.query` of the page again that calls this server function, also in other components. They show the data they have until the answer is there |
+
+```jsx
+function AddTask(props, cycle) {
+  const [title, setTitle] = useState('');
+  const add = cycle.action('tasks.add', { reset: ['title'], reload: ['tasks.list'] });
+  return (
+    <form onSubmit={() => add.run({ title })}>
+      <input aria-label="Title" value={title} onInput={(e) => setTitle(e.target.value)} />
+      <button type="submit" disabled={add.isBusy}>Add</button>
+    </form>
+  );
+}
+
+function TaskList(props, cycle) {
+  const tasks = cycle.query(() => cycle.service('tasks').call('list', {}), []);
+  return (
+    <div>
+      {tasks.isBusy
+        ? <p>Loading…</p>
+        : <ul>{tasks.data?.items.map((task) => <li key={task.id}>{task.title}</li>)}</ul>}
+      {tasks.isError && <p role="alert">The list is not up to date</p>}
+    </div>
+  );
+}
+
+function Page() {
+  return (
+    <main>
+      <title>Tasks</title>
+      <h1>Tasks</h1>
+      <AddTask />
+      <TaskList />
+    </main>
+  );
+}
+
+export default Page;
+```
+
+Actions run one after the other, in the order of the clicks. Each is busy from its click
+on, also while it waits for the one before.
+
+### Limits
 
 - An `if`, an early `return` and `return a ? <B /> : <C />` are decided once, on the server.
   Return one element, and put the condition into it: `<div>{a ? <B /> : <C />}</div>`.

@@ -86,6 +86,7 @@ class HydrationPlan
   bool get clean
   final List<HydrationMismatch> mismatches
   final List<IslandHydration> islands
+typedef IslandAction = ({String into, String? key, List<String> reload, List<String> reset})
 class IslandException implements Exception
   IslandException(String message)
   String toString()
@@ -202,6 +203,7 @@ Set<String> applyIslandUpdates(Map<String, String> updates, Map<String, Object?>
 void clearStubs()
 Object? evaluateIsland(String source, {required Map<String, Object?> state, Object? event})
 bool isIslandTruthy(Object? value)
+Map<String, ({String into, String? key, List<String> reload, List<String> reset})> islandActions(String source)
 String islandAttributeValue(Object? value)
 Map<String, String> islandAttributes(String source)
 bool islandDropsAttribute(Object? value)

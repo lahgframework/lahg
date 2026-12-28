@@ -1,5 +1,12 @@
 library package:lahg_compiler/lahg_compiler.dart
 
+class ActionBinding
+  ActionBinding(String name, {StateCell? data, List<String> reload = const [], List<String> reset = const []})
+  StateCell? Function(String)? cellNamed
+  final List<String> reload
+  final List<String> reset
+  final StateCell? data
+  final String name
 class ArrayExpression extends Expression
   ArrayExpression(List<Expression> elements, {SourceSpan? span})
   final List<Expression> elements
@@ -148,6 +155,10 @@ class CssRegistry
   void registerFile(String source, {String? path})
 class CssTag
   CssTag()
+class CycleAction
+  CycleAction(String name)
+  String get status
+  final String name
 class CycleQuery
   CycleQuery.busy()
   CycleQuery.failure(Object? error)
@@ -709,11 +720,14 @@ class SpreadExpression extends Expression
   SpreadExpression(Expression target, {SourceSpan? span})
   final Expression target
 class StateCell
+  ActionBinding? action
   FunctionClosure? reducer
   Object? value
   StateCell({required String slot, required Object? initial})
   String get key
   String? name
+  bool get hasStatus
+  bool isCycle
   bool isQuery
   final Object? initial
   final String slot
@@ -771,6 +785,7 @@ class TryStatement extends Statement
   final SourceSpan? catchParamSpan
   final String? catchParam
 class UICycle
+  CycleAction action(Object? name, [Object? options])
   CycleQuery query(Object? fn, [List<Object?>? deps])
   CycleRef ref(Object? initial)
   CycleServiceStub service(String name)

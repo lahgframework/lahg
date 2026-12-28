@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Runs `cycle.action()`: `into` in `data-lahg-rpc` names the state that says how the call
+  goes, `key` tells the rows of a list apart, and `reset` and `reload` say what follows a
+  success. `islandActions` reads them.
+- A query that is asked again keeps its data until the answer is there. Of several answers
+  the one to the last question counts.
+
 ## 1.2.0
 
 - `data-lahg-scroll-to="[aria-current]"` on an element that scrolls shows the first match

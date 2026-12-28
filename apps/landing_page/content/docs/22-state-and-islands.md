@@ -81,7 +81,7 @@ Handler memanggil setter, satu setelah yang lain. Nilainya dapat berupa:
 - fungsi atas state sebelumnya: `setCount((count) => count + 1)`;
 - action untuk [reducer](/docs/hooks#usereducer).
 
-Atau handler memanggil `rpc()` satu kali. Pemanggilan itu mengubah state lewat `{data: setNote, error: setError, busy: setBusy}`, dan setter lain di handler yang sama tidak berpengaruh.
+Atau handler menjalankan satu [action](/docs/hooks#cycle-action), atau memanggil `rpc()` satu kali. `rpc()` mengubah state lewat `{data: setNote, error: setError, busy: setBusy}`. Setter lain di handler yang sama tidak berpengaruh.
 
 Perulangan, kondisi di sekitar setter, dan variabel di dalam handler dilaporkan sebagai peringatan, karena handler seperti itu tidak akan berbuat apa-apa di browser. Taruh kondisinya di dalam nilainya: `setCount(count < 10 ? count + 1 : count)`.
 

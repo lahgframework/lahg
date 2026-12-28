@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Snippet `action` for `cycle.action()`.
+
 ## 0.7.0
 
 - New icons, drawn like the favicon of the website. Those of `.lah` files follow the light

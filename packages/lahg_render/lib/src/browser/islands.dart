@@ -85,6 +85,15 @@ final ReactiveContext _ctx = ReactiveContext(
 /// writes wake exactly the effects that read the key.
 final Map<String, ReactiveState> _islandStates = <String, ReactiveState>{};
 
+/// What a state began with, for `reset` of a `cycle.action()`.
+final Expando<Map<String, Object?>> _firstValues = Expando();
+
+ReactiveState _newState(Map<String, Object?> values) {
+  final state = ReactiveState(_ctx, values);
+  _firstValues[state] = state.toPlain();
+  return state;
+}
+
 /// Root element each live island was bound to — how a rebind after a swap
 /// tells an island that stayed in the page from one the response brought.
 final Map<String, Element> _islandRoots = <String, Element>{};
@@ -370,7 +379,7 @@ void _hydrateFromPayload(
     if (root == null) continue; // reported as missingIsland above
     // ReactiveState copies the plan's map, so later writes never mutate
     // the payload record.
-    final state = ReactiveState(_ctx, island.state);
+    final state = _newState(island.state);
     _islandStates[island.id] = state;
     _islandRoots[island.id] = root;
     _scheduleIslandBind(root, island.id, state);
@@ -382,8 +391,7 @@ void _hydrateFromPayload(
 void _bindFromMarkers(Map<String, Element> rootsById) {
   rootsById.forEach((id, root) {
     try {
-      final state = ReactiveState(
-        _ctx,
+      final state = _newState(
         islandState(root.getAttribute('${_prefix}state') ?? '{}'),
       );
       _islandStates[id] = state;
@@ -1008,7 +1016,7 @@ void _resolveQueries(Iterable<Element> roots) {
     try {
       final queries = islandQueries(querySource);
       for (final query in queries) {
-        _resolveQuery(node, id, query);
+        unawaited(_resolveQuery(node, query));
       }
     } catch (error) {
       console.warn('lahg: query parse failed: $error'.toJS);
@@ -1016,14 +1024,59 @@ void _resolveQueries(Iterable<Element> roots) {
   }
 }
 
+/// Asks the queries [names], such as `tasks.list`, again, in every island of
+/// the page.
+void _reloadQueries(List<String> names) {
+  if (names.isEmpty) return;
+  final roots = document.querySelectorAll(
+    '[data-lahg-island][data-lahg-query]',
+  );
+  for (var i = 0; i < roots.length; i++) {
+    final root = roots.item(i)! as Element;
+    if (root.hasAttribute('${_prefix}disposed')) continue;
+    try {
+      for (final query in islandQueries(
+        root.getAttribute('${_prefix}query')!,
+      )) {
+        if (names.contains('${query.service}.${query.method}')) {
+          unawaited(_resolveQuery(root, query));
+        }
+      }
+    } catch (error) {
+      console.warn('lahg: query parse failed: $error'.toJS);
+    }
+  }
+}
+
+/// How often each query of a state was asked, by its key.
+final Expando<Map<String, int>> _asked = Expando();
+
 /// Resolves one pending query: calls ServiceStub, updates island state.
+///
+/// Asked again, it keeps the data it has until the answer is there, and also
+/// when that is a failure. Of several answers the one to the last question
+/// counts, whichever arrives last.
 Future<void> _resolveQuery(
   Element root,
-  String islandId,
   ({String service, String method, String args, String key, String slot}) query,
 ) async {
   final state = _stateOf(root);
   if (state == null) return;
+  final asked = _asked[state] ??= {};
+  final turn = asked[query.key] = (asked[query.key] ?? 0) + 1;
+  void put(String status, Object? data, [String? error]) {
+    if (query.key.isEmpty || asked[query.key] != turn) return;
+    state[query.key] = <String, Object?>{
+      'status': status,
+      'data': data,
+      'error': error,
+    };
+  }
+
+  final before = state[query.key];
+  final data = before is Map ? before['data'] : null;
+  // After a failure there is nothing to show meanwhile.
+  if (before is Map && before['status'] == 'error') put('busy', data);
 
   try {
     // Evaluate args against island state (same as data-lahg-rpc args).
@@ -1036,25 +1089,12 @@ Future<void> _resolveQuery(
       args is Map ? args.map((k, v) => MapEntry('$k', v)) : <String, Object?>{},
     );
 
-    // Update island state with the resolved query result (CycleQuery shape).
-    if (query.key.isNotEmpty) {
-      state[query.key] = <String, Object?>{
-        'status': 'success',
-        'data': result,
-        'error': null,
-      };
-    }
+    put('success', result);
   } catch (error) {
     console.error(
       'lahg: query ${query.service}.${query.method} failed: $error'.toJS,
     );
-    if (query.key.isNotEmpty) {
-      state[query.key] = <String, Object?>{
-        'status': 'error',
-        'data': null,
-        'error': '$error',
-      };
-    }
+    put('error', data, '$error');
   }
 }
 
@@ -1111,9 +1151,22 @@ void _islandEvent(Element target, String type, Event event) {
       console.warn('lahg: rpc args failed: $error'.toJS);
       return;
     }
-    final targets = islandRpcTargets(
-      element.getAttribute('${_prefix}rpc') ?? '',
-    )[type];
+    final source = element.getAttribute('${_prefix}rpc') ?? '';
+    final targets = islandRpcTargets(source)[type];
+    if (islandActions(source)[type] case final action?) {
+      final String? key;
+      try {
+        key = switch (action.key) {
+          null => null,
+          final key => islandText(evaluateIsland(key, state: scope)),
+        };
+      } catch (error) {
+        console.warn('lahg: key of an action failed: $error'.toJS);
+        return;
+      }
+      _runAction(root, rpc.action, args, action, key, targets?['data']);
+      return;
+    }
     enqueue(
       () => _callRpc(element, root, rpc.action, args, targets ?? const {}),
     );
@@ -1161,6 +1214,129 @@ void _islandEvent(Element target, String type, Event event) {
   }
 }
 
+/// What the state [into] of a `cycle.action()` says about the run [key], or
+/// about the action itself.
+Map<Object?, Object?> _actionState(
+  ReactiveState state,
+  String into,
+  String? key,
+) {
+  final own = state[into];
+  if (own is! Map) return const {};
+  if (key == null) return own;
+  final runs = own['of'];
+  final run = runs is Map ? runs[key] : null;
+  return run is Map ? run : const {};
+}
+
+/// Runs a `cycle.action()`: says that it is busy at once, even when other
+/// calls are still to be answered, and how it went afterwards.
+///
+/// While it is busy, another run of the same action (and [key]) is ignored:
+/// a second click must not add a thing twice. The answer goes to `data`, and
+/// to the state [data] names; then the state in `reset` goes back to its first
+/// value, unless it changed meanwhile, and the queries in `reload` are asked
+/// again. A failure does none of this and keeps the data there was.
+void _runAction(
+  Element root,
+  String action,
+  Object? args,
+  IslandAction options,
+  String? key,
+  String? data,
+) {
+  final state = _stateOf(root);
+  if (state == null) return;
+  final into = options.into;
+  final before = _actionState(state, into, key);
+  if (before['status'] == 'busy') return;
+
+  void put(String status, Object? data, [Object? error]) {
+    final own = state[into];
+    final next = <String, Object?>{
+      'status': status,
+      'data': data,
+      'error': error,
+    };
+    // New maps, since a change inside the old one wakes nothing.
+    state[into] = <String, Object?>{
+      if (own is Map)
+        for (final entry in own.entries) '${entry.key}': entry.value,
+      if (key == null)
+        ...next
+      else
+        'of': <String, Object?>{
+          if (own case {'of': final Map<Object?, Object?> runs})
+            for (final entry in runs.entries) '${entry.key}': entry.value,
+          key: next,
+        },
+    };
+  }
+
+  final sent = {for (final name in options.reset) name: state[name]};
+  put('busy', before['data']);
+  enqueue(() async {
+    final answer = await _post(action, args);
+    if (answer.failure case final failure?) {
+      return put('error', before['data'], failure);
+    }
+    put('success', answer.data);
+    if (data != null) state[data] = answer.data;
+    sent.forEach((name, value) {
+      // What was typed or opened since belongs to the next run.
+      if (state[name] == value) state[name] = _firstValues[state]?[name];
+    });
+    _reloadQueries(options.reload);
+  });
+}
+
+/// The answer to a call of the server: what it returned, in `data` or, from
+/// an action that answers with state, in `state`; or why there is none.
+typedef _Answer = ({
+  Object? data,
+  Map<Object?, Object?>? state,
+  Map<String, Object?>? failure,
+});
+
+/// Calls [action] with [args]. Never throws.
+Future<_Answer> _post(String action, Object? args) async {
+  _Answer failed(int status, String body, String detail) {
+    console.error('lahg: rpc $action failed: $detail'.toJS);
+    return (data: null, state: null, failure: rpcFailure(status, body));
+  }
+
+  try {
+    final response = await sendRequest(
+      '$rpcPrefix$action',
+      'POST',
+      headers: const {'content-type': 'application/json'},
+      body: jsonEncode(<String, Object?>{
+        'args': args is Map ? args : <String, Object?>{},
+      }),
+    );
+    final text = (await response.text().toDart).toDart;
+    if (!response.ok) {
+      return failed(response.status, text, '${response.status}');
+    }
+    return switch (jsonDecode(text)) {
+      {'success': true, 'data': final data} => (
+        data: data,
+        state: null,
+        failure: null,
+      ),
+      {'success': true} => (data: null, state: null, failure: null),
+      {'state': final Map<Object?, Object?> state} => (
+        data: state,
+        state: state,
+        failure: null,
+      ),
+      _ => failed(response.status, text, 'no state in the answer'),
+    };
+  } catch (error) {
+    return failed(0, '', '$error');
+  }
+}
+
 /// One RPC round trip: POST the evaluated args, assign the returned state
 /// over the island's live map and re-bind every binding of that island.
 ///
@@ -1185,53 +1361,25 @@ Future<void> _callRpc(
     if (key != null) state[key] = value;
   }
 
-  void failed(int status, String body, String detail) {
-    console.error('lahg: rpc $action failed: $detail'.toJS);
-    element.classList.add('lahg-error');
-    put('error', rpcFailure(status, body));
-  }
-
   setBusy(element, true);
   put('busy', true);
   try {
-    final Response response;
-    final String text;
-    try {
-      response = await sendRequest(
-        '$rpcPrefix$action',
-        'POST',
-        headers: const {'content-type': 'application/json'},
-        body: jsonEncode(<String, Object?>{
-          'args': args is Map ? args : <String, Object?>{},
-        }),
-      );
-      text = (await response.text().toDart).toDart;
-    } catch (error) {
-      return failed(0, '', '$error');
+    final answer = await _post(action, args);
+    if (answer.failure case final failure?) {
+      element.classList.add('lahg-error');
+      put('error', failure);
+      return;
     }
-    if (!response.ok) {
-      return failed(response.status, text, '${response.status}');
-    }
-
-    final decoded = jsonDecode(text);
-    final Object? next;
-    if (decoded is Map && decoded['success'] == true) {
-      next = decoded['data'];
-      put('data', next);
-    } else if (decoded is Map && decoded['state'] is Map) {
-      next = decoded['state'];
-    } else {
-      return failed(response.status, text, 'no state in the answer');
-    }
-    if (next is Map && !targets.containsKey('data')) {
+    // Only a server function has an answer that is not state.
+    if (answer.state == null) put('data', answer.data);
+    if (answer.data case final Map<Object?, Object?> next
+        when !targets.containsKey('data')) {
       state.addAll(<String, Object?>{
         for (final entry in next.entries) '${entry.key}': entry.value,
       });
     }
     put('error', null);
     element.classList.remove('lahg-error');
-  } catch (error) {
-    failed(0, '', '$error');
   } finally {
     put('busy', false);
     setBusy(element, false);
@@ -1247,8 +1395,7 @@ ReactiveState? _stateOf(Element root) {
   final stored = _islandStates[id];
   if (stored != null) return stored;
   try {
-    final state = ReactiveState(
-      _ctx,
+    final state = _newState(
       islandState(root.getAttribute('${_prefix}state') ?? '{}'),
     );
     _islandStates[id] = state;

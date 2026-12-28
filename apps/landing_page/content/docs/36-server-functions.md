@@ -75,6 +75,8 @@ Tanpa `data`, jawaban berupa objek digabungkan ke state island: jawaban `{'title
 
 `service('notes').add(args, {...})` adalah cara lain menulis `rpc('notes.add', args, {...})`.
 
+[`cycle.action`](/docs/hooks#cycle-action) mencatat ketiganya sendiri, tanpa `useState` untuk masing-masing, dan mengabaikan klik kedua selama pemanggilan berjalan.
+
 Satu handler memanggil `rpc` satu kali, dan tidak memanggil setter lain. Lihat [Handler](/docs/state-and-islands#handler).
 
 ## Akses

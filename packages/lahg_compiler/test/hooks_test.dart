@@ -16,6 +16,8 @@ void main() {
   _shown();
   _updates();
   _cells();
+  _actions();
+  _markers();
   _reported();
   _notReported();
   _private();
@@ -119,6 +121,58 @@ void _shown() {
     'n > 3 ? "over" : "under"',
     'const LIMIT = 3;',
   );
+
+  // The browser holds the plain value, whatever its type.
+  const title = "const title = cycle.state('a');";
+  shows('a cycle state', '$title return <p>{title.value}</p>;', 'title');
+  shows(
+    'part of a cycle state',
+    "const user = cycle.state({ name: 'a' }); return <p>{user.value.name}</p>;",
+    'user.name',
+  );
+  shows(
+    'what a cycle state calls value itself',
+    'const field = cycle.state({ value: 7 }); '
+        'return <p>{field.value.value}</p>;',
+    'field.value',
+  );
+  shows(
+    'a pattern on a cycle state',
+    "const user = cycle.state({ name: 'a' }); "
+        'const { name } = user.value; return <p>{name}</p>;',
+    'user.name',
+  );
+  shows(
+    'a constant made of a cycle state',
+    '$title const loud = title.value.toUpperCase(); return <p>{loud}</p>;',
+    'title.toUpperCase()',
+  );
+  shows(
+    'a cycle state of a condition',
+    'const n = props.big ? cycle.state(2) : cycle.state(1); '
+        'return <p>{n.value}</p>;',
+    'n',
+  );
+  shows(
+    'the value of a cycle state as a prop',
+    '$title return <Inner name={title.value} />;',
+    'title',
+    'function Inner({ name }) { return <p>{name}</p>; }',
+  );
+  shows(
+    'a cycle state as a prop',
+    '$title return <Inner name={title} />;',
+    'title',
+    'function Inner({ name }) { return <p>{name.value}</p>; }',
+  );
+  shows(
+    'a cycle state in a context',
+    '$title return <Shared.Provider value={{ title }}><Inner /></Shared.Provider>;',
+    'title',
+    'const Shared = createContext(null); '
+        'function Inner() { const { title } = useContext(Shared); '
+        'return <p>{title.value}</p>; }',
+  );
 }
 
 void _updates() {
@@ -168,6 +222,25 @@ void _updates() {
     'const c = cycle.state(1); '
         'return <button onClick={() => c.update((x) => x + 1)}>{c.value}</button>;',
     {'c': 'c + 1'},
+  );
+  does(
+    'set of a cycle',
+    "const c = cycle.state('a'); "
+        "return <button onClick={() => c.set(c.value + 'b')}>{c.value}</button>;",
+    {'c': 'c + "b"'},
+  );
+  does(
+    'the value of a cycle assigned',
+    'const c = cycle.state(1); '
+        'return <button onClick={() => { c.value = 2; }}>{c.value}</button>;',
+    {'c': '2'},
+  );
+  does(
+    'set of a cycle that was passed on',
+    'const c = cycle.state([1]); return <Inner list={c} />;',
+    {'c': '[...c, 2]'},
+    'function Inner({ list }) { return <button '
+        'onClick={() => list.set([...list.value, 2])}>{list.value.length}</button>; }',
   );
 
   String reducer(String action) =>
@@ -281,6 +354,50 @@ void _reported() {
     '$n useEffect(() => { if (n < 3) setN(n + 1); }); return <p>{n}</p>;',
     'effects do not run in the browser',
   );
+  const add = "const add = cycle.action('a.b');";
+  reports(
+    'an action shown as a whole',
+    '$add return <p>{add}</p>;',
+    'use a part of it',
+  );
+  reports(
+    'the action of a row shown as a whole',
+    '$add const [l] = useState([1]); '
+        'return <p>{l.map((i) => <b key={i}>{add.of(i)}</b>)}</p>;',
+    'use a part of it',
+  );
+  reports(
+    'an action and a setter',
+    '$n $add return <button onClick={() => { setN(1); add.run({ n }); }}>{n}</button>;',
+    'nothing else it does happens',
+  );
+  reports(
+    'an action with two inputs',
+    '$n $add return <button onClick={() => add.run(n, 2)}>{n}</button>;',
+    'takes one object',
+  );
+  reports(
+    'the function of an action as the handler',
+    '$add return <button onClick={add.run}>a</button>;',
+    'run() of an action',
+  );
+  const cycle = "const t = cycle.state('a');";
+  for (final (shown, message) in const [
+    ('<p>{t}</p>', 'write {t.value}'),
+    ('<p>{t}{1}</p>', 'write {t.value}'),
+    ("<p>{t + '!'}</p>", 'write {t.value}'),
+    ('<input value={t} />', 'write {t.value}'),
+    ('<p>{t && <b>x</b>}</p>', 'write {t.value}'),
+    ('<p>{t.map((i) => <b key={i}>{i}</b>)}</p>', 'write {t.value}'),
+    ('<Inner name={t} />', 'write {t.value}'),
+  ]) {
+    reports(
+      'a cycle state without its value: $shown',
+      '$cycle return $shown;',
+      message,
+      'function Inner({ name }) { return <p>{name}</p>; }',
+    );
+  }
   for (final (handler, message) in const [
     ("{ setN(2); rpc('a', { n }); }", 'nothing else it does happens'),
     ("{ rpc('a', { n }); rpc('b', { n }); }", 'nothing else it does happens'),
@@ -299,6 +416,268 @@ void _reported() {
     'function Inner({ n }) { const [on, setOn] = useState(true); '
         'return <p onClick={() => setOn(!on)}>{n}{on ? 1 : 2}</p>; }',
   );
+}
+
+/// What the browser is told about `cycle.action()`.
+void _actions() {
+  void runs(
+    String what,
+    String body,
+    Map<String, String> expected, {
+    String parts = '',
+    String event = 'click',
+  }) {
+    final result = _render(body, parts);
+    final rpcs = _all(result.html, 'rpc');
+    _equal(what, rpcs.isEmpty ? null : jsonDecode(rpcs.first), {
+      event: expected,
+    });
+    _equal('$what: warnings', result.warnings, const <String>[]);
+  }
+
+  void shows(String what, String body, String expected, [String parts = '']) {
+    final result = _render(body, parts);
+    _equal(what, _all(result.html, 'bind').first, expected);
+    _equal('$what: warnings', result.warnings, const <String>[]);
+  }
+
+  void fails(String what, String body, String message) {
+    try {
+      _render(body);
+      _equal(what, 'no error', message);
+    } catch (error) {
+      _equal('$what ($error)', '$error'.contains(message), true);
+    }
+  }
+
+  const add =
+      "const add = cycle.action('tasks.add'); "
+      "const [title, setTitle] = useState('a');";
+  const addTitle = {
+    'action': 'tasks.add',
+    'args': '{title: title}',
+    'into': 'add',
+  };
+  runs(
+    'an action',
+    '$add return <button onClick={() => add.run({ title })}>Add</button>;',
+    addTitle,
+  );
+  runs(
+    'an action of a form',
+    '$add return <form onSubmit={(e) => { e.preventDefault(); '
+        'add.run({ title }); }}><button>Add</button></form>;',
+    addTitle,
+    event: 'submit',
+  );
+  runs(
+    'an action without input',
+    '$add return <button onClick={() => add.run()}>Add</button>;',
+    {'action': 'tasks.add', 'args': '{}', 'into': 'add'},
+  );
+  runs(
+    'an action taken apart',
+    "const { run } = cycle.action('tasks.add'); "
+        'return <button onClick={() => run({ a: 1 })}>Add</button>;',
+    {'action': 'tasks.add', 'args': '{a: 1}', 'into': 'h0'},
+  );
+  runs(
+    'an action as a prop',
+    '$add return <Inner save={add} title={title} />;',
+    addTitle,
+    parts:
+        'function Inner({ save, title }) { return <button '
+        'onClick={() => save.run({ title })}>Add</button>; }',
+  );
+  runs(
+    'an action of a hook',
+    "const list = useTasks(cycle, 'tasks'); "
+        'return <button onClick={() => list.add.run({})}>Add</button>;',
+    {'action': 'tasks.add', 'args': '{}', 'into': 'add'},
+    parts:
+        "function useTasks(cycle, name) { const add = cycle.action(name + '.add'); "
+        'return { add }; }',
+  );
+  for (final (target, name) in const [
+    ('const [all, setAll] = useState([]);', 'setAll'),
+    ('const all = cycle.state([]);', 'all'),
+  ]) {
+    runs(
+      'an action with a place for the answer: $target',
+      "$target const load = cycle.action('tasks.list', { data: $name }); "
+          'return <button onClick={() => load.run()}>Load</button>;',
+      {'action': 'tasks.list', 'args': '{}', 'into': 'load', 'data': 'all'},
+    );
+  }
+
+  runs(
+    'an action with what follows a success',
+    'const [title, setTitle] = useState(""); const asking = cycle.state(null); '
+        "const add = cycle.action('tasks.add', "
+        "{ reload: ['tasks.list', 'tasks.count'], reset: ['title', 'asking'] }); "
+        'return <button onClick={() => add.run({ title })}>Add</button>;',
+    {...addTitle, 'reset': 'title asking', 'reload': 'tasks.list tasks.count'},
+  );
+  runs(
+    'one name instead of a list, for state declared later',
+    "const add = cycle.action('tasks.add', { reload: 'tasks.list', reset: 'title' }); "
+        'const [title, setTitle] = useState(""); '
+        'return <button onClick={() => add.run({ title })}>Add</button>;',
+    {...addTitle, 'reset': 'title', 'reload': 'tasks.list'},
+  );
+  // Both hooks have a title, and each means its own.
+  runs(
+    'state of the hook the action is in',
+    'const a = useField(cycle); const b = useField(cycle); '
+        'return <button onClick={() => b.add.run({ title: b.title })}>{a.title}</button>;',
+    {
+      'action': 'tasks.add',
+      'args': '{title: title_2}',
+      'into': 'add_2',
+      'reset': 'title_2',
+    },
+    parts:
+        'function useField(cycle) { const [title, setTitle] = useState(""); '
+        "const add = cycle.action('tasks.add', { reset: ['title'] }); "
+        'return { title, add }; }',
+  );
+  runs(
+    'state a hook was told the name of',
+    "const [title, setTitle] = useState(''); const add = useAdd(cycle, ['title']); "
+        'return <button onClick={() => add.run({ title })}>Add</button>;',
+    {...addTitle, 'reset': 'title'},
+    parts:
+        'function useAdd(cycle, reset) { '
+        "const add = cycle.action('tasks.add', { reset }); return add; }",
+  );
+
+  const list =
+      "const [tasks] = useState([{ id: 7 }]); "
+      "const finish = cycle.action('tasks.finish');";
+  const finishRow = {
+    'action': 'tasks.finish',
+    'args': '{id: task.id}',
+    'into': 'finish',
+    'key': 'task.id',
+  };
+  runs(
+    'an action of a row',
+    '$list return <ul>{tasks.map((task) => <li key={task.id}><button '
+        'onClick={() => finish.of(task.id).run({ id: task.id })}>x</button></li>)}</ul>;',
+    finishRow,
+  );
+  runs(
+    'an action of a row as a prop',
+    '$list return <ul>{tasks.map((task) => '
+        '<Row key={task.id} task={task} finish={finish.of(task.id)} />)}</ul>;',
+    finishRow,
+    parts:
+        'function Row({ task, finish }) { return <li><button '
+        'onClick={() => finish.run({ id: task.id })}>x</button></li>; }',
+  );
+
+  shows(
+    'the status of an action',
+    "$add return <p>{add.isBusy ? 'Saving' : 'Add'}</p>;",
+    'add.status === "busy" ? "Saving" : "Add"',
+  );
+  shows(
+    'a part of an action taken apart',
+    "const { isBusy } = cycle.action('tasks.add'); "
+        "return <p>{isBusy ? 'Saving' : 'Add'}</p>;",
+    'h0.status === "busy" ? "Saving" : "Add"',
+  );
+  shows(
+    'the error of an action',
+    '$add return <p>{add.error?.message}</p>;',
+    'add.error?.message',
+  );
+  shows(
+    'the status of a row',
+    '$list return <ul>{tasks.map((task) => <li key={task.id}>'
+        "{finish.of(task.id).isBusy ? 'Saving' : 'Done'}</li>)}</ul>;",
+    'finish.of[task.id].status === "busy" ? "Saving" : "Done"',
+  );
+  // One that never ran has no state in the browser.
+  shows(
+    'a row that did nothing yet',
+    '$list return <ul>{tasks.map((task) => <li key={task.id}>'
+        "{finish.of(task.id).isIdle ? 'Finish' : 'Wait'}</li>)}</ul>;",
+    '(finish.of[task.id].status ?? "idle") === "idle" ? "Finish" : "Wait"',
+  );
+  _equal(
+    'an action is idle in the first markup',
+    _render("$add return <p>{add.status}{add.isIdle ? '!' : '?'}</p>;").html
+        .replaceAll(RegExp('<[^>]*>'), ''),
+    'idle!',
+  );
+
+  fails('an action without a name', 'cycle.action(); return <p/>;', 'the name');
+  fails(
+    'an action whose name is a path',
+    "cycle.action('../x'); return <p/>;",
+    'the name',
+  );
+  fails(
+    'an unknown option',
+    "cycle.action('a.b', { dta: 1 }); return <p/>;",
+    'no option "dta"',
+  );
+  fails(
+    'a function as a name to load again',
+    "cycle.action('a.b', { reload: [() => 1] }); return <p/>;",
+    'reload takes names',
+  );
+  for (final (name, state) in const [
+    ('titel', "const [title] = useState('');"),
+    ('setTitle', "const [title, setTitle] = useState('');"),
+    ('other', "const other = cycle.action('a.c');"),
+  ]) {
+    fails(
+      'a reset of $name',
+      "$state const add = cycle.action('a.b', { reset: ['$name'] }); "
+          'return <button onClick={() => add.run()}>a</button>;',
+      'reset names "$name"',
+    );
+  }
+  fails(
+    'an answer for something that is no state',
+    "cycle.action('a.b', { data: 1 }); return <p/>;",
+    'data is the setter',
+  );
+  fails(
+    'an action run by the render',
+    "const add = cycle.action('a.b'); add.run(); return <p/>;",
+    'for event handlers',
+  );
+}
+
+/// The element that stands for an island names all the browser needs, whether
+/// it is the component's own or one around `<>…</>`.
+void _markers() {
+  const query =
+      "const t = cycle.query(() => cycle.service('tasks').call('list', {}), []);";
+  for (final (what, markup) in const [
+    ('an element', '<p>{t.status}</p>'),
+    ('a fragment', '<><p>{t.status}</p><p>b</p></>'),
+  ]) {
+    final html = _render('$query return $markup;').html;
+    _equal('the query of $what', _all(html, 'query'), [
+      '[{"service":"tasks","method":"list","args":"{}","key":"t",'
+          '"slot":"pending"}]',
+    ]);
+  }
+  // Taken apart it has no name, and the answer still finds the state it is for.
+  final html = _render(
+    "const { data, isBusy } = cycle.query(() => cycle.service('a').call('b', {}), []); "
+    "return <p>{isBusy ? 'wait' : data.name}</p>;",
+  ).html;
+  _equal('a query taken apart', _all(html, 'bind'), [
+    'query_h0.status === "busy" ? "wait" : query_h0.data.name',
+  ]);
+  _equal('the query of a query taken apart', _all(html, 'query'), [
+    '[{"service":"a","method":"b","args":"{}","key":"query_h0","slot":"pending"}]',
+  ]);
 }
 
 void _notReported() {

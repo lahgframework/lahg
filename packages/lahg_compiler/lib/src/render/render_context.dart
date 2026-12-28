@@ -55,6 +55,16 @@ class StateCell {
   /// Whether this holds the outcome of `cycle.query()`.
   bool isQuery = false;
 
+  /// Whether this was made by `cycle.state()`, which gives an object: what
+  /// this holds is its `value`.
+  bool isCycle = false;
+
+  /// With `cycle.action()`, what it calls; this holds how that went.
+  ActionBinding? action;
+
+  /// Whether this holds a `status`, with `data` and `error`.
+  bool get hasStatus => isQuery || action != null;
+
   /// The key used in `data-lahg-state` and every derived binding.
   String get key => name ?? slot;
 }
@@ -96,6 +106,43 @@ class CycleState {
     if (fn is Object? Function(Object?)) return fn(prev);
     return prev;
   }
+}
+
+/// What a `cycle.action()` calls, and what happens with the answer.
+class ActionBinding {
+  ActionBinding(
+    this.name, {
+    this.data,
+    this.reload = const [],
+    this.reset = const [],
+  });
+
+  /// The server function, such as `tasks.add`.
+  final String name;
+
+  /// State that receives the answer as well, or `null`.
+  final StateCell? data;
+
+  /// Queries that are asked again after a success, such as `tasks.list`.
+  final List<String> reload;
+
+  /// The names of the state that goes back to its first value after a
+  /// success, as the code around the action calls it.
+  final List<String> reset;
+
+  /// Finds the state a name in [reset] stands for. That can be declared after
+  /// the action, so it is asked for when an event handler is written.
+  StateCell? Function(String name)? cellNamed;
+}
+
+/// The result of `UICycle.action()`. During a render nothing was run yet, so
+/// this one is always idle; the browser runs it and keeps its state.
+class CycleAction {
+  const CycleAction(this.name);
+
+  final String name;
+
+  String get status => 'idle';
 }
 
 /// The lifecycle object every component function receives as `cycle`.
@@ -160,7 +207,7 @@ class UICycle {
   /// deterministic slot key (`h0`, `h1`, ...) is used instead.
   CycleState state(Object? initial, {String? key}) {
     final slot = _frame.nextSlot();
-    final cell = StateCell(slot: slot, initial: initial);
+    final cell = StateCell(slot: slot, initial: initial)..isCycle = true;
     if (key != null) cell.name = key;
     _frame.cells.add(cell);
     _frame.lastCell = cell;
@@ -373,6 +420,97 @@ class UICycle {
         'data': _jsonSafe(query.data),
         'error': query.error != null ? '${query.error}' : null,
       };
+
+  // -------------------------------------------------------------------------
+  // Actions (idle / busy / success / error)
+  // -------------------------------------------------------------------------
+
+  /// Declares a call of the server function [name] that an event starts, with
+  /// `status`, `data` and `error` like [query].
+  ///
+  /// ```jsx
+  /// const add = cycle.action('tasks.add');
+  ///
+  /// <button disabled={add.isBusy} onClick={() => add.run({ title: 'Tea' })}>
+  /// ```
+  ///
+  /// [options] say what happens after a success, in this order: `data` is
+  /// state that receives the answer too, as a setter of `useState` or what
+  /// `cycle.state()` returned; `reset` names state that goes back to its first
+  /// value; and `reload` names queries that are asked again, wherever on the
+  /// page they are.
+  CycleAction action(Object? name, [Object? options]) {
+    if (name is! String || !_actionName.hasMatch(name)) {
+      throw LahgException(
+        'cycle.action() takes the name of a server function first, '
+        "such as cycle.action('tasks.add')",
+      );
+    }
+    final cell = StateCell(
+      slot: _frame.nextSlot(),
+      initial: const <String, Object?>{
+        'status': 'idle',
+        'data': null,
+        'error': null,
+      },
+    )..action = _actionBinding(name, options);
+    _frame.cells.add(cell);
+    _frame.lastCell = cell;
+    return CycleAction(name);
+  }
+
+  /// As the server wants it for a function.
+  static final RegExp _actionName = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$');
+
+  static final RegExp _stateName = RegExp(r'^[A-Za-z_$][A-Za-z0-9_$]*$');
+
+  ActionBinding _actionBinding(String name, Object? options) {
+    if (options == null) return ActionBinding(name);
+    if (options is! Map) {
+      throw LahgException(
+        "cycle.action('$name', …) takes an object as its options, "
+        'such as { data: setTasks }',
+      );
+    }
+    for (final key in options.keys) {
+      if (!const {'data', 'reload', 'reset'}.contains(key)) {
+        throw LahgException(
+          "cycle.action('$name', …) has no option \"$key\": it takes data, "
+          'reload and reset',
+        );
+      }
+    }
+    List<String> names(String option, String example, RegExp allowed) {
+      final value = options[option];
+      final all = value is List ? value : [?value];
+      if (all.every((one) => one is String && allowed.hasMatch(one))) {
+        return all.cast<String>();
+      }
+      throw LahgException(
+        "cycle.action('$name', …): $option takes names, such as "
+        "{ $option: ['$example'] }",
+      );
+    }
+
+    final target = options['data'];
+    final cell = switch (target) {
+      null => null,
+      _SyncedCycleState(_cell: final cell) => cell,
+      _ => RenderContext.cellSetBy(target),
+    };
+    if (target != null && (cell == null || !_frame.cells.contains(cell))) {
+      throw LahgException(
+        "cycle.action('$name', …): data is the setter of a useState, or a "
+        'cycle.state, of the same component',
+      );
+    }
+    return ActionBinding(
+      name,
+      data: cell,
+      reload: names('reload', 'tasks.list', _actionName),
+      reset: names('reset', 'title', _stateName),
+    );
+  }
 
   // -------------------------------------------------------------------------
   // IDs

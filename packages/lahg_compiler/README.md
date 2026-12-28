@@ -286,10 +286,16 @@ function TodoList(props, cycle) {
 
 - `cycle.state(initial)` → `{value, set(v), update(fn), key}`. It may be
   called inside conditionals — unlike `useState`, which needs a fixed call
-  order.
+  order. What it holds is its `value`: `{title}` in place of `{title.value}`
+  is reported. It may be passed on whole, `<Field state={title} />`, to a
+  component without state of its own.
 - `cycle.query(fn, deps)` → `{status, data, error, isIdle, isBusy,
   isSuccess, isError}`. A synchronous result renders immediately; a
   `Future` renders as `busy` and is resolved by the browser runtime.
+- `cycle.action(name, {data, reset, reload})` → `{status, data, error, isIdle, isBusy,
+  isSuccess, isError, of(key), run(input)}`: a call of a server function that
+  an event handler starts with `run`. It is idle in the markup; see
+  [actions](../../docs/language.md#actions).
 - `cycle.service(name)` is the server-side stub for a Dart
   `lahg.service(name)` registry method; call it as `stub.call('method',
   {args})`. Inside `cycle.query` the render
