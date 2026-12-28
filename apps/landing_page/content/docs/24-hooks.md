@@ -336,6 +336,8 @@ Beberapa action berjalan satu per satu menurut urutan klik. Masing-masing `busy`
 
 Satu handler menjalankan satu action, dan tidak memanggil setter lain.
 
+Contoh yang lebih lengkap dengan `lahg_ui` ada di [Komponen UI](/docs/ui#halaman-yang-berbicara-dengan-server), dan kode Dart di baliknya di [Service](/docs/services).
+
 ### Nama dan opsi yang salah
 
 Server mengenal server function-nya. Saat merender halaman yang memanggil nama yang tidak ada, baik di `cycle.query`, `cycle.action`, `reload`, maupun `rpc`, server mencatat peringatan:

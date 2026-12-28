@@ -256,6 +256,9 @@ export default Page;
 Actions run one after the other, in the order of the clicks. Each is busy from its click
 on, also while it waits for the one before.
 
+[Components](components.md#a-page-that-talks-to-the-server) has a larger example with
+`lahg_ui`, and [Services](services.md) the Dart code behind it.
+
 ### Names and options that are wrong
 
 The server knows its functions, so it logs a warning when it renders a page that calls one

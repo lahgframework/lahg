@@ -39,7 +39,7 @@ void routes(Lahg app) {
 | `input` | [Validator](/docs/validation) untuk argumennya; `Field.nothing()` bila tidak ada. |
 | `handler` | Menerima [`LahgContext`](/docs/api-server#lahgcontext) dan nilai yang sudah diperiksa. |
 
-Handler mengembalikan nilai JSON apa pun, atau `Future` yang menghasilkannya.
+Handler mengembalikan nilai JSON apa pun, atau `Future` yang menghasilkannya. Cara membagi kode di baliknya ada di [Service](/docs/services).
 
 ## Memanggil dari komponen
 
