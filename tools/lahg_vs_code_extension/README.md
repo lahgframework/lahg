@@ -36,7 +36,7 @@ Pasang [perintah `lahg`](../../packages/lahg_cli/README.md#installation), lalu:
 ```powershell
 npm install
 npx @vscode/vsce package
-code --install-extension .\lahg-vscode-extension-0.7.0.vsix
+code --install-extension .\lahg-vscode-extension-0.8.0.vsix
 ```
 
 `lahg-vscode-extension-0.0.1.vsix` di folder ini adalah versi lama yang hanya

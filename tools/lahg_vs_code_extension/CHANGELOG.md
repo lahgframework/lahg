@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 - Snippets `query` and `action` for `cycle.query()` and `cycle.action()`.
 

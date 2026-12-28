@@ -35,7 +35,7 @@ Whatever changes for people who use LAHG belongs here as well as in `docs/`, in 
 request: a component, a command, an option, something the language can do. No check notices when
 one of the two was forgotten.
 
-`v1.2.0`, `lahg-sdk-1.2.0`, "LAHG 1.2.0" and "versi 1.2.0" have to name the current version;
+`v1.3.0`, `lahg-sdk-1.3.0`, "LAHG 1.3.0" and "versi 1.3.0" have to name the current version;
 `tools/check_release.dart` compares them. Write a version of the past without any of that, as in
 "sejak 1.0.0".
 

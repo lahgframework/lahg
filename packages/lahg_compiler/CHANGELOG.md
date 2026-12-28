@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0
 
 - The browser console no longer says `LAHG3003 … has no root in the document` about a
   component with state inside a conditional or a list.

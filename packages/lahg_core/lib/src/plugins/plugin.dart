@@ -16,7 +16,7 @@ const int pluginApiVersion = 1;
 /// ```dart
 /// const PluginInfo(
 ///   id: 'acme.audit',
-///   version: '1.2.0',
+///   version: '1.3.0',
 ///   description: 'Writes an audit trail of all changes.',
 ///   requires: {'lahg.database': '0.1.0'},
 /// )

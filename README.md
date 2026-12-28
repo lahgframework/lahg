@@ -20,6 +20,14 @@ command, and it does not need Node.js.
 
 What each version brought. Its number leads to the release notes.
 
+### [1.3.0](docs/release-notes-v1.3.0.md) (2026-12-29)
+
+- `cycle.query` and `cycle.action` call server functions by name and keep track of idle, busy,
+  success and error.
+- After an action, other components of the page load their data again.
+- Coming back to a page shows what was typed, and new data.
+- Security: a server that runs from its source no longer names its folder in pages.
+
 ### [1.2.0](docs/release-notes-v1.2.0.md) (2026-12-27)
 
 - `data-lahg-scroll-to` shows the current item of a long list that scrolls.

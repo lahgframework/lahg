@@ -114,7 +114,7 @@
       "LAH mengenal sebagian sintaks JavaScript, tetapi tidak mencakup async, class, switch, dan ekspresi reguler, maupun objek Math, JSON, dan Date. Data yang memerlukannya disiapkan di Dart, lalu diteruskan ke komponen sebagai props.",
       "Hasil filter, reduce, dan fungsi buatan sendiri di dalam markup dihitung di server, sehingga tidak ikut berubah ketika state berubah di browser. useEffect juga hanya berjalan di server, dan timer tidak tersedia.",
       "Body multipart tidak diurai, sehingga formulir unggah berkas biasa tidak didukung.",
-      "Paket LAHG tidak tersedia di pub.dev. Versi v1.2.0 juga tidak menyediakan arsip SDK untuk macOS, serta tidak diuji di macOS dan Safari sebelum dirilis."
+      "Paket LAHG tidak tersedia di pub.dev. Versi v1.3.0 juga tidak menyediakan arsip SDK untuk macOS, serta tidak diuji di macOS dan Safari sebelum dirilis."
     ],
     "link": {
       "label": "Bahasa LAH",
@@ -168,7 +168,7 @@
     ]
   },
   "install": {
-    "title": "Instalasi LAHG 1.2.0",
+    "title": "Instalasi LAHG 1.3.0",
     "text": "LAHG memerlukan Dart SDK 3.14 atau yang lebih baru. Arsip SDK LAHG memuat perintah lahg, semua paket, dan dokumentasinya.",
     "options": [
       {
@@ -176,7 +176,7 @@
         "text": "Perintah sha256sum harus menampilkan OK. Baris export hanya berlaku di terminal yang sedang digunakan. Agar berlaku seterusnya, tambahkan baris tersebut ke profil shell.",
         "code": {
           "language": "console",
-          "source": "url=https://github.com/lahgframework/lahg/releases/download/v1.2.0\nfile=lahg-sdk-1.2.0-linux-x64.tar.gz\ncurl -L -O \"$url/$file\" -O \"$url/$file.sha256\"\nsha256sum -c \"$file.sha256\"\ntar -xzf \"$file\"\nexport PATH=\"$PATH:$PWD/lahg-sdk-1.2.0/bin\"\nlahg sdk verify"
+          "source": "url=https://github.com/lahgframework/lahg/releases/download/v1.3.0\nfile=lahg-sdk-1.3.0-linux-x64.tar.gz\ncurl -L -O \"$url/$file\" -O \"$url/$file.sha256\"\nsha256sum -c \"$file.sha256\"\ntar -xzf \"$file\"\nexport PATH=\"$PATH:$PWD/lahg-sdk-1.3.0/bin\"\nlahg sdk verify"
         }
       },
       {
@@ -184,7 +184,7 @@
         "text": "Jalankan perintah berikut di PowerShell. Perbandingan checksum harus menampilkan True. Perubahan PATH hanya berlaku di jendela yang sedang digunakan.",
         "code": {
           "language": "powershell",
-          "source": "$url = 'https://github.com/lahgframework/lahg/releases/download/v1.2.0'\n$file = 'lahg-sdk-1.2.0-windows-x64.tar.gz'\ncurl.exe -L -O \"$url/$file\" -O \"$url/$file.sha256\"\n(Get-FileHash $file).Hash -eq (-split (Get-Content \"$file.sha256\"))[0]\ntar -xzf $file\n$env:PATH += \";$PWD\\lahg-sdk-1.2.0\\bin\"\nlahg sdk verify"
+          "source": "$url = 'https://github.com/lahgframework/lahg/releases/download/v1.3.0'\n$file = 'lahg-sdk-1.3.0-windows-x64.tar.gz'\ncurl.exe -L -O \"$url/$file\" -O \"$url/$file.sha256\"\n(Get-FileHash $file).Hash -eq (-split (Get-Content \"$file.sha256\"))[0]\ntar -xzf $file\n$env:PATH += \";$PWD\\lahg-sdk-1.3.0\\bin\"\nlahg sdk verify"
         }
       },
       {
@@ -192,7 +192,7 @@
         "text": "Dart mengompilasi perintah lahg langsung dari git. Jika dart install menyebutkan sebuah folder, tambahkan folder tersebut ke PATH sebelum menjalankan lahg doctor.",
         "code": {
           "language": "console",
-          "source": "dart install 'lahg_cli@{git: {url: https://github.com/lahgframework/lahg.git, ref: v1.2.0, path: packages/lahg_cli}}'\nlahg doctor"
+          "source": "dart install 'lahg_cli@{git: {url: https://github.com/lahgframework/lahg.git, ref: v1.3.0, path: packages/lahg_cli}}'\nlahg doctor"
         }
       }
     ]
@@ -236,7 +236,7 @@
   },
   "docs": {
     "title": "Dokumentasi",
-    "lead": "Panduan untuk menulis, menguji, dan menjalankan aplikasi LAHG, disertai referensi API versi 1.2.0.",
+    "lead": "Panduan untuk menulis, menguji, dan menjalankan aplikasi LAHG, disertai referensi API versi 1.3.0.",
     "searchLabel": "Cari di dokumentasi",
     "searchPlaceholder": "routing, cookie, useState",
     "onThisPage": "Di halaman ini",
