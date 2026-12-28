@@ -89,25 +89,25 @@ export default About;
 
 ## Menambah interaksi
 
-Komponen yang memakai `useState` disebut *island*: server me-render-nya, lalu browser menjaganya tetap interaktif. Simpan sebagai `views/basket.lah`:
+Komponen yang memiliki state disebut *island*: server me-render-nya, lalu browser menjaganya tetap interaktif. State dibuat dengan `cycle`, parameter kedua komponen. `cycle.state` menyimpan sebuah nilai, yang dibaca dan diubah lewat `.value`. Simpan sebagai `views/basket.lah`:
 
 ```lah
-function Basket() {
-  const [items, setItems] = useState([{ id: 1, name: 'Teh' }]);
-  const [name, setName] = useState('');
+function Basket(props, cycle) {
+  const items = cycle.state([{ id: 1, name: 'Teh' }]);
+  const name = cycle.state('');
   return (
     <main>
       <title>Keranjang</title>
       <h1>Keranjang</h1>
-      <form onSubmit={() => { setItems([...items, { id: items.length + 1, name: name }]); setName(''); }}>
+      <form onSubmit={() => { items.value = [...items.value, { id: items.value.length + 1, name: name.value }]; name.value = ''; }}>
         <label htmlFor="name">Nama barang</label>
-        <input id="name" value={name} onInput={(e) => setName(e.target.value)} />
-        <button type="submit" disabled={name === ''}>Tambah</button>
+        <input id="name" value={name.value} onInput={(e) => name.value = e.target.value} />
+        <button type="submit" disabled={name.value === ''}>Tambah</button>
       </form>
-      {items.length > 0
-        ? <ul>{items.map((item) => <li key={item.id}>{item.name}</li>)}</ul>
+      {items.value.length > 0
+        ? <ul>{items.value.map((item) => <li key={item.id}>{item.name}</li>)}</ul>
         : <p>Belum ada barang.</p>}
-      <button type="button" onClick={() => setItems([])}>Kosongkan</button>
+      <button type="button" onClick={() => items.value = []}>Kosongkan</button>
     </main>
   );
 }
@@ -139,19 +139,18 @@ LahgServer createApp() => LahgServer(
 );
 ```
 
-Panggil dari komponen dengan `rpc`:
+Panggil dari komponen dengan `cycle.action`, yang juga mencatat apakah pemanggilannya sedang berjalan, berhasil, atau gagal:
 
 ```lah
-function Greeting() {
-  const [name, setName] = useState('');
-  const [answer, setAnswer] = useState('');
-  const [problem, setProblem] = useState(null);
+function Greeting(props, cycle) {
+  const name = cycle.state('');
+  const greet = cycle.action('greet');
   return (
-    <form onSubmit={() => rpc('greet', { name: name }, { data: setAnswer, error: setProblem })}>
+    <form onSubmit={() => greet.run({ name: name.value })}>
       <label htmlFor="name">Nama Anda</label>
-      <input id="name" value={name} onInput={(e) => setName(e.target.value)} />
-      <button type="submit">Sapa</button>
-      <p role="status">{problem ? problem.message : answer}</p>
+      <input id="name" value={name.value} onInput={(e) => name.value = e.target.value} />
+      <button type="submit" disabled={greet.isBusy}>Sapa</button>
+      <p role="status">{greet.isError ? greet.error.message : greet.data}</p>
     </form>
   );
 }

@@ -13,11 +13,11 @@ Update if you run an application from its source instead of a build: see
 
   ```jsx
   function AddTask(props, cycle) {
-    const [title, setTitle] = useState('');
+    const title = cycle.state('');
     const add = cycle.action('tasks.add', { reset: ['title'], reload: ['tasks.list'] });
     return (
-      <form onSubmit={() => add.run({ title })}>
-        <input aria-label="Title" value={title} onInput={(e) => setTitle(e.target.value)} />
+      <form onSubmit={() => add.run({ title: title.value })}>
+        <input aria-label="Title" value={title.value} onInput={(e) => title.value = e.target.value} />
         <button type="submit" disabled={add.isBusy}>Add</button>
         {add.isError && <p role="alert">{add.error.message}</p>}
       </form>
@@ -31,7 +31,8 @@ Update if you run an application from its source instead of a build: see
 - **`cycle.query('tasks.list', { page: 1 })`** asks a server function by its name. Components
   that ask the same at the same time share one request. The form with a function stays.
 - **`cycle.state`** works in the browser with texts, lists and objects, not only with numbers
-  and booleans.
+  and booleans. `const title = cycle.state('')` has one name in place of the two of
+  `useState`: it is read as `title.value` and changed with `title.value = 'Tea'`.
 - **Names are checked.** When a page calls a server function that does not exist, the server
   logs a warning with the place and the closest name.
 - **Options are checked.** `lahg analyze`, `lahg build` and the editor report what `cycle`

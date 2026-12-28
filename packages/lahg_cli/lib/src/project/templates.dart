@@ -341,8 +341,8 @@ LahgServer createApp({
   );
 }
 
-/// What `components/task_list.lah` calls with `rpc()`. The answer is merged
-/// into the state of the component.
+/// What `components/task_list.lah` calls with `cycle.action`. Each answers
+/// with the new list.
 ///
 /// Everybody may call these. With accounts, use another rule than
 /// [Access.public]; the server checks it before the handler runs.
@@ -354,7 +354,7 @@ void _serverFunctions(Lahg app) => app
     handler: (context, input) async {
       final tasks = context.read<Tasks>();
       await tasks.insert({'title': input['title']});
-      return {'tasks': await _tasks(tasks), 'title': ''};
+      return _tasks(tasks);
     },
   )
   ..serverFunction(
@@ -364,7 +364,7 @@ void _serverFunctions(Lahg app) => app
     handler: (context, input) async {
       final tasks = context.read<Tasks>();
       await tasks.delete(input['id']! as int);
-      return {'tasks': await _tasks(tasks)};
+      return _tasks(tasks);
     },
   );
 
@@ -419,33 +419,36 @@ export default Home;
 ''',
       'components/task_list.lah': '''
 // The server renders this component; because it has state, the browser keeps
-// it alive. The functions behind rpc() are in lib/app.dart.
-function TaskList({ initial }) {
-  const [tasks, setTasks] = useState(initial);
-  const [title, setTitle] = useState('');
-  const [problem, setProblem] = useState(null);
+// it alive. The functions behind the actions are in lib/app.dart.
+function TaskList({ initial }, cycle) {
+  const tasks = cycle.state(initial);
+  const title = cycle.state('');
+  const add = cycle.action('tasks.add', { data: tasks, reset: ['title'] });
+  const remove = cycle.action('tasks.remove', { data: tasks });
 
   return (
     <section>
-      <form onSubmit={() => rpc('tasks.add', {title: title}, {error: setProblem})}>
+      <form onSubmit={() => add.run({ title: title.value })}>
         <input
           id="title"
           aria-label="New task"
           placeholder="New task"
-          value={title}
-          onInput={(e) => setTitle(e.target.value)}
+          value={title.value}
+          onInput={(e) => title.value = e.target.value}
         />
-        <button id="add" type="submit">Add</button>
+        <button id="add" type="submit" disabled={add.isBusy}>Add</button>
       </form>
-      <p id="problem" role="alert">{problem ? problem.message : ''}</p>
+      <p id="problem" role="alert">
+        {add.isError ? add.error.message : remove.isError ? remove.error.message : ''}
+      </p>
       <ul id="tasks">
-        {tasks.map((task) => (
+        {tasks.value.map((task) => (
           <li key={task.id}>
             <span>{task.title}</span>
             <button
               type="button"
               aria-label="Remove"
-              onClick={() => rpc('tasks.remove', {id: task.id}, {error: setProblem})}
+              onClick={() => remove.run({ id: task.id })}
             >
               ×
             </button>

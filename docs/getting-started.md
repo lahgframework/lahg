@@ -97,26 +97,27 @@ export default About;
 
 ## Something interactive
 
-A component that uses `useState` is an *island*: the server renders it, and the browser
-keeps it alive.
+A component with state is an *island*: the server renders it, and the browser keeps it alive.
+`cycle`, its second parameter, has what state needs. `cycle.state` holds a value, which is read
+and changed as `.value`:
 
 ```jsx
-function Basket() {
-  const [items, setItems] = useState([{ id: 1, name: 'Tea' }]);
-  const [name, setName] = useState('');
+function Basket(props, cycle) {
+  const items = cycle.state([{ id: 1, name: 'Tea' }]);
+  const name = cycle.state('');
   return (
     <main>
       <title>Basket</title>
       <h1>Basket</h1>
-      <form onSubmit={() => { setItems([...items, { id: items.length + 1, name: name }]); setName(''); }}>
+      <form onSubmit={() => { items.value = [...items.value, { id: items.value.length + 1, name: name.value }]; name.value = ''; }}>
         <label htmlFor="name">Name</label>
-        <input id="name" value={name} onInput={(e) => setName(e.target.value)} />
-        <button type="submit" disabled={name === ''}>Add</button>
+        <input id="name" value={name.value} onInput={(e) => name.value = e.target.value} />
+        <button type="submit" disabled={name.value === ''}>Add</button>
       </form>
-      {items.length > 0
-        ? <ul>{items.map((item) => <li key={item.id}>{item.name}</li>)}</ul>
+      {items.value.length > 0
+        ? <ul>{items.value.map((item) => <li key={item.id}>{item.name}</li>)}</ul>
         : <p>Nothing yet.</p>}
-      <button type="button" onClick={() => setItems([])}>Clear</button>
+      <button type="button" onClick={() => items.value = []}>Clear</button>
     </main>
   );
 }
@@ -153,8 +154,27 @@ LahgServer createApp() => LahgServer(
 );
 ```
 
+`cycle.action` calls it from an event handler, and knows whether it is busy, done or failed:
+
 ```jsx
-<button onClick={() => rpc('greet', { name: name }, { data: setGreeting, error: setProblem })}>Greet</button>
+function Greeting(props, cycle) {
+  const name = cycle.state('');
+  const greet = cycle.action('greet');
+  return (
+    <main>
+      <title>Greeting</title>
+      <h1>Greeting</h1>
+      <form onSubmit={() => greet.run({ name: name.value })}>
+        <label htmlFor="name">Your name</label>
+        <input id="name" value={name.value} onInput={(e) => name.value = e.target.value} />
+        <button type="submit" disabled={greet.isBusy}>Greet</button>
+      </form>
+      <p role="status">{greet.isError ? greet.error.message : greet.data}</p>
+    </main>
+  );
+}
+
+export default Greeting;
 ```
 
 `data` returns the props of a page. Whatever the browser sends is checked against

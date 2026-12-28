@@ -103,9 +103,9 @@ void main() {
       await chrome.until(overlay);
       final report =
           await chrome.eval('$overlay.shadowRoot.textContent') as String;
-      expect(report, contains('components/task_list.lah:24:31'));
+      expect(report, contains('components/task_list.lah:27:31'));
       expect(report, contains('<span>{task.title</span>'));
-      await dev.says('components/task_list.lah:24:31');
+      await dev.says('components/task_list.lah:27:31');
 
       // 10, 11: fixing it brings the page back.
       await chrome.navigates(
@@ -116,7 +116,7 @@ void main() {
 
       // The same for Dart code, while the last working version keeps running.
       // Compiling takes seconds, so the terminal is waited for first.
-      change(app, "'title': ''", "'title': nothing");
+      change(app, 'return _tasks(tasks);', 'return nothing;');
       await dev.says('the last working version keeps running');
       await chrome.until(overlay);
       expect(
@@ -125,7 +125,7 @@ void main() {
       );
       expect((await get(url)).$1, 200);
       await chrome.navigates(() async {
-        change(app, "'title': nothing", "'title': ''");
+        change(app, 'return nothing;', 'return _tasks(tasks);');
         await dev.says('restarted');
       });
       expect(await chrome.eval(overlay), isNull);

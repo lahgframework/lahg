@@ -69,7 +69,7 @@ reads it. This follows the state:
 | components | the state may be passed on as props and `children`, through any number of components without state of their own |
 
 | constants | `const total = price * count`, also through `useMemo`, a context, or a hook of your own that returns a value, a list or an object |
-| `cycle.state` | `const title = cycle.state('')` is read as `{title.value}`, of any type, and changed with `title.set(…)` or `title.update((old) => …)` |
+| `cycle.state` | `const title = cycle.state('')` holds a value of any type. It is read as `{title.value}`, and changed with `title.value = …`, `title.set(…)` or `title.update((old) => …)`. `const [title, setTitle] = useState('')` does the same with two names |
 | `cycle.query` | `const tasks = cycle.query('tasks.list', { page: 1 })` asks a server function when the page is open, and is read as `tasks.isBusy`, `tasks.data` or `tasks.error`; see [below](#queries) |
 | `cycle.action` | `const add = cycle.action('tasks.add')` calls a server function with `add.run({ title })` and is read as `add.isBusy`, `add.data` or `add.error`; see [below](#actions) |
 
@@ -87,14 +87,14 @@ functions of your own and for lists whose callback has variables or an `if` befo
 Move the condition into the row:
 
 ```jsx
-function Open() {
-  const [items, setItems] = useState([{ id: 1, name: 'Tea', done: false }]);
+function Open(props, cycle) {
+  const items = cycle.state([{ id: 1, name: 'Tea', done: false }]);
   return (
     <main>
       <title>Open</title>
       <h1>Open</h1>
-      <ul>{items.map((item) => !item.done && <li key={item.id}>{item.name}</li>)}</ul>
-      <button type="button" onClick={() => setItems([])}>Clear</button>
+      <ul>{items.value.map((item) => !item.done && <li key={item.id}>{item.name}</li>)}</ul>
+      <button type="button" onClick={() => items.value = []}>Clear</button>
     </main>
   );
 }
@@ -109,13 +109,13 @@ with the finished list, or keep a second piece of state.
 `--strict`. They try each page without its data, so what only shows up with data is left to
 `lahg dev` and to [tests](testing.md) with `renderComponent`, which fail for it as well.
 
-**Handlers** call setters, one after the other: with a value, a function of the state
-(`setCount((count) => count + 1)`), or an action for the reducer. A reducer may have
-constants and `if`, but no loop. Or they run an [action](#actions) or call `rpc()`, once.
+**Handlers** change state, one after the other: `count.value++` or `name.value = ''` for
+`cycle.state`, `setCount(count + 1)` or `setCount((count) => count + 1)` for `useState`, or an
+action for the reducer. A reducer may have constants and `if`, but no loop. Or they run an [action](#actions) or call `rpc()`, once.
 `rpc()` changes the state through `{data: setNote, error: setError, busy: setBusy}`.
 Nothing else in such a handler happens. Of the event they can read
 `type` and, of `target`, `name`, `value`, `checked`, `type`, `href` and
-`validationMessage`. Loops, conditions around a setter and variables are reported, since
+`validationMessage`. Loops, conditions around a change and variables are reported, since
 the handler would do nothing.
 
 ### Queries
@@ -164,21 +164,21 @@ of it:
 
 ```jsx
 function Tasks({ start }, cycle) {
-  const [title, setTitle] = useState('');
-  const [tasks, setTasks] = useState(start);
-  const add = cycle.action('tasks.add', { data: setTasks, reset: ['title'] });
-  const finish = cycle.action('tasks.finish', { data: setTasks });
+  const title = cycle.state('');
+  const tasks = cycle.state(start);
+  const add = cycle.action('tasks.add', { data: tasks, reset: ['title'] });
+  const finish = cycle.action('tasks.finish', { data: tasks });
   return (
     <main>
       <title>Tasks</title>
       <h1>Tasks</h1>
-      <form onSubmit={() => add.run({ title })}>
-        <input aria-label="Title" value={title} onInput={(e) => setTitle(e.target.value)} />
+      <form onSubmit={() => add.run({ title: title.value })}>
+        <input aria-label="Title" value={title.value} onInput={(e) => title.value = e.target.value} />
         <button type="submit" disabled={add.isBusy}>{add.isBusy ? 'Saving…' : 'Add'}</button>
       </form>
       {add.isError && <p role="alert">{add.error.message}</p>}
       <ul>
-        {tasks.map((task) => (
+        {tasks.value.map((task) => (
           <li key={task.id}>
             {task.title}
             <button
@@ -217,11 +217,11 @@ does.
 
 ```jsx
 function AddTask(props, cycle) {
-  const [title, setTitle] = useState('');
+  const title = cycle.state('');
   const add = cycle.action('tasks.add', { reset: ['title'], reload: ['tasks.list'] });
   return (
-    <form onSubmit={() => add.run({ title })}>
-      <input aria-label="Title" value={title} onInput={(e) => setTitle(e.target.value)} />
+    <form onSubmit={() => add.run({ title: title.value })}>
+      <input aria-label="Title" value={title.value} onInput={(e) => title.value = e.target.value} />
       <button type="submit" disabled={add.isBusy}>Add</button>
     </form>
   );
