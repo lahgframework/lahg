@@ -8,17 +8,17 @@ Halaman ini membawa Anda dari pemasangan sampai aplikasi yang memanggil server. 
 
 ## Memasang perintah lahg
 
-Arsip SDK berisi perintah `lahg`, semua paket, dan dokumentasinya. Untuk v1.2.0 tersedia arsip Linux x64 dan Windows x64. Untuk macOS dan platform lain, [pasang dari git](#dari-git).
+Arsip SDK berisi perintah `lahg`, semua paket, dan dokumentasinya. Untuk v1.3.0 tersedia arsip Linux x64 dan Windows x64. Untuk macOS dan platform lain, [pasang dari git](#dari-git).
 
 ### Linux x64
 
 ```console
-url=https://github.com/lahgframework/lahg/releases/download/v1.2.0
-file=lahg-sdk-1.2.0-linux-x64.tar.gz
+url=https://github.com/lahgframework/lahg/releases/download/v1.3.0
+file=lahg-sdk-1.3.0-linux-x64.tar.gz
 curl -L -O "$url/$file" -O "$url/$file.sha256"
 sha256sum -c "$file.sha256"
 tar -xzf "$file"
-export PATH="$PATH:$PWD/lahg-sdk-1.2.0/bin"
+export PATH="$PATH:$PWD/lahg-sdk-1.3.0/bin"
 lahg sdk verify
 ```
 
@@ -29,12 +29,12 @@ lahg sdk verify
 Jalankan di PowerShell:
 
 ```console
-$url = 'https://github.com/lahgframework/lahg/releases/download/v1.2.0'
-$file = 'lahg-sdk-1.2.0-windows-x64.tar.gz'
+$url = 'https://github.com/lahgframework/lahg/releases/download/v1.3.0'
+$file = 'lahg-sdk-1.3.0-windows-x64.tar.gz'
 curl.exe -L -O "$url/$file" -O "$url/$file.sha256"
 (Get-FileHash $file).Hash -eq (-split (Get-Content "$file.sha256"))[0]
 tar -xzf $file
-$env:PATH += ";$PWD\lahg-sdk-1.2.0\bin"
+$env:PATH += ";$PWD\lahg-sdk-1.3.0\bin"
 lahg sdk verify
 ```
 
@@ -45,13 +45,13 @@ Program di dalam arsip tidak ditandatangani. Windows mungkin bertanya sebelum me
 ### Dari git
 
 ```console
-dart install 'lahg_cli@{git: {url: https://github.com/lahgframework/lahg.git, ref: v1.2.0, path: packages/lahg_cli}}'
+dart install 'lahg_cli@{git: {url: https://github.com/lahgframework/lahg.git, ref: v1.3.0, path: packages/lahg_cli}}'
 lahg doctor
 ```
 
 Dart mengompilasi perintah itu di mesin Anda. Bila `dart install` menyebutkan sebuah folder, tambahkan folder itu ke `PATH` sebelum menjalankan `lahg doctor`.
 
-> v1.2.0 tidak diuji di macOS maupun di Safari sebelum dirilis.
+> v1.3.0 tidak diuji di macOS maupun di Safari sebelum dirilis.
 
 Apa pun cara memasangnya, `lahg doctor` menunjukkan apa yang masih kurang. Paket LAHG tidak ada di pub.dev; proyek Anda mengambilnya dari tempat yang sama dengan perintah `lahg`.
 

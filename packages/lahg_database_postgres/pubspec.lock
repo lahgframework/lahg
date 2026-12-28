@@ -183,14 +183,14 @@ packages:
       path: "../lahg_core"
       relative: true
     source: path
-    version: "1.2.0"
+    version: "1.3.0"
   lahg_database:
     dependency: "direct main"
     description:
       path: "../lahg_database"
       relative: true
     source: path
-    version: "1.2.0"
+    version: "1.3.0"
   logging:
     dependency: transitive
     description:

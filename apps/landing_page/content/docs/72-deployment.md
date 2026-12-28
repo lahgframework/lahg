@@ -115,8 +115,8 @@ Bila proyek memakai arsip SDK, taruh arsip Linux di samping `Dockerfile` dan gan
 
 ```text
 FROM dart:3.14 AS build
-ADD lahg-sdk-1.2.0-linux-x64.tar.gz /opt
-ENV PATH="/opt/lahg-sdk-1.2.0/bin:$PATH"
+ADD lahg-sdk-1.3.0-linux-x64.tar.gz /opt
+ENV PATH="/opt/lahg-sdk-1.3.0/bin:$PATH"
 WORKDIR /app
 COPY . .
 RUN rm -f pubspec_overrides.yaml && lahg sdk use && lahg build --strict
@@ -154,4 +154,4 @@ Setiap jawaban memuat `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Pol
 
 ## Browser
 
-Pengujian framework menjalankan runtime di Chrome, Firefox, dan WebKit. Versi 1.2.0 tidak diuji di Safari atau di macOS sebelum dirilis. Tautan dan formulir biasa bekerja tanpa skrip.
+Pengujian framework menjalankan runtime di Chrome, Firefox, dan WebKit. Versi 1.3.0 tidak diuji di Safari atau di macOS sebelum dirilis. Tautan dan formulir biasa bekerja tanpa skrip.

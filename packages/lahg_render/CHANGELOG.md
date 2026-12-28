@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0
 
 - Runs `cycle.action()`: `into` in `data-lahg-rpc` names the state that says how the call
   goes, `key` tells the rows of a list apart, and `reset` and `reload` say what follows a
