@@ -32,7 +32,13 @@ import '../optimizer/static_markup.dart';
 import 'ast.dart';
 
 import 'package:lahg_core/language.dart'
-    show attributeText, isAttributeName, isScriptAttribute, safeAttribute;
+    show
+        addressParameters,
+        attributeText,
+        isAttributeName,
+        isRootedAddress,
+        isScriptAttribute,
+        safeAttribute;
 
 import 'operators.dart';
 import 'origin.dart';
@@ -405,6 +411,10 @@ class LahgRuntime {
   /// `null` when it is known. A server that has the functions sets it; what it
   /// says becomes a warning of the render.
   String? Function(String name)? checkServerFunction;
+
+  /// The same for an address that `cycle.navigator` is given, such as
+  /// `/tasks/:id`: what is wrong when nothing answers there.
+  String? Function(String address)? checkAddress;
 
   /// Who imports whom among the cached modules.
   final ModuleGraph graph = ModuleGraph();
@@ -1606,7 +1616,9 @@ class Evaluator {
       extracted = value[binding.key ?? binding.name];
     } else if (value is CycleState ||
         value is CycleQuery ||
-        value is CycleAction) {
+        value is CycleAction ||
+        value is CycleNavigator ||
+        value is UICycle && (binding.key ?? binding.name) == 'navigator') {
       extracted = _member(value, binding.key ?? binding.name);
     }
     if (extracted == null && binding.defaultValue != null) {
@@ -2192,6 +2204,16 @@ class Evaluator {
           frame.queryInputs.add((input, scope));
         }
       }
+      if (key == 'action') {
+        if (expression.arguments.elementAtOrNull(1) case ObjectExpression(
+          properties: {'open': final address},
+        )) {
+          frame.openings.add((address, scope));
+          if (address case LiteralExpression(value: final String written)) {
+            _checkAddress('open of cycle.action()', written, address.span, rc!);
+          }
+        }
+      }
       frame.lastCell = null;
       rc!.lastCall = null;
       final made = callTarget(method, args, scope, rc);
@@ -2744,6 +2766,7 @@ class Evaluator {
     if (object is CycleState) return _cycleStateMember(object, '$key');
     if (object is CycleQuery) return _cycleQueryMember(object, '$key');
     if (object is CycleAction) return _cycleActionMember(object, '$key');
+    if (object is CycleNavigator) return CycleNavigator.method('$key');
     if (object is CycleServiceStub)
       return _cycleServiceStubMember(object, '$key');
     return null;
@@ -2783,6 +2806,8 @@ class Evaluator {
       case 'action':
         return (List<Object?> args) =>
             cycle.action(args.elementAtOrNull(0), args.elementAtOrNull(1));
+      case 'navigator':
+        return cycle.navigator;
       case 'id':
         return (List<Object?> args) => cycle.id();
       case 'service':
@@ -3332,7 +3357,12 @@ class Evaluator {
     } finally {
       rc.exitInstance();
     }
-    if (frame.cells.isEmpty) {
+    if (frame.cells.isEmpty &&
+        // Without state, but the browser has to know of its handlers. Those
+        // of a component inside of an island belong to that one.
+        (rc.island != null ||
+            !frame.navigates &&
+                !(target is FunctionClosure && _navigates(target)))) {
       if (rc.island != null) _checkBody(frame, rc);
       return _value(result, scope, pass, out);
     }
@@ -3351,6 +3381,36 @@ class Evaluator {
         () => out.write(_finishIsland(island, inner.toString())),
       );
     }, rc.closeIsland);
+  }
+
+  /// Whether [function], or one it calls by name, has `cycle.navigator` in it.
+  /// Handlers do not run on the server, so this is read from the source.
+  static bool _navigates(FunctionClosure function) =>
+      _navigating[function.body] ??= _findNavigator(function, Set.identity());
+
+  static final Expando<bool> _navigating = Expando('navigating');
+
+  static bool _findNavigator(FunctionClosure function, Set<Object> seen) {
+    if (!seen.add(function.body)) return false;
+    bool visit(Object node) {
+      switch (node) {
+        case MemberExpression(property: LiteralExpression(value: 'navigator')):
+          return true;
+        case IdentifierExpression(:final name)
+            when function.scope.contains(name):
+          final value = function.scope.lookup(name);
+          if (value is FunctionClosure && _findNavigator(value, seen)) {
+            return true;
+          }
+        default:
+      }
+      return childrenOf(node).any(visit);
+    }
+
+    return switch (function.body) {
+      final List<Object?> body => body.any((node) => visit(node!)),
+      final body => visit(body),
+    };
   }
 
   /// `<Theme.Provider value={...}>` — resolves only when the qualifier is a
@@ -3757,6 +3817,15 @@ class Evaluator {
         'the state, and not again when that changes: run a cycle.action() in '
         'the event handler that changes it',
         input.span,
+      );
+    }
+    for (final (address, scope) in frame.openings) {
+      if (resolver.isFixed(address, scope)) continue;
+      rc.warnWithoutEffect(
+        'open of cycle.action() is {${_sketch(address)}} with the first value '
+        'of the state, and does not follow it: what the answer of the action '
+        "has can be used, as in open: '/tasks/:id'",
+        address.span,
       );
     }
     for (final (call, scope) in frame.effectCalls) {
@@ -4412,7 +4481,8 @@ class Evaluator {
   // -------------------------------------------------------------------------
 
   /// Writes everything an island needs on one host element: the root marker
-  /// (once), `data-lahg-rpc` for `rpc()` calls, `data-lahg-on`/
+  /// (once), `data-lahg-rpc` for `rpc()` calls, `data-lahg-go` for those of
+  /// `cycle.navigator`, `data-lahg-on`/
   /// `data-lahg-update` for event handlers and the automatic
   /// `data-lahg-bind`/`-value`/`-class`/`-attrs` bindings.
   ///
@@ -4486,7 +4556,7 @@ class Evaluator {
     );
   }
 
-  /// Derives and writes `data-lahg-rpc` / `data-lahg-update` /
+  /// Derives and writes `data-lahg-rpc` / `data-lahg-go` / `data-lahg-update` /
   /// `data-lahg-on` for one element; returns the derived maps so the
   /// island can record them for the hydration payload.
   ({
@@ -4505,10 +4575,12 @@ class Evaluator {
         !explicit.contains('data-lahg-on') &&
         !explicit.contains('data-lahg-update');
     final deriveRpc = !explicit.contains('data-lahg-rpc');
+    final deriveGo = !explicit.contains('data-lahg-go');
 
     final updates = <String, String>{};
     final events = <String, List<String>>{};
     final rpcs = <String, Map<String, String>>{};
+    final navigations = <String, Map<String, String>>{};
     var broken = false;
 
     for (final attribute in attributes) {
@@ -4538,7 +4610,11 @@ class Evaluator {
           );
           if (effects.length > 1) {
             rc.warnWithoutEffect(
-              call.containsKey('into')
+              effects.any((step) => _navigationIn(step, resolver) != null)
+                  ? 'event handler ${attribute.name} calls the server and '
+                        'opens a page, and only the call happens: the page '
+                        'would be gone before the answer is there'
+                  : call.containsKey('into')
                   ? 'event handler ${attribute.name} runs an action, and '
                         'nothing else it does happens: the action has its own '
                         'state, and {data: setNote} as an option of '
@@ -4554,6 +4630,31 @@ class Evaluator {
           continue;
         }
       }
+      // The page is left, so what else the handler does would not be seen.
+      if (deriveGo && steps != null) {
+        final step = steps
+            .where((step) => _navigationIn(step, resolver) != null)
+            .firstOrNull;
+        if (step != null) {
+          final call = _navigationCall(step, rc, attribute.name);
+          if (call != null) navigations[event] = call;
+          if (steps
+                  .where(
+                    (step) =>
+                        resolver.effectWithin(step.expression, step.scope),
+                  )
+                  .length >
+              1) {
+            rc.warnWithoutEffect(
+              'event handler ${attribute.name} opens a page with '
+              'cycle.navigator, and nothing else it does happens',
+              attribute.value?.span,
+              nested: true,
+            );
+          }
+          continue;
+        }
+      }
       if (!deriveUpdates) continue;
 
       if (steps == null) {
@@ -4562,8 +4663,8 @@ class Evaluator {
           rc.warnWithoutEffect(
             'event handler ${attribute.name} does something the browser '
             'runtime cannot evaluate: call setters one after the other, or '
-            'rpc() or run() of an action, without loops, conditions or '
-            'variables',
+            'rpc(), run() of an action or a method of cycle.navigator, '
+            'without loops, conditions or variables',
             attribute.value?.span,
             nested: true,
           );
@@ -4577,8 +4678,14 @@ class Evaluator {
       if (analysis.broken) {
         broken = true;
         rc.warnWithoutEffect(
-          'event handler ${attribute.name} updates island state in a way '
-          'the browser runtime cannot evaluate',
+          steps.any(
+                (step) => resolver.navigatesWithin(step.expression, step.scope),
+              )
+              ? 'event handler ${attribute.name} opens a page in a way the '
+                    'browser runtime cannot evaluate: call cycle.navigator '
+                    'without a condition around it; the address may have one'
+              : 'event handler ${attribute.name} updates island state in a '
+                    'way the browser runtime cannot evaluate',
           attribute.value?.span,
           nested: true,
         );
@@ -4601,6 +4708,9 @@ class Evaluator {
 
     if (rpcs.isNotEmpty) {
       out.write(' data-lahg-rpc="${escapeHtml(jsonEncode(rpcs))}"');
+    }
+    if (navigations.isNotEmpty) {
+      out.write(' data-lahg-go="${escapeHtml(jsonEncode(navigations))}"');
     }
     // A broken update analysis means the browser cannot evaluate the
     // handler: the warning was already recorded, and the payload must not
@@ -4894,6 +5004,158 @@ class Evaluator {
     return {'action': name.value as String, 'args': args, ...targets};
   }
 
+  /// The method of `cycle.navigator` that [step] calls, or `null`.
+  String? _navigationIn(HandlerStep step, BindingResolver resolver) =>
+      switch (step.expression) {
+        CallExpression(:final callee) => resolver.navigationBy(
+          callee,
+          step.scope,
+        ),
+        _ => null,
+      };
+
+  /// `cycle.navigator.to('/tasks/:id', { id: task.id })` → `{"method": "to",
+  /// "address": "\"/tasks/:id\"", "values": "{id: task.id}"}`: what is written
+  /// into `data-lahg-go`. As with [_rpcCall], address and values stay source,
+  /// evaluated when the event happens.
+  ///
+  /// `null`, with a warning, for what the browser cannot evaluate.
+  Map<String, String>? _navigationCall(
+    HandlerStep step,
+    RenderContext rc,
+    String attribute,
+  ) {
+    final (:expression, :scope) = step;
+    final CallExpression(:arguments, :span) = expression as CallExpression;
+    final method = _navigationIn(step, rc.resolver(this)!)!;
+    final name = 'cycle.navigator.$method()';
+    if (method == 'back') {
+      if (arguments.isEmpty) return const {'method': 'back'};
+      throw CycleUseException(
+        '$name takes nothing: it is the back button',
+        span: span,
+      );
+    }
+    if (method == 'setQuery') {
+      final given = arguments.length == 1 ? arguments.single : null;
+      final isWrong = switch (given) {
+        null ||
+        SpreadExpression() ||
+        LiteralExpression() ||
+        ArrayExpression() => true,
+        ObjectExpression(:final properties) => properties.values.any(
+          (value) => value is ObjectExpression || value is ArrayExpression,
+        ),
+        _ => false, // known in the browser
+      };
+      if (isWrong) {
+        throw CycleUseException(
+          '$name takes an object of texts, numbers and booleans, such as '
+          "{ filter: 'done' }; null takes one out of the address",
+          span: given?.span ?? span,
+        );
+      }
+      final values = _bindingSource(given!, scope, rc, requireState: false);
+      if (values != null) return {'method': method, 'values': values};
+      return _unreadable(name, span, rc, attribute);
+    }
+    if (arguments.isEmpty ||
+        arguments.length > 2 ||
+        arguments.any((argument) => argument is SpreadExpression)) {
+      throw CycleUseException(
+        '$name takes an address and the values for it, such as '
+        "$method('/tasks/:id', { id: task.id })",
+        span: span,
+      );
+    }
+    final [address, ...rest] = arguments;
+    final values = rest.firstOrNull;
+    if (address case LiteralExpression(value: final written)) {
+      _checkAddress(name, written, address.span ?? span, rc);
+      _checkAddressValues(
+        name,
+        written as String,
+        values,
+        values?.span ?? span,
+      );
+    }
+
+    final target = _bindingSource(address, scope, rc, requireState: false);
+    final filled = values == null
+        ? null
+        : _bindingSource(values, scope, rc, requireState: false);
+    if (target == null || values != null && filled == null) {
+      return _unreadable(name, span, rc, attribute);
+    }
+    return {'method': method, 'address': target, 'values': ?filled};
+  }
+
+  /// Refuses an address that is [written] in a page and leads to another
+  /// site, and warns about one where nothing answers.
+  void _checkAddress(
+    String name,
+    Object? written,
+    SourceSpan? span,
+    RenderContext rc,
+  ) {
+    if (written is! String || !isRootedAddress(written)) {
+      throw CycleUseException(
+        '$name takes an address of this site, such as "/tasks": use '
+        '<a href="…"> for other sites',
+        span: span,
+      );
+    }
+    final problem = rc.checkedAddresses.putIfAbsent(
+      written,
+      () => runtime.checkAddress?.call(written),
+    );
+    if (problem != null) _warnAt(problem, span, rc);
+  }
+
+  static Null _unreadable(
+    String name,
+    SourceSpan? span,
+    RenderContext rc,
+    String attribute,
+  ) {
+    rc.warnWithoutEffect(
+      'event handler $attribute: $name may only read island state and list '
+      'items',
+      span,
+      nested: true,
+    );
+  }
+
+  /// Whether [values], as they are written, are those that [address] has
+  /// places for.
+  static void _checkAddressValues(
+    String name,
+    String address,
+    Expression? values,
+    SourceSpan? span,
+  ) {
+    final places = addressParameters(address);
+    final given = switch (values) {
+      null => const <String>{},
+      ObjectExpression(:final properties) => properties.keys.toSet(),
+      _ => null, // known in the browser
+    };
+    if (given == null) return;
+    if (places.difference(given).firstOrNull case final missing?) {
+      throw CycleUseException(
+        '$name needs a value for ":$missing" of "$address": '
+        '{ $missing: task.$missing }',
+        span: span,
+      );
+    }
+    if (given.difference(places).firstOrNull case final extra?) {
+      throw CycleUseException(
+        '$name: "$address" has no place ":$extra"',
+        span: span,
+      );
+    }
+  }
+
   /// Checks the names of server functions in a call of `cycle.query`,
   /// `cycle.action` or `cycle.service('…').call`.
   void _checkCycleCall(
@@ -4932,7 +5194,11 @@ class Evaluator {
   /// Warns when the server knows no function [name], written at [span].
   void _checkFunction(String name, SourceSpan? span, RenderContext rc) {
     final problem = runtime.checkServerFunction?.call(name);
-    if (problem == null) return;
+    if (problem != null) _warnAt(problem, span, rc);
+  }
+
+  /// Warns about [problem], and says where in the source it is.
+  void _warnAt(String problem, SourceSpan? span, RenderContext rc) {
     final file = span?.file;
     rc.warn(
       span == null
@@ -4993,6 +5259,7 @@ class Evaluator {
       'data': ?binding.data?.key,
       if (reset.isNotEmpty) 'reset': reset.join(' '),
       if (binding.reload.isNotEmpty) 'reload': binding.reload.join(' '),
+      'open': ?binding.open,
     };
   }
 

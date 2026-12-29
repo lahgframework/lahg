@@ -140,7 +140,9 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
        ),
        log = log ?? ServerLog(),
        _delivery = Delivery(compression: compression, etags: etags) {
-    runtime.checkServerFunction = _checkFunction;
+    runtime
+      ..checkServerFunction = _checkFunction
+      ..checkAddress = _checkAddress;
     runtime.plugins?.onWarning = (warning) =>
         this.log.add(LogLevel.warning, 'Lahg warning: $warning');
     plugins?.log ??= (message) =>
@@ -1494,6 +1496,32 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     if (routes.resolve('$rpcPrefix$name', 'POST').match != null) return null;
     final close = closestName(name, _rpc.names);
     return 'there is no server function ${jsonEncode(name)}'
+        '${close == null ? '' : ', did you mean "$close"?'}';
+  }
+
+  /// What to say about a page that opens [address], such as `/tasks/:id`,
+  /// with `cycle.navigator`, or `null` when something answers there.
+  String? _checkAddress(String address) {
+    final end = address.indexOf(RegExp('[?#]'));
+    final written = end < 0 ? address : address.substring(0, end);
+    final path = cleanUrlPath(written);
+    try {
+      _refreshDeclared();
+    } on LahgException {
+      return null; // every request says what is wrong with the routes
+    }
+    // A place such as `:id` is a segment like any other to a pattern.
+    if (routes.resolve(path, 'GET').match != null ||
+        resolvePage(written) != null ||
+        resolveAsset(written) != null ||
+        _extensions.routes.resolve(path, 'GET').match != null) {
+      return null;
+    }
+    final close = closestName(path, [
+      for (final known in {...pages, ...routes.patterns})
+        if (known != '/') known,
+    ]);
+    return 'there is no page ${jsonEncode(path)}'
         '${close == null ? '' : ', did you mean "$close"?'}';
   }
 

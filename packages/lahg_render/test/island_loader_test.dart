@@ -163,6 +163,25 @@ void main() {
     expect(_text('h-n'), '1');
   });
 
+  test('a navigation asked for while it loads happens', () async {
+    gate = Completer();
+    _start(
+      '<div data-lahg-island="v" data-lahg-state="{}">'
+              '<a id="v-go" href="/nowhere" data-lahg-go=\'{"click":{"method":"to",'
+              '"address":"here"}}\'>x</a></div>'
+          .replaceFirst(
+            '"here"',
+            '"\\"${window.location.pathname}${window.location.search}#v\\""',
+          ),
+    );
+    _click('v-go');
+    await _settle();
+    expect(window.location.hash, isNot('#v'));
+    gate!.complete();
+    await _settle(100);
+    expect(window.location.hash, '#v');
+  });
+
   test('a submit meant for an island does not navigate meanwhile', () async {
     gate = Completer();
     _start(

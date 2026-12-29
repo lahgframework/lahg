@@ -72,6 +72,7 @@ reads it. This follows the state:
 | `cycle.state` | `const title = cycle.state('')` holds a value of any type. It is read as `{title.value}`, and changed with `title.value = …`, `title.set(…)` or `title.update((old) => …)`. `const [title, setTitle] = useState('')` does the same with two names |
 | `cycle.query` | `const tasks = cycle.query('tasks.list', { page: 1 })` asks a server function when the page is open, and is read as `tasks.isBusy`, `tasks.data` or `tasks.error`; see [below](#queries) |
 | `cycle.action` | `const add = cycle.action('tasks.add')` calls a server function with `add.run({ title })` and is read as `add.isBusy`, `add.data` or `add.error`; see [below](#actions) |
+| `cycle.navigator` | `cycle.navigator.to('/tasks')` opens another page from an event handler; see [below](#navigation) |
 
 Give rows a `key`: a row that stays keeps its element, with focus and selection.
 
@@ -111,7 +112,7 @@ with the finished list, or keep a second piece of state.
 
 **Handlers** change state, one after the other: `count.value++` or `name.value = ''` for
 `cycle.state`, `setCount(count + 1)` or `setCount((count) => count + 1)` for `useState`, or an
-action for the reducer. A reducer may have constants and `if`, but no loop. Or they run an [action](#actions) or call `rpc()`, once.
+action for the reducer. A reducer may have constants and `if`, but no loop. Or they run an [action](#actions), call `rpc()` or [open a page](#navigation), once.
 `rpc()` changes the state through `{data: setNote, error: setError, busy: setBusy}`.
 Nothing else in such a handler happens. Of the event they can read
 `type` and, of `target`, `name`, `value`, `checked`, `type`, `href` and
@@ -206,7 +207,7 @@ export default Tasks;
 | `error` | `{code, message, status, fields}` after a failure, otherwise `null` |
 | `of(key)` | the same for one row of a list: each key has a status, data and error of its own |
 
-Three options say what happens after a success, in this order. After a failure none of it
+Four options say what happens after a success, in this order. After a failure none of it
 does.
 
 | | |
@@ -214,6 +215,7 @@ does.
 | `data: setTasks` | puts the answer into that state as well |
 | `reset: ['title']` | sets the state of this component with these names to its first value: empties fields, closes a dialog. What changed while the action was busy stays as it is |
 | `reload: ['tasks.list']` | asks every `cycle.query` of the page again that calls this server function, also in other components. They show the data they have until the answer is there |
+| `open: '/tasks/:id'` | opens that page of the site, with `:id` taken from the answer; see [below](#navigation). The page asks its own queries, so there is nothing to reload. While it is loaded, the action cannot run again |
 
 ```jsx
 function AddTask(props, cycle) {
@@ -259,6 +261,81 @@ on, also while it waits for the one before.
 [Components](components.md#a-page-that-talks-to-the-server) has a larger example with
 `lahg_ui`, and [Services](services.md) the Dart code behind it.
 
+### Navigation
+
+A link is the way to another page: it works without a script, and opens in a new tab.
+`cycle.navigator` is for the moments when a handler decides:
+
+```jsx
+function Tools(props, cycle) {
+  const tasks = cycle.query('tasks.list');
+  return (
+    <div>
+      <select aria-label="Task" onChange={(e) => cycle.navigator.to('/tasks/:id', { id: e.target.value })}>
+        {tasks.data?.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
+      </select>
+      <button type="button" onClick={() => cycle.navigator.back()}>Back</button>
+    </div>
+  );
+}
+
+export default Tools;
+```
+
+| | |
+|---|---|
+| `to(address, values)` | opens a page of the site |
+| `replace(address, values)` | the same, in the place of this page: the back button leads to the one before |
+| `back()` | does what the back button does |
+| `setQuery(values)` | opens this page with other values after the `?` of its address |
+
+- The browser loads the page as it does for a link. State starts with its first value, and
+  queries are asked again.
+- `:id` in the address is a place for a value: a whole segment of the path, or the value of
+  a query as in `'/tasks?from=:from'`. Values are texts, numbers or booleans, and are
+  encoded. One that is missing or empty is an error in the console, and no page is opened.
+- An address starts with `/`. One from data can lead to this site only; for others, use a
+  link.
+- Nothing else in such a handler happens, and there can be no condition around the call. The
+  address may have one: `to(all.value ? '/tasks' : '/tasks/open')`.
+- `cycle.navigator` does not wait for actions that are still busy. To go on after one has
+  succeeded, and to stay when it has failed, give the action the option
+  [`open`](#actions).
+
+`setQuery` is for what a page shows: a filter, an order, a page number. In the address it
+survives a reload, works with the back button and can be sent to somebody. The page gets it
+as `query`, and may pass it on to `cycle.query`, which asks the server for data:
+
+```jsx
+function Tasks({ query = {} }, cycle) {
+  const filter = query.filter ?? 'all';
+  const tasks = cycle.query('tasks.list', { filter });
+  return (
+    <main>
+      <title>Tasks</title>
+      <h1>Tasks</h1>
+      <select
+        aria-label="Show"
+        value={filter}
+        onChange={(e) => cycle.navigator.setQuery({ filter: e.target.value, page: null })}
+      >
+        <option value="all">All</option>
+        <option value="done">Done</option>
+      </select>
+      <ul>{tasks.data?.map((task) => <li key={task.id}>{task.title}</li>)}</ul>
+    </main>
+  );
+}
+
+export default Tasks;
+```
+
+- Names that are not given stay as they are in the address. `null` and an empty text take
+  one out, as `page` here: another filter starts at the first page.
+- Anybody can write into an address, so the server function checks its input as always.
+- When a visitor comes back to the page, such a field shows what the address says, and not
+  what was chosen on leaving.
+
 ### Names and options that are wrong
 
 The server knows its functions, so it logs a warning when it renders a page that calls one
@@ -268,9 +345,12 @@ there is not, whether in `cycle.query`, `cycle.action`, `reload` or `rpc`:
 Lahg warning: there is no server function "tasks.ad", did you mean "tasks.add"? (views/tasks.lah:3:28)
 ```
 
-`lahg analyze` and the editor do not know the functions, and say nothing about names. They
-report what `cycle` does not take, such as an option `relod` or a `reset` of a state the
-component does not have, as the error LAHG1018. `lahg build` fails for it.
+It says so, too, when nothing answers the address in `cycle.navigator.to('/taks/:id', …)`.
+An address that is worked out, and not written there as a text, is not checked.
+
+`lahg analyze` and the editor do not know the functions and routes, and say nothing about
+names. They report what `cycle` does not take, such as an option `relod` or a `reset` of a state the
+component does not have, or a place in an address without a value, as the error LAHG1018. `lahg build` fails for it.
 
 ### Fields that are filled in already
 

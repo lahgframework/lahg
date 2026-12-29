@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Runs `cycle.navigator`: `data-lahg-go` says which page an event opens. Only addresses of
+  the own site are opened.
+- Runs `open` of `cycle.action()`. While the page is loaded, the action cannot run again.
+- A field that opens a page shows what the page was sent with when a visitor comes back,
+  and not what was chosen on leaving.
+
 ## 1.3.0
 
 - Runs `cycle.action()`: `into` in `data-lahg-rpc` names the state that says how the call

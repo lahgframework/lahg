@@ -19,6 +19,10 @@ LahgServer createApp({
   views: 'views',
   publicDir: 'public',
   clientRuntime: clientRuntime,
+  data: (page, params, query) async => switch (page) {
+    'views/task.lah' => {'task': (await _task(params['id']!)).toJson()},
+    _ => const {},
+  },
   routes: (app) {
     app
       ..use(securityHeaders(contentSecurityPolicy: hydrationSafeCsp))
@@ -31,3 +35,12 @@ LahgServer createApp({
     taskFunctions(app, delay: delay);
   },
 );
+
+/// The task of `/tasks/:id`. Without one the page is `views/404.lah`.
+Future<Task> _task(String id) async {
+  final number = int.tryParse(id);
+  final task = number == null
+      ? null
+      : await LahgContext.current!.read<TaskService>().find(number);
+  return task ?? (throw NotFoundException());
+}

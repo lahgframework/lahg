@@ -13,6 +13,8 @@ class TaskService {
 
   Future<List<Task>> list() => _tasks.list(orderBy: 'id');
 
+  Future<Task?> find(int id) => _tasks.find(id);
+
   Future<({int open, int total})> count() async =>
       (open: await _tasks.count({'done': 0}), total: await _tasks.count());
 

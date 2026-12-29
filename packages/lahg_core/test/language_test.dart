@@ -107,4 +107,66 @@ void main() {
       expect(safeAttribute('href', good), good);
     }
   });
+
+  test('the places of an address are filled in, encoded', () {
+    expect(addressParameters('/a/:id/b/:name?page=:page&x=1#c'), {
+      'id',
+      'name',
+      'page',
+    });
+    expect(fillAddress('/tasks/:id', {'id': 7}), '/tasks/7');
+    expect(
+      fillAddress('/a/:id/:name?q=:q#end', {
+        'id': '..x',
+        'name': 'a/b?c#d',
+        'q': 'x&y=ö z',
+      }),
+      '/a/..x/a%2Fb%3Fc%23d?q=x%26y%3D%C3%B6%20z#end',
+    );
+    // Two dots go up a folder in a path only.
+    expect(fillAddress('/a?q=:q', {'q': '..'}), '/a?q=..');
+    // No places: a time, a scheme, a part of a segment.
+    for (final address in ['/at/10:30', 'https://a.b', '/a/x:id', '/a/:id.x']) {
+      expect(addressParameters(address), isEmpty, reason: address);
+      expect(fillAddress(address, const {}), address);
+    }
+  });
+
+  test('a value that does not fill its place is refused', () {
+    for (final value in [
+      null,
+      '',
+      '.',
+      '..',
+      '../x',
+      r'a\..\b',
+      const [1],
+      const {'a': 1},
+    ]) {
+      expect(
+        () => fillAddress('/tasks/:id', {'id': value}),
+        throwsFormatException,
+        reason: '$value',
+      );
+    }
+    expect(() => fillAddress('/tasks/:id', const {}), throwsFormatException);
+    expect(() => fillAddress('/tasks', const {'id': 1}), throwsFormatException);
+  });
+
+  test('which addresses start at the root of the own site', () {
+    for (final address in ['/', '/tasks/:id', '/a?b=c#d']) {
+      expect(isRootedAddress(address), isTrue, reason: address);
+    }
+    for (final address in [
+      '',
+      'tasks',
+      '//evil.test',
+      r'/\evil.test',
+      '/\t/evil.test',
+      'https://evil.test',
+      'javascript:alert(1)',
+    ]) {
+      expect(isRootedAddress(address), isFalse, reason: address);
+    }
+  });
 }

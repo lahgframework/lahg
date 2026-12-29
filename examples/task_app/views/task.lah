@@ -1,0 +1,17 @@
+import Layout from '../components/layout.lah';
+import TaskDetails from '../components/task_details.lah';
+
+export const route = '/tasks/:id';
+
+// `task` comes from `data` in lib/app.dart, which answers 404 without one.
+function TaskPage({ task }) {
+  return (
+    <Layout title={task.title}>
+      <a href="/">All tasks</a>
+      <h1>{task.title}</h1>
+      <TaskDetails start={task} />
+    </Layout>
+  );
+}
+
+export default TaskPage;

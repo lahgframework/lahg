@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New warning when a rendered page opens an address with `cycle.navigator` where nothing
+  answers, with its place and the closest page.
+
 ## 1.3.0
 
 - New warning when a rendered page calls a server function that does not exist, in

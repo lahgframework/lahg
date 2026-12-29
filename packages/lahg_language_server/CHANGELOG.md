@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Completion after `cycle.` and `cycle.navigator.`.
+- LAHG1018 for what `cycle.navigator` does not take.
+
 ## 1.3.0
 
 - New error LAHG1018 for what `cycle` does not take, such as an option that does not exist.

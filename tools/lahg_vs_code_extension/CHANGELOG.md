@@ -4,6 +4,7 @@
 
 - The snippets `state`, `field` and `page` use `cycle.state`. `useState` has a snippet of its
   own.
+- Snippet `navigate` for `cycle.navigator`.
 
 ## 0.8.0
 

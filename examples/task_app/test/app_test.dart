@@ -40,6 +40,21 @@ void main() {
     ]);
   });
 
+  test('each task has a page of its own', () async {
+    final client = (await _start()).client();
+    await client.call('tasks.add', {'title': 'Tea & <b>'});
+    final found = await client.get('/tasks/1');
+    expect(found.status, 200);
+    expect(found.body, contains('<h1>Tea &amp; &lt;b&gt;</h1>'));
+    expect(found.page, isAccessible);
+    for (final id in ['2', '0', '-1', 'x', '1.5', '99999999999999999999']) {
+      final missing = await client.get('/tasks/$id');
+      expect(missing.status, 404, reason: id);
+      expect(missing.body, contains('There is nothing here'));
+      expect(missing.page, isAccessible);
+    }
+  });
+
   test('refuses what the rules do not allow', () async {
     final client = (await _start()).client();
     await client.call('tasks.add', {'title': 'Tea'});
@@ -183,13 +198,29 @@ void main() {
       "!document.querySelector('[aria-label=\"Finish Tea\"]')",
     );
 
-    await browser.click('.filters button:nth-child(2)');
-    await browser.until("document.querySelectorAll('.tasks li').length === 1");
+    Future<void> show(String value, int count) async {
+      await browser.navigates(
+        () => browser.eval('''
+          const field = document.querySelector('#show');
+          field.value = '$value';
+          field.dispatchEvent(new Event('change', { bubbles: true }));
+        '''),
+      );
+      await browser.until(
+        "document.querySelectorAll('.tasks li').length === $count",
+      );
+      expect(await browser.eval('location.search'), '?show=$value');
+      expect(
+        await browser.eval("document.querySelector('#show').value"),
+        value,
+      );
+    }
+
+    await show('open', 1);
     expect(await browser.text('.tasks .title'), 'Bread');
-    await browser.click('.filters button:nth-child(3)');
-    await shows('.tasks .title', 'Tea');
-    await browser.click('.filters button:nth-child(1)');
-    await browser.until("document.querySelectorAll('.tasks li').length === 2");
+    await show('done', 1);
+    expect(await browser.text('.tasks .title'), 'Tea');
+    await show('all', 2);
 
     for (final title in ['Bread', 'Tea']) {
       await browser.click('[aria-label="Remove $title"]');
@@ -200,5 +231,63 @@ void main() {
     await shows('#empty', 'Nothing here.');
     await shows('#count', '0 of 0 open');
     expect(browser.errors, isEmpty);
+  }, skip: findBrowser() == null ? 'needs Chrome' : null);
+
+  test('from the list to a task and back', () async {
+    final server = await _start(clientRuntime: await buildClientRuntime());
+    final other = server.client();
+    for (final title in ['Tea', 'Bread']) {
+      await other.call('tasks.add', {'title': title});
+    }
+    final browser = await openBrowser();
+    Future<void> shows(String selector, String text) => browser.until(
+      "document.querySelector('$selector')?.innerText.trim() === '$text'",
+    );
+    Future<void> hasRows(int count) => browser.until(
+      "document.querySelectorAll('.tasks li').length === $count",
+    );
+    await browser.open('${server.uri('/?show=open')}');
+    await hasRows(2);
+    await browser.navigates(
+      () => browser.click('.tasks li:nth-of-type(1) .title'),
+    );
+    await shows('h1', 'Tea');
+    expect(await browser.eval('location.pathname'), '/tasks/1');
+    await shows('#status', 'Open');
+    await browser.click('#finish');
+    await shows('#status', 'Done');
+    await browser.until("!document.querySelector('#finish')");
+
+    // The list is as it was left, and knows what happened.
+    await browser.click('#back');
+    await shows('h1', 'What to do');
+    await hasRows(1);
+    expect(await browser.eval('location.search'), '?show=open');
+    await shows('.tasks .title', 'Bread');
+
+    await browser.navigates(() => browser.click('.tasks .title'));
+    await shows('h1', 'Bread');
+    await browser.click('#ask');
+    await browser.until("document.querySelector('#remove').open");
+    await browser.click('#remove .lahg-button-outline');
+    await browser.until("!document.querySelector('#remove').open");
+    await browser.click('#ask');
+    await browser.until("document.querySelector('#remove').open");
+    await browser.navigates(
+      () => browser.click('#remove .lahg-button-destructive'),
+    );
+    await shows('h1', 'What to do');
+    expect(await browser.eval('location.href'), '${server.uri('/')}');
+    await hasRows(1);
+    await shows('.tasks .title', 'Tea');
+    expect(browser.errors, isEmpty);
+
+    // Gone meanwhile, it says so and stays.
+    await other.call('tasks.add', {'title': 'Milk'});
+    await browser.open('${server.uri('/tasks/3')}');
+    await other.call('tasks.remove', {'id': 3});
+    await browser.click('#finish');
+    await shows('#problem', 'This task is not there any more');
+    expect(await browser.text('h1'), 'Milk');
   }, skip: findBrowser() == null ? 'needs Chrome' : null);
 }

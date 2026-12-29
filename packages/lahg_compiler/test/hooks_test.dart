@@ -22,6 +22,8 @@ void main() {
   _reported();
   _notReported();
   _unknownFunctions();
+  _navigator();
+  _opened();
   _private();
   stdout.writeln('');
   stdout.writeln('$_checks checks, $_failures failed');
@@ -876,6 +878,271 @@ void _unknownFunctions() {
     ),
     const <String>[],
   );
+}
+
+/// `cycle.action('tasks.add', { open: '/tasks/:id' })`.
+void _opened() {
+  RenderResult render(String options, [String before = '']) =>
+      (LahgRuntime(root: Directory.current)
+            ..checkAddress = (address) =>
+                address.startsWith('/tasks') ? null : 'no page $address')
+          .renderModuleSourceResult(
+            '${Directory.current.path}/page.lah',
+            'function App({ next }, cycle) {\n$before\n'
+                "const add = cycle.action('a.b', { $options }); return "
+                '<button onClick={() => add.run()}>a</button>;\n}\n'
+                'export default App;',
+          );
+  String rpc(String extra) =>
+      '[{"click":{"action":"a.b","args":"{}","into":"add"$extra}}]';
+
+  final fine = render("open: '/tasks/:id'");
+  _equal('a page to open', _all(fine.html, 'rpc'), rpc(',"open":"/tasks/:id"'));
+  _equal('a page to open: warnings', fine.warnings, const <String>[]);
+  for (final none in ['open: next', "open: next ?? ''", 'open: null']) {
+    _equal('$none is none', _all(render(none).html, 'rpc'), rpc(''));
+  }
+  _equal('an unknown page to open', render("open: '/taks'").warnings, [
+    'no page /taks (page.lah:3:41)',
+  ]);
+  final follows = render(
+    "open: all.value ? '/tasks' : '/tasks/open'",
+    'const all = cycle.state(true);',
+  ).warnings;
+  _equal('a page that follows the state', follows.length, 1);
+  _equal('$follows', '$follows'.contains('does not follow it'), true);
+  for (final (wrong, message) in const [
+    ("open: 'https://a.test'", 'takes an address of this site'),
+    ("open: 'tasks'", 'takes an address of this site'),
+    ('open: 3', 'open takes an address'),
+    ("open: () => '/tasks'", 'open takes an address'),
+    ("goTo: '/tasks'", 'it takes data, reset, reload and open'),
+  ]) {
+    try {
+      render(wrong);
+      _equal(wrong, 'no error', message);
+    } on CycleUseException catch (error) {
+      _equal('$wrong ($error)', error.message.contains(message), true);
+    }
+  }
+}
+
+/// `cycle.navigator` in event handlers.
+void _navigator() {
+  const known = {'/tasks', '/tasks/:id'};
+  RenderResult render(String body, [String parts = '']) {
+    final runtime = LahgRuntime(root: Directory.current)
+      ..checkAddress = (address) =>
+          known.contains(address) ? null : 'no page $address';
+    return runtime.renderModuleSourceResult(
+      '${Directory.current.path}/page.lah',
+      '$parts\nfunction App(props, cycle) {\n$body\n}\nexport default App;',
+    );
+  }
+
+  String button(String call) =>
+      'return <button onClick={() => $call}>a</button>;';
+
+  void goes(String what, String body, List<String> expected, [String? parts]) {
+    final result = render(body, parts ?? '');
+    _equal(what, _all(result.html, 'go'), expected);
+    _equal('$what: warnings', result.warnings, const <String>[]);
+    _equal('$what: islands', result.html.contains('data-lahg-island'), true);
+  }
+
+  const toTasks = r'{"click":{"method":"to","address":"\"/tasks\""}}';
+  const back = '{"click":{"method":"back"}}';
+  goes('an address', button("cycle.navigator.to('/tasks')"), [toTasks]);
+  goes('back', button('cycle.navigator.back()'), [back]);
+  goes(
+    'a value from the state',
+    'const id = cycle.state(3); return <button onClick={() => '
+        "cycle.navigator.replace('/tasks/:id', { id: id.value })}>a</button>;",
+    [
+      r'{"click":{"method":"replace","address":"\"/tasks/:id\"",'
+          '"values":"{id: id}"}}',
+    ],
+  );
+  goes(
+    'what the field holds',
+    "return <select onChange={(e) => cycle.navigator.to('/tasks/:id', "
+        '{ id: e.target.value })}></select>;',
+    [
+      r'{"change":{"method":"to","address":"\"/tasks/:id\"",'
+          r'"values":"{id: $event.target.value}"}}',
+    ],
+  );
+  goes(
+    'an address that depends on the state',
+    'const all = cycle.state(true); return <button onClick={() => '
+        "cycle.navigator.to(all.value ? '/a' : '/b')}>a</button>;",
+    [r'{"click":{"method":"to","address":"all ? \"/a\" : \"/b\""}}'],
+  );
+  goes(
+    'rows of a list in the state',
+    'const rows = cycle.state([{ id: 1 }]); return <ul>{rows.value.map((t) => '
+        "<li key={t.id} onClick={() => cycle.navigator.to('/tasks/:id', "
+        '{ id: t.id })}>{t.id}</li>)}</ul>;',
+    List.filled(
+      2, // the row and the example for the browser
+      r'{"click":{"method":"to","address":"\"/tasks/:id\"",'
+      '"values":"{id: t.id}"}}',
+    ),
+  );
+
+  goes(
+    'the query of the address',
+    "return <select onChange={(e) => cycle.navigator.setQuery({ "
+        'filter: e.target.value, page: null })}></select>;',
+    [
+      '{"change":{"method":"setQuery",'
+          r'"values":"{filter: $event.target.value, page: null}"}}',
+    ],
+  );
+  goes(
+    'an object from the state as the query',
+    "const by = cycle.state({ q: 'a' }); return <button onClick={() => "
+        'cycle.navigator.setQuery(by.value)}>a</button>;',
+    ['{"click":{"method":"setQuery","values":"by"}}'],
+  );
+
+  // Other names for the same thing.
+  goes(
+    'the navigator in a constant',
+    'const nav = cycle.navigator; ${button("nav.to('/tasks')")}',
+    [toTasks],
+  );
+  goes(
+    'a method taken out',
+    'const { back } = cycle.navigator; ${button('back()')}',
+    [back],
+  );
+  goes('the navigator as a parameter', 'return <Back />;', [
+    back,
+  ], 'function Back(props, { navigator }) { ${button('navigator.back()')} }');
+  goes('a function of the module', button('open(cycle)'), [
+    toTasks,
+  ], "function open(cycle) { cycle.navigator.to('/tasks'); }");
+  const pressed =
+      "return <Press onPress={() => cycle.navigator.to('/tasks')} />;";
+  goes(
+    'a handler passed on',
+    pressed,
+    [toTasks],
+    'function Press({ onPress }) { return <button onClick={onPress}>a</button>; }',
+  );
+  goes(
+    'a handler passed to a component with state',
+    pressed,
+    [toTasks],
+    'function Press({ onPress }, cycle) { const n = cycle.state(0); '
+        'return <button onClick={() => onPress()}>{n.value}</button>; }',
+  );
+
+  // Inside of an island a component stays part of it: what it is given goes on
+  // following the state.
+  final inside = render(
+    'const n = cycle.state(1); return <div><Row id={n.value} /></div>;',
+    'function Row({ id }, cycle) { return <button onClick={() => '
+        "cycle.navigator.to('/tasks/:id', { id })}>{id}</button>; }",
+  ).html;
+  _equal('one island', 'data-lahg-island'.allMatches(inside).length, 1);
+  _equal('its text follows', _all(inside, 'bind'), ['n']);
+  _equal(
+    'without the navigator there is no island',
+    render('return <button onClick={() => 1}>a</button>;').html,
+    '<button>a</button>',
+  );
+
+  void warns(String what, String body, String expected) {
+    final warnings = render(body).warnings;
+    _equal('$what: one warning', warnings.length, 1);
+    _equal('$what ($warnings)', '$warnings'.contains(expected), true);
+  }
+
+  warns(
+    'an unknown page',
+    button("cycle.navigator.to('/taks')"),
+    'no page /taks (page.lah:3:',
+  );
+  warns(
+    'the state changes as well',
+    'const n = cycle.state(1); return <button onClick={() => '
+        "{ n.value = 2; cycle.navigator.to('/tasks'); }}>{n.value}</button>;",
+    'nothing else it does happens',
+  );
+  warns(
+    'the state changes next to an action',
+    "const add = cycle.action('a.b'); const n = cycle.state(1); return "
+        '<button onClick={() => { add.run(); n.value++; }}>{n.value}</button>;',
+    'nothing else it does happens',
+  );
+  warns(
+    'the state changes under a condition',
+    'const n = cycle.state(1); return <button onClick={() => '
+        '{ if (n.value > 1) { n.value = 1; } }}>{n.value}</button>;',
+    'cannot evaluate',
+  );
+  warns(
+    'an action runs as well',
+    "const add = cycle.action('a.b'); return <button onClick={() => "
+        "{ add.run(); cycle.navigator.to('/tasks'); }}>a</button>;",
+    'only the call happens',
+  );
+  warns(
+    'a condition',
+    'const n = cycle.state(1); return <button onClick={() => '
+        "n.value && cycle.navigator.to('/tasks')}>a</button>;",
+    'without a condition around it',
+  );
+  warns(
+    'an if',
+    'return <button onClick={() => { if (props.a) cycle.navigator.back(); }}>'
+        'a</button>;',
+    'cannot evaluate',
+  );
+  warns(
+    'the method itself as the handler',
+    'return <button onClick={cycle.navigator.back}>a</button>;',
+    'cannot evaluate',
+  );
+  warns(
+    'what the browser cannot know',
+    "return <button onClick={() => cycle.navigator.to([1].map((x) => x))}>a</button>;",
+    'may only read island state',
+  );
+
+  for (final (call, message) in const [
+    ("cycle.navigator.push('/a')", 'it has to, replace, back and setQuery'),
+    ('cycle.navigator.to()', 'takes an address'),
+    ("cycle.navigator.to('/a', {}, 1)", 'takes an address'),
+    ("cycle.navigator.back('/a')", 'takes nothing'),
+    ("cycle.navigator.to('tasks')", 'an address of this site'),
+    ("cycle.navigator.to('https://a.test')", 'an address of this site'),
+    ("cycle.navigator.replace('//a.test')", 'an address of this site'),
+    ('cycle.navigator.setQuery()', 'takes an object of texts'),
+    ("cycle.navigator.setQuery('a=b')", 'takes an object of texts'),
+    ('cycle.navigator.setQuery({}, {})', 'takes an object of texts'),
+    ('cycle.navigator.setQuery({ a: [1] })', 'takes an object of texts'),
+    ('cycle.navigator.to(3)', 'an address of this site'),
+    ("cycle.navigator.to('/tasks/:id')", 'needs a value for ":id"'),
+    ("cycle.navigator.to('/tasks/:id', { it: 1 })", 'needs a value for ":id"'),
+    ("cycle.navigator.to('/tasks', { id: 1 })", 'has no place ":id"'),
+  ]) {
+    try {
+      render(button(call));
+      _equal(call, 'no error', message);
+    } on CycleUseException catch (error) {
+      _equal('$call ($error)', error.message.contains(message), true);
+      _equal('$call: place', error.span?.start.line, 3);
+    }
+  }
+  try {
+    render("cycle.navigator.to('/tasks'); return <p/>;");
+    _equal('during the render', 'no error', 'an error');
+  } on CycleUseException catch (error) {
+    _equal('$error', error.message.contains('is for event handlers'), true);
+  }
 }
 
 /// What the browser needs a part of does not take the rest along.

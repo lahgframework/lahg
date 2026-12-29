@@ -159,12 +159,12 @@ Map<String, Map<String, String>> islandRpcTargets(String source) {
 /// `data-lahg-rpc` → DOM event name → the state that follows the call, for
 /// those that are a `cycle.action()`: `into` is its key, and `key` the source
 /// of what tells one run from another, as in `finish.of(task.id)`. After a
-/// success the state `reset` names goes back to its first value, and the
-/// queries `reload` names are asked again.
+/// success the state `reset` names goes back to its first value, the queries
+/// `reload` names are asked again, and the page `open` is opened.
 ///
 /// ```dart
 /// islandActions('{"click":{"action":"tasks.add","into":"add","reset":"title open"}}');
-/// // → {click: (into: add, key: null, reload: [], reset: [title, open])}
+/// // → {click: (into: add, key: null, open: null, reload: [], reset: [title, open])}
 /// ```
 Map<String, IslandAction> islandActions(String source) {
   if (source.trim().isEmpty) return const {};
@@ -183,6 +183,10 @@ Map<String, IslandAction> islandActions(String source) {
             final String source => source,
             _ => null,
           },
+          open: switch (value['open']) {
+            final String address => address,
+            _ => null,
+          },
           reload: names(value['reload']),
           reset: names(value['reset']),
         ),
@@ -193,9 +197,99 @@ Map<String, IslandAction> islandActions(String source) {
 typedef IslandAction = ({
   String into,
   String? key,
+  String? open,
   List<String> reload,
   List<String> reset,
 });
+
+/// `data-lahg-go` → DOM event name → what a handler does with
+/// `cycle.navigator`: `method` is `to`, `replace`, `back` or `setQuery`. The
+/// first two have the source of the `address` and maybe of the `values` for its
+/// places, and `setQuery` that of the `values` for the query.
+///
+/// ```dart
+/// islandNavigations('{"click":{"method":"to","address":"\'/tasks\'"}}');
+/// // → {click: (method: to, address: '/tasks', values: null)}
+/// ```
+Map<String, IslandNavigation> islandNavigations(String source) {
+  if (source.trim().isEmpty) return const {};
+  final decoded = _json(source, 'go');
+  if (decoded is! Map) {
+    throw IslandException('go is not an object: $source');
+  }
+  return {
+    for (final MapEntry(:key, :value) in decoded.entries)
+      '$key': switch (value) {
+        {'method': 'back'} => (method: 'back', address: '', values: null),
+        {'method': 'setQuery', 'values': final String values} => (
+          method: 'setQuery',
+          address: '',
+          values: values,
+        ),
+        {
+          'method': final String method && ('to' || 'replace'),
+          'address': final String address,
+        } =>
+          (
+            method: method,
+            address: address,
+            values: switch (value['values']) {
+              final String values => values,
+              _ => null,
+            },
+          ),
+        _ => throw IslandException('go has no method and address: $value'),
+      },
+  };
+}
+
+/// What [islandNavigations] tells about one event.
+typedef IslandNavigation = ({String method, String address, String? values});
+
+/// The address that a handler gave `cycle.navigator`, with its [values] filled
+/// in; see [fillAddress]. Without values it stays as it is.
+///
+/// Throws an [IslandException] when there is none, or a value is missing.
+String navigationAddress(Object? address, Object? values) {
+  if (address is! String || address.isEmpty) {
+    throw IslandException('"$address" is no address');
+  }
+  if (values == null) return address;
+  if (values is! Map) throw IslandException('"$values" is no object');
+  try {
+    return fillAddress(address, values);
+  } on FormatException catch (error) {
+    throw IslandException(error.message);
+  }
+}
+
+/// The page that `open` of a `cycle.action()` names, with its places filled in
+/// from the [answer] of the server.
+///
+/// Throws an [IslandException] when the answer has no value for one.
+String openedAddress(String address, Object? answer) =>
+    navigationAddress(address, {
+      for (final name in addressParameters(address))
+        name: answer is Map ? answer[name] : null,
+    });
+
+/// What `cycle.navigator.setQuery` makes of [values]: the text of each name, or
+/// `null` for one that leaves the address, for `null` and an empty text.
+///
+/// Throws an [IslandException] for a value that is no text, number or boolean.
+Map<String, String?> navigationQuery(Object? values) {
+  if (values is! Map) throw IslandException('"$values" is no object');
+  return {
+    for (final MapEntry(:key, :value) in values.entries)
+      '$key': switch (value) {
+        null || '' => null,
+        String() || num() || bool() => stringify(value),
+        _ => throw IslandException(
+          '"$key" is neither a text, a number nor a boolean',
+        ),
+      },
+  };
+}
 
 /// `data-lahg-query` → list of pending queries the browser must resolve
 /// via ServiceStub.

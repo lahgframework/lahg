@@ -4,6 +4,7 @@
 /// `lahg_render`; applications do not need it.
 library;
 
+export 'src/language/address.dart';
 export 'src/language/attributes.dart';
 export 'src/language/operators.dart';
 export 'src/language/style.dart';

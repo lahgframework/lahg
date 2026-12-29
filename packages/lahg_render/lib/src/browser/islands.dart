@@ -41,6 +41,7 @@ bool _isListening = false;
 /// back to it and the browser had kept it as it was.
 void _onPageShow(PageTransitionEvent event) {
   if (event.persisted) {
+    _leaving = null;
     // What the queries answered may be long ago.
     _reloadQueries();
     return;
@@ -1285,8 +1286,8 @@ Future<void> _resolveQuery(
 }
 
 /// Nearest ancestor-or-self of [target] carrying an island event binding —
-/// a `data-lahg-on` whose value is a JSON object, or a `data-lahg-rpc`
-/// action. A plain-string `data-lahg-on` is the hypermedia trigger of the
+/// a `data-lahg-on` whose value is a JSON object, a `data-lahg-rpc` action or
+/// a `data-lahg-go`. A plain-string `data-lahg-on` is the hypermedia trigger of the
 /// same name and is skipped here.
 Element? _islandElementOf(Element target) {
   Element? node = target;
@@ -1295,6 +1296,7 @@ Element? _islandElementOf(Element target) {
     if (on != null && on.trimLeft().startsWith('{')) return node;
     final rpc = node.getAttribute('${_prefix}rpc');
     if (rpc != null && rpc.trimLeft().startsWith('{')) return node;
+    if (node.hasAttribute('${_prefix}go')) return node;
     node = node.parentElement;
   }
   return null;
@@ -1362,9 +1364,98 @@ void _islandEvent(Element target, String type, Event event) {
     return;
   }
 
-  if (_runUpdates(element, type, scope, _eventOf(event)) && followsDefault) {
+  if (_navigate(element, type, scope, _eventOf(event)) ||
+      _runUpdates(element, type, scope, _eventOf(event)) && followsDefault) {
     event.preventDefault();
   }
+}
+
+/// [written] as an address of this site; an [IslandException] for others.
+URL _ownAddress(String written) {
+  final target = URL(written, document.baseURI);
+  final here = window.location;
+  // The origin of a `blob:` address is that of the page which made it.
+  if (target.origin != here.origin || target.protocol != here.protocol) {
+    throw IslandException('"$written" is not on this site');
+  }
+  return target;
+}
+
+/// The action whose success opened a page, while that is loaded. Running it
+/// again would do the same thing twice. When the page does not come, as with
+/// a download, it can run again after [until].
+({ReactiveState state, String into, DateTime until})? _leaving;
+
+/// Opens the page [address] after a success with the answer [data], and says
+/// whether this page is left for it.
+bool _openAfter(String address, Object? data) {
+  try {
+    final target = _ownAddress(openedAddress(address, data));
+    final here = window.location;
+    final stays =
+        target.hash.isNotEmpty &&
+        target.pathname == here.pathname &&
+        target.search == here.search;
+    here.assign(target.href);
+    return !stays;
+  } catch (error) {
+    console.error('lahg: open of cycle.action(): $error'.toJS);
+    return false;
+  }
+}
+
+/// Opens the page that the handler [element] has for events of [type], and
+/// says whether it has one.
+///
+/// The browser loads it as if a link was followed, so nothing waits for calls
+/// of the server that are on their way. Only addresses of this site are opened:
+/// one may come from data, and must lead neither elsewhere nor run a script.
+bool _navigate(
+  Element element,
+  String type,
+  Map<String, Object?> scope,
+  Map<String, Object?> event,
+) {
+  final source = element.getAttribute('${_prefix}go');
+  if (source == null) return false;
+  try {
+    final navigation = islandNavigations(source)[type];
+    if (navigation == null) return false;
+    final (:method, :address, :values) = navigation;
+    if (method == 'back') {
+      window.history.back();
+      return true;
+    }
+    if (method == 'setQuery') {
+      final next = URL(window.location.href)..hash = '';
+      navigationQuery(evaluateIsland(values!, state: scope, event: event))
+          .forEach((name, value) {
+            if (value == null) {
+              next.searchParams.delete(name);
+            } else {
+              next.searchParams.set(name, value);
+            }
+          });
+      window.location.assign(next.href);
+      return true;
+    }
+    final written = navigationAddress(
+      evaluateIsland(address, state: scope, event: event),
+      values == null
+          ? null
+          : evaluateIsland(values, state: scope, event: event),
+    );
+    final target = _ownAddress(written);
+    final here = window.location;
+    if (method == 'replace') {
+      here.replace(target.href);
+    } else {
+      here.assign(target.href);
+    }
+  } catch (error) {
+    console.error('lahg: cycle.navigator: $error'.toJS);
+  }
+  return true;
 }
 
 /// Runs what the handler [element] has for events of [type] changes in the
@@ -1434,7 +1525,7 @@ Map<Object?, Object?> _actionState(
 /// a second click must not add a thing twice. The answer goes to `data`, and
 /// to the state [data] names; then the state in `reset` goes back to its first
 /// value, unless it changed meanwhile, and the queries in `reload` are asked
-/// again. A failure does none of this and keeps the data there was.
+/// again, or the page in `open` is opened, which asks its own. A failure does none of this and keeps the data there was.
 void _runAction(
   Element root,
   String action,
@@ -1448,6 +1539,12 @@ void _runAction(
   final into = options.into;
   final before = _actionState(state, into, key);
   if (before['status'] == 'busy') return;
+  if (_leaving case final leaving?
+      when identical(leaving.state, state) &&
+          leaving.into == into &&
+          DateTime.now().isBefore(leaving.until)) {
+    return;
+  }
 
   void put(String status, Object? data, [Object? error]) {
     final own = state[into];
@@ -1484,6 +1581,15 @@ void _runAction(
       // What was typed or opened since belongs to the next run.
       if (state[name] == value) state[name] = _firstValues[state]?[name];
     });
+    if (options.open case final address?
+        when _openAfter(address, answer.data)) {
+      _leaving = (
+        state: state,
+        into: into,
+        until: DateTime.now().add(const Duration(seconds: 5)),
+      );
+      return;
+    }
     _reloadQueries(options.reload);
   });
 }

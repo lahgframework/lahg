@@ -158,10 +158,87 @@ void _islands() {
   );
   _expect(
     'an rpc binding of an action names its state and the run',
-    '${islandActions('{"click":{"action":"x.y","into":"add"},"input":{"action":"x.z","into":"drop","key":"task.id","reset":"title open","reload":"a.b"},"blur":{"action":"x.y"}}')}',
-    '{click: (into: add, key: null, reload: [], reset: []), '
-        'input: (into: drop, key: task.id, reload: [a.b], reset: [title, open])}',
+    '${islandActions('{"click":{"action":"x.y","into":"add"},"input":{"action":"x.z","into":"drop","key":"task.id","reset":"title open","reload":"a.b","open":"/a/:id"},"blur":{"action":"x.y"}}')}',
+    '{click: (into: add, key: null, open: null, reload: [], reset: []), '
+        'input: (into: drop, key: task.id, open: /a/:id, reload: [a.b], reset: [title, open])}',
   );
+  _expect(
+    'a navigation says how and where',
+    '${islandNavigations('{"click":{"method":"to","address":"\'/a/:id\'","values":"{id: 1}"},"blur":{"method":"replace","address":"next"},"input":{"method":"back"}}')}',
+    "{click: (address: '/a/:id', method: to, values: {id: 1}), "
+        'blur: (address: next, method: replace, values: null), '
+        'input: (address: , method: back, values: null)}',
+  );
+  for (final wrong in ['[]', '{"click":{"method":"push","address":"a"}}']) {
+    _expectThrows(
+      'a navigation like $wrong is an IslandException',
+      () => islandNavigations(wrong),
+      (error) => error is IslandException,
+    );
+  }
+  _expect(
+    'an address is filled in, and left alone without values',
+    '${[
+      navigationAddress('/a/:id', {'id': 'b c'}),
+      navigationAddress('/a/:id', null),
+    ]}',
+    '[/a/b%20c, /a/:id]',
+  );
+  _expect(
+    'a page after a success has its values from the answer',
+    '${[
+      openedAddress('/a/:id', {'id': 'b/c', 'name': 'x'}),
+      openedAddress('/a', {'id': 1}),
+      openedAddress('/a', null),
+    ]}',
+    '[/a/b%2Fc, /a, /a]',
+  );
+  for (final answer in [
+    null,
+    7,
+    {'name': 'x'},
+  ]) {
+    _expectThrows(
+      'an answer without the value: $answer',
+      () => openedAddress('/a/:id', answer),
+      (error) => error is IslandException,
+    );
+  }
+  _expect(
+    'a navigation that changes the query',
+    '${islandNavigations('{"click":{"method":"setQuery","values":"{a: 1}"}}')}',
+    '{click: (address: , method: setQuery, values: {a: 1})}',
+  );
+  _expect(
+    'what a query is given',
+    '${navigationQuery({'a': 'b c', 'n': 2.0, 'on': false, 'no': null, 'e': ''})}',
+    '{a: b c, n: 2, on: false, no: null, e: null}',
+  );
+  for (final wrong in [
+    null,
+    'a=b',
+    {
+      'a': [1],
+    },
+  ]) {
+    _expectThrows(
+      'no query: $wrong',
+      () => navigationQuery(wrong),
+      (error) => error is IslandException,
+    );
+  }
+  for (final (address, values) in [
+    (null, null),
+    ('', null),
+    ('/a/:id', {'id': null}),
+    ('/a/:id', 'x'),
+  ]) {
+    _expectThrows(
+      'no address: $address with $values',
+      () => navigationAddress(address, values),
+      (error) => error is IslandException,
+    );
+  }
   _expect(
     'server packages among the compiled files are found',
     ClientRuntime.serverSources(

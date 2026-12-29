@@ -121,6 +121,7 @@ class ActionBinding {
     this.data,
     this.reload = const [],
     this.reset = const [],
+    this.open,
   });
 
   /// The server function, such as `tasks.add`.
@@ -136,6 +137,10 @@ class ActionBinding {
   /// success, as the code around the action calls it.
   final List<String> reset;
 
+  /// The page that is opened after a success, such as `/tasks/:id`, or `null`.
+  /// The answer has the values for its places.
+  final String? open;
+
   /// Finds the state a name in [reset] stands for. That can be declared after
   /// the action, so it is asked for when an event handler is written.
   StateCell? Function(String name)? cellNamed;
@@ -149,6 +154,53 @@ class CycleAction {
   final String name;
 
   String get status => 'idle';
+}
+
+/// `cycle.navigator`: opens other pages from an event handler.
+///
+/// The browser does that, so during a render there is nothing to call. The
+/// methods are the same functions for every component, which is how a handler
+/// that got one as a prop, or under another name, is understood.
+class CycleNavigator {
+  const CycleNavigator();
+
+  static const Map<String, Object? Function(List<Object?> args)> _methods = {
+    'to': _to,
+    'replace': _replace,
+    'back': _back,
+    'setQuery': _setQuery,
+  };
+
+  /// The method [name], such as `to`.
+  static Object? Function(List<Object?> args) method(String name) =>
+      _methods[name] ??
+      (throw CycleUseException(
+        'cycle.navigator has no "$name": it has to, replace, back '
+        'and setQuery',
+      ));
+
+  /// The name of the method that [value] is, or `null`.
+  static String? nameOf(Object? value) {
+    if (value is! Function) return null;
+    for (final MapEntry(:key, value: method) in _methods.entries) {
+      if (method == value) return key;
+    }
+    return null;
+  }
+
+  static Object? _to(List<Object?> args) => _early('to');
+  static Object? _replace(List<Object?> args) => _early('replace');
+  static Object? _back(List<Object?> args) => _early('back');
+  static Object? _setQuery(List<Object?> args) => _early('setQuery');
+
+  static Never _early(String name) => throw CycleUseException(
+    'cycle.navigator.$name() is for event handlers, such as onClick={() => '
+    'cycle.navigator.$name(${switch (name) {
+      'back' => '',
+      'setQuery' => "{ filter: 'done' }",
+      _ => "'/tasks'",
+    }})}',
+  );
 }
 
 /// The lifecycle object every component function receives as `cycle`.
@@ -493,8 +545,9 @@ class UICycle {
   /// [options] say what happens after a success, in this order: `data` is
   /// state that receives the answer too, as a setter of `useState` or what
   /// `cycle.state()` returned; `reset` names state that goes back to its first
-  /// value; and `reload` names queries that are asked again, wherever on the
-  /// page they are.
+  /// value; `reload` names queries that are asked again, wherever on the page
+  /// they are; and `open` is the address of a page to go on with, whose places,
+  /// as in `/tasks/:id`, are filled in from the answer.
   CycleAction action(Object? name, [Object? options]) {
     if (_isIncomplete(name, _actionName)) name = 'example';
     if (name is! String || !_actionName.hasMatch(name)) {
@@ -539,10 +592,10 @@ class UICycle {
       );
     }
     for (final key in options.keys) {
-      if (!const {'data', 'reload', 'reset'}.contains(key)) {
+      if (!const {'data', 'open', 'reload', 'reset'}.contains(key)) {
         throw CycleUseException(
           "cycle.action('$name', …) has no option \"$key\": it takes data, "
-          'reload and reset',
+          'reset, reload and open',
         );
       }
     }
@@ -562,6 +615,13 @@ class UICycle {
       );
     }
 
+    final open = options['open'];
+    if (open != null && open is! String) {
+      throw CycleUseException(
+        "cycle.action('$name', …): open takes an address, such as "
+        "{ open: '/tasks/:id' }",
+      );
+    }
     final target = options['data'];
     final cell = switch (target) {
       null => null,
@@ -579,7 +639,22 @@ class UICycle {
       data: cell,
       reload: names('reload', 'tasks.list', _actionName),
       reset: names('reset', 'title', _stateName),
+      open: open == '' ? null : open as String?,
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // Navigation
+  // -------------------------------------------------------------------------
+
+  /// Opens other pages of the site from an event handler:
+  ///
+  /// ```jsx
+  /// <button onClick={() => cycle.navigator.to('/tasks/:id', { id: task.id })}>
+  /// ```
+  CycleNavigator get navigator {
+    _frame.navigates = true;
+    return const CycleNavigator();
   }
 
   // -------------------------------------------------------------------------
@@ -885,6 +960,12 @@ class InstanceFrame {
   /// The input of each `cycle.query('tasks.list', {…})`.
   final List<(Expression, Scope)> queryInputs = [];
 
+  /// Whether the component asked for `cycle.navigator` while it ran.
+  bool navigates = false;
+
+  /// The `open` of each `cycle.action('tasks.add', {…})`.
+  final List<(Expression, Scope)> openings = [];
+
   /// How many contexts were read, by hooks of its own too.
   int contextReads = 0;
 
@@ -1046,6 +1127,10 @@ class RenderContext {
   /// How many more missing lists get an item while a page is tried without
   /// data (see `LahgRuntime.tryPage`); `null` in every other render.
   int? samples;
+
+  /// What the server said about the addresses that were checked: a list has
+  /// the same one in every row.
+  final Map<String, String?> checkedAddresses = {};
 
   /// The wrong uses of `cycle` that were met while a page was tried.
   final List<CycleUseException> misuses = [];

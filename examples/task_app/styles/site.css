@@ -15,12 +15,17 @@ main {
 }
 
 main > header,
-.filters,
+.actions,
 .tasks li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--lahg-space-2);
+}
+
+h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 main > header {
@@ -69,6 +74,7 @@ main > header {
 }
 
 .tasks .title {
+  color: inherit;
   flex: 1 1 6rem;
   overflow-wrap: anywhere;
 }

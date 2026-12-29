@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `fillAddress`, `addressParameters` and `isRootedAddress` in `language.dart`, for addresses
+  such as `/tasks/:id`.
+
 ## 1.3.0
 
 - A failed call, `{code, message, status, fields}`, reads as its message when it is shown

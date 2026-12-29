@@ -176,7 +176,7 @@ export default Page;
 
       expect(finds("const a = cycle.action('t.add', { relod: ['t.list'] });"), [
         '3:13 LAHG1018 cycle.action(\'t.add\', …) has no option "relod": '
-            'it takes data, reload and reset',
+            'it takes data, reset, reload and open',
       ]);
       expect(finds("const a = cycle.action('add a task');"), [
         startsWith('3:13 LAHG1018 cycle.action() takes the name'),
@@ -187,9 +187,25 @@ export default Page;
       expect(finds("const a = cycle.action('t.add'); a.run({});"), [
         contains(' LAHG1018 run() of cycle.action('),
       ]);
+      for (final (call, says) in [
+        ("push('/a')", 'cycle.navigator has no "push"'),
+        ("to('/a/:id')", 'cycle.navigator.to() needs a value for ":id"'),
+        ('setQuery([1])', 'cycle.navigator.setQuery() takes an object of'),
+        ("to('https://a.test')", 'cycle.navigator.to() takes an address of'),
+      ]) {
+        expect(
+          finds('return <b onClick={() => cycle.navigator.$call}>{t}</b>;'),
+          [contains('LAHG1018 $says')],
+        );
+      }
       for (final fine in [
+        "return <b onClick={() => cycle.navigator.to('/a/:id', { id: name })}>{t}</b>;",
+        'return <b onClick={() => cycle.navigator.to(name)}>{t}</b>;',
+        'return <b onClick={() => cycle.navigator.setQuery({ by: name, page: null })}>{t}</b>;',
         "const a = cycle.action('t.add', { data: setT, reload: 't.list' });",
         "const a = cycle.action('t.add', { reload: ['t.list'], reset: ['t'] });",
+        "const a = cycle.action('t.add', { open: '/t/:id' });",
+        "const a = cycle.action('t.add', { open: name });",
         // Known only with the data of the page.
         'const a = cycle.action(name);',
         'const a = cycle.action(`\${group}.add`);',
@@ -427,6 +443,13 @@ export default Page;
         containsAll(['total', 'useState', 'const']),
       );
       expect(at('a.b|'), isEmpty);
+    });
+
+    test('what cycle has', () {
+      expect(at('const a = cycle.|'), containsAll(['state', 'navigator']));
+      expect(at('<b onClick={() => cycle.na|'), contains('navigator'));
+      expect(at('cycle.navigator.|'), ['to', 'replace', 'back', 'setQuery']);
+      expect(at('bicycle.|'), isEmpty);
     });
 
     test('files to import', () {
