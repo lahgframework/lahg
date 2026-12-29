@@ -1,0 +1,35 @@
+import Badge from 'package:lahg_ui/primitives/badge.lah';
+import Button from 'package:lahg_ui/primitives/button.lah';
+import Card from 'package:lahg_ui/primitives/card.lah';
+import ConfirmDialog from 'package:lahg_ui/composites/confirm-dialog.lah';
+
+// The page brings the task along, so there is nothing to ask for. `data` puts
+// the answer in its place, and `open` leaves for the list, after a success only.
+function TaskDetails({ start }, cycle) {
+  const task = cycle.state(start);
+  const asking = cycle.state(false);
+  const finish = cycle.action('tasks.finish', { data: task });
+  const remove = cycle.action('tasks.remove', { reset: ['asking'], open: '/' });
+  return (
+    <Card title={'Task ' + start.id}>
+      <p id="status" role="status">
+        {task.value.done ? <Badge tone="success">Done</Badge> : <Badge tone="info">Open</Badge>}
+      </p>
+      <div className="actions">
+        {!task.value.done && <Button id="finish" busy={finish.isBusy}
+          onClick={() => finish.run({ id: task.value.id })}>{finish.isBusy ? 'Finishing…' : 'Finish'}</Button>}
+        <Button id="ask" variant="outline" onClick={() => asking.value = true}>Remove</Button>
+        <Button id="back" variant="ghost" onClick={() => cycle.navigator.back()}>Back</Button>
+      </div>
+      {finish.isError && <p id="problem" role="alert">{finish.error.message}</p>}
+      <ConfirmDialog id="remove" open={asking.value} title="Remove this task?"
+        confirmLabel={remove.isBusy ? 'Removing…' : 'Remove'} destructive={true} busy={remove.isBusy}
+        onConfirm={() => remove.run({ id: task.value.id })} onCancel={() => asking.value = false}>
+        {task.value.title}
+        {remove.isError && <span role="alert">{remove.error.message}</span>}
+      </ConfirmDialog>
+    </Card>
+  );
+}
+
+export default TaskDetails;

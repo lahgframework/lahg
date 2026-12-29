@@ -1,21 +1,20 @@
-import '../styles/site.css';
 import AddTask from '../components/add_task.lah';
+import Layout from '../components/layout.lah';
 import TaskCount from '../components/task_count.lah';
 import TaskList from '../components/task_list.lah';
 
-// The page has no state. The three components below have, each its own.
-function Home() {
+// The page has no state. The three components below have, each its own. Which
+// tasks to show is in the address, as `/?show=open`.
+function Home({ query }) {
   return (
-    <main>
-      <title>Tasks</title>
-      <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <Layout title="Tasks">
       <header>
         <h1>What to do</h1>
         <TaskCount />
       </header>
       <AddTask />
-      <TaskList />
-    </main>
+      <TaskList show={query.show === 'open' || query.show === 'done' ? query.show : 'all'} />
+    </Layout>
   );
 }
 

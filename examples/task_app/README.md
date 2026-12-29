@@ -1,7 +1,7 @@
 # task_app
 
-A task list on one page. Three components load and change its data with `cycle`, new in
-v1.3.0, and know nothing of each other.
+A task list, and a page for each task. Three components load and change the data of the list
+with `cycle`, and know nothing of each other. The navigation is new in v1.4.0.
 
 ```bash
 cd examples/task_app
@@ -16,12 +16,15 @@ are no accounts: everybody who opens the page has the same list. For accounts, s
 
 | `cycle` | Used for |
 | --- | --- |
-| `cycle.state` | the text in the form, the filter, the task that is about to be removed |
+| `cycle.state` | the text in the form, the task that is about to be removed |
 | `cycle.query` | the list and the count, asked when the page opens |
 | `cycle.action` | adding, finishing and removing |
 | `isBusy`, `isSuccess`, `error` | what the buttons say, the message after adding, and errors at their place |
 | `reset` | emptying the form and closing the dialog, only after a success |
 | `reload` | asking the list and the count again, in whichever component they are |
+| `open` | going back to the list after a task was removed on its own page, only after a success |
+| `cycle.navigator.setQuery` | the filter, in the address as `/?show=open`: it survives a reload, and is still there when somebody comes back from a task |
+| `cycle.navigator.back` | the way back from a task to the list as it was |
 | `finish.of(task.id)` | a status and an error for each row, so a failed one offers “Try again” |
 
 ## Seeing every state
@@ -35,6 +38,9 @@ are no accounts: everybody who opens the page has the same list. For accounts, s
 | error in a row | open the page in two tabs, remove a task in one, click Finish in the other |
 | error in the dialog | stop the server and remove a task |
 
+A title in the list is a link and not `cycle.navigator.to`: that works without a script, and
+opens in a new tab.
+
 After an error nothing is reset or asked again, so what somebody typed is still there. Tests
 and `lahg start` have no delay unless `TASK_DELAY` is set.
 
@@ -44,9 +50,9 @@ A click goes down this table, and the answer comes back up:
 
 | File | Contents |
 | --- | --- |
-| [views/index.lah](views/index.lah) | the page |
-| [components/](components) | [add_task.lah](components/add_task.lah), [task_count.lah](components/task_count.lah), [task_list.lah](components/task_list.lah) |
+| [views/index.lah](views/index.lah), [views/task.lah](views/task.lah) | the list at `/`, and a task at `/tasks/:id`; [views/404.lah](views/404.lah) when there is none |
+| [components/](components) | [add_task.lah](components/add_task.lah), [task_count.lah](components/task_count.lah), [task_list.lah](components/task_list.lah), [task_details.lah](components/task_details.lah), and [layout.lah](components/layout.lah) around both pages |
 | [lib/task_functions.dart](lib/task_functions.dart) | server functions: who may call, and with which input |
 | [lib/task_service.dart](lib/task_service.dart) | the rules, such as at most 20 open tasks |
 | [lib/tasks.dart](lib/tasks.dart) | the table, its migration and repository |
-| [lib/app.dart](lib/app.dart) | puts them together |
+| [lib/app.dart](lib/app.dart) | puts them together, and gives `/tasks/:id` its task |

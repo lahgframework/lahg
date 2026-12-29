@@ -1,0 +1,14 @@
+import 'package:lahg_ui/styles/tokens.css';
+import '../styles/site.css';
+
+function Layout({ title, children }) {
+  return (
+    <main>
+      <title>{title}</title>
+      <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+      {children}
+    </main>
+  );
+}
+
+export default Layout;

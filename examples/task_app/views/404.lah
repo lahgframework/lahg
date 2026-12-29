@@ -1,0 +1,12 @@
+import Layout from '../components/layout.lah';
+
+function NotFound() {
+  return (
+    <Layout title="Not found">
+      <h1>There is nothing here</h1>
+      <p>A task that was here may have been removed. <a href="/">All tasks</a></p>
+    </Layout>
+  );
+}
+
+export default NotFound;
