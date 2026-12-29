@@ -12,3 +12,6 @@ Thumbs.db
 
 # Runtime data (SQLite database, logs)
 data/
+
+# Logo sources, only at the top: packages/lahg_compiler/lib/src/assets is code
+/assets/

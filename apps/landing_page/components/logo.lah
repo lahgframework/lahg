@@ -1,4 +1,4 @@
-/* The mark: one line with round ends, redrawn from assets/logo.png of the
+/* The mark: one line with round ends, redrawn from the logo of the
    framework. The word next to it is drawn the same way. */
 function Logo() {
   return (
