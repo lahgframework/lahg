@@ -20,6 +20,13 @@ command, and it does not need Node.js.
 
 What each version brought. Its number leads to the release notes.
 
+### [1.4.0](docs/release-notes-v1.4.0.md) (2026-12-30)
+
+- `cycle.navigator` opens another page from an event handler, and keeps filters and page
+  numbers in the address.
+- `cycle.action` can open a page after a success, such as the one of a new task.
+- Addresses where nothing answers are reported.
+
 ### [1.3.0](docs/release-notes-v1.3.0.md) (2026-12-29)
 
 - `cycle.query` and `cycle.action` call server functions by name and keep track of idle, busy,

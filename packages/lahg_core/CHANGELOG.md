@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
 
 - `fillAddress`, `addressParameters` and `isRootedAddress` in `language.dart`, for addresses
   such as `/tasks/:id`.

@@ -183,70 +183,70 @@ packages:
       path: "../../packages/lahg_cli"
       relative: true
     source: path
-    version: "1.3.0"
+    version: "1.4.0"
   lahg_compiler:
     dependency: transitive
     description:
       path: "../../packages/lahg_compiler"
       relative: true
     source: path
-    version: "1.3.0"
+    version: "1.4.0"
   lahg_core:
     dependency: transitive
     description:
       path: "../../packages/lahg_core"
       relative: true
     source: path
-    version: "1.3.0"
+    version: "1.4.0"
   lahg_database:
     dependency: transitive
     description:
       path: "../../packages/lahg_database"
       relative: true
     source: path
-    version: "1.3.0"
+    version: "1.4.0"
   lahg_language_server:
     dependency: transitive
     description:
       path: "../../packages/lahg_language_server"
       relative: true
     source: path
-    version: "1.3.0"
+    version: "1.4.0"
   lahg_render:
     dependency: transitive
     description:
       path: "../../packages/lahg_render"
       relative: true
     source: path
-    version: "1.3.0"
+    version: "1.4.0"
   lahg_server:
     dependency: "direct main"
     description:
       path: "../../packages/lahg_server"
       relative: true
     source: path
-    version: "1.3.0"
+    version: "1.4.0"
   lahg_testing:
     dependency: "direct dev"
     description:
       path: "../../packages/lahg_testing"
       relative: true
     source: path
-    version: "1.3.0"
+    version: "1.4.0"
   lahg_ui:
     dependency: "direct main"
     description:
       path: "../../packages/lahg_ui"
       relative: true
     source: path
-    version: "1.3.0"
+    version: "1.4.0"
   lahg_validation:
     dependency: transitive
     description:
       path: "../../packages/lahg_validation"
       relative: true
     source: path
-    version: "1.3.0"
+    version: "1.4.0"
   logging:
     dependency: transitive
     description:

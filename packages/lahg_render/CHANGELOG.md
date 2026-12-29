@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
 
 - Runs `cycle.navigator`: `data-lahg-go` says which page an event opens. Only addresses of
   the own site are opened.

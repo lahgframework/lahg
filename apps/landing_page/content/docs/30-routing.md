@@ -69,6 +69,49 @@ LahgServer createApp({int port = 8080}) => LahgServer(
 
 Data yang dimuat atau diubah setelah halaman terbuka menggunakan [server function](/docs/server-functions).
 
+## Berpindah halaman
+
+Gunakan tautan `<a href="/articles/dart">` untuk berpindah halaman. Tautan bekerja tanpa skrip dan dapat dibuka di tab baru.
+
+Jika perpindahan ditentukan oleh sebuah handler, gunakan `cycle.navigator`:
+
+`components/article_tools.lah`:
+
+```lah
+function ArticleTools({ order = 'terbaru' }, cycle) {
+  return (
+    <div>
+      <button type="button" onClick={() => cycle.navigator.back()}>Kembali</button>
+      <select aria-label="Artikel" onChange={(e) => cycle.navigator.to('/articles/:slug', { slug: e.target.value })}>
+        <option value="">Pilih artikel</option>
+        <option value="dart">Mengenal Dart</option>
+        <option value="lah">Mengenal LAH</option>
+      </select>
+      <select aria-label="Urutan" value={order}
+        onChange={(e) => cycle.navigator.setQuery({ order: e.target.value, page: null })}>
+        <option value="terbaru">Terbaru</option>
+        <option value="judul">Judul</option>
+      </select>
+    </div>
+  );
+}
+
+export default ArticleTools;
+```
+
+| Method | Akibat |
+|---|---|
+| `to(alamat, nilai)` | Membuka halaman lain di situs yang sama. |
+| `replace(alamat, nilai)` | Seperti `to`, tetapi menggantikan halaman ini di riwayat browser. |
+| `back()` | Kembali ke halaman sebelumnya. |
+| `setQuery(nilai)` | Membuka halaman ini dengan nilai baru setelah `?`. |
+
+- Browser memuat halaman secara penuh. State kembali ke nilai awal, dan query dipanggil ulang.
+- `setQuery` sesuai untuk saringan, urutan, dan nomor halaman, karena alamatnya dapat dibagikan. Nama yang tidak disebutkan tidak berubah; `null` menghapusnya. Halaman menerima nilainya melalui `query`, misalnya untuk `<ArticleTools order={query.order} />`.
+- Handler yang berpindah halaman tidak dapat memuat perintah lain.
+
+Untuk berpindah setelah sebuah action berhasil, gunakan [opsi `open`](/docs/server-functions#mengubah-data).
+
 ## Formulir
 
 Formulir biasa bekerja tanpa skrip. Daftarkan penerimanya di `routes`, kemudian alihkan pengguna dengan status `303` agar pemuatan ulang halaman tidak mengirim formulir dua kali:
