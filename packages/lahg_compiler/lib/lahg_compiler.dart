@@ -82,6 +82,7 @@ export 'src/render/render_context.dart'
         ActionBinding,
         Context,
         CycleAction,
+        CycleNavigator,
         CycleQuery,
         CycleRef,
         CycleServiceStub,

@@ -197,6 +197,61 @@ typedef IslandAction = ({
   List<String> reset,
 });
 
+/// `data-lahg-go` → DOM event name → what a handler does with
+/// `cycle.navigator`: `method` is `to`, `replace` or `back`, and the first two
+/// have the source of the `address` and maybe of the `values` for its places.
+///
+/// ```dart
+/// islandNavigations('{"click":{"method":"to","address":"\'/tasks\'"}}');
+/// // → {click: (method: to, address: '/tasks', values: null)}
+/// ```
+Map<String, IslandNavigation> islandNavigations(String source) {
+  if (source.trim().isEmpty) return const {};
+  final decoded = _json(source, 'go');
+  if (decoded is! Map) {
+    throw IslandException('go is not an object: $source');
+  }
+  return {
+    for (final MapEntry(:key, :value) in decoded.entries)
+      '$key': switch (value) {
+        {'method': 'back'} => (method: 'back', address: '', values: null),
+        {
+          'method': final String method && ('to' || 'replace'),
+          'address': final String address,
+        } =>
+          (
+            method: method,
+            address: address,
+            values: switch (value['values']) {
+              final String values => values,
+              _ => null,
+            },
+          ),
+        _ => throw IslandException('go has no method and address: $value'),
+      },
+  };
+}
+
+/// What [islandNavigations] tells about one event.
+typedef IslandNavigation = ({String method, String address, String? values});
+
+/// The address that a handler gave `cycle.navigator`, with its [values] filled
+/// in; see [fillAddress]. Without values it stays as it is.
+///
+/// Throws an [IslandException] when there is none, or a value is missing.
+String navigationAddress(Object? address, Object? values) {
+  if (address is! String || address.isEmpty) {
+    throw IslandException('"$address" is no address');
+  }
+  if (values == null) return address;
+  if (values is! Map) throw IslandException('"$values" is no object');
+  try {
+    return fillAddress(address, values);
+  } on FormatException catch (error) {
+    throw IslandException(error.message);
+  }
+}
+
 /// `data-lahg-query` → list of pending queries the browser must resolve
 /// via ServiceStub.
 ///

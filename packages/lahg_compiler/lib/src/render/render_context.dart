@@ -151,6 +151,46 @@ class CycleAction {
   String get status => 'idle';
 }
 
+/// `cycle.navigator`: opens other pages from an event handler.
+///
+/// The browser does that, so during a render there is nothing to call. The
+/// methods are the same functions for every component, which is how a handler
+/// that got one as a prop, or under another name, is understood.
+class CycleNavigator {
+  const CycleNavigator();
+
+  static const Map<String, Object? Function(List<Object?> args)> _methods = {
+    'to': _to,
+    'replace': _replace,
+    'back': _back,
+  };
+
+  /// The method [name], such as `to`.
+  static Object? Function(List<Object?> args) method(String name) =>
+      _methods[name] ??
+      (throw CycleUseException(
+        'cycle.navigator has no "$name": it has to, replace and back',
+      ));
+
+  /// The name of the method that [value] is, or `null`.
+  static String? nameOf(Object? value) {
+    if (value is! Function) return null;
+    for (final MapEntry(:key, value: method) in _methods.entries) {
+      if (method == value) return key;
+    }
+    return null;
+  }
+
+  static Object? _to(List<Object?> args) => _early('to');
+  static Object? _replace(List<Object?> args) => _early('replace');
+  static Object? _back(List<Object?> args) => _early('back');
+
+  static Never _early(String name) => throw CycleUseException(
+    'cycle.navigator.$name() is for event handlers, such as onClick={() => '
+    "cycle.navigator.${name == 'back' ? 'back()' : "$name('/tasks')"}}",
+  );
+}
+
 /// The lifecycle object every component function receives as `cycle`.
 ///
 /// Replaces React-style hooks with an explicit, order-independent API:
@@ -583,6 +623,20 @@ class UICycle {
   }
 
   // -------------------------------------------------------------------------
+  // Navigation
+  // -------------------------------------------------------------------------
+
+  /// Opens other pages of the site from an event handler:
+  ///
+  /// ```jsx
+  /// <button onClick={() => cycle.navigator.to('/tasks/:id', { id: task.id })}>
+  /// ```
+  CycleNavigator get navigator {
+    _frame.navigates = true;
+    return const CycleNavigator();
+  }
+
+  // -------------------------------------------------------------------------
   // IDs
   // -------------------------------------------------------------------------
 
@@ -885,6 +939,9 @@ class InstanceFrame {
   /// The input of each `cycle.query('tasks.list', {…})`.
   final List<(Expression, Scope)> queryInputs = [];
 
+  /// Whether the component asked for `cycle.navigator` while it ran.
+  bool navigates = false;
+
   /// How many contexts were read, by hooks of its own too.
   int contextReads = 0;
 
@@ -1046,6 +1103,10 @@ class RenderContext {
   /// How many more missing lists get an item while a page is tried without
   /// data (see `LahgRuntime.tryPage`); `null` in every other render.
   int? samples;
+
+  /// What the server said about the addresses that were checked: a list has
+  /// the same one in every row.
+  final Map<String, String?> checkedAddresses = {};
 
   /// The wrong uses of `cycle` that were met while a page was tried.
   final List<CycleUseException> misuses = [];

@@ -158,7 +158,11 @@ class IslandLoader implements IslandLayer {
   static Element? _handlerOf(Element target, String type) {
     for (Element? node = target; node != null; node = node.parentElement) {
       final bindings = [
-        for (final name in const ['data-lahg-on', 'data-lahg-rpc'])
+        for (final name in const [
+          'data-lahg-on',
+          'data-lahg-rpc',
+          'data-lahg-go',
+        ])
           if (node.getAttribute(name)?.trimLeft() case final value?
               when value.startsWith('{'))
             value,

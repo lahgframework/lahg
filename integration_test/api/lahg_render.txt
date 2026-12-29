@@ -98,6 +98,7 @@ class IslandHydration
   final Map<String, Object?> state
   final String id
   final bool markMismatch
+typedef IslandNavigation = ({String address, String method, String? values})
 class IslandRecord
   IslandRecord({required String id, required String component, required Map<String, Object?> state, required Map<String, List<String>> events, required Map<String, String> updates, required Map<String, Map<String, String>> rpcs, required List<Map<String, Object?>> queries})
   String toString()
@@ -210,6 +211,7 @@ bool islandDropsAttribute(Object? value)
 Map<String, List<String>> islandEvents(String source)
 Set<String> islandExpressionIdentifiers(String source)
 String islandInputValue(Object? value)
+Map<String, ({String address, String method, String? values})> islandNavigations(String source)
 List<({String args, String key, String method, String service, String slot})> islandQueries(String source)
 Map<String, ({String action, String args})> islandRpc(String source)
 Map<String, Map<String, String>> islandRpcTargets(String source)
@@ -217,6 +219,7 @@ Map<String, Object?> islandState(String source)
 String islandText(Object? value)
 Map<String, String> islandUpdates(String source)
 Map<String, String> islandUpdatesOf(String event, Iterable<String> keys, Map<String, String> updates)
+String navigationAddress(Object? address, Object? values)
 HydrationPlan planHydration({required ClientPayload payload, required HydrationDocument document})
 ReconcileResult<N> reconcileList<N>(ReconcileHost<N> host, List<({Object? key, N node})> current, List<Object?> newKeys, N Function(Object?, int) create)
 Map<String, Object?>? rpcError(String body)

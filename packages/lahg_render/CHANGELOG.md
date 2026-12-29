@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Runs `cycle.navigator`: `data-lahg-go` says which page an event opens. Only addresses of
+  the own site are opened.
+
 ## 1.3.0
 
 - Runs `cycle.action()`: `into` in `data-lahg-rpc` names the state that says how the call

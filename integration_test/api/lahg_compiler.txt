@@ -159,6 +159,10 @@ class CycleAction
   CycleAction(String name)
   String get status
   final String name
+class CycleNavigator
+  CycleNavigator()
+  static Object? Function(List<Object?>) method(String name)
+  static String? nameOf(Object? value)
 class CycleQuery
   CycleQuery.busy()
   CycleQuery.failure(Object? error)
@@ -339,6 +343,7 @@ class InstanceFrame
   StateCell? lastCell
   String nextId()
   String nextSlot()
+  bool navigates
   final List<(Expression, Scope)> decisions
   final List<(Expression, Scope)> effectCalls
   final List<(Expression, Scope)> queryInputs
@@ -481,6 +486,7 @@ class LahgRuntime
   String renderJsx(String source, {Map<Object?, Object?> globals = const {}})
   String renderModule(String path, {String? exportName, Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
   String resolveSpecifier(String fromPath, String specifier)
+  String? Function(String)? checkAddress
   String? Function(String)? checkServerFunction
   final AssetManifest assets
   final CssRegistry css
@@ -638,6 +644,7 @@ class RenderContext
   final List<String> warnings
   final Map<Object?, Object?> globals
   final Map<String, Island> islands
+  final Map<String, String?> checkedAddresses
   final Set<(String, SourceSpan?)> withoutEffect
   int? samples
   static Set<String> stateKeys(Island island)
@@ -793,6 +800,7 @@ class TryStatement extends Statement
   final String? catchParam
 class UICycle
   CycleAction action(Object? name, [Object? options])
+  CycleNavigator get navigator
   CycleQuery query(Object? fn, [Object? deps])
   CycleRef ref(Object? initial)
   CycleServiceStub service(String name)

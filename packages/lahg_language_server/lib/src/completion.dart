@@ -85,6 +85,14 @@ List<Suggestion> completionsAt(
     ];
   }
 
+  if (RegExp(r'\bcycle\.(navigator\.)?\w*$').firstMatch(before)
+      case final cycle?) {
+    final members = cycle.group(1) == null ? _cycle : _navigator;
+    return [
+      for (final MapEntry(:key, :value) in members.entries)
+        Suggestion(key, SuggestionKind.function, detail: value),
+    ];
+  }
   // After a dot come the members of a value, which only exists at run time.
   if (RegExp(r'\.\w*$').hasMatch(before)) return const [];
   return [
@@ -247,6 +255,25 @@ List<Suggestion> _files(String path, String typed) {
     return const [];
   }
 }
+
+const _cycle = {
+  'state': 'a value that the page follows',
+  'query': 'asks a server function when the page is open',
+  'action': 'calls a server function from an event handler',
+  'navigator': 'opens other pages of the site',
+  'memo': 'a value that is worked out',
+  'effect': 'runs after the render',
+  'cleanup': 'runs when the render is over',
+  'ref': 'a value that nothing follows',
+  'id': 'an id that no other element has',
+  'service': 'a group of server functions',
+};
+
+const _navigator = {
+  'to': "opens a page: to('/tasks/:id', { id: task.id })",
+  'replace': 'opens a page in the place of this one',
+  'back': 'does what the back button does',
+};
 
 const _keywords = [
   'const', 'let', 'function', 'return', 'if', 'else', 'for', 'while', //

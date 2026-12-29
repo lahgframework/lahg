@@ -163,6 +163,40 @@ void _islands() {
         'input: (into: drop, key: task.id, reload: [a.b], reset: [title, open])}',
   );
   _expect(
+    'a navigation says how and where',
+    '${islandNavigations('{"click":{"method":"to","address":"\'/a/:id\'","values":"{id: 1}"},"blur":{"method":"replace","address":"next"},"input":{"method":"back"}}')}',
+    "{click: (address: '/a/:id', method: to, values: {id: 1}), "
+        'blur: (address: next, method: replace, values: null), '
+        'input: (address: , method: back, values: null)}',
+  );
+  for (final wrong in ['[]', '{"click":{"method":"push","address":"a"}}']) {
+    _expectThrows(
+      'a navigation like $wrong is an IslandException',
+      () => islandNavigations(wrong),
+      (error) => error is IslandException,
+    );
+  }
+  _expect(
+    'an address is filled in, and left alone without values',
+    '${[
+      navigationAddress('/a/:id', {'id': 'b c'}),
+      navigationAddress('/a/:id', null),
+    ]}',
+    '[/a/b%20c, /a/:id]',
+  );
+  for (final (address, values) in [
+    (null, null),
+    ('', null),
+    ('/a/:id', {'id': null}),
+    ('/a/:id', 'x'),
+  ]) {
+    _expectThrows(
+      'no address: $address with $values',
+      () => navigationAddress(address, values),
+      (error) => error is IslandException,
+    );
+  }
+  _expect(
     'server packages among the compiled files are found',
     ClientRuntime.serverSources(
       'file:///x/packages/lahg_render/lib/src/island.dart\n'

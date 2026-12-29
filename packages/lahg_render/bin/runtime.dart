@@ -21,6 +21,7 @@
 /// | `data-lahg-state` | serialised initial state of the island |
 /// | `data-lahg-update` | state key → expression evaluated on update; `"blur form"` updates `form` on `blur` only |
 /// | `data-lahg-rpc` | event → `{action, args}`: POST `/_lahg/rpc/<action>`, apply the returned state; `data`, `error` and `busy` name state keys for the outcome |
+/// | `data-lahg-go` | event → `{method, address, values}`: opens another page of the site; `method` is `to`, `replace` or `back` |
 /// | `data-lahg-bind` | expression rendered as the element's text |
 /// | `data-lahg-value` | expression rendered as the field's value |
 /// | `data-lahg-class` | expression rendered as the element's class |

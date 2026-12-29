@@ -1285,8 +1285,8 @@ Future<void> _resolveQuery(
 }
 
 /// Nearest ancestor-or-self of [target] carrying an island event binding —
-/// a `data-lahg-on` whose value is a JSON object, or a `data-lahg-rpc`
-/// action. A plain-string `data-lahg-on` is the hypermedia trigger of the
+/// a `data-lahg-on` whose value is a JSON object, a `data-lahg-rpc` action or
+/// a `data-lahg-go`. A plain-string `data-lahg-on` is the hypermedia trigger of the
 /// same name and is skipped here.
 Element? _islandElementOf(Element target) {
   Element? node = target;
@@ -1295,6 +1295,7 @@ Element? _islandElementOf(Element target) {
     if (on != null && on.trimLeft().startsWith('{')) return node;
     final rpc = node.getAttribute('${_prefix}rpc');
     if (rpc != null && rpc.trimLeft().startsWith('{')) return node;
+    if (node.hasAttribute('${_prefix}go')) return node;
     node = node.parentElement;
   }
   return null;
@@ -1362,9 +1363,55 @@ void _islandEvent(Element target, String type, Event event) {
     return;
   }
 
-  if (_runUpdates(element, type, scope, _eventOf(event)) && followsDefault) {
+  if (_navigate(element, type, scope, _eventOf(event)) ||
+      _runUpdates(element, type, scope, _eventOf(event)) && followsDefault) {
     event.preventDefault();
   }
+}
+
+/// Opens the page that the handler [element] has for events of [type], and
+/// says whether it has one.
+///
+/// The browser loads it as if a link was followed, so nothing waits for calls
+/// of the server that are on their way. Only addresses of this site are opened:
+/// one may come from data, and must lead neither elsewhere nor run a script.
+bool _navigate(
+  Element element,
+  String type,
+  Map<String, Object?> scope,
+  Map<String, Object?> event,
+) {
+  final source = element.getAttribute('${_prefix}go');
+  if (source == null) return false;
+  try {
+    final navigation = islandNavigations(source)[type];
+    if (navigation == null) return false;
+    final (:method, :address, :values) = navigation;
+    if (method == 'back') {
+      window.history.back();
+      return true;
+    }
+    final written = navigationAddress(
+      evaluateIsland(address, state: scope, event: event),
+      values == null
+          ? null
+          : evaluateIsland(values, state: scope, event: event),
+    );
+    final target = URL(written, document.baseURI);
+    final here = window.location;
+    // The origin of a `blob:` address is that of the page which made it.
+    if (target.origin != here.origin || target.protocol != here.protocol) {
+      throw IslandException('"$written" is not on this site');
+    }
+    if (method == 'replace') {
+      here.replace(target.href);
+    } else {
+      here.assign(target.href);
+    }
+  } catch (error) {
+    console.error('lahg: cycle.navigator: $error'.toJS);
+  }
+  return true;
 }
 
 /// Runs what the handler [element] has for events of [type] changes in the

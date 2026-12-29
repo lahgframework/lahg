@@ -187,7 +187,19 @@ export default Page;
       expect(finds("const a = cycle.action('t.add'); a.run({});"), [
         contains(' LAHG1018 run() of cycle.action('),
       ]);
+      for (final (call, says) in [
+        ("push('/a')", 'cycle.navigator has no "push"'),
+        ("to('/a/:id')", 'cycle.navigator.to() needs a value for ":id"'),
+        ("to('https://a.test')", 'cycle.navigator.to() takes an address of'),
+      ]) {
+        expect(
+          finds('return <b onClick={() => cycle.navigator.$call}>{t}</b>;'),
+          [contains('LAHG1018 $says')],
+        );
+      }
       for (final fine in [
+        "return <b onClick={() => cycle.navigator.to('/a/:id', { id: name })}>{t}</b>;",
+        'return <b onClick={() => cycle.navigator.to(name)}>{t}</b>;',
         "const a = cycle.action('t.add', { data: setT, reload: 't.list' });",
         "const a = cycle.action('t.add', { reload: ['t.list'], reset: ['t'] });",
         // Known only with the data of the page.
@@ -427,6 +439,13 @@ export default Page;
         containsAll(['total', 'useState', 'const']),
       );
       expect(at('a.b|'), isEmpty);
+    });
+
+    test('what cycle has', () {
+      expect(at('const a = cycle.|'), containsAll(['state', 'navigator']));
+      expect(at('<b onClick={() => cycle.na|'), contains('navigator'));
+      expect(at('cycle.navigator.|'), ['to', 'replace', 'back']);
+      expect(at('bicycle.|'), isEmpty);
     });
 
     test('files to import', () {

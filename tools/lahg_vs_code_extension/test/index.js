@@ -108,6 +108,7 @@ async function testSnippets(folder) {
     'Text field with state': frame.field,
     Query: frame.state,
     Action: frame.state,
+    Navigate: 'function Page(props, cycle) {\n  return <button onClick={() => |}>a</button>;\n}\n\nexport default Page;\n',
   };
   for (const [i, [name, { body }]] of Object.entries(all).entries()) {
     const file = `snippet-page${i}`;

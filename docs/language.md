@@ -72,6 +72,7 @@ reads it. This follows the state:
 | `cycle.state` | `const title = cycle.state('')` holds a value of any type. It is read as `{title.value}`, and changed with `title.value = …`, `title.set(…)` or `title.update((old) => …)`. `const [title, setTitle] = useState('')` does the same with two names |
 | `cycle.query` | `const tasks = cycle.query('tasks.list', { page: 1 })` asks a server function when the page is open, and is read as `tasks.isBusy`, `tasks.data` or `tasks.error`; see [below](#queries) |
 | `cycle.action` | `const add = cycle.action('tasks.add')` calls a server function with `add.run({ title })` and is read as `add.isBusy`, `add.data` or `add.error`; see [below](#actions) |
+| `cycle.navigator` | `cycle.navigator.to('/tasks')` opens another page from an event handler; see [below](#navigation) |
 
 Give rows a `key`: a row that stays keeps its element, with focus and selection.
 
@@ -111,7 +112,7 @@ with the finished list, or keep a second piece of state.
 
 **Handlers** change state, one after the other: `count.value++` or `name.value = ''` for
 `cycle.state`, `setCount(count + 1)` or `setCount((count) => count + 1)` for `useState`, or an
-action for the reducer. A reducer may have constants and `if`, but no loop. Or they run an [action](#actions) or call `rpc()`, once.
+action for the reducer. A reducer may have constants and `if`, but no loop. Or they run an [action](#actions), call `rpc()` or [open a page](#navigation), once.
 `rpc()` changes the state through `{data: setNote, error: setError, busy: setBusy}`.
 Nothing else in such a handler happens. Of the event they can read
 `type` and, of `target`, `name`, `value`, `checked`, `type`, `href` and
@@ -259,6 +260,44 @@ on, also while it waits for the one before.
 [Components](components.md#a-page-that-talks-to-the-server) has a larger example with
 `lahg_ui`, and [Services](services.md) the Dart code behind it.
 
+### Navigation
+
+A link is the way to another page: it works without a script, and opens in a new tab.
+`cycle.navigator` is for the moments when a handler decides:
+
+```jsx
+function Tools(props, cycle) {
+  const tasks = cycle.query('tasks.list');
+  return (
+    <div>
+      <select aria-label="Task" onChange={(e) => cycle.navigator.to('/tasks/:id', { id: e.target.value })}>
+        {tasks.data?.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
+      </select>
+      <button type="button" onClick={() => cycle.navigator.back()}>Back</button>
+    </div>
+  );
+}
+
+export default Tools;
+```
+
+| | |
+|---|---|
+| `to(address, values)` | opens a page of the site |
+| `replace(address, values)` | the same, in the place of this page: the back button leads to the one before |
+| `back()` | does what the back button does |
+
+- The browser loads the page as it does for a link. State starts with its first value, and
+  queries are asked again.
+- `:id` in the address is a place for a value: a whole segment of the path, or the value of
+  a query as in `'/tasks?from=:from'`. Values are texts, numbers or booleans, and are
+  encoded. One that is missing or empty is an error in the console, and no page is opened.
+- An address starts with `/`. One from data can lead to this site only; for others, use a
+  link.
+- Nothing else in such a handler happens, and there can be no condition around the call. The
+  address may have one: `to(all.value ? '/tasks' : '/tasks/open')`.
+- `cycle.navigator` does not wait for actions that are still busy.
+
 ### Names and options that are wrong
 
 The server knows its functions, so it logs a warning when it renders a page that calls one
@@ -268,9 +307,12 @@ there is not, whether in `cycle.query`, `cycle.action`, `reload` or `rpc`:
 Lahg warning: there is no server function "tasks.ad", did you mean "tasks.add"? (views/tasks.lah:3:28)
 ```
 
-`lahg analyze` and the editor do not know the functions, and say nothing about names. They
-report what `cycle` does not take, such as an option `relod` or a `reset` of a state the
-component does not have, as the error LAHG1018. `lahg build` fails for it.
+It says so, too, when nothing answers the address in `cycle.navigator.to('/taks/:id', …)`.
+An address that is worked out, and not written there as a text, is not checked.
+
+`lahg analyze` and the editor do not know the functions and routes, and say nothing about
+names. They report what `cycle` does not take, such as an option `relod` or a `reset` of a state the
+component does not have, or a place in an address without a value, as the error LAHG1018. `lahg build` fails for it.
 
 ### Fields that are filled in already
 

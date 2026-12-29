@@ -853,15 +853,17 @@ class BindingResolver {
       );
 
   /// Whether [handler] is meant to do something in the browser: change the
-  /// state of the island or call the server, however it is written, itself or
+  /// state of the island, call the server or open a page, however it is written, itself or
   /// through a function it calls.
   bool hasEffect(Expression? handler, Scope scope) =>
       handler != null && _mentions(handler, scope, _isEffect);
 
-  /// Whether calling [callee] changes state of this island, or the server.
+  /// Whether calling [callee] changes state of this island or the server, or
+  /// opens a page.
   bool _isEffect(Expression callee, Scope scope) =>
       setterCell(callee, scope) != null ||
       actionRunBy(callee, scope) != null ||
+      navigationBy(callee, scope) != null ||
       callee is IdentifierExpression &&
           const {'rpc', 'service'}.contains(callee.name) &&
           !scope.contains(callee.name);
@@ -893,12 +895,37 @@ class BindingResolver {
   ) =>
       (node is IdentifierExpression || node is MemberExpression) &&
           _mentions(node as Expression, scope, found, depth + 1) ||
+      _isAssigned(node, scope, found) ||
       childrenOf(node).any((child) => _within(child, scope, found, depth));
 
-  /// Whether something in [node], a part of a handler, changes state or calls
-  /// the server.
+  /// Whether [found] holds for what `count.value = 1` and `count.value++` are
+  /// other ways to write: `count.set(…)`.
+  bool _isAssigned(
+    Object node,
+    Scope scope,
+    bool Function(Expression callee, Scope scope) found,
+  ) => switch (node) {
+    AssignmentExpression(:final target) ||
+    UpdateExpression(:final target) => switch (target) {
+      MemberExpression(
+        :final object,
+        property: LiteralExpression(value: 'value'),
+        computed: false,
+      ) =>
+        found(MemberExpression(object, const LiteralExpression('set')), scope),
+      _ => false,
+    },
+    _ => false,
+  };
+
+  /// Whether something in [node], a part of a handler, changes state, calls
+  /// the server or opens a page.
   bool effectWithin(Expression node, Scope scope) =>
       _within(node, scope, _isEffect, 0);
+
+  /// Whether something in [node], a part of a handler, opens a page.
+  bool navigatesWithin(Expression node, Scope scope) =>
+      _within(node, scope, (callee, at) => navigationBy(callee, at) != null, 0);
 
   List<HandlerStep>? _steps(_Handler handler, Scope scope, int depth) {
     if (handler.body case final Expression body) {
@@ -1194,6 +1221,22 @@ class BindingResolver {
       (final expression, final from) => actionRunBy(expression, from),
       null => null,
     };
+  }
+
+  /// The method of `cycle.navigator` that [callee] is, such as `to`, whatever
+  /// it is called here, or `null`.
+  ///
+  /// Throws a [CycleUseException] for one that does not exist: the handler is
+  /// not run on the server, and would do nothing in the browser.
+  String? navigationBy(Expression callee, Scope scope) {
+    if (!_isDeclared(callee, scope)) return null;
+    try {
+      return CycleNavigator.nameOf(_evaluator.evalExpr(callee, scope, _rc));
+    } on CycleUseException catch (error) {
+      throw CycleUseException(error.message, span: error.span ?? callee.span);
+    } on LahgException {
+      return null;
+    }
   }
 
   ResolvedAction? _actionOf(Expression node, Scope scope) {

@@ -67,6 +67,11 @@
     "description": "Calls a server function and knows whether it is busy, done or failed",
     "body": "const ${1:add} = cycle.action('${2:tasks.add}');"
   },
+  "Navigate": {
+    "prefix": ["navigate", "cycle.navigator"],
+    "description": "Opens another page of the site from an event handler (lahg 1.4)",
+    "body": "cycle.navigator.to('${1:/tasks}')"
+  },
   "Stylesheet": {
     "prefix": "style",
     "description": "Imports a stylesheet",
