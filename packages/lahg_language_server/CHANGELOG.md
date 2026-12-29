@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
 
 - Completion after `cycle.` and `cycle.navigator.`.
 - LAHG1018 for what `cycle.navigator` does not take.

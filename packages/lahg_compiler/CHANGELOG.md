@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
 
 - `cycle.navigator` opens other pages of the site from an event handler:
   `to('/tasks/:id', { id })`, `replace(…)` and `back()`. `setQuery({ filter: 'done' })`

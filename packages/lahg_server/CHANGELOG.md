@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
 
 - New warning when a rendered page opens an address with `cycle.navigator` where nothing
   answers, with its place and the closest page.

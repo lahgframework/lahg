@@ -29,10 +29,11 @@ export default Counter;
 
 ## Event
 
-Fungsi pada atribut seperti `onClick`, `onInput`, `onChange`, dan `onSubmit` disebut *handler*. Handler berisi salah satu dari dua hal berikut:
+Fungsi pada atribut seperti `onClick`, `onInput`, `onChange`, dan `onSubmit` disebut *handler*. Handler berisi salah satu dari tiga hal berikut:
 
 - satu atau beberapa perubahan state;
-- satu pemanggilan [action](/docs/server-functions).
+- satu pemanggilan [action](/docs/server-functions);
+- satu [perpindahan halaman](/docs/routing#berpindah-halaman).
 
 Perulangan, `if`, dan variabel tidak didukung di dalam handler. Tuliskan kondisi di dalam nilainya:
 

@@ -121,6 +121,7 @@ export default Home;
 | `data: tasks` | Jawaban disimpan ke state `tasks`. |
 | `reset: ['title']` | State `title` kembali ke nilai awalnya. |
 | `reload: ['tasks.list']` | Setiap query dengan nama tersebut di halaman dimuat ulang, termasuk di komponen lain. |
+| `open: '/tasks/:id'` | Halaman tersebut dibuka, dengan `:id` dari jawaban. |
 
 ## Status pemanggilan
 

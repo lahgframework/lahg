@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
 
 - New applications of the template `fullstack` use `cycle.state` and `cycle.action` in place
   of `useState` and `rpc()`.
