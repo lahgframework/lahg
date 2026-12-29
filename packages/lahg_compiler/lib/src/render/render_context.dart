@@ -163,13 +163,15 @@ class CycleNavigator {
     'to': _to,
     'replace': _replace,
     'back': _back,
+    'setQuery': _setQuery,
   };
 
   /// The method [name], such as `to`.
   static Object? Function(List<Object?> args) method(String name) =>
       _methods[name] ??
       (throw CycleUseException(
-        'cycle.navigator has no "$name": it has to, replace and back',
+        'cycle.navigator has no "$name": it has to, replace, back '
+        'and setQuery',
       ));
 
   /// The name of the method that [value] is, or `null`.
@@ -184,10 +186,15 @@ class CycleNavigator {
   static Object? _to(List<Object?> args) => _early('to');
   static Object? _replace(List<Object?> args) => _early('replace');
   static Object? _back(List<Object?> args) => _early('back');
+  static Object? _setQuery(List<Object?> args) => _early('setQuery');
 
   static Never _early(String name) => throw CycleUseException(
     'cycle.navigator.$name() is for event handlers, such as onClick={() => '
-    "cycle.navigator.${name == 'back' ? 'back()' : "$name('/tasks')"}}",
+    'cycle.navigator.$name(${switch (name) {
+      'back' => '',
+      'setQuery' => "{ filter: 'done' }",
+      _ => "'/tasks'",
+    }})}',
   );
 }
 

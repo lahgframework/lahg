@@ -190,6 +190,7 @@ export default Page;
       for (final (call, says) in [
         ("push('/a')", 'cycle.navigator has no "push"'),
         ("to('/a/:id')", 'cycle.navigator.to() needs a value for ":id"'),
+        ('setQuery([1])', 'cycle.navigator.setQuery() takes an object of'),
         ("to('https://a.test')", 'cycle.navigator.to() takes an address of'),
       ]) {
         expect(
@@ -200,6 +201,7 @@ export default Page;
       for (final fine in [
         "return <b onClick={() => cycle.navigator.to('/a/:id', { id: name })}>{t}</b>;",
         'return <b onClick={() => cycle.navigator.to(name)}>{t}</b>;',
+        'return <b onClick={() => cycle.navigator.setQuery({ by: name, page: null })}>{t}</b>;',
         "const a = cycle.action('t.add', { data: setT, reload: 't.list' });",
         "const a = cycle.action('t.add', { reload: ['t.list'], reset: ['t'] });",
         // Known only with the data of the page.
@@ -444,7 +446,7 @@ export default Page;
     test('what cycle has', () {
       expect(at('const a = cycle.|'), containsAll(['state', 'navigator']));
       expect(at('<b onClick={() => cycle.na|'), contains('navigator'));
-      expect(at('cycle.navigator.|'), ['to', 'replace', 'back']);
+      expect(at('cycle.navigator.|'), ['to', 'replace', 'back', 'setQuery']);
       expect(at('bicycle.|'), isEmpty);
     });
 

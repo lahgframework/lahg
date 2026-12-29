@@ -5017,6 +5017,29 @@ class Evaluator {
         span: span,
       );
     }
+    if (method == 'setQuery') {
+      final given = arguments.length == 1 ? arguments.single : null;
+      final isWrong = switch (given) {
+        null ||
+        SpreadExpression() ||
+        LiteralExpression() ||
+        ArrayExpression() => true,
+        ObjectExpression(:final properties) => properties.values.any(
+          (value) => value is ObjectExpression || value is ArrayExpression,
+        ),
+        _ => false, // known in the browser
+      };
+      if (isWrong) {
+        throw CycleUseException(
+          '$name takes an object of texts, numbers and booleans, such as '
+          "{ filter: 'done' }; null takes one out of the address",
+          span: given?.span ?? span,
+        );
+      }
+      final values = _bindingSource(given!, scope, rc, requireState: false);
+      if (values != null) return {'method': method, 'values': values};
+      return _unreadable(name, span, rc, attribute);
+    }
     if (arguments.isEmpty ||
         arguments.length > 2 ||
         arguments.any((argument) => argument is SpreadExpression)) {
@@ -5049,15 +5072,23 @@ class Evaluator {
         ? null
         : _bindingSource(values, scope, rc, requireState: false);
     if (target == null || values != null && filled == null) {
-      rc.warnWithoutEffect(
-        'event handler $attribute: $name may only read island state and list '
-        'items',
-        span,
-        nested: true,
-      );
-      return null;
+      return _unreadable(name, span, rc, attribute);
     }
     return {'method': method, 'address': target, 'values': ?filled};
+  }
+
+  static Null _unreadable(
+    String name,
+    SourceSpan? span,
+    RenderContext rc,
+    String attribute,
+  ) {
+    rc.warnWithoutEffect(
+      'event handler $attribute: $name may only read island state and list '
+      'items',
+      span,
+      nested: true,
+    );
   }
 
   /// Whether [values], as they are written, are those that [address] has

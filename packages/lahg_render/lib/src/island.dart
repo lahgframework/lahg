@@ -198,8 +198,9 @@ typedef IslandAction = ({
 });
 
 /// `data-lahg-go` → DOM event name → what a handler does with
-/// `cycle.navigator`: `method` is `to`, `replace` or `back`, and the first two
-/// have the source of the `address` and maybe of the `values` for its places.
+/// `cycle.navigator`: `method` is `to`, `replace`, `back` or `setQuery`. The
+/// first two have the source of the `address` and maybe of the `values` for its
+/// places, and `setQuery` that of the `values` for the query.
 ///
 /// ```dart
 /// islandNavigations('{"click":{"method":"to","address":"\'/tasks\'"}}');
@@ -215,6 +216,11 @@ Map<String, IslandNavigation> islandNavigations(String source) {
     for (final MapEntry(:key, :value) in decoded.entries)
       '$key': switch (value) {
         {'method': 'back'} => (method: 'back', address: '', values: null),
+        {'method': 'setQuery', 'values': final String values} => (
+          method: 'setQuery',
+          address: '',
+          values: values,
+        ),
         {
           'method': final String method && ('to' || 'replace'),
           'address': final String address,
@@ -250,6 +256,24 @@ String navigationAddress(Object? address, Object? values) {
   } on FormatException catch (error) {
     throw IslandException(error.message);
   }
+}
+
+/// What `cycle.navigator.setQuery` makes of [values]: the text of each name, or
+/// `null` for one that leaves the address, for `null` and an empty text.
+///
+/// Throws an [IslandException] for a value that is no text, number or boolean.
+Map<String, String?> navigationQuery(Object? values) {
+  if (values is! Map) throw IslandException('"$values" is no object');
+  return {
+    for (final MapEntry(:key, :value) in values.entries)
+      '$key': switch (value) {
+        null || '' => null,
+        String() || num() || bool() => stringify(value),
+        _ => throw IslandException(
+          '"$key" is neither a text, a number nor a boolean',
+        ),
+      },
+  };
 }
 
 /// `data-lahg-query` → list of pending queries the browser must resolve

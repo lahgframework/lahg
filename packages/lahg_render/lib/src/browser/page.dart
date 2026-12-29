@@ -38,6 +38,7 @@ void startPage(IslandLayer islands) {
   // These do not bubble, but every event passes the document on its way down.
   document.addEventListener('blur', _onBlur.toJS, true.toJS);
   document.addEventListener('close', _onClose.toJS, true.toJS);
+  window.addEventListener('pageshow', _onPageShow.toJS);
   _scrollToItems();
 }
 
@@ -139,9 +140,64 @@ void _onClick(Event event) {
 
 void _onSubmit(Event event) => _route(event, 'submit');
 
-void _onChange(Event event) => _route(event, 'change');
+void _onChange(Event event) {
+  _isUsed[event.target! as JSObject] = true;
+  _route(event, 'change');
+}
 
-void _onInput(Event event) => _route(event, 'input');
+void _onInput(Event event) {
+  _isUsed[event.target! as JSObject] = true;
+  _route(event, 'input');
+}
+
+/// Fields that the visitor has used since the page was loaded.
+final Expando<bool> _isUsed = Expando();
+
+/// A field that opens a page, such as a filter with
+/// `onChange={(e) => cycle.navigator.setQuery({ filter: e.target.value })}`,
+/// says what the page shows. When a visitor comes back, browsers keep what was
+/// chosen before leaving, which belongs to the page they came back from.
+///
+/// One that follows the state is left to the state.
+void _onPageShow(PageTransitionEvent event) {
+  final fields = document.querySelectorAll(
+    'select[data-lahg-go],input[data-lahg-go]',
+  );
+  for (var i = 0; i < fields.length; i++) {
+    final field = fields.item(i)! as Element;
+    final events = field.getAttribute('${_prefix}go')!;
+    if (!events.contains('"change":') && !events.contains('"input":')) continue;
+    if (field.hasAttribute('${_prefix}value') ||
+        (field.getAttribute('${_prefix}attrs')?.contains('"checked"') ??
+            false) ||
+        !event.persisted && (_isUsed[field] ?? false)) {
+      continue;
+    }
+    if (field.localName == 'select') {
+      _resetSelect(field as HTMLSelectElement);
+    } else {
+      field as HTMLInputElement;
+      field
+        ..value = field.defaultValue
+        ..checked = field.defaultChecked;
+    }
+  }
+}
+
+/// Chooses what the markup of [select] has chosen, or as a browser does the
+/// first option.
+void _resetSelect(HTMLSelectElement select) {
+  final options = select.options;
+  var isChosen = false;
+  for (var i = 0; i < options.length; i++) {
+    final option = options.item(i)! as HTMLOptionElement;
+    option.selected = option.defaultSelected;
+    isChosen = isChosen || option.defaultSelected;
+  }
+  if (!isChosen && !select.multiple && options.length > 0) {
+    select.selectedIndex = 0;
+  }
+}
 
 void _onBlur(Event event) => _route(event, 'blur');
 

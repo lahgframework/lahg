@@ -273,6 +273,7 @@ const _navigator = {
   'to': "opens a page: to('/tasks/:id', { id: task.id })",
   'replace': 'opens a page in the place of this one',
   'back': 'does what the back button does',
+  'setQuery': "changes the address after ?: setQuery({ filter: 'done' })",
 };
 
 const _keywords = [

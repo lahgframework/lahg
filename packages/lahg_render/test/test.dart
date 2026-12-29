@@ -184,6 +184,29 @@ void _islands() {
     ]}',
     '[/a/b%20c, /a/:id]',
   );
+  _expect(
+    'a navigation that changes the query',
+    '${islandNavigations('{"click":{"method":"setQuery","values":"{a: 1}"}}')}',
+    '{click: (address: , method: setQuery, values: {a: 1})}',
+  );
+  _expect(
+    'what a query is given',
+    '${navigationQuery({'a': 'b c', 'n': 2.0, 'on': false, 'no': null, 'e': ''})}',
+    '{a: b c, n: 2, on: false, no: null, e: null}',
+  );
+  for (final wrong in [
+    null,
+    'a=b',
+    {
+      'a': [1],
+    },
+  ]) {
+    _expectThrows(
+      'no query: $wrong',
+      () => navigationQuery(wrong),
+      (error) => error is IslandException,
+    );
+  }
   for (final (address, values) in [
     (null, null),
     ('', null),

@@ -3,7 +3,8 @@
 ## Unreleased
 
 - `cycle.navigator` opens other pages of the site from an event handler:
-  `to('/tasks/:id', { id })`, `replace(…)` and `back()`. A component needs no state for it.
+  `to('/tasks/:id', { id })`, `replace(…)` and `back()`. `setQuery({ filter: 'done' })`
+  changes the address after the `?`. A component needs no state for it.
 - `LahgRuntime.checkAddress` lets a server report addresses where nothing answers.
 - An event handler that runs an action or calls `rpc()` and also writes `count.value = 1` or
   `count.value++` is reported, since only the call happens; so is one with an `if` around

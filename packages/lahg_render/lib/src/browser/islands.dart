@@ -1391,6 +1391,19 @@ bool _navigate(
       window.history.back();
       return true;
     }
+    if (method == 'setQuery') {
+      final next = URL(window.location.href)..hash = '';
+      navigationQuery(evaluateIsland(values!, state: scope, event: event))
+          .forEach((name, value) {
+            if (value == null) {
+              next.searchParams.delete(name);
+            } else {
+              next.searchParams.set(name, value);
+            }
+          });
+      window.location.assign(next.href);
+      return true;
+    }
     final written = navigationAddress(
       evaluateIsland(address, state: scope, event: event),
       values == null

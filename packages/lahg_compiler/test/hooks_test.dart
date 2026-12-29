@@ -942,6 +942,22 @@ void _navigator() {
     ),
   );
 
+  goes(
+    'the query of the address',
+    "return <select onChange={(e) => cycle.navigator.setQuery({ "
+        'filter: e.target.value, page: null })}></select>;',
+    [
+      '{"change":{"method":"setQuery",'
+          r'"values":"{filter: $event.target.value, page: null}"}}',
+    ],
+  );
+  goes(
+    'an object from the state as the query',
+    "const by = cycle.state({ q: 'a' }); return <button onClick={() => "
+        'cycle.navigator.setQuery(by.value)}>a</button>;',
+    ['{"click":{"method":"setQuery","values":"by"}}'],
+  );
+
   // Other names for the same thing.
   goes(
     'the navigator in a constant',
@@ -1049,13 +1065,17 @@ void _navigator() {
   );
 
   for (final (call, message) in const [
-    ("cycle.navigator.push('/a')", 'it has to, replace and back'),
+    ("cycle.navigator.push('/a')", 'it has to, replace, back and setQuery'),
     ('cycle.navigator.to()', 'takes an address'),
     ("cycle.navigator.to('/a', {}, 1)", 'takes an address'),
     ("cycle.navigator.back('/a')", 'takes nothing'),
     ("cycle.navigator.to('tasks')", 'an address of this site'),
     ("cycle.navigator.to('https://a.test')", 'an address of this site'),
     ("cycle.navigator.replace('//a.test')", 'an address of this site'),
+    ('cycle.navigator.setQuery()', 'takes an object of texts'),
+    ("cycle.navigator.setQuery('a=b')", 'takes an object of texts'),
+    ('cycle.navigator.setQuery({}, {})', 'takes an object of texts'),
+    ('cycle.navigator.setQuery({ a: [1] })', 'takes an object of texts'),
     ('cycle.navigator.to(3)', 'an address of this site'),
     ("cycle.navigator.to('/tasks/:id')", 'needs a value for ":id"'),
     ("cycle.navigator.to('/tasks/:id', { it: 1 })", 'needs a value for ":id"'),

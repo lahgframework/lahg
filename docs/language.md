@@ -286,6 +286,7 @@ export default Tools;
 | `to(address, values)` | opens a page of the site |
 | `replace(address, values)` | the same, in the place of this page: the back button leads to the one before |
 | `back()` | does what the back button does |
+| `setQuery(values)` | opens this page with other values after the `?` of its address |
 
 - The browser loads the page as it does for a link. State starts with its first value, and
   queries are asked again.
@@ -297,6 +298,40 @@ export default Tools;
 - Nothing else in such a handler happens, and there can be no condition around the call. The
   address may have one: `to(all.value ? '/tasks' : '/tasks/open')`.
 - `cycle.navigator` does not wait for actions that are still busy.
+
+`setQuery` is for what a page shows: a filter, an order, a page number. In the address it
+survives a reload, works with the back button and can be sent to somebody. The page gets it
+as `query`, and may pass it on to `cycle.query`, which asks the server for data:
+
+```jsx
+function Tasks({ query = {} }, cycle) {
+  const filter = query.filter ?? 'all';
+  const tasks = cycle.query('tasks.list', { filter });
+  return (
+    <main>
+      <title>Tasks</title>
+      <h1>Tasks</h1>
+      <select
+        aria-label="Show"
+        value={filter}
+        onChange={(e) => cycle.navigator.setQuery({ filter: e.target.value, page: null })}
+      >
+        <option value="all">All</option>
+        <option value="done">Done</option>
+      </select>
+      <ul>{tasks.data?.map((task) => <li key={task.id}>{task.title}</li>)}</ul>
+    </main>
+  );
+}
+
+export default Tasks;
+```
+
+- Names that are not given stay as they are in the address. `null` and an empty text take
+  one out, as `page` here: another filter starts at the first page.
+- Anybody can write into an address, so the server function checks its input as always.
+- When a visitor comes back to the page, such a field shows what the address says, and not
+  what was chosen on leaving.
 
 ### Names and options that are wrong
 
