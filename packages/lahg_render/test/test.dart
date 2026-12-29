@@ -158,9 +158,9 @@ void _islands() {
   );
   _expect(
     'an rpc binding of an action names its state and the run',
-    '${islandActions('{"click":{"action":"x.y","into":"add"},"input":{"action":"x.z","into":"drop","key":"task.id","reset":"title open","reload":"a.b"},"blur":{"action":"x.y"}}')}',
-    '{click: (into: add, key: null, reload: [], reset: []), '
-        'input: (into: drop, key: task.id, reload: [a.b], reset: [title, open])}',
+    '${islandActions('{"click":{"action":"x.y","into":"add"},"input":{"action":"x.z","into":"drop","key":"task.id","reset":"title open","reload":"a.b","open":"/a/:id"},"blur":{"action":"x.y"}}')}',
+    '{click: (into: add, key: null, open: null, reload: [], reset: []), '
+        'input: (into: drop, key: task.id, open: /a/:id, reload: [a.b], reset: [title, open])}',
   );
   _expect(
     'a navigation says how and where',
@@ -184,6 +184,26 @@ void _islands() {
     ]}',
     '[/a/b%20c, /a/:id]',
   );
+  _expect(
+    'a page after a success has its values from the answer',
+    '${[
+      openedAddress('/a/:id', {'id': 'b/c', 'name': 'x'}),
+      openedAddress('/a', {'id': 1}),
+      openedAddress('/a', null),
+    ]}',
+    '[/a/b%2Fc, /a, /a]',
+  );
+  for (final answer in [
+    null,
+    7,
+    {'name': 'x'},
+  ]) {
+    _expectThrows(
+      'an answer without the value: $answer',
+      () => openedAddress('/a/:id', answer),
+      (error) => error is IslandException,
+    );
+  }
   _expect(
     'a navigation that changes the query',
     '${islandNavigations('{"click":{"method":"setQuery","values":"{a: 1}"}}')}',

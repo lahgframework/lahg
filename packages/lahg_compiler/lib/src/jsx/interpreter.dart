@@ -2204,6 +2204,16 @@ class Evaluator {
           frame.queryInputs.add((input, scope));
         }
       }
+      if (key == 'action') {
+        if (expression.arguments.elementAtOrNull(1) case ObjectExpression(
+          properties: {'open': final address},
+        )) {
+          frame.openings.add((address, scope));
+          if (address case LiteralExpression(value: final String written)) {
+            _checkAddress('open of cycle.action()', written, address.span, rc!);
+          }
+        }
+      }
       frame.lastCell = null;
       rc!.lastCall = null;
       final made = callTarget(method, args, scope, rc);
@@ -3809,6 +3819,15 @@ class Evaluator {
         input.span,
       );
     }
+    for (final (address, scope) in frame.openings) {
+      if (resolver.isFixed(address, scope)) continue;
+      rc.warnWithoutEffect(
+        'open of cycle.action() is {${_sketch(address)}} with the first value '
+        'of the state, and does not follow it: what the answer of the action '
+        "has can be used, as in open: '/tasks/:id'",
+        address.span,
+      );
+    }
     for (final (call, scope) in frame.effectCalls) {
       if (call case CallExpression(arguments: [final effect, ...final more])) {
         final again = switch (more) {
@@ -5052,19 +5071,13 @@ class Evaluator {
     final [address, ...rest] = arguments;
     final values = rest.firstOrNull;
     if (address case LiteralExpression(value: final written)) {
-      if (written is! String || !isRootedAddress(written)) {
-        throw CycleUseException(
-          '$name takes an address of this site, such as "/tasks": use '
-          '<a href="…"> for other sites',
-          span: address.span ?? span,
-        );
-      }
-      _checkAddressValues(name, written, values, values?.span ?? span);
-      final problem = rc.checkedAddresses.putIfAbsent(
-        written,
-        () => runtime.checkAddress?.call(written),
+      _checkAddress(name, written, address.span ?? span, rc);
+      _checkAddressValues(
+        name,
+        written as String,
+        values,
+        values?.span ?? span,
       );
-      if (problem != null) _warnAt(problem, address.span ?? span, rc);
     }
 
     final target = _bindingSource(address, scope, rc, requireState: false);
@@ -5075,6 +5088,28 @@ class Evaluator {
       return _unreadable(name, span, rc, attribute);
     }
     return {'method': method, 'address': target, 'values': ?filled};
+  }
+
+  /// Refuses an address that is [written] in a page and leads to another
+  /// site, and warns about one where nothing answers.
+  void _checkAddress(
+    String name,
+    Object? written,
+    SourceSpan? span,
+    RenderContext rc,
+  ) {
+    if (written is! String || !isRootedAddress(written)) {
+      throw CycleUseException(
+        '$name takes an address of this site, such as "/tasks": use '
+        '<a href="…"> for other sites',
+        span: span,
+      );
+    }
+    final problem = rc.checkedAddresses.putIfAbsent(
+      written,
+      () => runtime.checkAddress?.call(written),
+    );
+    if (problem != null) _warnAt(problem, span, rc);
   }
 
   static Null _unreadable(
@@ -5224,6 +5259,7 @@ class Evaluator {
       'data': ?binding.data?.key,
       if (reset.isNotEmpty) 'reset': reset.join(' '),
       if (binding.reload.isNotEmpty) 'reload': binding.reload.join(' '),
+      'open': ?binding.open,
     };
   }
 

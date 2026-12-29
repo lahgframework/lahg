@@ -159,12 +159,12 @@ Map<String, Map<String, String>> islandRpcTargets(String source) {
 /// `data-lahg-rpc` → DOM event name → the state that follows the call, for
 /// those that are a `cycle.action()`: `into` is its key, and `key` the source
 /// of what tells one run from another, as in `finish.of(task.id)`. After a
-/// success the state `reset` names goes back to its first value, and the
-/// queries `reload` names are asked again.
+/// success the state `reset` names goes back to its first value, the queries
+/// `reload` names are asked again, and the page `open` is opened.
 ///
 /// ```dart
 /// islandActions('{"click":{"action":"tasks.add","into":"add","reset":"title open"}}');
-/// // → {click: (into: add, key: null, reload: [], reset: [title, open])}
+/// // → {click: (into: add, key: null, open: null, reload: [], reset: [title, open])}
 /// ```
 Map<String, IslandAction> islandActions(String source) {
   if (source.trim().isEmpty) return const {};
@@ -183,6 +183,10 @@ Map<String, IslandAction> islandActions(String source) {
             final String source => source,
             _ => null,
           },
+          open: switch (value['open']) {
+            final String address => address,
+            _ => null,
+          },
           reload: names(value['reload']),
           reset: names(value['reset']),
         ),
@@ -193,6 +197,7 @@ Map<String, IslandAction> islandActions(String source) {
 typedef IslandAction = ({
   String into,
   String? key,
+  String? open,
   List<String> reload,
   List<String> reset,
 });
@@ -257,6 +262,16 @@ String navigationAddress(Object? address, Object? values) {
     throw IslandException(error.message);
   }
 }
+
+/// The page that `open` of a `cycle.action()` names, with its places filled in
+/// from the [answer] of the server.
+///
+/// Throws an [IslandException] when the answer has no value for one.
+String openedAddress(String address, Object? answer) =>
+    navigationAddress(address, {
+      for (final name in addressParameters(address))
+        name: answer is Map ? answer[name] : null,
+    });
 
 /// What `cycle.navigator.setQuery` makes of [values]: the text of each name, or
 /// `null` for one that leaves the address, for `null` and an empty text.

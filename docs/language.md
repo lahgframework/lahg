@@ -207,7 +207,7 @@ export default Tasks;
 | `error` | `{code, message, status, fields}` after a failure, otherwise `null` |
 | `of(key)` | the same for one row of a list: each key has a status, data and error of its own |
 
-Three options say what happens after a success, in this order. After a failure none of it
+Four options say what happens after a success, in this order. After a failure none of it
 does.
 
 | | |
@@ -215,6 +215,7 @@ does.
 | `data: setTasks` | puts the answer into that state as well |
 | `reset: ['title']` | sets the state of this component with these names to its first value: empties fields, closes a dialog. What changed while the action was busy stays as it is |
 | `reload: ['tasks.list']` | asks every `cycle.query` of the page again that calls this server function, also in other components. They show the data they have until the answer is there |
+| `open: '/tasks/:id'` | opens that page of the site, with `:id` taken from the answer; see [below](#navigation). The page asks its own queries, so there is nothing to reload. While it is loaded, the action cannot run again |
 
 ```jsx
 function AddTask(props, cycle) {
@@ -297,7 +298,9 @@ export default Tools;
   link.
 - Nothing else in such a handler happens, and there can be no condition around the call. The
   address may have one: `to(all.value ? '/tasks' : '/tasks/open')`.
-- `cycle.navigator` does not wait for actions that are still busy.
+- `cycle.navigator` does not wait for actions that are still busy. To go on after one has
+  succeeded, and to stay when it has failed, give the action the option
+  [`open`](#actions).
 
 `setQuery` is for what a page shows: a filter, an order, a page number. In the address it
 survives a reload, works with the back button and can be sent to somebody. The page gets it

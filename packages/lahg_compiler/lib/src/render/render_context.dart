@@ -121,6 +121,7 @@ class ActionBinding {
     this.data,
     this.reload = const [],
     this.reset = const [],
+    this.open,
   });
 
   /// The server function, such as `tasks.add`.
@@ -135,6 +136,10 @@ class ActionBinding {
   /// The names of the state that goes back to its first value after a
   /// success, as the code around the action calls it.
   final List<String> reset;
+
+  /// The page that is opened after a success, such as `/tasks/:id`, or `null`.
+  /// The answer has the values for its places.
+  final String? open;
 
   /// Finds the state a name in [reset] stands for. That can be declared after
   /// the action, so it is asked for when an event handler is written.
@@ -540,8 +545,9 @@ class UICycle {
   /// [options] say what happens after a success, in this order: `data` is
   /// state that receives the answer too, as a setter of `useState` or what
   /// `cycle.state()` returned; `reset` names state that goes back to its first
-  /// value; and `reload` names queries that are asked again, wherever on the
-  /// page they are.
+  /// value; `reload` names queries that are asked again, wherever on the page
+  /// they are; and `open` is the address of a page to go on with, whose places,
+  /// as in `/tasks/:id`, are filled in from the answer.
   CycleAction action(Object? name, [Object? options]) {
     if (_isIncomplete(name, _actionName)) name = 'example';
     if (name is! String || !_actionName.hasMatch(name)) {
@@ -586,10 +592,10 @@ class UICycle {
       );
     }
     for (final key in options.keys) {
-      if (!const {'data', 'reload', 'reset'}.contains(key)) {
+      if (!const {'data', 'open', 'reload', 'reset'}.contains(key)) {
         throw CycleUseException(
           "cycle.action('$name', …) has no option \"$key\": it takes data, "
-          'reload and reset',
+          'reset, reload and open',
         );
       }
     }
@@ -609,6 +615,13 @@ class UICycle {
       );
     }
 
+    final open = options['open'];
+    if (open != null && open is! String) {
+      throw CycleUseException(
+        "cycle.action('$name', …): open takes an address, such as "
+        "{ open: '/tasks/:id' }",
+      );
+    }
     final target = options['data'];
     final cell = switch (target) {
       null => null,
@@ -626,6 +639,7 @@ class UICycle {
       data: cell,
       reload: names('reload', 'tasks.list', _actionName),
       reset: names('reset', 'title', _stateName),
+      open: open == '' ? null : open as String?,
     );
   }
 
@@ -948,6 +962,9 @@ class InstanceFrame {
 
   /// Whether the component asked for `cycle.navigator` while it ran.
   bool navigates = false;
+
+  /// The `open` of each `cycle.action('tasks.add', {…})`.
+  final List<(Expression, Scope)> openings = [];
 
   /// How many contexts were read, by hooks of its own too.
   int contextReads = 0;

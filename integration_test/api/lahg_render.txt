@@ -86,7 +86,7 @@ class HydrationPlan
   bool get clean
   final List<HydrationMismatch> mismatches
   final List<IslandHydration> islands
-typedef IslandAction = ({String into, String? key, List<String> reload, List<String> reset})
+typedef IslandAction = ({String into, String? key, String? open, List<String> reload, List<String> reset})
 class IslandException implements Exception
   IslandException(String message)
   String toString()
@@ -204,7 +204,7 @@ Set<String> applyIslandUpdates(Map<String, String> updates, Map<String, Object?>
 void clearStubs()
 Object? evaluateIsland(String source, {required Map<String, Object?> state, Object? event})
 bool isIslandTruthy(Object? value)
-Map<String, ({String into, String? key, List<String> reload, List<String> reset})> islandActions(String source)
+Map<String, ({String into, String? key, String? open, List<String> reload, List<String> reset})> islandActions(String source)
 String islandAttributeValue(Object? value)
 Map<String, String> islandAttributes(String source)
 bool islandDropsAttribute(Object? value)
@@ -221,6 +221,7 @@ Map<String, String> islandUpdates(String source)
 Map<String, String> islandUpdatesOf(String event, Iterable<String> keys, Map<String, String> updates)
 String navigationAddress(Object? address, Object? values)
 Map<String, String?> navigationQuery(Object? values)
+String openedAddress(String address, Object? answer)
 HydrationPlan planHydration({required ClientPayload payload, required HydrationDocument document})
 ReconcileResult<N> reconcileList<N>(ReconcileHost<N> host, List<({Object? key, N node})> current, List<Object?> newKeys, N Function(Object?, int) create)
 Map<String, Object?>? rpcError(String body)

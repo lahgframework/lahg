@@ -2,6 +2,7 @@
 @Timeout(Duration(minutes: 2))
 library;
 
+import 'package:lahg_server/lahg_server.dart';
 import 'package:lahg_testing/lahg_testing.dart';
 import 'package:test/test.dart';
 
@@ -74,7 +75,103 @@ function Filter({ query }, cycle) {
 export default Filter;
 ''';
 
+// Adds something, and goes on with what was added.
+const _new = r'''
+function New(props, cycle) {
+  const title = cycle.state('');
+  const add = cycle.action('notes.add', { reset: ['title'], open: '/notes/:id' });
+  return (
+    <main>
+      <h1>New</h1>
+      <form onSubmit={() => add.run({ title: title.value })}>
+        <input id="title" value={title.value} onInput={(e) => title.value = e.target.value} />
+        <button id="add">Add</button>
+      </form>
+      <p id="status">{add.status}</p>
+      <p id="error">{add.error}</p>
+    </main>
+  );
+}
+export default New;
+''';
+
+const _note = r'''
+export const route = '/notes/:id';
+function Note({ params }) { return <h1>Note {params.id}</h1>; }
+export default Note;
+''';
+
 void main() {
+  test('opens a page after an action has succeeded', () async {
+    final added = <Object?>[];
+    var calls = 0;
+    final server = await serveFiles(
+      {'views/new.lah': _new, 'views/note.lah': _note},
+      clientRuntime: await buildClientRuntime(),
+      // Time for a second click, while the page after it is loaded.
+      data: (page, params, query) async {
+        if (page == 'views/note.lah') {
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+        }
+        return const {};
+      },
+      routes: (app) => app.serverFunction(
+        'notes.add',
+        access: Access.public,
+        input: Field.object({'title': Field.string()}),
+        handler: (context, input) {
+          calls++;
+          if (input['title'] == '') {
+            throw ApiException(
+              status: 409,
+              code: 'no_title',
+              message: 'It needs a title',
+            );
+          }
+          added.add(input['title']);
+          return {'id': 'a&${added.length}', 'title': input['title']};
+        },
+      ),
+    );
+    final browser = await openBrowser();
+    Future<void> shows(String selector, String text) => browser.until(
+      'document.querySelector("$selector")?.innerText === "$text"',
+    );
+    await browser.open('${server.uri('/new')}');
+
+    // Refused, it stays where it is.
+    await browser.click('#add');
+    await shows('#error', 'It needs a title');
+    expect(await browser.text('h1'), 'New');
+
+    await browser.type('#title', 'Tea');
+    // The page itself clicks again: it knows first that it was a success.
+    await browser.eval('''
+      new MutationObserver(() => {
+        if (document.querySelector('#status').innerText !== 'success') return;
+        const before = sessionStorage.clicks ?? 0;
+        document.querySelector('#add').click();
+        sessionStorage.clicks = Number(before) + 1;
+      }).observe(document.querySelector('#status'),
+          { childList: true, characterData: true, subtree: true });
+    ''');
+    await browser.navigates(() => browser.click('#add'));
+    await shows('h1', 'Note a&1');
+    expect(await browser.eval('sessionStorage.clicks'), '1');
+    expect(calls, 2, reason: 'the refused one, and one for two clicks');
+    expect(await browser.eval('location.pathname'), '/notes/a%261');
+    expect(added, ['Tea']);
+
+    // Back at the form, the next one can be added.
+    await browser.eval('history.back()');
+    await shows('h1', 'New');
+    expect(await browser.eval('document.querySelector("#title").value'), '');
+    await browser.type('#title', 'Milk');
+    await browser.navigates(() => browser.click('#add'));
+    await shows('h1', 'Note a&2');
+    expect(added, ['Tea', 'Milk']);
+  }, skip: findBrowser() == null ? 'needs Chrome' : null);
+
   test('changes the query of the address', () async {
     final server = await serveFiles({
       'views/filter.lah': _filter,

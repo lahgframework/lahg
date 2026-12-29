@@ -176,7 +176,7 @@ export default Page;
 
       expect(finds("const a = cycle.action('t.add', { relod: ['t.list'] });"), [
         '3:13 LAHG1018 cycle.action(\'t.add\', …) has no option "relod": '
-            'it takes data, reload and reset',
+            'it takes data, reset, reload and open',
       ]);
       expect(finds("const a = cycle.action('add a task');"), [
         startsWith('3:13 LAHG1018 cycle.action() takes the name'),
@@ -204,6 +204,8 @@ export default Page;
         'return <b onClick={() => cycle.navigator.setQuery({ by: name, page: null })}>{t}</b>;',
         "const a = cycle.action('t.add', { data: setT, reload: 't.list' });",
         "const a = cycle.action('t.add', { reload: ['t.list'], reset: ['t'] });",
+        "const a = cycle.action('t.add', { open: '/t/:id' });",
+        "const a = cycle.action('t.add', { open: name });",
         // Known only with the data of the page.
         'const a = cycle.action(name);',
         'const a = cycle.action(`\${group}.add`);',

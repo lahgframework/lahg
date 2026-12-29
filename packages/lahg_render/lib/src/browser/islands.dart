@@ -41,6 +41,7 @@ bool _isListening = false;
 /// back to it and the browser had kept it as it was.
 void _onPageShow(PageTransitionEvent event) {
   if (event.persisted) {
+    _leaving = null;
     // What the queries answered may be long ago.
     _reloadQueries();
     return;
@@ -1369,6 +1370,40 @@ void _islandEvent(Element target, String type, Event event) {
   }
 }
 
+/// [written] as an address of this site; an [IslandException] for others.
+URL _ownAddress(String written) {
+  final target = URL(written, document.baseURI);
+  final here = window.location;
+  // The origin of a `blob:` address is that of the page which made it.
+  if (target.origin != here.origin || target.protocol != here.protocol) {
+    throw IslandException('"$written" is not on this site');
+  }
+  return target;
+}
+
+/// The action whose success opened a page, while that is loaded. Running it
+/// again would do the same thing twice. When the page does not come, as with
+/// a download, it can run again after [until].
+({ReactiveState state, String into, DateTime until})? _leaving;
+
+/// Opens the page [address] after a success with the answer [data], and says
+/// whether this page is left for it.
+bool _openAfter(String address, Object? data) {
+  try {
+    final target = _ownAddress(openedAddress(address, data));
+    final here = window.location;
+    final stays =
+        target.hash.isNotEmpty &&
+        target.pathname == here.pathname &&
+        target.search == here.search;
+    here.assign(target.href);
+    return !stays;
+  } catch (error) {
+    console.error('lahg: open of cycle.action(): $error'.toJS);
+    return false;
+  }
+}
+
 /// Opens the page that the handler [element] has for events of [type], and
 /// says whether it has one.
 ///
@@ -1410,12 +1445,8 @@ bool _navigate(
           ? null
           : evaluateIsland(values, state: scope, event: event),
     );
-    final target = URL(written, document.baseURI);
+    final target = _ownAddress(written);
     final here = window.location;
-    // The origin of a `blob:` address is that of the page which made it.
-    if (target.origin != here.origin || target.protocol != here.protocol) {
-      throw IslandException('"$written" is not on this site');
-    }
     if (method == 'replace') {
       here.replace(target.href);
     } else {
@@ -1494,7 +1525,7 @@ Map<Object?, Object?> _actionState(
 /// a second click must not add a thing twice. The answer goes to `data`, and
 /// to the state [data] names; then the state in `reset` goes back to its first
 /// value, unless it changed meanwhile, and the queries in `reload` are asked
-/// again. A failure does none of this and keeps the data there was.
+/// again, or the page in `open` is opened, which asks its own. A failure does none of this and keeps the data there was.
 void _runAction(
   Element root,
   String action,
@@ -1508,6 +1539,12 @@ void _runAction(
   final into = options.into;
   final before = _actionState(state, into, key);
   if (before['status'] == 'busy') return;
+  if (_leaving case final leaving?
+      when identical(leaving.state, state) &&
+          leaving.into == into &&
+          DateTime.now().isBefore(leaving.until)) {
+    return;
+  }
 
   void put(String status, Object? data, [Object? error]) {
     final own = state[into];
@@ -1544,6 +1581,15 @@ void _runAction(
       // What was typed or opened since belongs to the next run.
       if (state[name] == value) state[name] = _firstValues[state]?[name];
     });
+    if (options.open case final address?
+        when _openAfter(address, answer.data)) {
+      _leaving = (
+        state: state,
+        into: into,
+        until: DateTime.now().add(const Duration(seconds: 5)),
+      );
+      return;
+    }
     _reloadQueries(options.reload);
   });
 }

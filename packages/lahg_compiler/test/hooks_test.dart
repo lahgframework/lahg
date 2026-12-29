@@ -23,6 +23,7 @@ void main() {
   _notReported();
   _unknownFunctions();
   _navigator();
+  _opened();
   _private();
   stdout.writeln('');
   stdout.writeln('$_checks checks, $_failures failed');
@@ -877,6 +878,53 @@ void _unknownFunctions() {
     ),
     const <String>[],
   );
+}
+
+/// `cycle.action('tasks.add', { open: '/tasks/:id' })`.
+void _opened() {
+  RenderResult render(String options, [String before = '']) =>
+      (LahgRuntime(root: Directory.current)
+            ..checkAddress = (address) =>
+                address.startsWith('/tasks') ? null : 'no page $address')
+          .renderModuleSourceResult(
+            '${Directory.current.path}/page.lah',
+            'function App({ next }, cycle) {\n$before\n'
+                "const add = cycle.action('a.b', { $options }); return "
+                '<button onClick={() => add.run()}>a</button>;\n}\n'
+                'export default App;',
+          );
+  String rpc(String extra) =>
+      '[{"click":{"action":"a.b","args":"{}","into":"add"$extra}}]';
+
+  final fine = render("open: '/tasks/:id'");
+  _equal('a page to open', _all(fine.html, 'rpc'), rpc(',"open":"/tasks/:id"'));
+  _equal('a page to open: warnings', fine.warnings, const <String>[]);
+  for (final none in ['open: next', "open: next ?? ''", 'open: null']) {
+    _equal('$none is none', _all(render(none).html, 'rpc'), rpc(''));
+  }
+  _equal('an unknown page to open', render("open: '/taks'").warnings, [
+    'no page /taks (page.lah:3:41)',
+  ]);
+  final follows = render(
+    "open: all.value ? '/tasks' : '/tasks/open'",
+    'const all = cycle.state(true);',
+  ).warnings;
+  _equal('a page that follows the state', follows.length, 1);
+  _equal('$follows', '$follows'.contains('does not follow it'), true);
+  for (final (wrong, message) in const [
+    ("open: 'https://a.test'", 'takes an address of this site'),
+    ("open: 'tasks'", 'takes an address of this site'),
+    ('open: 3', 'open takes an address'),
+    ("open: () => '/tasks'", 'open takes an address'),
+    ("goTo: '/tasks'", 'it takes data, reset, reload and open'),
+  ]) {
+    try {
+      render(wrong);
+      _equal(wrong, 'no error', message);
+    } on CycleUseException catch (error) {
+      _equal('$wrong ($error)', error.message.contains(message), true);
+    }
+  }
 }
 
 /// `cycle.navigator` in event handlers.
