@@ -20,6 +20,7 @@ const Set<String> frameworkPackages = {
   'lahg_database',
   'lahg_database_postgres',
   'lahg_db',
+  'lahg_dom',
   'lahg_forms',
   'lahg_language_server',
   'lahg_render',

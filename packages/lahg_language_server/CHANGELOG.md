@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0
+
+- LAHG2004 warns of code that is neither LAH nor Dart: `<script>` in a component, `.jsx`
+  files, and `.html` pages and skeletons. `foreignFile` does so for a path.
+- Completion of what `cycle.window` and an element from `cycle.element()` have, and of more
+  events.
+- A file changed twice at the same moment is tried again.
+
 ## 1.5.1
 
 - No changes since 1.5.0.

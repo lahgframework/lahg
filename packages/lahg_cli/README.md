@@ -146,7 +146,8 @@ lahg build [--out-dir <folder>] [--strict] [--no-minify] [--source-maps]
 ```
 
 All `.lah`, `.jsx` and `.html` files are checked first; with `--strict`,
-warnings fail the build too. The output:
+warnings fail the build too. Code that is neither LAH nor Dart is
+[such a warning](../../docs/language.md#only-lah-and-dart). The output:
 
 ```text
 build/

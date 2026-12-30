@@ -63,10 +63,11 @@ class IslandLoader implements IslandLayer {
       final root = roots.item(i);
       if (root is! Element || _watched.containsKey(root)) continue;
       // A query of the island is asked at once, however late it is bound.
-      // And one that shares state has to follow the others.
+      // And one that shares state has to follow the others, or the window.
       final asks =
           (root.getAttribute('data-lahg-query')?.isNotEmpty ?? false) ||
-          root.hasAttribute('data-lahg-share');
+          root.hasAttribute('data-lahg-share') ||
+          root.hasAttribute('data-lahg-window');
       switch (root.getAttribute(_hydrate)?.trim().toLowerCase()) {
         case 'idle' when !asks:
           _watchIdle(root);
@@ -145,35 +146,16 @@ class IslandLoader implements IslandLayer {
   @override
   void onEvent(Element target, String type, Event event) {
     if (_loaded case final layer?) return layer.onEvent(target, type, event);
-    final handler = _handlerOf(target, type);
+    final handler = handlerOf(target, type);
     final root = handler?.closest('[$_island]');
     if (handler == null || root == null) return;
     // As the layer will find: the island handles it, the browser must not.
-    if (type == 'submit' || handler.closest('a[href]') != null) {
+    if (type == 'submit' ||
+        type == 'click' && handler.closest('a[href]') != null) {
       event.preventDefault();
     }
     _kept.add((target: target, type: type, event: event));
     _due(root);
-  }
-
-  /// The nearest element from [target] up with an island binding, when that
-  /// is about [type].
-  static Element? _handlerOf(Element target, String type) {
-    for (Element? node = target; node != null; node = node.parentElement) {
-      final bindings = [
-        for (final name in const [
-          'data-lahg-on',
-          'data-lahg-rpc',
-          'data-lahg-go',
-        ])
-          if (node.getAttribute(name)?.trimLeft() case final value?
-              when value.startsWith('{'))
-            value,
-      ];
-      if (bindings.isEmpty) continue;
-      return bindings.any((value) => value.contains('"$type":')) ? node : null;
-    }
-    return null;
   }
 
   @override

@@ -93,6 +93,15 @@ selector is in the middle, as far as that is possible. It happens once, when the
 when a swap brings the element; afterwards the visitor scrolls. The page itself does not move.
 Nothing happens when the element is hidden or everything fits.
 
+## Dragging
+
+```html
+<li draggable="true" data-lahg-drag="task 7">Plan</li>
+```
+
+Dragging the element brings the text of `data-lahg-drag`, which a handler of the drop
+reads as `e.data`, and other programs as plain text.
+
 ## Islands
 
 Stateful components (`useState`) rendered by `lahg_server` become **islands**:
@@ -110,6 +119,12 @@ bundle, no virtual DOM.
 | `data-lahg-update='{"count":"count + 1"}'` | state key → expression evaluated on update; `"blur form"` as key is for `form` on `blur` only, where two events update one key |
 | `data-lahg-rpc='{"click":{"action":"todos.toggle","args":"{id: 1}"}}'` | event → RPC: POST `/_lahg/rpc/<action>` with the evaluated args, apply the returned state. `data`, `error` and `busy` name state keys for the outcome; `into` the one of a `cycle.action()`, with `key` for one of its rows and `open` for the page after a success |
 | `data-lahg-go='{"click":{"method":"to","address":"\"/tasks/:id\"","values":"{id: 1}"}}'` | event → another page of the site: `method` is `to`, `replace`, `back` or `setQuery`; `address` and `values` are expressions, evaluated when the event happens |
+| `data-lahg-run='{"click":[{"if":"!title","then":[{"stop":true}]},{"set":"title","to":"\"\""}]}'` | event → the steps of a handler that does several things, or some under a condition: `set` state, `let` keep a value, `if` with `then` and `else`, `call` as in `data-lahg-rpc`, `go` as in `data-lahg-go`, `do` for a function, `dom` calls a method of an element, `read` keeps what one of its values is, `window` calls a method of the window, `prevent` keeps the browser from its own action, `stop` |
+| `data-lahg-events="keydown focus"` | the events of its handlers that not every page listens to |
+| `data-lahg-ref="e1"` | the name under which steps, listeners and timers find the element |
+| `data-lahg-window='{"window_width":"width"}'` | on the root: state key → what of the window it follows. Such an island is bound at once |
+| `data-lahg-listen='[{"on":"keydown","keys":["Escape"],"steps":[…]}]'` | events of the whole page, while the element is there: `on` with `keys`, `inside` or `outside` of elements, `when` an expression is true |
+| `data-lahg-timers='[{"after":"5000","when":"note","steps":[…]}]'` | steps that are done once, `after` some milliseconds, or `every` so many, `when` an expression is true |
 | `data-lahg-bind="count"` | expression rendered as the element's text |
 | `data-lahg-value="query"` | expression rendered as the field's value |
 | `data-lahg-class="..."` | expression rendered as the element's class |

@@ -266,4 +266,163 @@ void main() {
     );
     expect(show('<LoginForm />').all('[type=hidden], [role=alert]'), isEmpty);
   });
+
+  group('what moves the focus and opens', () {
+    test('Menu', () {
+      final view = show(
+        '''
+        <Menu label="File" id="file" side="bottom-end" className="wide" size="small" onSelect={setT}
+          items={[{ id: 'a', label: 'New' }, { id: 'b', label: 'Gone', disabled: true }, { id: 'c', label: 'Open', href: '/open' }]} />
+        <Menu label="More" items={[]}>…</Menu>
+        ''',
+        state: {'t': "''"},
+      );
+      expect(view, isAccessible);
+      expect(view.warnings, isEmpty);
+      final button = view.role('button', name: 'File');
+      expect(button.attributes, containsPair('popovertarget', 'file'));
+      expect(button.attributes, containsPair('aria-haspopup', 'menu'));
+      expect(button.classes, contains('lahg-button-small'));
+      expect(button.parent!.classes, {'lahg-popup-box', 'wide'});
+      final menu = view.find('#file');
+      expect(roleOf(menu), 'menu');
+      expect(accessibleName(menu), 'File');
+      final items = menu.querySelectorAll('[role=menuitem]');
+      expect(items.map((e) => e.localName), ['button', 'button', 'a']);
+      expect(items[1].attributes, contains('disabled'));
+      expect(items[2].attributes['href'], '/open');
+      expect(view.role('button', name: 'More').text, '…');
+      expect(
+        () => show('<Menu items={[]} />'),
+        failsWith('Menu: label is missing'),
+      );
+      expect(
+        () => show('<Menu label="A" />'),
+        failsWith('Menu: items is missing'),
+      );
+    });
+
+    test('Tooltip', () {
+      final view = show(
+        '<Tooltip id="why" text="Because"><Button aria-describedby="why">Do</Button></Tooltip>',
+      );
+      expect(view, isAccessible);
+      expect(view.warnings, isEmpty);
+      final tip = view.find('#why');
+      expect(roleOf(tip), 'tooltip');
+      expect(tip.text, 'Because');
+      expect(tip.attributes, containsPair('popover', 'manual'));
+      expect(
+        () => show('<Tooltip text="A">B</Tooltip>'),
+        failsWith('Tooltip: id is missing'),
+      );
+    });
+
+    test('Toast', () {
+      String of(String message) =>
+          '<Toast message={$message} tone="success" onClose={() => setT(null)} />';
+      final view = show(of('t'), state: {'t': "'Saved'"});
+      expect(view, isAccessible);
+      expect(view.warnings, isEmpty);
+      final toast = view.find('[role=status] > .lahg-toast-success');
+      expect(toast.querySelector('span')!.text, 'Saved');
+      expect(view.role('button', name: 'Close'), isNotNull);
+      // The place for it is there before it is.
+      final none = show(of('t'), state: {'t': 'null'});
+      expect(none.find('[role=status]').children.map((e) => e.localName), [
+        'template',
+      ]);
+      expect(
+        () => show('<Toast message="A" />'),
+        failsWith('Toast: onClose is missing'),
+      );
+      expect(
+        () => show('<Toast message="A" tone="loud" onClose={() => {}} />'),
+        failsWith('loud'),
+      );
+    });
+
+    test('Tabs show their content without a script, too', () {
+      final view = show(
+        '''
+        <Tabs label="Drinks" id="d" selected={t} onSelect={setT} className="wide"
+          tabs={[{ id: 'tea', label: 'Tea', content: <b>Leaves</b> }, { id: 'milk', label: 'Milk', content: 'Cows' }]} />
+        ''',
+        state: {'t': "'milk'"},
+      );
+      expect(view, isAccessible);
+      expect(view.warnings, isEmpty);
+      expect(view.find('#d').classes, {'wide'});
+      final tab = view.role('tab', name: 'Milk');
+      expect(tab.attributes, containsPair('aria-selected', 'true'));
+      expect(tab.attributes, containsPair('tabindex', '0'));
+      expect(
+        view.role('tab', name: 'Tea').attributes,
+        containsPair('tabindex', '-1'),
+      );
+      expect(view.find('#d-tea').attributes, contains('hidden'));
+      expect(view.find('#d-tea b').text, 'Leaves');
+      final panel = view.find('#d-milk');
+      expect(panel.attributes, isNot(contains('hidden')));
+      expect(panel.text, 'Cows');
+      expect(accessibleName(panel), 'Milk');
+      expect(
+        () => show('<Tabs label="A" tabs={[]} />'),
+        failsWith('Tabs: selected is missing'),
+      );
+    });
+
+    test('Combobox', () {
+      final view = show(
+        '''
+        <Combobox label="City" name="city" hint="Where?" error="is missing" required={true} value={t} onChange={setT}
+          options={['Bandung', { value: 'jkt', label: 'Jakarta' }]} />
+        ''',
+        state: {'t': "'jak'"},
+      );
+      expect(view, isAccessible);
+      expect(view.warnings, isEmpty);
+      final field = view.field('City');
+      expect(roleOf(field), 'combobox');
+      expect(field.attributes, containsPair('value', 'jak'));
+      expect(field.attributes, containsPair('aria-controls', 'city-options'));
+      expect(field.attributes, containsPair('aria-expanded', 'false'));
+      expect(field.attributes, contains('required'));
+      expect(field.attributes['aria-describedby'], 'city-hint city-error');
+      final [bandung, jakarta] = view.all('#city-options [role=option]');
+      expect(bandung.attributes, contains('hidden'));
+      expect(jakarta.attributes, isNot(contains('hidden')));
+      expect(
+        () => show('<Combobox name="a" options={[]} />'),
+        failsWith('label is missing'),
+      );
+    });
+
+    test('SortableList', () {
+      final view = show(
+        '<SortableList label="Tasks" name="task" items={t} onChange={setT} upLabel="Naik" />',
+        state: {'t': "[{ id: 7, label: 'Plan' }, { id: 9, label: 'Do' }]"},
+      );
+      expect(view, isAccessible);
+      expect(view.warnings, isEmpty);
+      final items = view.all('ol > li');
+      expect(items.map((e) => e.attributes['draggable']), ['true', 'true']);
+      expect(view.all('[name=task]').map((e) => e.attributes['value']), [
+        '7',
+        '9',
+      ]);
+      expect(
+        view.role('button', name: 'Naik: Plan, 1/2').attributes,
+        contains('disabled'),
+      );
+      expect(
+        view.role('button', name: 'Naik: Do, 2/2').attributes,
+        isNot(contains('disabled')),
+      );
+      expect(
+        view.role('button', name: 'Move down: Do, 2/2').attributes,
+        contains('disabled'),
+      );
+    });
+  });
 }

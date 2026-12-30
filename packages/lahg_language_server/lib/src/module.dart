@@ -71,6 +71,9 @@ class ModuleNames {
   final List<LexicalScope> scopes = [];
   final List<Reference> references = [];
 
+  /// Every `<script>` written in the module.
+  final List<JsxElementNode> scripts = [];
+
   Iterable<ImportStatement> get imports =>
       statements.whereType<ImportStatement>();
 
@@ -359,6 +362,7 @@ class ModuleNames {
       case JsxFragmentNode(:final children):
         children.forEach(_node);
       case JsxElementNode(:final name, :final attributes, :final children):
+        if (name.toLowerCase() == 'script') scripts.add(node);
         if (isComponent(name)) {
           final first = name.split('.').first;
           final at = node.nameSpan;

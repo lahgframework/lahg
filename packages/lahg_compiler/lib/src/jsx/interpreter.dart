@@ -13,6 +13,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:lahg_dom/lahg_dom.dart';
+
 import '../css/css_rules.dart';
 import '../diagnostics/diagnose.dart' show diagnosticOf;
 import '../diagnostics/diagnostic.dart';
@@ -1621,7 +1623,12 @@ class Evaluator {
         value is CycleQuery ||
         value is CycleAction ||
         value is CycleNavigator ||
-        value is UICycle && (binding.key ?? binding.name) == 'navigator') {
+        value is CycleWindow ||
+        value is UICycle &&
+            const {
+              'navigator',
+              'window',
+            }.contains(binding.key ?? binding.name)) {
       extracted = _member(value, binding.key ?? binding.name);
     }
     if (extracted == null && binding.defaultValue != null) {
@@ -2220,8 +2227,12 @@ class Evaluator {
         }
       }
       frame.lastCell = null;
+      frame.lastReaction = null;
       rc!.lastCall = null;
       final made = callTarget(method, args, scope, rc);
+      frame.lastReaction
+        ?..call = expression
+        ..scope = scope;
       if (key == 'query' && args.firstOrNull is String) {
         if (expression.arguments case [_, final input, ...]) {
           frame.queryInputs.add((input, scope, frame.lastCell!.slot));
@@ -2464,9 +2475,13 @@ class Evaluator {
         final Origin given = switch (component) {
           // Outside of an island props are what they are.
           != null =>
-            param.argIndex > 0
-                ? const FixedOrigin()
-                : props ?? const FixedOrigin(),
+            param.argIndex == 0
+                ? props ?? const FixedOrigin()
+                : switch (args.elementAtOrNull(param.argIndex)) {
+                    final UICycle cycle => CycleOrigin(cycle),
+                    _ => const FixedOrigin(),
+                  },
+          _ when raw is UICycle => CycleOrigin(raw),
           _ when origins == null || param.rest => const UnknownOrigin(),
           _ when param.argIndex < origins.length => origins[param.argIndex],
           _ => const FixedOrigin(),
@@ -2781,6 +2796,8 @@ class Evaluator {
     if (object is CycleQuery) return _cycleQueryMember(object, '$key');
     if (object is CycleAction) return _cycleActionMember(object, '$key');
     if (object is CycleNavigator) return CycleNavigator.method('$key');
+    if (object is CycleElement) return CycleElement.method('$key');
+    if (object is CycleWindow) return object.member('$key');
     if (object is CycleServiceStub)
       return _cycleServiceStubMember(object, '$key');
     return null;
@@ -2818,6 +2835,27 @@ class Evaluator {
             cycle.action(args.elementAtOrNull(0), args.elementAtOrNull(1));
       case 'navigator':
         return cycle.navigator;
+      case 'window':
+        return cycle.window;
+      case 'element':
+        return (List<Object?> args) => cycle.element();
+      case 'on':
+        return (List<Object?> args) {
+          cycle.on(
+            args.elementAtOrNull(0),
+            args.elementAtOrNull(1),
+            args.elementAtOrNull(2),
+          );
+        };
+      case 'after' || 'every':
+        final start = key == 'after' ? cycle.after : cycle.every;
+        return (List<Object?> args) {
+          start(
+            args.elementAtOrNull(0),
+            args.elementAtOrNull(1),
+            args.elementAtOrNull(2),
+          );
+        };
       case 'id':
         return (List<Object?> args) => cycle.id();
       case 'service':
@@ -3238,10 +3276,11 @@ class Evaluator {
 
   /// Adds the island marker to [inner] unless an element inside already
   /// carried it.
-  String _finishIsland(Island island, String inner) {
-    return island.rootConsumed
-        ? inner
-        : '<div${_rootMarker(island)}>$inner</div>';
+  String _finishIsland(Island island, String inner, RenderContext rc) {
+    if (island.rootConsumed) return inner;
+    final reactions = StringBuffer();
+    _writeReactions(reactions, island, rc);
+    return '<div${_rootMarker(island)}$reactions>$inner</div>';
   }
 
   /// The attributes of the element that stands for [island]: its id and state,
@@ -3250,10 +3289,12 @@ class Evaluator {
     final state = RenderContext.encodeState(island.state);
     final shares = island.shares;
     final keeps = island.keeps;
+    final window = island.windowKeys;
     final marker =
         ' data-lahg-island="${island.id}" data-lahg-state="${escapeHtml(state)}"'
         '${shares.isEmpty ? '' : ' data-lahg-share="${escapeHtml(jsonEncode(shares))}"'}'
-        '${keeps.isEmpty ? '' : ' data-lahg-keep="${escapeHtml(keeps.join(' '))}"'}';
+        '${keeps.isEmpty ? '' : ' data-lahg-keep="${escapeHtml(keeps.join(' '))}"'}'
+        '${window.isEmpty ? '' : ' data-lahg-window="${escapeHtml(jsonEncode(window))}"'}';
     if (island.pendingQueries.isEmpty) return marker;
     final queries = jsonEncode([
       for (final query in island.pendingQueries) query.toJson(),
@@ -3360,6 +3401,13 @@ class Evaluator {
       rc,
       invoke: (fn, args) => callTarget(fn, args, scope, rc),
     )..setFrameScope(scope);
+    final uses = target is FunctionClosure
+        ? _usesOf(target)
+        : _BrowserUses.none;
+    // Markup is rendered when it is too late for new state.
+    for (final value in uses.window) {
+      cycle.window.cell(value);
+    }
     final Object? result;
     try {
       // `function Comp(props, cycle) { ... }`: components that do not declare
@@ -3374,14 +3422,26 @@ class Evaluator {
     if (frame.cells.isEmpty &&
         // Without state, but the browser has to know of its handlers. Those
         // of a component inside of an island belong to that one.
-        (rc.island != null ||
-            !frame.navigates &&
-                !(target is FunctionClosure && _navigates(target)))) {
-      if (rc.island != null) _checkBody(frame, rc);
-      return _value(result, scope, pass, out);
+        (rc.island != null || !frame.needsBrowser && !uses.isAny)) {
+      final island = rc.island;
+      if (island == null) return _value(result, scope, pass, out);
+      _checkBody(frame, rc);
+      if (frame.reactions.isEmpty) return _value(result, scope, pass, out);
+      island.reactions.addAll(frame.reactions);
+      return _then(_value(result, scope, pass, out), () {
+        for (final reaction in frame.reactions) {
+          if (!island.reactions.remove(reaction)) continue;
+          rc.warnWithoutEffect(
+            'cycle.${reaction.method}() of a component that shows no element '
+            'of its own does nothing: return one, or null inside of it',
+            reaction.call.span,
+          );
+        }
+      });
     }
 
     final island = rc.openIsland(frame, decorateRoot: isSingleElement(result));
+    island.reactions.addAll(frame.reactions);
     return _finally(() {
       _checkBody(frame, rc);
       // A host element at the root is certain to take the island's marker.
@@ -3392,40 +3452,18 @@ class Evaluator {
       final inner = StringBuffer();
       return _then(
         _value(result, scope, pass, inner),
-        () => out.write(_finishIsland(island, inner.toString())),
+        () => out.write(_finishIsland(island, inner.toString(), rc)),
       );
     }, rc.closeIsland);
   }
 
-  /// Whether [function], or one it calls by name, has `cycle.navigator` in it.
-  /// Handlers do not run on the server, so this is read from the source.
-  static bool _navigates(FunctionClosure function) =>
-      _navigating[function.body] ??= _findNavigator(function, Set.identity());
+  /// What [function], and those it calls by name, use of `cycle` that only the
+  /// browser has. Handlers do not run on the server, and markup only after the
+  /// component, so this is read from the source.
+  static _BrowserUses _usesOf(FunctionClosure function) =>
+      _uses[function.body] ??= _BrowserUses.of(function);
 
-  static final Expando<bool> _navigating = Expando('navigating');
-
-  static bool _findNavigator(FunctionClosure function, Set<Object> seen) {
-    if (!seen.add(function.body)) return false;
-    bool visit(Object node) {
-      switch (node) {
-        case MemberExpression(property: LiteralExpression(value: 'navigator')):
-          return true;
-        case IdentifierExpression(:final name)
-            when function.scope.contains(name):
-          final value = function.scope.lookup(name);
-          if (value is FunctionClosure && _findNavigator(value, seen)) {
-            return true;
-          }
-        default:
-      }
-      return childrenOf(node).any(visit);
-    }
-
-    return switch (function.body) {
-      final List<Object?> body => body.any((node) => visit(node!)),
-      final body => visit(body),
-    };
-  }
+  static final Expando<_BrowserUses> _uses = Expando('uses');
 
   /// `<Theme.Provider value={...}>` — resolves only when the qualifier is a
   /// `createContext` object, otherwise the element is an ordinary component.
@@ -4434,7 +4472,11 @@ class Evaluator {
 
     props.forEach((name, value) {
       if (name == 'children') return;
-      if (name == 'key' || name == 'ref') return;
+      if (name == 'key') return;
+      if (name == 'ref') {
+        if (value is CycleElement) out.write(' data-lahg-ref="${value.id}"');
+        return;
+      }
       if (name == 'dangerouslySetInnerHTML') {
         if (value is Map) {
           final html = value['__html'];
@@ -4550,6 +4592,7 @@ class Evaluator {
       island.rootConsumed = true;
       out.write(_rootMarker(island));
     }
+    _writeReactions(out, island, rc);
 
     final derived = _writeIslandHandlers(out, attributes, rc, explicit);
     _recordBindings(island, derived, itemNames: rc.extraBindingKeys);
@@ -4623,11 +4666,17 @@ class Evaluator {
     final events = <String, List<String>>{};
     final rpcs = <String, Map<String, String>>{};
     final navigations = <String, Map<String, String>>{};
+    final programs = <String, List<_Step>>{};
+    // For what is only tried.
+    resolver.reads = [];
+    // What was written by hand has the say.
+    final mayRun = deriveUpdates && deriveRpc && deriveGo;
     var broken = false;
 
     for (final attribute in attributes) {
       if (!_isEventAttribute(attribute.name)) continue;
-      final event = _eventName(attribute.name);
+      final event = _eventName(attribute, rc);
+      if (event == null) continue;
       if (resolver.isForeign(attribute.value, attribute.scope)) {
         rc.warnWithoutEffect(
           'event handler ${attribute.name} was passed to a component with '
@@ -4640,10 +4689,49 @@ class Evaluator {
         continue;
       }
       final steps = resolver.stepsOf(attribute.value, attribute.scope);
+      void warnUnknown() => rc.warnWithoutEffect(
+        resolver.isEffect(attribute.value, attribute.scope)
+            ? 'event handler ${attribute.name} is a setter, run() of an '
+                  'action or a method of cycle.navigator, of an element or of '
+                  'the window itself, which the browser runtime cannot '
+                  'evaluate: call it in a function, as in {() => add.run()}'
+            : 'event handler ${attribute.name} does something the browser '
+                  'runtime cannot evaluate: it may change state, call the '
+                  'server, open a page and use elements, also under conditions '
+                  'and with constants, but not in loops or try, nor with values that '
+                  'only the server can work out',
+        attribute.value?.span,
+        nested: true,
+      );
+      if (mayRun && _doesMore(steps, rc, event)) {
+        final program = _HandlerProgram(this, rc, attribute.name, event);
+        final nodes = resolver.programOf(attribute.value, attribute.scope);
+        switch (nodes == null ? null : program.of(nodes, attribute.value)) {
+          case []:
+            continue;
+          // As it would have been written without the rest.
+          case [{'call': final Map<String, String> call}]:
+            rpcs[event] = call;
+            continue;
+          case [{'go': final Map<String, String> page}]:
+            navigations[event] = page;
+            continue;
+          case final done?:
+            programs[event] = done;
+            continue;
+          case null when program.isReported:
+            continue;
+          case null
+              when steps != null &&
+                  steps.any((step) => _leavesIsland(step, resolver)):
+            warnUnknown();
+            continue;
+          case null: // told below
+        }
+      }
 
       // `rpc('action', args)` owns its event outright — one event, one
-      // mechanism — so a local update in the same handler is dropped and
-      // the server decides the resulting state. That is said, too.
+      // mechanism.
       if (deriveRpc && steps != null) {
         final call = _rpcCall(steps, rc, attribute.name);
         if (call != null) {
@@ -4703,14 +4791,7 @@ class Evaluator {
       if (steps == null) {
         if (resolver.hasEffect(attribute.value, attribute.scope)) {
           broken = true;
-          rc.warnWithoutEffect(
-            'event handler ${attribute.name} does something the browser '
-            'runtime cannot evaluate: call setters one after the other, or '
-            'rpc(), run() of an action or a method of cycle.navigator, '
-            'without loops, conditions or variables',
-            attribute.value?.span,
-            nested: true,
-          );
+          warnUnknown();
         }
         continue;
       }
@@ -4755,6 +4836,19 @@ class Evaluator {
     if (navigations.isNotEmpty) {
       out.write(' data-lahg-go="${escapeHtml(jsonEncode(navigations))}"');
     }
+    if (programs.isNotEmpty) {
+      out.write(' data-lahg-run="${escapeHtml(jsonEncode(programs))}"');
+    }
+    resolver.reads = null;
+    final heard = {
+      ...rpcs.keys,
+      ...navigations.keys,
+      ...programs.keys,
+      if (!broken) ...events.keys,
+    }.difference(commonEvents);
+    if (heard.isNotEmpty) {
+      out.write(' data-lahg-events="${heard.join(' ')}"');
+    }
     // A broken update analysis means the browser cannot evaluate the
     // handler: the warning was already recorded, and the payload must not
     // invent a binding the runtime could not honour.
@@ -4772,6 +4866,59 @@ class Evaluator {
       updates: Map<String, String>.unmodifiable(updates),
       rpcs: Map<String, Map<String, String>>.unmodifiable(rpcs),
     );
+  }
+
+  /// Whether [step] calls the server or opens a page.
+  bool _leavesIsland(HandlerStep step, BindingResolver resolver) =>
+      _callsServer(step, resolver) || _navigationIn(step, resolver) != null;
+
+  bool _callsServer(HandlerStep step, BindingResolver resolver) {
+    final (:expression, :scope) = step;
+    if (expression is! CallExpression) return false;
+    return switch (expression.callee) {
+          IdentifierExpression(name: 'rpc') => scope.lookup('rpc') == null,
+          _ => false,
+        } ||
+        _serviceCallOf(expression, scope) != null ||
+        resolver.actionRunBy(expression.callee, scope) != null;
+  }
+
+  /// Whether a handler that [BindingResolver.stepsOf] gave [steps] for needs
+  /// `data-lahg-run`: when it does more than one call or a new value for each
+  /// of several parts of the state.
+  bool _doesMore(List<HandlerStep>? steps, RenderContext rc, String event) {
+    if (steps == null) return true;
+    final resolver = rc.resolver(this)!;
+    if (steps.any((step) {
+      final (:expression, :scope) = step;
+      return expression is CallExpression &&
+          (resolver.commands(expression.callee, scope) ||
+              // A form is never sent when the island handles it.
+              event != 'submit' && resolver.isPrevention(expression, scope));
+    })) {
+      return true;
+    }
+    if (steps.any((step) => _leavesIsland(step, resolver))) {
+      return steps
+                  .where(
+                    (step) =>
+                        resolver.effectWithin(step.expression, step.scope),
+                  )
+                  .length >
+              1 ||
+          steps.any(
+            (step) => resolver.readsElement(step.expression, step.scope),
+          );
+    }
+    final handsStateOver = resolver.handsStateOver;
+    final analysis = _HandlerAnalysis();
+    final reads = resolver.reads = [];
+    for (final step in steps) {
+      _analyzeUpdate(step.expression, step.scope, rc, analysis);
+    }
+    return reads.isNotEmpty ||
+        analysis.broken ||
+        handsStateOver && analysis.updates.length > 1;
   }
 
   void _writeIslandBindings(
@@ -4885,11 +5032,118 @@ class Evaluator {
   // data-lahg-update {"count": "count + 1"} + data-lahg-on {"click": [...]}
   // -------------------------------------------------------------------------
 
-  /// `onClick` → the DOM event name the browser runtime listens for.
-  static String _eventName(String attribute) {
-    final event =
-        attribute.substring(2, 3).toLowerCase() + attribute.substring(3);
-    return event == 'doubleclick' ? 'dblclick' : event;
+  /// `onKeyDown` → `keydown`, the event the browser runtime listens for;
+  /// `null`, with a warning, when no element has such an event.
+  String? _eventName(ResolvedAttribute attribute, RenderContext rc) {
+    final written = attribute.name.substring(2);
+    final event = eventNamed(written);
+    if (event != null && domEvents[event] != DomReach.window) return event;
+    // It may be the prop of a component, passed on without need.
+    if (rc.resolver(this)!.hasEffect(attribute.value, attribute.scope)) {
+      rc.warnWithoutEffect(
+        event == null
+            ? 'event handler ${attribute.name} never runs: no element has an '
+                  'event "${written.toLowerCase()}"'
+            : 'event handler ${attribute.name} never runs: $event happens to '
+                  "the window, as in cycle.on('$event', () => …)",
+        attribute.value?.span,
+        nested: true,
+      );
+    }
+    return null;
+  }
+
+  /// Writes what the components of [island] do on their own, which came up
+  /// since the last element of it.
+  void _writeReactions(StringSink out, Island island, RenderContext rc) {
+    if (island.reactions.isEmpty) return;
+    final reactions = island.reactions.toList();
+    island.reactions.clear();
+    final heard = <Map<String, Object>>[];
+    final timers = <Map<String, Object>>[];
+    for (final reaction in reactions) {
+      final written = _writeReaction(reaction, rc);
+      if (written == null) continue;
+      (reaction.method == 'on' ? heard : timers).add(written);
+    }
+    if (heard.isNotEmpty) {
+      out.write(' data-lahg-listen="${escapeHtml(jsonEncode(heard))}"');
+    }
+    if (timers.isNotEmpty) {
+      out.write(' data-lahg-timers="${escapeHtml(jsonEncode(timers))}"');
+    }
+  }
+
+  /// [reaction] for the browser; `null`, maybe with a warning, when it has
+  /// nothing to do there.
+  Map<String, Object>? _writeReaction(
+    CycleReaction reaction,
+    RenderContext rc,
+  ) {
+    final resolver = rc.resolver(this)!;
+    final CycleReaction(:method, :event, :call, :scope) = reaction;
+    final name = 'cycle.$method()';
+    final [first, handler, ...more] = call.arguments;
+    void warn(String message) =>
+        rc.warnWithoutEffect(message, call.span, nested: true);
+
+    if (resolver.isForeign(handler, scope)) {
+      warn(
+        'the function given to $name was passed to a component with state of '
+        'its own, from where the state around it is out of reach: keep the '
+        'state in one of the two, or give both the same with '
+        "cycle.state(…, { share: 'name' })",
+      );
+      return null;
+    }
+    final when = switch (more) {
+      [] => null,
+      [ObjectExpression(:final properties)] => properties['when'],
+      _ => throw CycleUseException(
+        '$name takes its options written in the call, as in '
+        '{ when: isOpen.value }',
+        span: call.span,
+      ),
+    };
+    final time = method == 'on' ? null : first;
+    final sources = <Expression, String>{};
+    for (final value in [?time, ?when]) {
+      final source = _bindingSource(value, scope, rc, requireState: false);
+      if (source == null) {
+        warn(
+          '$name never happens, since the browser cannot evaluate '
+          '{${_sketch(value)}}',
+        );
+        return null;
+      }
+      sources[value] = source;
+    }
+
+    resolver.reads = [];
+    final program = _HandlerProgram(this, rc, name, event);
+    final nodes = resolver.programOf(handler, scope);
+    final steps = nodes == null ? null : program.of(nodes, handler);
+    resolver.reads = null;
+    if (steps == null) {
+      if (!program.isReported) {
+        warn(
+          'the function given to $name does something the browser runtime '
+          'cannot evaluate: it may do what an event handler may, but not in '
+          'loops or try, nor with values that only the server can work out',
+        );
+      }
+      return null;
+    }
+    if (steps.isEmpty) return null;
+    final CycleReaction(:keys, :inside, :outside) = reaction;
+    return {
+      if (time == null) 'on': event else method: sources[time]!,
+      if (keys.isNotEmpty) 'keys': keys,
+      if (inside.isNotEmpty) 'inside': inside,
+      if (outside.isNotEmpty) 'outside': outside,
+      'when': ?sources[when],
+      'steps': steps,
+    };
   }
 
   /// React-style event attributes: `on` followed by an upper-case letter.
@@ -5532,13 +5786,7 @@ class Evaluator {
       case AssignmentExpression(:final target, :final operator, :final value):
         final key = resolver.stateKey(target, scope);
         if (key == null) return;
-        // `count *= a + b` updates to `count * (a + b)`.
-        final binary = operator.substring(0, operator.length - 1);
-        update(key, switch (operator) {
-          '=' => value,
-          '&&=' || '||=' || '??=' => LogicalExpression(binary, target, value),
-          _ => BinaryExpression(binary, target, value),
-        });
+        update(key, valueAssigned(operator, target, value));
       case UpdateExpression(:final target, :final operator):
         final key = resolver.stateKey(target, scope);
         if (key == null) return;
@@ -5691,6 +5939,402 @@ class _RowNames {
 
   /// The names taken out of an item, for `({ id, name }) => …`.
   final List<Param> pattern;
+}
+
+/// What a component uses of `cycle` that only the browser has.
+class _BrowserUses {
+  const _BrowserUses({required this.isAny, required this.window});
+
+  factory _BrowserUses.of(FunctionClosure function) {
+    final search = _BrowserUseSearch()..visit(function);
+    return _BrowserUses(
+      isAny: search.isAny,
+      window: search.isWhole ? windowValues.keys.toSet() : search.window,
+    );
+  }
+
+  static const none = _BrowserUses(isAny: false, window: {});
+
+  final bool isAny;
+
+  /// The values of `cycle.window` that may be read.
+  final Set<String> window;
+}
+
+class _BrowserUseSearch {
+  bool isAny = false;
+  final Set<String> window = {};
+
+  /// Whether the window is used in another way than for a value of it.
+  bool isWhole = false;
+
+  final Set<Object> _seen = Set.identity();
+
+  void visit(FunctionClosure function, [bool isComponent = true]) {
+    if (!_seen.add(function.body)) return;
+    // What `cycle` is called, and the window.
+    final cycles = {
+      'cycle',
+      for (final param in function.params)
+        if (!param.destructured && (!isComponent || param.argIndex == 1))
+          param.name,
+    };
+    final windows = {
+      for (final param in function.params)
+        if (param.binding?.key == 'window' && param.argIndex == 1) param.name,
+    };
+
+    bool isWindow(Object? node) => switch (node) {
+      MemberExpression(
+        object: IdentifierExpression(:final name),
+        property: LiteralExpression(value: 'window'),
+        computed: false,
+      ) =>
+        cycles.contains(name),
+      IdentifierExpression(:final name) => windows.contains(name),
+      _ => false,
+    };
+
+    void look(Object node) {
+      switch (node) {
+        case VariableDeclaration(:final name?, :final initializer)
+            when isWindow(initializer):
+          windows.add(name);
+          isAny = true;
+          return;
+        case VariableDeclaration(:final pattern?, :final initializer)
+            when isWindow(initializer):
+          isAny = true;
+          for (final binding in pattern) {
+            _use(binding.rest == null ? binding.key : null);
+          }
+          return;
+        case VariableDeclaration(
+              :final pattern?,
+              initializer: IdentifierExpression(:final name),
+            )
+            when cycles.contains(name):
+          for (final binding in pattern) {
+            if (binding.key == 'window') windows.add(binding.name);
+            if (binding.key == 'navigator') isAny = true;
+          }
+          return;
+        case MemberExpression(
+              :final object,
+              property: LiteralExpression(value: final String key),
+              computed: false,
+            )
+            when isWindow(object):
+          isAny = true;
+          return _use(key);
+        case MemberExpression(property: LiteralExpression(value: 'navigator')):
+          isAny = true;
+        case MemberExpression(
+              object: IdentifierExpression(:final name),
+              property: LiteralExpression(
+                value: 'element' || 'on' || 'after' || 'every',
+              ),
+            )
+            when cycles.contains(name):
+          isAny = true;
+        // `e.target.select()`
+        case MemberExpression(
+              object: MemberExpression(
+                property: LiteralExpression(value: 'target' || 'currentTarget'),
+              ),
+              property: LiteralExpression(value: final String method),
+            )
+            when elementMethods.containsKey(method):
+          isAny = true;
+        case IdentifierExpression(:final name):
+          if (windows.contains(name)) isWhole = isAny = true;
+          if (function.scope.contains(name)) {
+            final value = function.scope.lookup(name);
+            if (value is FunctionClosure) visit(value, false);
+          }
+        case MemberExpression() when isWindow(node):
+          isWhole = isAny = true;
+        default:
+      }
+      childrenOf(node).forEach(look);
+    }
+
+    switch (function.body) {
+      case final List<Object?> body:
+        for (final statement in body) {
+          look(statement!);
+        }
+      case final body:
+        look(body);
+    }
+  }
+
+  void _use(String? name) {
+    if (name == null) {
+      isWhole = true;
+    } else if (windowValues.containsKey(name)) {
+      window.add(name);
+    }
+  }
+}
+
+/// One step of `data-lahg-run`, as the browser runtime reads it.
+typedef _Step = Map<String, Object>;
+
+/// Writes the steps of one handler for the browser.
+class _HandlerProgram {
+  _HandlerProgram(this._evaluator, this._rc, this._attribute, this._event);
+
+  final Evaluator _evaluator;
+  final RenderContext _rc;
+
+  /// The attribute with the handler, for messages.
+  final String _attribute;
+
+  /// The event it handles; empty for a timer.
+  final String _event;
+
+  late final BindingResolver _resolver = _rc.resolver(_evaluator)!;
+
+  /// Whether what the browser cannot evaluate was warned about.
+  bool isReported = false;
+
+  bool _opensPages = true;
+
+  /// The steps for [nodes], which [handler] does; `null` when the browser
+  /// cannot evaluate something in it.
+  List<_Step>? of(List<HandlerNode> nodes, Expression? handler) {
+    var steps = _all(nodes);
+    if (steps != null && _callsAndOpens(steps)) {
+      _rc.warnWithoutEffect(
+        'event handler $_attribute calls the server and opens a page, and '
+        'only the call happens: the page would be gone before the answer is '
+        'there. The option open of cycle.action() opens one after a success',
+        handler?.span,
+        nested: true,
+      );
+      _opensPages = false;
+      steps = _all(nodes);
+    }
+    if (steps != null) _dropUnused(steps);
+    return steps;
+  }
+
+  List<_Step>? _all(List<HandlerNode> nodes) {
+    final steps = <_Step>[];
+
+    /// What [write] gives, after the steps that read what is in it.
+    T reading<T>(T Function() write) {
+      final reads = _resolver.reads = [];
+      final written = write();
+      steps.addAll(reads);
+      return written;
+    }
+
+    for (final node in nodes) {
+      switch (node) {
+        case DoNode(:final step)
+            when _resolver.isPrevention(step.expression, step.scope):
+          if (passiveEvents.contains(_event)) {
+            _rc.warnWithoutEffect(
+              '$_attribute calls preventDefault(), but the browser does not '
+              'wait for the handlers of $_event: use touch-action or '
+              'overscroll-behavior in the style of the element',
+              step.expression.span,
+              nested: true,
+            );
+          } else if (_event.isNotEmpty && _event != 'submit') {
+            steps.add({'prevent': true});
+          }
+        case DoNode(step: (expression: final CallExpression call, :final scope))
+            when _resolver.commands(call.callee, scope):
+          final command = reading(() => _command(call, scope));
+          if (command == null) return null;
+          steps.add(command);
+        case DoNode(:final step):
+          if (_evaluator._callsServer(step, _resolver)) {
+            final call = reading(
+              () => _evaluator._rpcCall([step], _rc, _attribute),
+            );
+            if (call == null) return _reported();
+            steps.add({'call': call});
+          } else if (_evaluator._navigationIn(step, _resolver) != null) {
+            final page = reading(
+              () => _evaluator._navigationCall(step, _rc, _attribute),
+            );
+            if (page == null) return _reported();
+            if (_opensPages) steps.add({'go': page});
+          } else {
+            final analysis = _HandlerAnalysis();
+            reading(
+              () => _evaluator._analyzeUpdate(
+                step.expression,
+                step.scope,
+                _rc,
+                analysis,
+              ),
+            );
+            if (analysis.broken) return null;
+            analysis.updates.forEach(
+              (key, source) => steps.add({'set': key, 'to': source}),
+            );
+          }
+        case HoldNode(:final name, :final value, :final scope):
+          final kept = reading(
+            () => _resolver.resolve(
+              value,
+              scope,
+              requireState: false,
+              isNewState: true,
+            ),
+          );
+          final source = kept == null ? null : printExpression(kept);
+          if (source == null) return null;
+          steps.add({'let': name, 'to': source});
+        case ChoiceNode(:final test, :final scope):
+          final then = _all(node.then);
+          final otherwise = _all(node.otherwise);
+          if (then == null || otherwise == null) return null;
+          if (then.isEmpty && otherwise.isEmpty) continue;
+          final chosen = reading(
+            () => _resolver.resolve(test, scope, requireState: false),
+          );
+          if (chosen case LiteralExpression(:final value)) {
+            steps.addAll(isTruthy(value) ? then : otherwise);
+            continue;
+          }
+          final source = chosen == null ? null : printExpression(chosen);
+          if (source == null) return null;
+          steps.add({
+            'if': source,
+            'then': then,
+            if (otherwise.isNotEmpty) 'else': otherwise,
+          });
+        case CalledNode(:final nodes):
+          final called = _all(nodes);
+          if (called == null) return null;
+          steps.add({'do': called});
+        case StopNode():
+          steps.add({'stop': true});
+      }
+    }
+    return steps;
+  }
+
+  Null _reported() {
+    isReported = true;
+  }
+
+  /// The step for [call], which does something with an element or the window;
+  /// `null` when the browser cannot evaluate what it is given.
+  _Step? _command(CallExpression call, Scope scope) {
+    final CallExpression(:callee, :arguments) = call;
+    final onElement = _resolver.elementMethodBy(callee, scope);
+    final name = onElement?.method ?? _resolver.windowMethodBy(callee, scope)!;
+    final method = (onElement == null ? windowMethods : elementMethods)[name]!;
+    if (_problemWith(name, method, arguments, scope) case final problem?) {
+      throw CycleUseException(
+        '${onElement == null ? 'cycle.window.$name()' : '$name() of an element'} '
+        '$problem',
+        span: call.span,
+      );
+    }
+    final source = arguments.isEmpty
+        ? null
+        : _resolver.argumentsOf(arguments, scope);
+    if (arguments.isNotEmpty && source == null) return null;
+    if (onElement == null) return {'window': name, 'with': ?source};
+    final element = _resolver.sourceOf(onElement.element);
+    return element == null ? null : {'dom': name, ...element, 'with': ?source};
+  }
+
+  /// What is wrong with the [arguments] given to [method], or `null`.
+  String? _problemWith(
+    String name,
+    DomMethod method,
+    List<Expression> arguments,
+    Scope scope,
+  ) {
+    if (arguments.any((argument) => argument is SpreadExpression)) {
+      return 'takes its arguments one by one';
+    }
+    if (method.problemWith(arguments.length) case final problem?) {
+      return problem;
+    }
+    if (arguments.firstOrNull case ObjectExpression(:final properties)) {
+      return method.problemWithOptions(properties.keys);
+    }
+    if (name != 'placeBy') return null;
+    if (_resolver.elementBy(arguments.first, scope) == null) {
+      return 'takes the element to be next to, such as (${method.example})';
+    }
+    return switch (arguments.elementAtOrNull(1)) {
+      LiteralExpression(:final value) when !placementSides.contains(value) =>
+        'has no side "$value": it takes ${placementSides.join(', ')}',
+      _ => null,
+    };
+  }
+
+  static List<_Step> _part(_Step step, String name) =>
+      step[name] as List<_Step>? ?? const [];
+
+  /// Whether [steps] may both call the server and open a page, one after the
+  /// other.
+  static bool _callsAndOpens(List<_Step> steps) {
+    const calls = 1, opens = 2;
+    var both = false;
+
+    /// What may have been done at the end of [steps], and where they stop.
+    ({Set<int> end, Set<int> stops}) walk(List<_Step> steps, Set<int> before) {
+      var now = before;
+      final stops = <int>{};
+      for (final step in steps) {
+        if (step.containsKey('call')) now = {for (final it in now) it | calls};
+        if (step.containsKey('go')) now = {for (final it in now) it | opens};
+        if (step.containsKey('if')) {
+          final then = walk(_part(step, 'then'), now);
+          final otherwise = walk(_part(step, 'else'), now);
+          now = {...then.end, ...otherwise.end};
+          stops.addAll({...then.stops, ...otherwise.stops});
+        }
+        if (step.containsKey('do')) {
+          final called = walk(_part(step, 'do'), now);
+          now = {...called.end, ...called.stops};
+        }
+        both = both || now.contains(calls | opens);
+        if (step.containsKey('stop')) {
+          return (end: const {}, stops: {...stops, ...now});
+        }
+      }
+      return (end: now, stops: stops);
+    }
+
+    walk(steps, {0});
+    return both;
+  }
+
+  /// Takes out what is kept and never read.
+  static void _dropUnused(List<_Step> steps) {
+    bool drop(List<_Step> part, String all) {
+      final before = part.length;
+      part.removeWhere((step) {
+        final name = step['let'];
+        return name is String &&
+            !RegExp('(?<!"let":")\\$name(?!\\d)').hasMatch(all);
+      });
+      var isChanged = part.length != before;
+      for (final step in part) {
+        for (final name in const ['then', 'else', 'do']) {
+          if (step[name] case final List<_Step> inner) {
+            isChanged = drop(inner, all) || isChanged;
+          }
+        }
+      }
+      return isChanged;
+    }
+
+    while (drop(steps, jsonEncode(steps))) {}
+  }
 }
 
 /// The derivable updates of one event handler.

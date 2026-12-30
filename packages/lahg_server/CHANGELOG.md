@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.0
+
+- No changes since 1.5.1.
+
 ## 1.5.1
 
 - No changes since 1.5.0.

@@ -1,0 +1,130 @@
+/* What lies over the page for a moment: menus, options, tooltips, toasts. */
+.lahg-popup-box {
+  display: inline-flex;
+}
+
+.lahg-popup {
+  box-sizing: border-box;
+  min-width: max(10rem, var(--lahg-anchor-width, 0px));
+  max-height: min(20rem, calc(100vh - 2 * var(--lahg-space-4)));
+  margin: 0;
+  padding: var(--lahg-space-1);
+  overflow: auto;
+  border: 1px solid var(--lahg-color-line);
+  border-radius: var(--lahg-radius);
+  background: var(--lahg-color-surface);
+  box-shadow: var(--lahg-shadow-large);
+  color: var(--lahg-color-text);
+  font-family: var(--lahg-font);
+}
+
+.lahg-menu:popover-open {
+  display: grid;
+}
+
+.lahg-menu-item {
+  justify-content: flex-start;
+  text-align: start;
+}
+
+/* Nothing in it has what was typed. */
+.lahg-options:not(:has(> :not([hidden]))) {
+  visibility: hidden;
+}
+
+.lahg-option {
+  padding: var(--lahg-space-2) var(--lahg-space-3);
+  border-radius: var(--lahg-radius);
+  cursor: pointer;
+}
+
+.lahg-option:hover,
+.lahg-option:focus {
+  background: var(--lahg-color-hover);
+}
+
+.lahg-option:focus-visible {
+  outline: var(--lahg-focus-width) solid var(--lahg-color-focus);
+  outline-offset: -2px;
+}
+
+.lahg-option[aria-selected='true'] {
+  font-weight: var(--lahg-weight-strong);
+}
+
+.lahg-tooltip {
+  max-width: 20rem;
+  margin: 0;
+  padding: var(--lahg-space-1) var(--lahg-space-2);
+  overflow: visible;
+  border: 0;
+  border-radius: var(--lahg-radius);
+  background: var(--lahg-color-text);
+  color: var(--lahg-color-background);
+  font-family: var(--lahg-font);
+  font-size: var(--lahg-text-small);
+  line-height: var(--lahg-line-height);
+}
+
+/* The way to it counts as on it. */
+.lahg-tooltip::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: calc(-1 * var(--lahg-space-2));
+}
+
+.lahg-toasts {
+  position: fixed;
+  z-index: 1;
+  inset-block-end: var(--lahg-space-4);
+  inset-inline: var(--lahg-space-4);
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+
+.lahg-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--lahg-space-3);
+  max-width: 100%;
+  padding: var(--lahg-space-2) var(--lahg-space-2) var(--lahg-space-2) var(--lahg-space-4);
+  border-radius: var(--lahg-radius);
+  box-shadow: var(--lahg-shadow-large);
+  font-family: var(--lahg-font);
+  pointer-events: auto;
+}
+
+.lahg-toast .lahg-button {
+  color: inherit;
+}
+
+.lahg-toast .lahg-button:hover {
+  background: transparent;
+}
+
+.lahg-toast-neutral {
+  background: var(--lahg-color-secondary);
+  color: var(--lahg-color-on-secondary);
+}
+
+.lahg-toast-success {
+  background: var(--lahg-color-success-surface);
+  color: var(--lahg-color-on-success);
+}
+
+.lahg-toast-warning {
+  background: var(--lahg-color-warning-surface);
+  color: var(--lahg-color-on-warning);
+}
+
+.lahg-toast-danger {
+  background: var(--lahg-color-danger-surface);
+  color: var(--lahg-color-on-danger-surface);
+}
+
+.lahg-toast-info {
+  background: var(--lahg-color-info-surface);
+  color: var(--lahg-color-on-info);
+}

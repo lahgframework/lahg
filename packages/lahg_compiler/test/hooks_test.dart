@@ -15,6 +15,10 @@ void main() {
   stdout.writeln('== state behind constants and hooks');
   _shown();
   _updates();
+  _programs();
+  _elements();
+  _window();
+  _reactions();
   _cells();
   _actions();
   _markers();
@@ -180,6 +184,541 @@ void _shown() {
   );
 }
 
+/// Handlers that do more than set each part of the state once, or than one call.
+/// What [body] is refused with.
+void _refuses(String body, String expected) {
+  String? message;
+  try {
+    _render(body);
+  } on CycleUseException catch (error) {
+    message = error.message;
+  } on LahgException catch (error) {
+    message = 'another: $error';
+  }
+  _checks++;
+  if (message?.contains(expected) ?? false) return;
+  _failures++;
+  stdout.writeln('FAIL $body\n  expected: $expected\n  actual:   $message');
+}
+
+/// `cycle.element()` and the elements of an event.
+void _elements() {
+  void does(
+    String event,
+    String handler,
+    List<Object?> expected, {
+    String events = '',
+  }) {
+    final result = _render(
+      "const n = cycle.state(1); const s = cycle.state('li');"
+      'const box = cycle.element(); const other = cycle.element();'
+      'const enter = (at) => at.focus();'
+      'const wide = (w) => { n.value = w; };'
+      'return <div ref={box}><i ref={other}>{n.value}</i>'
+      '<button $event={(e) => $handler}>{s.value}</button></div>;',
+    );
+    final runs = _all(result.html, 'run').map(jsonDecode).toList();
+    _equal(handler, runs.isEmpty ? null : (runs.single as Map).values.single, [
+      ...expected,
+    ]);
+    _equal('$handler: warnings', result.warnings, const <String>[]);
+    _equal('$handler: refs', _all(result.html, 'ref'), ['e1', 'e2']);
+    _equal('$handler: events', _all(result.html, 'events'), [
+      if (events.isNotEmpty) events,
+    ]);
+  }
+
+  Map<String, Object?> dom(String name, [String? args, String at = 'e1']) => {
+    'dom': name,
+    'at': at,
+    'with': ?args,
+  };
+  Map<String, Object?> read(int n, String of, [String at = 'e1']) => {
+    'read': '\$$n',
+    'of': of,
+    'at': at,
+  };
+  Map<String, Object?> set(String key, String to) => {'set': key, 'to': to};
+
+  does('onClick', 'box.focus()', [dom('focus')]);
+  does('onClick', 'enter(box)', [dom('focus')]);
+  does('onClick', '{ n.value = 2; box.scrollTo({ top: n.value }); }', [
+    set('n', '2'),
+    dom('scrollTo', '[{top: n}]'),
+  ]);
+  does('onClick', "box.placeBy(other, 'top')", [
+    dom('placeBy', '[{at: "e2"}, "top"]'),
+  ]);
+  does('onClick', "other.placeBy(box.find('b'))", [
+    dom('placeBy', '[{at: "e1", find: "b"}]', 'e2'),
+  ]);
+  does('onClick', "box.find('li').click()", [
+    {'dom': 'click', 'at': 'e1', 'find': '"li"'},
+  ]);
+  does('onClick', '{ const first = box.find(s.value); first.focus(); }', [
+    {'dom': 'focus', 'at': 'e1', 'find': 's'},
+  ]);
+  does('onClick', 'n.value > 1 && box.blur()', [
+    {
+      'if': 'n > 1',
+      'then': [dom('blur')],
+    },
+  ]);
+
+  // What is read of an element is read before it is used.
+  does('onClick', '{ n.value = box.width; }', [
+    read(0, 'width'),
+    set('n', r'$0'),
+  ]);
+  does('onClick', '{ n.value = box.width + box.width * box.height; }', [
+    read(0, 'width'),
+    read(1, 'height'),
+    set('n', r'$0 + $0 * $1'),
+  ]);
+  does('onClick', 'wide(box.width)', [
+    read(1, 'width'),
+    {'let': r'$0', 'to': r'$1'},
+    set('n', r'$0'),
+  ]);
+  does('onClick', '{ if (box.isOpen) box.hidePopover(); }', [
+    read(0, 'isOpen'),
+    {
+      'if': r'$0',
+      'then': [dom('hidePopover')],
+    },
+  ]);
+  does('onClick', '{ box.isOpen ? n.set(1) : n.set(2); }', [
+    read(0, 'isOpen'),
+    {
+      'if': r'$0',
+      'then': [set('n', '1')],
+      'else': [set('n', '2')],
+    },
+  ]);
+  does('onClick', "rpc('a.b', { w: box.width })", [
+    read(0, 'width'),
+    {
+      'call': {'action': 'a.b', 'args': r'{w: $0}'},
+    },
+  ]);
+
+  // Those of the event.
+  does('onFocus', 'e.target.select()', [
+    dom('select', null, r'$target'),
+  ], events: 'focus');
+  does('onScroll', '{ n.value = e.currentTarget.scrollTop; }', [
+    read(0, 'scrollTop', r'$current'),
+    set('n', r'$0'),
+  ], events: 'scroll');
+  does(
+    'onKeyDown',
+    "{ if (e.key === 'Enter') { e.preventDefault(); box.click(); } }",
+    [
+      {
+        'if': r'$event.key === "Enter"',
+        'then': [
+          {'prevent': true},
+          dom('click'),
+        ],
+      },
+    ],
+    events: 'keydown',
+  );
+
+  // A component without state has a handler in the browser, too.
+  final alone = _render(
+    'const a = cycle.element();'
+    'return <><input ref={a} /><b onClick={() => a.focus()}>x</b></>;',
+  );
+  _equal('without state', _all(alone.html, 'run').length, 1);
+  _equal('without state: island', _all(alone.html, 'island').length, 1);
+  final selects = _render(
+    'return <input onFocus={(e) => e.target.select()} />;',
+  );
+  _equal('e.target alone', _all(selects.html, 'events'), ['focus']);
+
+  // Given to components, and by them to an element.
+  final given = _render(
+    'const n = cycle.state(1); const a = cycle.element();'
+        'return <Field ref={a} go={() => a.focus()} n={n.value} />;',
+    'function Field({ go, n, ...rest }) '
+        '{ return <label onClick={go}>{n}<input {...rest} /></label>; }',
+  );
+  _equal('a spread ref', _all(given.html, 'ref'), ['e1']);
+  _equal('a spread ref: warnings', given.warnings, const <String>[]);
+
+  // Names of events.
+  final other = _render(
+    'const n = cycle.state(1);'
+    'return <p onTap={() => n.set(2)} onResize={() => n.set(3)}>{n.value}</p>;',
+  );
+  _equal('unknown events', other.warnings.length, 2);
+  _equal('unknown events', _all(other.html, 'on'), const <String>[]);
+  final double = _render(
+    'const n = cycle.state(1);'
+    'return <p onDoubleClick={() => n.set(2)}>{n.value}</p>;',
+  );
+  _equal('double click', _all(double.html, 'on'), ['{"dblclick":["n"]}']);
+  _equal('double click', _all(double.html, 'events'), ['dblclick']);
+  final late = _render(
+    'const n = cycle.state(1);'
+    'return <p onWheel={(e) => { e.preventDefault(); n.value++; }}>'
+    '{n.value}</p>;',
+  );
+  _equal('a passive event', late.warnings.length, 1);
+
+  const box = 'const n = cycle.state(1); const box = cycle.element();';
+  String click(String handler) =>
+      '$box return <p ref={box} onClick={() => $handler}>{n.value}</p>;';
+  _refuses(click('box.jump()'), 'an element has no "jump"');
+  _refuses(click('box.focus(1)'), 'focus() of an element takes nothing');
+  _refuses(click('box.scrollTo({ y: 1 })'), 'has no option "y"');
+  _refuses(click("box.placeBy('#a')"), 'takes the element to be next to');
+  _refuses(click("box.placeBy(box, 'under')"), 'has no side "under"');
+  _refuses(click('box.find().focus()'), 'find() takes one selector');
+  _refuses(click("box.find('a').find('b').focus()"), 'one selector for both');
+  _refuses(click('{ cycle.element(); }'), 'belongs in the body');
+  _refuses('$box return <p ref={box}>{box.width}</p>;', 'only known in the');
+  _refuses(
+    '$box box.focus(); return <p ref={box}>x</p>;',
+    'for event handlers',
+  );
+}
+
+/// `cycle.window`.
+void _window() {
+  void shows(String what, String body, String bind, String window) {
+    final result = _render(body);
+    _equal(what, _all(result.html, 'bind'), [bind]);
+    _equal('$what: window', _all(result.html, 'window'), [window]);
+    _equal('$what: warnings', result.warnings, const <String>[]);
+    _equal(
+      '$what: first',
+      (jsonDecode(_all(result.html, 'state').first) as Map).length,
+      (jsonDecode(window) as Map).length,
+    );
+  }
+
+  const width = '{"window_width":"width"}';
+  shows(
+    'in markup',
+    'return <p>{cycle.window.width}</p>;',
+    'window_width',
+    width,
+  );
+  shows(
+    'a constant',
+    'const w = cycle.window.width; return <p>{w > 600}</p>;',
+    'window_width > 600',
+    width,
+  );
+  shows(
+    'taken out',
+    'const { width } = cycle.window; return <p>{width}</p>;',
+    'window_width',
+    width,
+  );
+  shows(
+    'another name',
+    'const w = cycle.window; return <p>{w.width}</p>;',
+    'window_width',
+    width,
+  );
+  final whole = _render(
+    'return <Size of={cycle.window} />;',
+    'const Size = ({ of }) => <p>{of.width}</p>;',
+  );
+  _equal('passed on', _all(whole.html, 'bind'), ['window_width']);
+  _equal(
+    'passed on: all values',
+    (jsonDecode(_all(whole.html, 'window').single) as Map).length,
+    8,
+  );
+
+  final up = _render(
+    'return <b onClick={() => cycle.window.scrollTo({ top: 0, smooth: true })}>'
+    'Up</b>;',
+  );
+  _equal('a method', _all(up.html, 'run'), [
+    '{"click":[{"window":"scrollTo","with":"[{top: 0, smooth: true}]"}]}',
+  ]);
+  _equal('a method: no state', _all(up.html, 'state'), ['{}']);
+
+  _refuses('return <p>{cycle.window.size}</p>;', 'cycle.window has no "size"');
+  _refuses(
+    'return <b onClick={() => cycle.window.close()}>x</b>;',
+    'cycle.window has no "close"',
+  );
+  _refuses(
+    'return <b onClick={() => cycle.window.setTitle()}>x</b>;',
+    'takes 1 argument',
+  );
+}
+
+/// `cycle.on`, `cycle.after` and `cycle.every`.
+void _reactions() {
+  void writes(String call, String name, Map<String, Object?> expected) {
+    final result = _render(
+      "const n = cycle.state(1); const t = cycle.state('');"
+      'const a = cycle.element(); $call; return <p ref={a}>{n.value}{t.value}</p>;',
+    );
+    _equal(call, _all(result.html, name).map(jsonDecode).toList(), [
+      [expected],
+    ]);
+    _equal('$call: warnings', result.warnings, const <String>[]);
+  }
+
+  const steps = [
+    {'set': 'n', 'to': '2'},
+  ];
+  writes("cycle.on('keydown', () => n.set(2), { key: 'Escape' })", 'listen', {
+    'on': 'keydown',
+    'keys': ['Escape'],
+    'steps': steps,
+  });
+  writes(
+    "cycle.on('click', () => n.set(2), { outside: [a], when: t.value })",
+    'listen',
+    {
+      'on': 'click',
+      'outside': ['e1'],
+      'when': 't',
+      'steps': steps,
+    },
+  );
+  writes("cycle.on('resize', (e) => { n.value = e.type; })", 'listen', {
+    'on': 'resize',
+    'steps': [
+      {'set': 'n', 'to': r'$event.type'},
+    ],
+  });
+  writes('cycle.after(500, () => n.set(2), { when: t.value })', 'timers', {
+    'after': '500',
+    'when': 't',
+    'steps': steps,
+  });
+  writes('cycle.every(n.value * 1000, () => n.set(2))', 'timers', {
+    'every': 'n * 1000',
+    'steps': steps,
+  });
+
+  // In a component without state, on its own element.
+  final inside = _render(
+    "const m = cycle.state('a');"
+        'return <div><Note text={m.value} onEnd={() => m.set(null)} /></div>;',
+    'function Note({ text, onEnd }, cycle) {'
+        'cycle.after(100, onEnd, { when: text }); return <p>{text}</p>; }',
+  );
+  final note = RegExp('<p[^>]*>').firstMatch(inside.html)![0]!;
+  _equal('inside', _all(note, 'timers'), [
+    '[{"after":"100","when":"m","steps":[{"set":"m","to":"null"}]}]',
+  ]);
+  _equal('inside: warnings', inside.warnings, const <String>[]);
+
+  // Without an element of its own.
+  final wrapped = _render(
+    'const n = cycle.state(1); cycle.every(100, () => n.value++);'
+    'return <>{n.value}</>;',
+  );
+  _equal('a fragment', _all(wrapped.html, 'timers').length, 1);
+  final nothing = _render(
+    'const n = cycle.state(1); return <p>{n.value}<Tick go={() => n.set(2)} /><b>x</b></p>;',
+    'function Tick({ go }, cycle) { cycle.every(100, go); return null; }',
+  );
+  _equal('nothing shown', nothing.warnings.length, 1);
+  _equal('nothing shown', _all(nothing.html, 'timers'), const <String>[]);
+  final without = _render(
+    'const n = cycle.state(1); return <p>{n.value}<Tick /></p>;',
+    'function Tick({ go }, cycle) { cycle.every(100, go); return <b>x</b>; }',
+  );
+  _equal('no handler', without.warnings, const <String>[]);
+  _equal('no handler', _all(without.html, 'timers'), const <String>[]);
+
+  final loops = _render(
+    'const n = cycle.state(1);'
+    'cycle.every(100, () => { for (const i of [1]) n.set(i); });'
+    'return <p>{n.value}</p>;',
+  );
+  _equal('a loop', loops.warnings.length, 1);
+
+  const n = 'const n = cycle.state(1); const f = () => n.set(2);';
+  String body(String call) => '$n $call; return <p>{n.value}</p>;';
+  _refuses(body("cycle.on('tap', f)"), 'knows no event "tap"');
+  _refuses(body("cycle.on('onKeyDown', f)"), 'but "keydown"');
+  _refuses(body("cycle.on('keydown', f, { key: 'Esc' })"), 'is no key');
+  _refuses(body("cycle.on('click', f, { key: 'Enter' })"), 'only keydown and');
+  _refuses(
+    body("cycle.on('click', f, { outside: '#a' })"),
+    'takes elements for',
+  );
+  _refuses(body("cycle.on('click', f, { once: true })"), 'no option "once"');
+  _refuses(body("cycle.on('click', 5)"), 'takes a function second');
+  _refuses(body("cycle.after('soon', f)"), 'number of milliseconds first');
+  _refuses(body('cycle.every(1, f)'), 'at least 10');
+  _refuses(
+    '$n return <p onClick={() => cycle.after(5, f)}>{n.value}</p>;',
+    'cycle.after() belongs in the body',
+  );
+  _refuses(
+    '$n return <p>{n.value}{[1].map(() => { cycle.on("click", f); return 1; })}</p>;',
+    'belongs in the body',
+  );
+}
+
+void _programs() {
+  /// Checks the steps of a click on a button with [handler]; [others] are what
+  /// the button has in place of them.
+  void does(String handler, Object? expected, {String others = ''}) {
+    final result = _render(
+      "const n = cycle.state(1); const t = cycle.state('a'); "
+      "const add = cycle.action('a.b'); const task = { id: 7, secret: 'x' };"
+      "function commit(v) { t.value = ''; n.value = v; }"
+      'const early = () => { if (n.value) return; n.value = 7; };'
+      'const double = (v) => { v = v * 2; n.value = v; };'
+      'return <button onClick={(e) => $handler}>{n.value}{t.value}</button>;',
+    );
+    final steps = [
+      for (final run in _all(result.html, 'run'))
+        (jsonDecode(run) as Map)['click'],
+    ];
+    _equal(handler, steps, [?expected]);
+    _equal('$handler: warnings', result.warnings, const <String>[]);
+    if (others.isNotEmpty) {
+      _equal('$handler: $others', _all(result.html, others).length, 1);
+    }
+  }
+
+  Map<String, Object?> set(String key, String to) => {'set': key, 'to': to};
+  Map<String, Object?> hold(int n, String to) => {'let': '\$$n', 'to': to};
+  Map<String, Object?> run([String args = '{}']) => {
+    'call': {'action': 'a.b', 'args': args, 'into': 'add'},
+  };
+  Map<String, Object?> go(String to) => {
+    'go': {'method': 'to', 'address': '"$to"'},
+  };
+  const stop = {'stop': true};
+
+  // Conditions.
+  does('{ if (n.value > 9) { n.value = 0; } else { n.value++; } }', [
+    {
+      'if': 'n > 9',
+      'then': [set('n', '0')],
+      'else': [set('n', 'n + 1')],
+    },
+  ]);
+  does('{ if (!t.value) return; add.run({ title: t.value }); }', [
+    {
+      'if': '!t',
+      'then': [stop],
+    },
+    run('{title: t}'),
+  ]);
+  does("n.value > 3 ? add.run() : cycle.navigator.to('/a')", [
+    {
+      'if': 'n > 3',
+      'then': [run()],
+      'else': [go('/a')],
+    },
+  ]);
+  does('n.value && n.value--', [
+    {
+      'if': 'n',
+      'then': [set('n', 'n - 1')],
+    },
+  ]);
+  does('n.value || (n.value = 3)', [
+    {
+      'if': 'n',
+      'then': <Object?>[],
+      'else': [set('n', '3')],
+    },
+  ]);
+  does('{ if (task.id === 7) { n.value++; n.value++; } }', [
+    set('n', 'n + 1'),
+    set('n', 'n + 1'),
+  ]);
+  // One after the other.
+  does("{ add.run({ title: t.value }); t.value = ''; }", [
+    run('{title: t}'),
+    set('t', '""'),
+  ]);
+  does("{ t.value = 'x'; cycle.navigator.to('/a'); }", [
+    set('t', '"x"'),
+    go('/a'),
+  ]);
+  does("{ rpc('a.b', {}); rpc('c.d', { n: n.value }); }", [
+    {
+      'call': {'action': 'a.b', 'args': '{}'},
+    },
+    {
+      'call': {'action': 'c.d', 'args': '{n: n}'},
+    },
+  ]);
+  // Constants and variables.
+  does("{ const v = t.value.trim(); t.value = ''; n.value = v; }", [
+    hold(0, 't.trim()'),
+    set('t', '""'),
+    set('n', r'$0'),
+  ]);
+  does('{ let k = 1; if (t.value) k += 2; n.value = k; }', [
+    hold(0, '1'),
+    {
+      'if': 't',
+      'then': [hold(0, r'$0 + 2')],
+    },
+    set('n', r'$0'),
+  ]);
+  does('{ const { value, name = "b" } = e.target; t.value = value + name; }', [
+    hold(0, r'$event.target.value'),
+    hold(1, r'$event.target.name ?? "b"'),
+    set('t', r'$0 + $1'),
+  ]);
+  does('{ const { id } = task; n.value = id; }', [set('n', '7')]);
+  does('{ const unused = t.value; n.value++; n.value++; }', [
+    set('n', 'n + 1'),
+    set('n', 'n + 1'),
+  ]);
+  does("{ const nav = cycle.navigator; t.value = 'x'; nav.to('/a'); }", [
+    set('t', '"x"'),
+    go('/a'),
+  ]);
+  // Functions: what they are given is read before they change something.
+  does('commit(t.value)', [hold(0, 't'), set('t', '""'), set('n', r'$0')]);
+  does("{ early(); t.value = 'b'; }", [
+    {
+      'do': [
+        {
+          'if': 'n',
+          'then': [stop],
+        },
+        set('n', '7'),
+      ],
+    },
+    set('t', '"b"'),
+  ]);
+  does('{ function f() { n.value = z; } const z = t.value; f(); }', [
+    hold(0, 't'),
+    set('n', r'$0'),
+  ]);
+  // What one attribute can say stays as it was.
+  does('{ if (true) { add.run(); } }', null, others: 'rpc');
+  does("{ if (true) { cycle.navigator.to('/a'); } }", null, others: 'go');
+  does("{ n.value = 3; t.value = 'b'; }", null, others: 'update');
+  does('{ e.preventDefault(); if (n.value) console.log(1); }', [
+    {'prevent': true},
+  ]);
+
+  _equal(
+    'only what a handler reads of an object is in the page',
+    _render(
+      "const n = cycle.state(1); const task = { id: 7, secret: 'x' };"
+      'return <button onClick={() => { const it = task; n.value++; '
+      'n.value = it.id; }}>{n.value}</button>;',
+    ).html.contains('secret'),
+    false,
+  );
+}
+
 void _updates() {
   void does(
     String what,
@@ -215,12 +754,6 @@ void _updates() {
     {'n': '2'},
   );
   does('a swap', button('() => { setN(m); setM(n); }'), {'n': 'm', 'm': 'n'});
-  // The browser would do it once.
-  does(
-    'the same change twice',
-    button('() => { setN((x) => x + 1); setN((x) => x + 1); }'),
-    null,
-  );
   does('inside another call', button('() => [1].map(() => setN(2))'), null);
   does(
     'update of a cycle',
@@ -385,11 +918,6 @@ void _reported() {
     'use a part of it',
   );
   reports(
-    'an action and a setter',
-    '$n $add return <button onClick={() => { setN(1); add.run({ n }); }}>{n}</button>;',
-    'nothing else it does happens',
-  );
-  reports(
     'an action with two inputs',
     '$n $add return <button onClick={() => add.run(n, 2)}>{n}</button>;',
     'takes one object',
@@ -417,8 +945,11 @@ void _reported() {
     );
   }
   for (final (handler, message) in const [
-    ("{ setN(2); rpc('a', { n }); }", 'nothing else it does happens'),
-    ("{ rpc('a', { n }); rpc('b', { n }); }", 'nothing else it does happens'),
+    ('{ for (const i of [1, 2]) setN(i); }', 'not in loops'),
+    ('{ try { setN(2); } catch (e) {} }', 'not in loops or try'),
+    ('{ const at = Date.now(); setN(at); }', 'only the server can work out'),
+    ('{ if (window.innerWidth > 9) setN(2); }', 'cannot evaluate'),
+    ('{ const { a, ...rest } = props; setN(rest); }', 'cannot evaluate'),
     ("{ setN(2); rpc('a', { at: Date.now() }); }", 'rpc() args may only read'),
   ]) {
     reports(
@@ -1108,41 +1639,29 @@ void _navigator() {
     'no page /taks (page.lah:3:',
   );
   warns(
-    'the state changes as well',
-    'const n = cycle.state(1); return <button onClick={() => '
-        "{ n.value = 2; cycle.navigator.to('/tasks'); }}>{n.value}</button>;",
-    'nothing else it does happens',
-  );
-  warns(
-    'the state changes next to an action',
-    "const add = cycle.action('a.b'); const n = cycle.state(1); return "
-        '<button onClick={() => { add.run(); n.value++; }}>{n.value}</button>;',
-    'nothing else it does happens',
-  );
-  warns(
-    'the state changes under a condition',
-    'const n = cycle.state(1); return <button onClick={() => '
-        '{ if (n.value > 1) { n.value = 1; } }}>{n.value}</button>;',
-    'cannot evaluate',
-  );
-  warns(
     'an action runs as well',
     "const add = cycle.action('a.b'); return <button onClick={() => "
         "{ add.run(); cycle.navigator.to('/tasks'); }}>a</button>;",
     'only the call happens',
   );
-  warns(
-    'a condition',
+  final condition = render(
     'const n = cycle.state(1); return <button onClick={() => '
-        "n.value && cycle.navigator.to('/tasks')}>a</button>;",
-    'without a condition around it',
+    "n.value && cycle.navigator.to('/tasks')}>a</button>;",
   );
-  warns(
-    'an if',
+  _equal('a condition', _all(condition.html, 'run'), [
+    r'{"click":[{"if":"n","then":[{"go":{"method":"to","address":"\"/tasks\""}}]}]}',
+  ]);
+  _equal('a condition: warnings', condition.warnings, const <String>[]);
+  final never = render(
     'return <button onClick={() => { if (props.a) cycle.navigator.back(); }}>'
-        'a</button>;',
-    'cannot evaluate',
+    'a</button>;',
   );
+  _equal(
+    'one the server can decide',
+    never.html.contains('data-lahg-go'),
+    false,
+  );
+  _equal('one the server can decide: warnings', never.warnings, const []);
   warns(
     'the method itself as the handler',
     'return <button onClick={cycle.navigator.back}>a</button>;',

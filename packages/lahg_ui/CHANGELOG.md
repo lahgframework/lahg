@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0
+
+- New composites: `menu`, `tooltip`, `toast`, `tabs`, `combobox` and `sortable-list`. They
+  work with mouse and keyboard, and keep no state of their own.
+
 ## 1.5.1
 
 - No changes since 1.5.0.

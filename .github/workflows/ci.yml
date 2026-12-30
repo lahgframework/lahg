@@ -25,6 +25,7 @@ jobs:
       matrix:
         package:
           - lahg_core
+          - lahg_dom
           - lahg_compiler
           - lahg_render
           - lahg_server

@@ -2,7 +2,7 @@
   "name": "lahg-vscode-extension",
   "displayName": "Lahg",
   "description": "Highlighting, diagnostics, completion, snippets, formatting and commands for .lah files of the Lahg framework",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "publisher": "lahg",
   "license": "MIT",
   "private": true,

@@ -127,6 +127,48 @@ export default P;
       );
     });
 
+    test('a script is reported, unless it holds data', () {
+      expect(
+        check('''
+function P({ src }) {
+  return (
+    <main>
+      <script src="/own.js" defer />
+      <script>{'go()'}</script>
+      <script src={src} />
+      <script async src="https://a.example/x.js" />
+      <script src="//b.example/y.js" />
+      <script type="application/ld+json">{'{}'}</script>
+    </main>
+  );
+}
+export default P;
+'''),
+        [
+          for (final line in [4, 5, 6])
+            '$line:8 LAHG2004 an application has no JavaScript of its own',
+          '7:8 LAHG2004 script of another site: https://a.example/x.js',
+          '8:8 LAHG2004 script of another site: //b.example/y.js',
+        ],
+      );
+    });
+
+    test('.jsx and .html files are reported, once for each file', () {
+      final jsx = write('a.jsx', 'export default () => 1;');
+      final html = write('b.html', '<p>b</p>');
+      for (final file in [jsx, html]) {
+        final found = project.check(file, page: true).single;
+        expect(found.code, LahgErrorCodes.foreignCode);
+        expect(found.isError, isFalse);
+        expect(found.file, file);
+        expect(found.suggestion, contains('.lah'));
+      }
+      // Neither a page nor made of modules: a tool may have written it.
+      expect(project.check(html), isEmpty);
+      expect(foreignFile('styles/site.css'), isNull);
+      expect(foreignFile('views/index.lah'), isNull);
+    });
+
     test('a skeleton names its modules', () {
       write('views/card.jsx', 'export default () => 1;');
       final page = write(
@@ -134,6 +176,7 @@ export default P;
         '<div module="card.jsx"></div><p module="gone.jsx"></p>',
       );
       expect(project.check(page).map((d) => d.message), [
+        'HTML files are deprecated',
         'module not found: gone.jsx',
       ]);
       expect(project.importsOf(page), hasLength(2));
@@ -273,6 +316,25 @@ export default Page;
       expect(finds("start, { share: 'a' }", "1, { share: 'a' }"), isEmpty);
       expect(finds('1, { share: start }', "1, { share: 'a' }"), isEmpty);
       expect(finds('1, { share: `a-\${start}` }', '1'), isEmpty);
+    });
+
+    test('again, also after two changes at the same time', () {
+      final time = DateTime(2026, 1, 2, 3, 4, 5);
+      List<String> finds(String options) {
+        final file = write(
+          'views/p.lah',
+          'function Page(props, cycle) {\n'
+              '  const a = cycle.state(1, $options);\n'
+              '  return <p>{a.value}</p>;\n'
+              '}\n'
+              'export default Page;\n',
+        );
+        File(file).setLastModifiedSync(time);
+        return [for (final found in project.check(file)) found.message];
+      }
+
+      expect(finds("{ shared: 'a' }"), hasLength(1));
+      expect(finds("{ share: 'a' }"), isEmpty);
     });
 
     test('and tells of a reset that names no state', () {
@@ -484,6 +546,14 @@ export default Page;
       expect(at('<b onClick={() => cycle.na|'), contains('navigator'));
       expect(at('cycle.navigator.|'), ['to', 'replace', 'back', 'setQuery']);
       expect(at('bicycle.|'), isEmpty);
+      expect(at('cycle.|'), containsAll(['element', 'on', 'after', 'every']));
+      expect(at('cycle.window.|'), containsAll(['width', 'scrollTo', 'copy']));
+      expect(
+        at('const box = cycle.element(); const go = () => box.|'),
+        containsAll(['focus', 'placeBy', 'find', 'isOpen']),
+      );
+      expect(at('const box = cycle.state(1); box.|'), isEmpty);
+      expect(at('<p |'), containsAll(['onPointerDown={}', 'onDrop={}']));
     });
 
     test('files to import', () {

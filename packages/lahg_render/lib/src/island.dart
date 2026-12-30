@@ -25,6 +25,7 @@
 /// which the runtime reports instead of silently doing nothing.
 library;
 
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:lahg_core/language.dart';
@@ -117,18 +118,66 @@ Map<String, ({String action, String args})> islandRpc(String source) {
   if (decoded is! Map) {
     throw IslandException('rpc is not an object: $source');
   }
-  final out = <String, ({String action, String args})>{};
-  decoded.forEach((key, value) {
-    if (value is! Map) {
-      throw IslandException('rpc binding is not an object: $value');
-    }
-    final action = value['action'];
-    if (action is! String || action.isEmpty) {
-      throw IslandException('rpc binding needs an action name: $value');
-    }
-    out['$key'] = (action: action, args: '${value['args'] ?? '{}'}');
-  });
-  return out;
+  return {
+    for (final MapEntry(:key, :value) in decoded.entries)
+      '$key': switch (islandCall(value)) {
+        (:final action, :final args, targets: _, options: _) => (
+          action: action,
+          args: args,
+        ),
+      },
+  };
+}
+
+/// One call of the server: what [islandRpc], [islandRpcTargets] and
+/// [islandActions] tell about one event.
+typedef IslandCall = ({
+  String action,
+  String args,
+  Map<String, String> targets,
+  IslandAction? options,
+});
+
+/// The call that [value], decoded from an attribute, describes.
+IslandCall islandCall(Object? value) {
+  if (value is! Map) {
+    throw IslandException('rpc binding is not an object: $value');
+  }
+  final action = value['action'];
+  if (action is! String || action.isEmpty) {
+    throw IslandException('rpc binding needs an action name: $value');
+  }
+  return (
+    action: action,
+    args: '${value['args'] ?? '{}'}',
+    targets: _callTargets(value),
+    options: _callOptions(value),
+  );
+}
+
+Map<String, String> _callTargets(Map<Object?, Object?> value) => {
+  for (final target in const ['data', 'error', 'busy'])
+    if (value[target] case final String name) target: name,
+};
+
+IslandAction? _callOptions(Map<Object?, Object?> value) {
+  final into = value['into'];
+  if (into is! String) return null;
+  String? text(String name) => switch (value[name]) {
+    final String text => text,
+    _ => null,
+  };
+  List<String> names(String name) => switch (text(name)) {
+    null || '' => const [],
+    final names => names.split(' '),
+  };
+  return (
+    into: into,
+    key: text('key'),
+    open: text('open'),
+    reload: names('reload'),
+    reset: names('reset'),
+  );
 }
 
 /// `data-lahg-rpc` → DOM event name → the state keys that receive the outcome
@@ -148,11 +197,7 @@ Map<String, Map<String, String>> islandRpcTargets(String source) {
   }
   return {
     for (final MapEntry(:key, :value) in decoded.entries)
-      if (value is Map)
-        '$key': {
-          for (final target in const ['data', 'error', 'busy'])
-            if (value[target] case final String name) target: name,
-        },
+      if (value is Map) '$key': _callTargets(value),
   };
 }
 
@@ -172,24 +217,9 @@ Map<String, IslandAction> islandActions(String source) {
   if (decoded is! Map) {
     throw IslandException('rpc is not an object: $source');
   }
-  List<String> names(Object? value) =>
-      value is String && value.isNotEmpty ? value.split(' ') : const [];
   return {
     for (final MapEntry(:key, :value) in decoded.entries)
-      if (value case {'into': final String into})
-        '$key': (
-          into: into,
-          key: switch (value['key']) {
-            final String source => source,
-            _ => null,
-          },
-          open: switch (value['open']) {
-            final String address => address,
-            _ => null,
-          },
-          reload: names(value['reload']),
-          reset: names(value['reset']),
-        ),
+      if (value is Map) '$key': ?_callOptions(value),
   };
 }
 
@@ -219,28 +249,283 @@ Map<String, IslandNavigation> islandNavigations(String source) {
   }
   return {
     for (final MapEntry(:key, :value) in decoded.entries)
-      '$key': switch (value) {
-        {'method': 'back'} => (method: 'back', address: '', values: null),
-        {'method': 'setQuery', 'values': final String values} => (
-          method: 'setQuery',
-          address: '',
-          values: values,
-        ),
-        {
-          'method': final String method && ('to' || 'replace'),
-          'address': final String address,
-        } =>
-          (
-            method: method,
-            address: address,
-            values: switch (value['values']) {
-              final String values => values,
-              _ => null,
-            },
-          ),
-        _ => throw IslandException('go has no method and address: $value'),
-      },
+      '$key': islandNavigation(value),
   };
+}
+
+/// The use of `cycle.navigator` that [value], decoded from an attribute,
+/// describes.
+IslandNavigation islandNavigation(Object? value) => switch (value) {
+  {'method': 'back'} => (method: 'back', address: '', values: null),
+  {'method': 'setQuery', 'values': final String values} => (
+    method: 'setQuery',
+    address: '',
+    values: values,
+  ),
+  {
+    'method': final String method && ('to' || 'replace'),
+    'address': final String address,
+  } =>
+    (
+      method: method,
+      address: address,
+      values: switch (value['values']) {
+        final String values => values,
+        _ => null,
+      },
+    ),
+  _ => throw IslandException('go has no method and address: $value'),
+};
+
+/// `data-lahg-run` → DOM event name → the steps of a handler that does more
+/// than the other attributes can say, for [runIslandSteps].
+///
+/// | step | meaning |
+/// |---|---|
+/// | `{"set": "count", "to": "count + 1"}` | changes state |
+/// | `{"let": "$0", "to": "$event.target.value"}` | remembers a value until the handler ends |
+/// | `{"if": "count > 9", "then": […], "else": […]}` | one or the other; `else` may be missing |
+/// | `{"call": {…}}` | calls the server, see [islandCall] |
+/// | `{"go": {…}}` | opens a page, see [islandNavigation] |
+/// | `{"do": […]}` | a function the handler calls: `stop` ends it alone |
+/// | `{"stop": true}` | `return` |
+/// | `{"dom": "focus", "at": "e1", …}` | does something with an element, see [IslandElement] |
+/// | `{"read": "$0", "of": "width", "at": "e1", …}` | remembers a value of an element |
+/// | `{"window": "scrollTo", "with": "[{top: 0}]"}` | does something with the window |
+/// | `{"prevent": true}` | the browser does not do what it would |
+Map<String, List<Object?>> islandPrograms(String source) {
+  if (source.trim().isEmpty) return const {};
+  final decoded = _json(source, 'run');
+  if (decoded is! Map || decoded.values.any((steps) => steps is! List)) {
+    throw IslandException('run is not an object of steps: $source');
+  }
+  return {
+    for (final MapEntry(:key, :value) in decoded.entries)
+      '$key': value as List<Object?>,
+  };
+}
+
+/// Whether [steps] change state and do nothing else, whatever the state is.
+bool changesStateOnly(List<Object?> steps) => steps.every(
+  (step) =>
+      step is Map &&
+      !const ['call', 'go', 'dom', 'window'].any(step.containsKey) &&
+      const ['then', 'else', 'do'].every(
+        (part) => switch (step[part]) {
+          final List<Object?> steps => changesStateOnly(steps),
+          _ => true,
+        },
+      ),
+);
+
+/// The state keys that [steps] may set.
+Set<String> stateSetBy(List<Object?> steps) => {
+  for (final step in steps)
+    if (step is Map) ...{
+      if (step['set'] case final String key) key,
+      for (final part in const ['then', 'else', 'do'])
+        if (step[part] case final List<Object?> steps) ...stateSetBy(steps),
+    },
+};
+
+/// How a step names the element it is about: [at] is its `data-lahg-ref`, or
+/// `$target` or `$current` for those of the event, and [find] the selector of
+/// one inside of it.
+typedef IslandElement = ({String at, String? find});
+
+/// The element that an argument of a method stands for, or `null`.
+IslandElement? islandElement(Object? argument) => switch (argument) {
+  {'at': final String at} => (
+    at: at,
+    find: switch (argument['find']) {
+      null => null,
+      final find => '$find',
+    },
+  ),
+  _ => null,
+};
+
+/// What handlers do with the page itself. Nothing in this library knows how.
+abstract interface class IslandPage {
+  /// Calls [method] of [element].
+  void onElement(IslandElement element, String method, List<Object?> arguments);
+
+  /// The value [name] of [element].
+  Object? valueOf(IslandElement element, String name);
+
+  /// Calls [method] of the window.
+  void onWindow(String method, List<Object?> arguments);
+
+  /// Keeps the browser from doing what it does by itself after the event.
+  void preventDefault();
+}
+
+/// Runs the [steps] of a handler against [state], one after the other: each
+/// sees what those before it changed.
+///
+/// A call of the server is handed to [call] and a page to open to [go], with
+/// the names their expressions may read. Neither is waited for. What is about
+/// elements and the window goes to [page].
+///
+/// Throws an [IslandException] for what cannot be evaluated; what was done
+/// until then stays.
+void runIslandSteps(
+  List<Object?> steps,
+  Map<String, Object?> state, {
+  Object? event,
+  required void Function(IslandCall call, Map<String, Object?> scope) call,
+  required void Function(IslandNavigation page, Map<String, Object?> scope) go,
+  IslandPage? page,
+}) {
+  final scope = _RunScope(state);
+  Object? value(Object? source) =>
+      evaluateIsland('$source', state: scope, event: event);
+  IslandElement elementOf(Map<Object?, Object?> step) => (
+    at: '${step['at']}',
+    find: switch (step['find']) {
+      null => null,
+      final source => '${value(source)}',
+    },
+  );
+  List<Object?> argumentsOf(Map<Object?, Object?> step) =>
+      switch (step['with']) {
+        null => const [],
+        final source => value(source)! as List<Object?>,
+      };
+
+  /// Whether [steps] ran to their end.
+  bool run(List<Object?> steps) {
+    for (final step in steps) {
+      switch (step) {
+        case {'set': final String key, 'to': final source}:
+          scope[key] = value(source);
+        case {'let': final String name, 'to': final source}:
+          scope.held[name] = value(source);
+        case {'if': final source}:
+          final chosen = step[isTruthy(value(source)) ? 'then' : 'else'];
+          if (chosen is List<Object?> && !run(chosen)) return false;
+        case {'do': final List<Object?> steps}:
+          run(steps);
+        case {'call': final binding}:
+          call(islandCall(binding), scope);
+        case {'go': final binding}:
+          go(islandNavigation(binding), scope);
+        case {'stop': _}:
+          return false;
+        case {'dom': final String method, 'at': _}:
+          page?.onElement(elementOf(step), method, argumentsOf(step));
+        case {'read': final String name, 'of': final String wanted, 'at': _}:
+          scope.held[name] = page?.valueOf(elementOf(step), wanted);
+        case {'window': final String method}:
+          page?.onWindow(method, argumentsOf(step));
+        case {'prevent': _}:
+          page?.preventDefault();
+        default:
+          throw IslandException('unknown step of a handler: $step');
+      }
+    }
+    return true;
+  }
+
+  run(steps);
+}
+
+/// What a component does on its own when something happens on the page:
+/// [event], with one of [keys], from an element [inside] of one of these and
+/// [outside] of all of those, while [when] is true.
+typedef IslandListener = ({
+  String event,
+  List<String> keys,
+  List<String> inside,
+  List<String> outside,
+  String? when,
+  List<Object?> steps,
+});
+
+/// `data-lahg-listen` → what `cycle.on` was given.
+List<IslandListener> islandListeners(String source) => [
+  for (final entry in _reactions(source, 'listen'))
+    (
+      event: '${entry['on']}',
+      keys: _names(entry['keys']),
+      inside: _names(entry['inside']),
+      outside: _names(entry['outside']),
+      when: entry['when'] as String?,
+      steps: entry['steps']! as List<Object?>,
+    ),
+];
+
+/// What a component does after some time, or again and again: [time] is the
+/// source of the milliseconds, and it goes on while [when] is true.
+typedef IslandTimer = ({
+  String time,
+  bool isRepeated,
+  String? when,
+  List<Object?> steps,
+});
+
+/// `data-lahg-timers` → what `cycle.after` and `cycle.every` were given.
+List<IslandTimer> islandTimers(String source) => [
+  for (final entry in _reactions(source, 'timers'))
+    (
+      time: '${entry['every'] ?? entry['after']}',
+      isRepeated: entry.containsKey('every'),
+      when: entry['when'] as String?,
+      steps: entry['steps']! as List<Object?>,
+    ),
+];
+
+List<Map<Object?, Object?>> _reactions(String source, String what) {
+  final decoded = _json(source, what);
+  if (decoded is! List ||
+      decoded.any((entry) => entry is! Map || entry['steps'] is! List)) {
+    throw IslandException('$what is not a list with steps: $source');
+  }
+  return decoded.cast();
+}
+
+List<String> _names(Object? value) => switch (value) {
+  final List<Object?> names => [for (final name in names) '$name'],
+  _ => const [],
+};
+
+/// `data-lahg-window` → state key → the value of the window it has.
+Map<String, String> islandWindow(String source) {
+  final decoded = _json(source, 'window');
+  if (decoded is! Map) {
+    throw IslandException('window is not an object: $source');
+  }
+  return {
+    for (final MapEntry(:key, :value) in decoded.entries) '$key': '$value',
+  };
+}
+
+/// The state, and what one run of a handler remembers.
+class _RunScope extends MapBase<String, Object?> {
+  _RunScope(this.state);
+
+  final Map<String, Object?> state;
+  final Map<String, Object?> held = {};
+
+  @override
+  Object? operator [](Object? key) =>
+      held.containsKey(key) ? held[key] : state[key];
+
+  @override
+  void operator []=(String key, Object? value) => state[key] = value;
+
+  @override
+  bool containsKey(Object? key) =>
+      held.containsKey(key) || state.containsKey(key);
+
+  @override
+  Iterable<String> get keys => {...held.keys, ...state.keys};
+
+  @override
+  Object? remove(Object? key) => state.remove(key);
+
+  @override
+  void clear() => state.clear();
 }
 
 /// What [islandNavigations] tells about one event.

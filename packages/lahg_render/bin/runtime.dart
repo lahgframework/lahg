@@ -22,6 +22,13 @@
 /// | `data-lahg-update` | state key → expression evaluated on update; `"blur form"` updates `form` on `blur` only |
 /// | `data-lahg-rpc` | event → `{action, args}`: POST `/_lahg/rpc/<action>`, apply the returned state; `data`, `error` and `busy` name state keys for the outcome |
 /// | `data-lahg-go` | event → `{method, address, values}`: opens another page of the site; `method` is `to`, `replace`, `back` or `setQuery` |
+/// | `data-lahg-run` | event → the steps of a handler that does several of these, or some under a condition |
+/// | `data-lahg-events` | the events of its handlers that not every page listens to |
+/// | `data-lahg-ref` | name under which steps, listeners and timers find the element |
+/// | `data-lahg-window` | on an island: state key → what of the window it follows |
+/// | `data-lahg-listen` | list of `{on, keys, inside, outside, when, steps}`: events of the whole page |
+/// | `data-lahg-timers` | list of `{after or every, when, steps}` |
+/// | `data-lahg-drag` | on a `draggable` element: the text that dragging it brings |
 /// | `data-lahg-bind` | expression rendered as the element's text |
 /// | `data-lahg-value` | expression rendered as the field's value |
 /// | `data-lahg-class` | expression rendered as the element's class |

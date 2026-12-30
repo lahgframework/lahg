@@ -534,9 +534,11 @@ function Toggle({ label, count, onDone }) {
   // A dead button must not go unnoticed, however deep its reason is.
   for (final (handler, dead) in [
     ('() => { for (const x of [1]) { setN(x); } }', true),
-    ('() => { const next = n + 1; setN(next); }', true),
-    ('() => { if (n) { rpc("save", {n}); } }', true),
-    ('() => { const next = n + 1; outer(next); }', true),
+    ('() => { const next = later(n); setN(next); }', true),
+    ('() => { if (later(n)) { rpc("save", {n}); } }', true),
+    ('() => { const next = n + 1; setN(next); }', false),
+    ('() => { if (n) { rpc("save", {n}); } }', false),
+    ('() => { const next = n + 1; outer(next); }', false),
     ('() => { const text = "seen"; log(text); }', false),
   ]) {
     final result = _render('''

@@ -112,9 +112,10 @@ declare the same state with [`share`](language.md#shared-state) instead. Values
 that come from state stay alive through any number of components without state,
 also when they go through expressions, class names or `{...rest}`.
 
-Handlers change state, one after the other, or run an [action](language.md#actions), or call
-`rpc()`. Loops, variables and conditions
-around them cannot run in the browser, which the compiler reports as well.
+[Handlers](language.md#handlers) change state, run an [action](language.md#actions), open a
+page or [work with an element](language.md#elements-keys-and-the-window), also under
+conditions. Loops cannot run in the browser, which the compiler reports as
+well.
 
 Logic that several components share goes into a function whose name begins with `use`:
 

@@ -7,7 +7,8 @@
 /// ```text
 /// lahg_core
 ///   ↑
-///   ├── lahg_compiler, lahg_render, lahg_database
+///   ├── lahg_compiler, lahg_render ──► lahg_dom
+///   ├── lahg_database
 ///   ├── lahg_validation, lahg_cache
 ///   ├── lahg_server ──► lahg_compiler, lahg_database, lahg_validation
 ///   │      ↑
@@ -44,4 +45,4 @@ export 'src/plugins/plugin_registry.dart';
 export 'src/server_only.dart';
 
 /// Version of this package, mirrored in `pubspec.yaml`.
-const String lahgCoreVersion = '1.5.1';
+const String lahgCoreVersion = '1.6.0';

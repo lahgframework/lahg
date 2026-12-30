@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.6.0
+
+- Handlers may have `if`, an early `return`, constants and variables, change the same state
+  several times, and change state next to a call of the server or before opening a page.
+  All of this was reported and did nothing before. Handlers that worked are written into
+  the page as they were.
+- What a handler gives a function of the page is read before that function changes state:
+  `commit(title.value)` got the emptied title when `commit` emptied it first.
+- `cycle.element()` stands for an element that handlers focus, scroll, show, place or
+  measure. `cycle.on` hears events of the whole page, keys included, `cycle.after` and
+  `cycle.every` do something in time, and `cycle.window` is followed like state.
+- Every event of the browser can be handled, not only those that a page listens to anyway.
+  Names that there are not are reported. `e.preventDefault()` and the values of an event,
+  such as `e.key`, work in every handler.
+- `InstanceFrame.navigates` is gone (advanced API); `needsBrowser` also tells of elements
+  and the window.
+- New code `LAHG2004` (code that is neither LAH nor Dart). `.jsx` files and HTML skeletons
+  are deprecated and end with 2.0.
+
 ## 1.5.1
 
 - No changes since 1.5.0.

@@ -102,4 +102,4 @@ export 'src/shared/source_location.dart';
 /// Version of this package, mirrored in `pubspec.yaml` and the CHANGELOG so
 /// a dependency's behaviour can be traced to the exact release that
 /// introduced it.
-const String lahgCompilerVersion = '1.5.1';
+const String lahgCompilerVersion = '1.6.0';

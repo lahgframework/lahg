@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
 
+import 'foreign.dart';
 import 'module.dart';
 
 /// Names the renderer provides without an import.
@@ -118,6 +119,8 @@ class LahgProject {
         return known;
       }
       final module = _parse(file, File(file).readAsStringSync());
+      // It goes by the time alone, which two quick changes can share.
+      if (_read.containsKey(file)) _runtime.invalidate([file]);
       _read[file] = (stat.modified, stat.size, module);
       return module;
     } on FileSystemException {
@@ -222,9 +225,16 @@ class LahgProject {
     }
     if (module.error case final error?) return [error];
     final names = module.names;
-    if (names == null) return _checkHtml(module);
+    if (names == null) {
+      // Others may be output of a tool, such as an exported website.
+      final isSource = page || HtmlDocument(module.text).modulePaths.isNotEmpty;
+      return [if (isSource) ?foreignFile(file), ..._checkHtml(module)];
+    }
 
-    final found = <Diagnostic>[];
+    final found = <Diagnostic>[
+      ?foreignFile(file),
+      ...foreignScripts(file, names),
+    ];
     var routes = const <DeclaredRoute>[];
     try {
       routes = ModuleMetadata.parse(module.text, file: file).routes;

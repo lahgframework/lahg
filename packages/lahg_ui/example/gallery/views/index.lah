@@ -6,12 +6,18 @@ import Radio from 'package:lahg_ui/primitives/radio.lah';
 import Spinner from 'package:lahg_ui/primitives/spinner.lah';
 import AlertDialog from 'package:lahg_ui/composites/alert-dialog.lah';
 import CodeBlock from 'package:lahg_ui/composites/code-block.lah';
+import Combobox from 'package:lahg_ui/composites/combobox.lah';
 import ConfirmDialog from 'package:lahg_ui/composites/confirm-dialog.lah';
 import DropdownField from 'package:lahg_ui/composites/dropdown-field.lah';
 import FormField from 'package:lahg_ui/composites/form-field.lah';
+import Menu from 'package:lahg_ui/composites/menu.lah';
 import Pagination from 'package:lahg_ui/composites/pagination.lah';
 import PasswordField from 'package:lahg_ui/composites/password-field.lah';
 import SearchField from 'package:lahg_ui/composites/search-field.lah';
+import SortableList from 'package:lahg_ui/composites/sortable-list.lah';
+import Tabs from 'package:lahg_ui/composites/tabs.lah';
+import Toast from 'package:lahg_ui/composites/toast.lah';
+import Tooltip from 'package:lahg_ui/composites/tooltip.lah';
 import './gallery.css';
 
 function Gallery({ page, found }) {
@@ -22,6 +28,10 @@ function Gallery({ page, found }) {
   const [shown, setShown] = useState(false);
   const [name, setName] = useState('');
   const [step, setStep] = useState(1);
+  const [city, setCity] = useState('');
+  const [tab, setTab] = useState('tea');
+  const [message, setMessage] = useState('');
+  const [tasks, setTasks] = useState([{ id: 1, label: 'Plan' }, { id: 2, label: 'Write' }, { id: 3, label: 'Test' }]);
   return (
     <main>
       <h1>lahg_ui</h1>
@@ -49,6 +59,7 @@ function Gallery({ page, found }) {
           <FormField label="Note" name="note" multiline={true} />
           <PasswordField autocomplete="new-password" shown={shown} onToggle={() => setShown(!shown)} />
           <DropdownField label="Size" name="size" value="m" options={[{ value: 's', label: 'Small' }, { value: 'm', label: 'Medium' }]} />
+          <Combobox label="City" name="city" options={['Bandung', 'Jakarta', 'Medan', 'Surabaya']} value={city} onChange={setCity} />
           <Checkbox name="news">Send me news</Checkbox>
           <fieldset>
             <legend>Delivery</legend>
@@ -71,6 +82,25 @@ function Gallery({ page, found }) {
         <CodeBlock title="hello.dart" language="dart">{"void main() {\n  print('Hello');\n}"}</CodeBlock>
       </Card>
 
+      <Card title="Tabs">
+        <Tabs id="drinks" label="Drinks" selected={tab} onSelect={setTab} tabs={[
+          { id: 'tea', label: 'Tea', content: <p>From leaves.</p> },
+          { id: 'coffee', label: 'Coffee', content: <p>From beans.</p> },
+          { id: 'cocoa', label: 'Cocoa', content: <p>From beans, too.</p> },
+        ]} />
+      </Card>
+
+      <Card title="A menu, a tooltip and a toast">
+        <div className="examples">
+          <Menu id="file" label="File" items={[{ id: 'New', label: 'New' }, { id: 'Print', label: 'Print', disabled: true }, { id: 'Share', label: 'Share' }]} onSelect={(id) => setMessage(id + ' was chosen.')} />
+          <Tooltip id="undo-tip" text="Brings back what was deleted"><Button id="undo" variant="outline" aria-describedby="undo-tip">Undo</Button></Tooltip>
+        </div>
+      </Card>
+
+      <Card title="Order">
+        <SortableList id="tasks" label="Tasks" name="task" items={tasks} onChange={setTasks} />
+      </Card>
+
       <Card title="Dialogs">
         <p className="examples">
           <Badge tone={'info'}>{drafts} drafts</Badge>
@@ -87,6 +117,7 @@ function Gallery({ page, found }) {
       <AlertDialog id="about" open={telling} title="About this page" onClose={() => setTelling(false)}>
         It shows every component once.
       </AlertDialog>
+      <Toast message={message} onClose={() => setMessage('')} />
     </main>
   );
 }

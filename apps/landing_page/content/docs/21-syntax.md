@@ -53,7 +53,7 @@ export default Products;
 | Pernyataan | `if`, `for`, `for…of`, `while`, `return`, `throw`, `try…catch` |
 | Operator | aritmetika, perbandingan, `&&`, `\|\|`, `??`, `?.`, `? :`, `...` |
 | Teks | `length`, `includes`, `startsWith`, `endsWith`, `indexOf`, `replace`, `replaceAll`, `slice`, `split`, `trim`, `toLowerCase`, `toUpperCase`, `padStart`, `repeat` |
-| Daftar | `length`, `map`, `filter`, `reduce`, `some`, `every`, `forEach`, `includes`, `indexOf`, `join`, `slice`, `concat`, `reverse` |
+| Daftar | `length`, `map`, `filter`, `reduce`, `some`, `every`, `forEach`, `includes`, `indexOf`, `join`, `slice`, `concat`, `reverse`, `toSpliced` |
 | Bilangan | `toFixed`, `toPrecision` |
 
 ## Markup
@@ -100,7 +100,7 @@ Nilai dalam `{…}` aman untuk teks dan atribut, karena karakter khususnya diuba
 ## Fitur yang tidak tersedia
 
 - `async`, `await`, `class`, `new`, `switch`, dan ekspresi reguler;
-- objek `Math`, `JSON`, `Date`, `console`, dan `window`;
+- objek `Math`, `JSON`, `Date`, `console`, `document`, dan `window`; gunakan [elemen dan jendela](/docs/state-and-islands#elemen-tombol-dan-waktu) dari `cycle`;
 - `sort`, `find`, dan `flat` pada daftar;
 - JavaScript buatan sendiri di dalam komponen.
 

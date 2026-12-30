@@ -1,0 +1,29 @@
+/* A list to put in order. */
+.lahg-sortable {
+  display: grid;
+  gap: var(--lahg-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--lahg-color-text);
+  font-family: var(--lahg-font);
+}
+
+.lahg-sortable-item {
+  display: flex;
+  align-items: center;
+  gap: var(--lahg-space-1);
+  padding: var(--lahg-space-1) var(--lahg-space-1) var(--lahg-space-1) var(--lahg-space-3);
+  border: 1px solid var(--lahg-color-line);
+  border-radius: var(--lahg-radius);
+  background: var(--lahg-color-surface);
+  cursor: grab;
+}
+
+.lahg-sortable-item:active {
+  cursor: grabbing;
+}
+
+.lahg-sortable-label {
+  flex: 1;
+}

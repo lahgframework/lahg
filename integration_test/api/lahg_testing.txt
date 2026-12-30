@@ -8,6 +8,8 @@ class Browser
   Future<bool> hasFocus(String selector)
   Future<void> click(String selector)
   Future<void> close()
+  Future<void> drag(String from, String to)
+  Future<void> hover(String selector)
   Future<void> navigates(Future<void> Function() action)
   Future<void> open(String url)
   Future<void> press(String key, {bool shift = false})

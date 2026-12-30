@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0
+
+- `lahg analyze`, `lahg dev` and `lahg build` warn of code that is neither LAH nor Dart, as
+  LAHG2004, also of scripts among the static files. With `--strict` that fails.
+- `lahg build` waits a moment when Windows does not let the build be put in place, as while
+  a virus scanner reads it. It failed.
+
 ## 1.5.1
 
 - No changes since 1.5.0.

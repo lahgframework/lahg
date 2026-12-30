@@ -3,10 +3,13 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:lahg_core/language.dart' show attributeText, safeAttribute;
+import 'package:lahg_dom/browser.dart';
+import 'package:lahg_dom/lahg_dom.dart';
 import 'package:web/web.dart';
 
 import '../hydration.dart';
@@ -50,6 +53,7 @@ void _onPageShow(PageTransitionEvent event) {
         _sharedValues.put(name, value);
       }
     }
+    _islandRoots.forEach(_showLeft);
     // What the queries answered may be long ago.
     _reloadQueries();
     return;
@@ -60,6 +64,25 @@ void _onPageShow(PageTransitionEvent event) {
     if (state == null || !_islandParts.containsKey(id)) return;
     _passOn(root, state, _changedFields(root));
   });
+}
+
+/// Makes the fields of island [root] that opened the other page show the state
+/// again: it did not change, and they still have what was chosen to leave. The
+/// page layer does so for fields that follow no state.
+void _showLeft(String id, Element root) {
+  final state = _islandStates[id];
+  if (state == null) return;
+  final fields = root.querySelectorAll(
+    '[data-lahg-go],[data-lahg-run*=\'"go":\']',
+  );
+  for (var i = 0; i < fields.length; i++) {
+    final field = fields.item(i)! as Element;
+    if (!field.matches('input,select,textarea') ||
+        field.closest('[data-lahg-island]') != root) {
+      continue;
+    }
+    _show(field, _scopeOf(field, root, state));
+  }
 }
 
 /// The islands as the page layer sees them.
@@ -641,6 +664,10 @@ class _Part {
 
   final List<Effect> _effects = [];
   final Set<_Part> _inner = {};
+  final List<void Function()> _ends = [];
+
+  /// Runs [end] when this part ends.
+  void onEnd(void Function() end) => _ends.add(end);
 
   /// A part inside this one; [locals] are visible there on top of [scope].
   _Part inside([Map<String, Object?>? locals]) {
@@ -675,6 +702,10 @@ class _Part {
       part.end();
     }
     _inner.clear();
+    for (final end in _ends) {
+      end();
+    }
+    _ends.clear();
     for (final effect in _effects) {
       effect.dispose();
     }
@@ -746,6 +777,8 @@ void _bindIslandNow(Element root, String id, ReactiveState state) {
   if (_hasBindings(root)) {
     part.follow('root', () => _applyBindings(root, state));
   }
+  listenTo(root);
+  _bindReactions(root, part);
   // What a later swap or a fallback reads.
   part.follow('state', () {
     try {
@@ -757,6 +790,7 @@ void _bindIslandNow(Element root, String id, ReactiveState state) {
   // Only now: binding took it that the page shows the state it was sent with.
   _restoreKept(root, state);
   _sharedValues.join(state, _sharedKeys(root));
+  _followWindow(root, part);
   _followQueries(root, part);
   _passOn(root, state, changed);
 }
@@ -863,12 +897,21 @@ void _passOn(Element root, ReactiveState state, List<_Filled> filled) {
     // Of a group of radio buttons the one that is on now has the say.
     if (!checked && field.matches('input[type=radio]')) continue;
 
-    final owner = _islandElementOf(field);
-    if (owner == null || owner.closest('[data-lahg-island]') != root) continue;
     var isTold = false;
     for (final type in const ['input', 'change']) {
-      if (_rpcOf(owner, type) != null) continue;
-      if (_runUpdates(owner, type, scope, {
+      final owner = handlerOf(field, type);
+      if (owner == null || owner.closest('[data-lahg-island]') != root) {
+        continue;
+      }
+      if (_callOf(owner, type) != null) continue;
+      if (_stepsOf(owner, type) case final steps?) {
+        if (!changesStateOnly(steps)) continue;
+        _runSteps(owner, root, steps, scope, {
+          'type': type,
+          'target': _elementState(field),
+        });
+        isTold = true;
+      } else if (_runUpdates(owner, type, scope, {
         'type': type,
         'target': _elementState(field),
       })) {
@@ -898,14 +941,14 @@ void _show(Element field, Map<String, Object?> scope) {
 bool _isKeptIn(Element field, Element root) {
   final names = _keptNames(root);
   if (names.isEmpty) return false;
-  final owner = _islandElementOf(field);
-  if (owner == null) return false;
   final shares = _sharedKeys(root);
   try {
-    final on = islandEvents(owner.getAttribute('${_prefix}on') ?? '');
     return [
-      ...?on['input'],
-      ...?on['change'],
+      for (final type in const ['input', 'change'])
+        if (handlerOf(field, type) case final owner?) ...[
+          ...?islandEvents(owner.getAttribute('${_prefix}on') ?? '')[type],
+          ...stateSetBy(_stepsOf(owner, type) ?? const []),
+        ],
     ].any((key) => names.contains(shares[key]));
   } catch (_) {
     return false; // reported when the event comes
@@ -976,6 +1019,265 @@ void _bindElement(Element element, _Part part, {required bool rendered}) {
   if (_hasBindings(element)) {
     part.follow('bind', () => _applyBindings(element, part.scope));
   }
+  // A copy of a template may be the first to have such an event.
+  listenTo(element);
+  _bindReactions(element, part);
+}
+
+// ---------------------------------------------------------------------------
+// The window, and what components do on their own
+// ---------------------------------------------------------------------------
+
+/// Keeps the state that has values of the window (`data-lahg-window`) in step
+/// with it. Until now it had what the server took for them.
+void _followWindow(Element root, _Part part) {
+  final source = root.getAttribute('${_prefix}window');
+  if (source == null) return;
+  final Map<String, String> names;
+  try {
+    names = islandWindow(source);
+  } catch (error) {
+    console.warn('lahg: $error'.toJS);
+    return;
+  }
+  void read() => names.forEach((key, name) {
+    part.state[key] = readWindowValue(name);
+  });
+  read();
+  part.onEnd(watchWindow(names.values.toSet(), read));
+}
+
+/// Starts what `cycle.on`, `cycle.after` and `cycle.every` were given and the
+/// server wrote on [element]. It ends with [part].
+void _bindReactions(Element element, _Part part) {
+  try {
+    if (element.getAttribute('${_prefix}listen') case final source?) {
+      for (final listener in islandListeners(source)) {
+        _bindListener(element, part, listener);
+      }
+    }
+    if (element.getAttribute('${_prefix}timers') case final source?) {
+      final timers = islandTimers(source);
+      final runs = _timerRuns[element] ??= [
+        for (final _ in timers) _TimerRun(),
+      ];
+      for (final (i, timer) in timers.indexed) {
+        _bindTimer(element, part, timer, runs[i]);
+      }
+    }
+  } catch (error) {
+    console.warn('lahg: $error'.toJS);
+  }
+}
+
+/// Whether [condition] holds in [part].
+bool _holds(String condition, _Part part) {
+  try {
+    return isIslandTruthy(evaluateIsland(condition, state: part.scope));
+  } catch (error) {
+    console.warn('lahg: when failed: $error'.toJS);
+    return false;
+  }
+}
+
+void _bindListener(Element element, _Part part, IslandListener listener) {
+  final (:event, :keys, :inside, :outside, when: condition, :steps) = listener;
+  final reach = domEvents[event];
+  if (reach == null) return;
+  final combos = [for (final key in keys) KeyCombo.parse(key)];
+  final handler = ((Event event) {
+    if (combos.isNotEmpty && !isPressOf(event, combos)) return;
+    if (inside.isNotEmpty || outside.isNotEmpty) {
+      // Where it happened, also when that has left the page meanwhile.
+      final path = event.composedPath().toDart;
+      bool isIn(String name) =>
+          path.contains(_elementCalled(name, element) as JSAny?);
+      if (inside.isNotEmpty && !inside.any(isIn) || outside.any(isIn)) return;
+    }
+    _runSteps(
+      element,
+      element.closest('[data-lahg-island]')!,
+      steps,
+      part.scope,
+      _eventOf(event, element),
+      event,
+    );
+  }).toJS;
+  final EventTarget source = reach == DomReach.window ? window : document;
+  final capture = reach == DomReach.captured || reach == DomReach.own;
+  void start() => source.addEventListener(
+    event,
+    handler,
+    AddEventListenerOptions(
+      capture: capture,
+      passive: passiveEvents.contains(event),
+    ),
+  );
+  void stop() => source.removeEventListener(event, handler, capture.toJS);
+
+  part.onEnd(stop);
+  if (condition == null) return start();
+  var isOn = false;
+  part.follow('on:$event', () {
+    final wanted = _holds(condition, part);
+    if (wanted == isOn) return;
+    isOn = wanted;
+    // It does not hear the event that made it wanted.
+    wanted ? start() : stop();
+  });
+}
+
+/// How far a timer is. This outlives a new binding of its element, as after a
+/// swap elsewhere in the page: it goes on then, and does not start again.
+class _TimerRun {
+  /// What it runs for, `null` while it does not.
+  String? cause;
+  DateTime due = DateTime(0);
+  bool isDone = false;
+}
+
+final Expando<List<_TimerRun>> _timerRuns = Expando();
+
+void _bindTimer(Element element, _Part part, IslandTimer timer, _TimerRun run) {
+  final (:time, :isRepeated, when: condition, :steps) = timer;
+  Timer? running;
+  var pause = Duration.zero;
+
+  void schedule() {
+    final left = run.due.difference(DateTime.now());
+    running = Timer(left.isNegative ? Duration.zero : left, () {
+      running = null;
+      if (isRepeated) {
+        final now = DateTime.now();
+        run.due = run.due.add(pause);
+        // The computer slept, or the browser held it back.
+        if (run.due.isBefore(now)) run.due = now.add(pause);
+        schedule();
+      } else {
+        run.isDone = true;
+      }
+      _runSteps(
+        element,
+        element.closest('[data-lahg-island]')!,
+        steps,
+        part.scope,
+        const {'type': 'timer'},
+      );
+    });
+  }
+
+  part.onEnd(() => running?.cancel());
+  part.follow('timer', () {
+    String? cause;
+    try {
+      final value = condition == null
+          ? true
+          : evaluateIsland(condition, state: part.scope);
+      final milliseconds = evaluateIsland(time, state: part.scope);
+      if (isIslandTruthy(value)) {
+        if (milliseconds is! num || !milliseconds.isFinite) {
+          throw IslandException('"$milliseconds" is no time');
+        }
+        pause = Duration(
+          microseconds: (milliseconds * 1000).round().clamp(
+            isRepeated ? 10000 : 0,
+            // What a browser can wait for.
+            0x7fffffff * 1000,
+          ),
+        );
+        cause = jsonEncode([value, milliseconds]);
+      }
+    } catch (error) {
+      console.warn('lahg: timer failed: $error'.toJS);
+    }
+    if (cause != run.cause) {
+      running?.cancel();
+      running = null;
+      run
+        ..cause = cause
+        ..isDone = false
+        ..due = DateTime.now().add(pause);
+    }
+    if (cause != null && !run.isDone && running == null) schedule();
+  });
+}
+
+/// The element that a component calls [name] with `ref`, seen from [from]:
+/// the nearest one, since every row of a list has its own.
+Element? _elementCalled(String name, Element from) {
+  final selector = '[${_prefix}ref="$name"]';
+  for (Element? at = from; at != null; at = at.parentElement) {
+    if (at.getAttribute('${_prefix}ref') == name) return at;
+    if (at.querySelector(selector) case final found?) return found;
+  }
+  return document.querySelector(selector);
+}
+
+/// What the handler of [_element] does with the page.
+class _Page implements IslandPage {
+  _Page(this._element, this._root, this._event) : _target = _event?.target;
+
+  final Element _element;
+  final Element _root;
+  final Event? _event;
+
+  /// The event forgets it once it is over.
+  final EventTarget? _target;
+
+  Element? _find(IslandElement wanted) {
+    // What the steps before have changed is on the page then.
+    _ctx.flushNow();
+    final (:at, :find) = wanted;
+    final Element? found;
+    switch (at) {
+      case r'$current':
+        found = _element;
+      case r'$target':
+        final target = _target;
+        found = target != null && target.isA<Element>()
+            ? target as Element
+            : null;
+      default:
+        // The change may have taken away where it started.
+        found = _elementCalled(at, _element.isConnected ? _element : _root);
+        if (found == null) {
+          console.warn(
+            'lahg: no element of the page has the ref of cycle.element() that '
+                    'a handler uses'
+                .toJS,
+          );
+        }
+    }
+    return find == null ? found : found?.querySelector(find);
+  }
+
+  @override
+  void onElement(IslandElement element, String method, List<Object?> args) {
+    if (_find(element) case final found?) {
+      runElementMethod(
+        found,
+        method,
+        args,
+        find: (argument) => switch (islandElement(argument)) {
+          final other? => _find(other),
+          null => null,
+        },
+      );
+    }
+  }
+
+  @override
+  Object? valueOf(IslandElement element, String name) =>
+      readElementValue(_find(element), name);
+
+  @override
+  void onWindow(String method, List<Object?> args) {
+    _ctx.flushNow();
+    runWindowMethod(method, args);
+  }
+
+  @override
+  void preventDefault() => _event?.preventDefault();
 }
 
 /// Brings an island to life that came with a copy of a template.
@@ -1465,34 +1767,17 @@ Future<void> _resolveQuery(
   put('success', answer.data);
 }
 
-/// Nearest ancestor-or-self of [target] carrying an island event binding —
-/// a `data-lahg-on` whose value is a JSON object, a `data-lahg-rpc` action or
-/// a `data-lahg-go`. A plain-string `data-lahg-on` is the hypermedia trigger of the
-/// same name and is skipped here.
-Element? _islandElementOf(Element target) {
-  Element? node = target;
-  while (node != null) {
-    final on = node.getAttribute('${_prefix}on');
-    if (on != null && on.trimLeft().startsWith('{')) return node;
-    final rpc = node.getAttribute('${_prefix}rpc');
-    if (rpc != null && rpc.trimLeft().startsWith('{')) return node;
-    if (node.hasAttribute('${_prefix}go')) return node;
-    node = node.parentElement;
-  }
-  return null;
-}
-
 /// Handles one event for the island [target] belongs to.
 ///
-/// Two mechanisms, in precedence order: an `rpc()` binding of this event
-/// posts to the server and applies the state it sends back; otherwise the
-/// update expressions the server derived from the handler run locally and
-/// re-bind immediately.
+/// In precedence order: the steps of a handler that does several things; an
+/// `rpc()` binding of this event, which posts to the server and applies the
+/// state it sends back; otherwise the update expressions the server derived
+/// from the handler, which run locally and re-bind immediately.
 void _islandEvent(Element target, String type, Event event) {
   // Not news to the state that closed it.
   if (type == 'close' && _wasClosedByState(target)) return;
 
-  final element = _islandElementOf(target);
+  final element = handlerOf(target, type);
   if (element == null) return;
   final root = element.closest('[data-lahg-island]');
   if (root == null) return;
@@ -1506,41 +1791,16 @@ void _islandEvent(Element target, String type, Event event) {
 
   // Following a link or submitting a form is the browser's default action;
   // the island handled it, so it must not happen a second time.
-  final followsDefault = type == 'submit' || element.closest('a[href]') != null;
+  final followsDefault =
+      type == 'submit' || type == 'click' && element.closest('a[href]') != null;
 
   // Layer 3: `rpc('action', args)` — the server answers with the island's
-  // full new state. Args are evaluated now, against the state this event
-  // actually saw; the round trip rides the same serial queue as any
-  // hypermedia swap, so the two can never interleave.
-  final rpc = _rpcOf(element, type);
-  if (rpc != null) {
+  // full new state.
+  final steps = _stepsOf(element, type);
+  final call = steps == null ? _callOf(element, type) : null;
+  if (call != null) {
     if (followsDefault) event.preventDefault();
-    Object? args;
-    try {
-      args = evaluateIsland(rpc.args, state: scope, event: _eventOf(event));
-    } catch (error) {
-      console.warn('lahg: rpc args failed: $error'.toJS);
-      return;
-    }
-    final source = element.getAttribute('${_prefix}rpc') ?? '';
-    final targets = islandRpcTargets(source)[type];
-    if (islandActions(source)[type] case final action?) {
-      final String? key;
-      try {
-        key = switch (action.key) {
-          null => null,
-          final key => islandText(evaluateIsland(key, state: scope)),
-        };
-      } catch (error) {
-        console.warn('lahg: key of an action failed: $error'.toJS);
-        return;
-      }
-      _runAction(root, rpc.action, args, action, key, targets?['data']);
-      return;
-    }
-    enqueue(
-      () => _callRpc(element, root, rpc.action, args, targets ?? const {}),
-    );
+    _call(element, root, call, scope, _eventOf(event, element));
     return;
   }
 
@@ -1549,11 +1809,86 @@ void _islandEvent(Element target, String type, Event event) {
       type == 'input' &&
       target.matches('input,textarea') &&
       !_isCheckable(target);
-  if (_navigate(element, type, scope, _eventOf(event)) ||
-      _runUpdates(element, type, scope, _eventOf(event)) && followsDefault) {
+  if (steps != null) {
+    if (followsDefault) event.preventDefault();
+    _runSteps(element, root, steps, scope, _eventOf(event, element), event);
+  } else if (_navigate(element, type, scope, _eventOf(event, element)) ||
+      _runUpdates(element, type, scope, _eventOf(event, element)) &&
+          followsDefault) {
     event.preventDefault();
   }
   scheduleMicrotask(() => _isTyping = false);
+}
+
+/// Calls the server as [call] says. Args are evaluated now, against the state
+/// this event actually saw; the round trip rides the same serial queue as any
+/// hypermedia swap, so the two can never interleave.
+void _call(
+  Element element,
+  Element root,
+  IslandCall call,
+  Map<String, Object?> scope,
+  Map<String, Object?> event,
+) {
+  final (:action, :args, :targets, :options) = call;
+  final Object? input;
+  try {
+    input = evaluateIsland(args, state: scope, event: event);
+  } catch (error) {
+    console.warn('lahg: rpc args failed: $error'.toJS);
+    return;
+  }
+  if (options == null) {
+    enqueue(() => _callRpc(element, root, action, input, targets));
+    return;
+  }
+  final String? key;
+  try {
+    key = switch (options.key) {
+      null => null,
+      final key => islandText(evaluateIsland(key, state: scope, event: event)),
+    };
+  } catch (error) {
+    console.warn('lahg: key of an action failed: $error'.toJS);
+    return;
+  }
+  _runAction(root, action, input, options, key, targets['data']);
+}
+
+/// Runs the [steps] of the handler [element], with [from] for the event that
+/// [event] describes.
+void _runSteps(
+  Element element,
+  Element root,
+  List<Object?> steps,
+  Map<String, Object?> scope,
+  Map<String, Object?> event, [
+  Event? from,
+]) {
+  try {
+    runIslandSteps(
+      steps,
+      scope,
+      event: event,
+      call: (call, scope) => _call(element, root, call, scope, event),
+      go: (page, scope) => _open(page, scope, event),
+      page: _Page(element, root, from),
+    );
+  } catch (error) {
+    console.warn('lahg: island handler failed: $error'.toJS);
+  }
+}
+
+/// The steps [element] has for events of [type], or `null`.
+List<Object?>? _stepsOf(Element element, String type) {
+  final source = element.getAttribute('${_prefix}run');
+  if (source == null) return null;
+  try {
+    return islandPrograms(source)[type];
+  } catch (error) {
+    console.warn('lahg: $error'.toJS);
+    return null;
+  }
 }
 
 /// [written] as an address of this site; an [IslandException] for others.
@@ -1592,10 +1927,6 @@ bool _openAfter(String address, Object? data) {
 
 /// Opens the page that the handler [element] has for events of [type], and
 /// says whether it has one.
-///
-/// The browser loads it as if a link was followed, so nothing waits for calls
-/// of the server that are on their way. Only addresses of this site are opened:
-/// one may come from data, and must lead neither elsewhere nor run a script.
 bool _navigate(
   Element element,
   String type,
@@ -1607,10 +1938,28 @@ bool _navigate(
   try {
     final navigation = islandNavigations(source)[type];
     if (navigation == null) return false;
+    _open(navigation, scope, event);
+  } catch (error) {
+    console.error('lahg: cycle.navigator: $error'.toJS);
+  }
+  return true;
+}
+
+/// Does what [navigation] says with `cycle.navigator`.
+///
+/// The browser loads the page as if a link was followed, so nothing waits for calls
+/// of the server that are on their way. Only addresses of this site are opened:
+/// one may come from data, and must lead neither elsewhere nor run a script.
+void _open(
+  IslandNavigation navigation,
+  Map<String, Object?> scope,
+  Map<String, Object?> event,
+) {
+  try {
     final (:method, :address, :values) = navigation;
     if (method == 'back') {
       window.history.back();
-      return true;
+      return;
     }
     if (method == 'setQuery') {
       final next = URL(window.location.href)..hash = '';
@@ -1623,7 +1972,7 @@ bool _navigate(
             }
           });
       window.location.assign(next.href);
-      return true;
+      return;
     }
     final written = navigationAddress(
       evaluateIsland(address, state: scope, event: event),
@@ -1641,7 +1990,6 @@ bool _navigate(
   } catch (error) {
     console.error('lahg: cycle.navigator: $error'.toJS);
   }
-  return true;
 }
 
 /// Runs what the handler [element] has for events of [type] changes in the
@@ -1680,9 +2028,15 @@ bool _runUpdates(
 
 /// The `rpc()` binding of [element] for event [type], or `null` when it has
 /// none (or carries malformed JSON — warned, never thrown at the page).
-({String action, String args})? _rpcOf(Element element, String type) {
+IslandCall? _callOf(Element element, String type) {
+  final source = element.getAttribute('${_prefix}rpc');
+  if (source == null || source.trim().isEmpty) return null;
   try {
-    return islandRpc(element.getAttribute('${_prefix}rpc') ?? '')[type];
+    final binding = switch (jsonDecode(source)) {
+      final Map<Object?, Object?> events => events[type],
+      _ => throw IslandException('rpc is not an object: $source'),
+    };
+    return binding == null ? null : islandCall(binding);
   } catch (error) {
     console.warn('lahg: $error'.toJS);
     return null;
@@ -2031,14 +2385,42 @@ void _setInputValue(Element element, String value) {
 }
 
 /// `$event` for the expression engine: a plain map of what the handler
-/// reads (`$event.target.value`), built from the DOM event.
-Map<String, Object?> _eventOf(Event event) {
-  final map = <String, Object?>{'type': event.type};
+/// reads (`$event.target.value`), built from the DOM event that [element]
+/// handles.
+Map<String, Object?> _eventOf(Event event, Element element) {
   final target = event.target;
-  if (target is Element) {
-    map['target'] = _elementState(target);
-  }
-  return map;
+  return _EventValues({
+    'type': event.type,
+    ...eventDetails(event),
+    if (target != null && target.isA<Element>())
+      'target': _elementState(target as Element),
+  }, element);
+}
+
+/// The values of an event. Those of `currentTarget` are read only when they
+/// are asked for: it may be a whole list.
+class _EventValues extends MapBase<String, Object?> {
+  _EventValues(this._values, this._current);
+
+  final Map<String, Object?> _values;
+  final Element _current;
+
+  @override
+  Object? operator [](Object? key) => key == 'currentTarget'
+      ? _values['currentTarget'] ??= _elementState(_current)
+      : _values[key];
+
+  @override
+  void operator []=(String key, Object? value) => _values[key] = value;
+
+  @override
+  Iterable<String> get keys => _values.keys;
+
+  @override
+  Object? remove(Object? key) => _values.remove(key);
+
+  @override
+  void clear() => _values.clear();
 }
 
 Map<String, Object?> _elementState(Element element) {

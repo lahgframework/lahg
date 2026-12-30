@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.0
+
+- Snippets `element`, `key`, `after` and `every` for `cycle.element`, `cycle.on`,
+  `cycle.after` and `cycle.every`.
+
 ## 0.10.0
 
 - Snippets `share` for state that components share, and `keep` for state that other pages

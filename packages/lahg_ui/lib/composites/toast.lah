@@ -1,0 +1,27 @@
+import '../styles/tokens.css';
+import '../styles/popups.css';
+import Button from '../primitives/button.lah';
+import { oneOf, required } from '../utilities/check.lah';
+
+const tones = ['neutral', 'success', 'warning', 'danger', 'info'];
+
+// Shows `message` at the edge of the page as long as there is one, and calls
+// `onClose` after `duration` milliseconds, or when it is closed; that has to
+// take the message away. With `duration={0}` it stays.
+function Toast({ message, onClose, duration = 5000, tone = 'neutral', closeLabel = 'Close', className }, cycle) {
+  oneOf('Toast', 'tone', tone, tones);
+  required('Toast', 'onClose', onClose);
+  cycle.after(duration, onClose, { when: duration > 0 ? message : null });
+  // Always there: a screen reader tells what comes into it.
+  return (
+    <div role="status" className={'lahg-toasts' + (className ? ' ' + className : '')}>
+      {message && (
+        <div className={'lahg-toast lahg-toast-' + tone}>
+          <span>{message}</span>
+          <Button variant="ghost" size="small" aria-label={closeLabel} onClick={onClose}>×</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+export default Toast;

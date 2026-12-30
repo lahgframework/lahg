@@ -20,6 +20,14 @@ command, and it does not need Node.js.
 
 What each version brought. Its number leads to the release notes.
 
+### [1.6.0](docs/release-notes-v1.6.0.md) (2026-12-30)
+
+- Handlers can have conditions and several steps, and hear every event of the browser.
+- `cycle.element`, `cycle.on`, `cycle.window`, `cycle.after` and `cycle.every`: focus, keys,
+  the window and time without any JavaScript.
+- `lahg_ui` has a menu, tooltip, toast, tabs, combobox and a list to put in order.
+- The tools warn of code that is neither LAH nor Dart.
+
 ### [1.5.1](docs/release-notes-v1.5.1.md) (2026-12-30)
 
 - State with `keep: true` no longer hides newer data of the server after it was saved.

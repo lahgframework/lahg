@@ -16,7 +16,8 @@ class ModuleCheck {
   final Project project;
   final LahgProject analyzer;
 
-  /// Problems of every module, file by file.
+  /// Problems of every module, file by file, and scripts among the static
+  /// files.
   List<Problem> run() {
     // Several pages may find the same in a component they share.
     final known = <(String?, int?, int?, String)>{};
@@ -25,6 +26,10 @@ class ModuleCheck {
         for (final found in analyzer.check(file, page: project.isPage(file)))
           if (known.add((found.file, found.line, found.column, found.message)))
             Problem.of(found, display: project.display),
+      for (final file in project.filesIn(project.public))
+        if (foreignFile(file) case final found?
+            when known.add((found.file, null, null, found.message)))
+          Problem.of(found, display: project.display),
     ];
   }
 

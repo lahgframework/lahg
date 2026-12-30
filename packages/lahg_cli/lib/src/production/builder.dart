@@ -182,7 +182,7 @@ class Builder {
           Problem(kind: ProblemKind.warning, message: warning),
       ], 'static files');
       await step('verify', () => _verify(stage));
-      _putInPlace(stage, Directory(p.join(work.path, 'previous')));
+      await _putInPlace(stage, Directory(p.join(work.path, 'previous')));
     } finally {
       _remove(work);
     }
@@ -501,10 +501,10 @@ class Builder {
     }
   }
 
-  void _putInPlace(Directory stage, Directory previous) {
+  Future<void> _putInPlace(Directory stage, Directory previous) async {
     final output = Directory(project.output);
     try {
-      if (output.existsSync()) output.renameSync(previous.path);
+      if (output.existsSync()) await moveFolder(output, previous.path);
     } on FileSystemException catch (error) {
       throw CliException(
         'the previous build cannot be replaced: '
@@ -515,14 +515,30 @@ class Builder {
     }
     try {
       output.parent.createSync(recursive: true);
-      stage.renameSync(output.path);
+      await moveFolder(stage, output.path);
     } on FileSystemException {
-      if (previous.existsSync()) previous.renameSync(output.path);
+      if (previous.existsSync()) await moveFolder(previous, output.path);
       rethrow;
     }
   }
 
   static void _remove(Directory directory) {
     if (directory.existsSync()) directory.deleteSync(recursive: true);
+  }
+}
+
+/// Renames [folder] to [path].
+///
+/// Windows refuses while a program has a file in it open. A virus scanner does
+/// for a moment after something was written, so this tries for two seconds.
+Future<void> moveFolder(Directory folder, String path) async {
+  for (var attempt = 1; ; attempt++) {
+    try {
+      folder.renameSync(path);
+      return;
+    } on FileSystemException {
+      if (attempt == 40 || !folder.existsSync()) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
   }
 }

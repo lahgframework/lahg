@@ -1,0 +1,44 @@
+import '../styles/tokens.css';
+import '../styles/tabs.css';
+import Button from '../primitives/button.lah';
+import { required } from '../utilities/check.lah';
+
+// Shows one of several contents. `tabs` are { id, label, content }, `selected`
+// is the `id` of the one to show, and `onSelect` is told another one, also when
+// the arrow keys go through them.
+function Tabs({ label, tabs, selected, onSelect, id, className }, cycle) {
+  required('Tabs', 'label', label);
+  required('Tabs', 'tabs', tabs);
+  required('Tabs', 'selected', selected);
+  const own = useId();
+  const name = id || own;
+  const list = cycle.element();
+  const pressed = (e) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      list.focusNext('[role=tab]');
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      list.focusPrevious('[role=tab]');
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      list.focusFirst('[role=tab]');
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      list.focusLast('[role=tab]');
+    }
+  };
+  return (
+    <div id={id} className={className}>
+      <div ref={list} role="tablist" aria-label={label} className="lahg-tabs" onKeyDown={pressed}>
+        {tabs.map((tab) => (
+          <Button key={tab.id} variant="ghost" role="tab" id={name + '-tab-' + tab.id} aria-controls={name + '-' + tab.id} aria-selected={tab.id === selected ? 'true' : 'false'} tabindex={tab.id === selected ? '0' : '-1'} className="lahg-tab" onClick={() => onSelect(tab.id)} onFocus={() => onSelect(tab.id)}>{tab.label}</Button>
+        ))}
+      </div>
+      {tabs.map((tab) => (
+        <div key={tab.id} role="tabpanel" id={name + '-' + tab.id} aria-labelledby={name + '-tab-' + tab.id} tabindex="0" className="lahg-tab-panel" hidden={tab.id !== selected}>{tab.content}</div>
+      ))}
+    </div>
+  );
+}
+export default Tabs;
