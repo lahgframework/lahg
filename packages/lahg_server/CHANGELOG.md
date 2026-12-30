@@ -2,12 +2,15 @@
 
 ## 2.0.0
 
+- **Breaking:** `entry` of `Lahg` and `LahgServer` says which page is at `/`, whatever its name.
+  It was only for `Lahg.render()`. The server says so when it starts and that page is missing.
+- **Breaking:** without `entry`, that page is `index.lah`; the default was `index.html`. New
+  projects set `home.lah`.
 - **Breaking:** pages are `.lah` files. An `.html` or `.jsx` file in the folder of pages has no
   address and is named when the server starts; `404.html` and `500.html` are not used. Run
   `lahg migrate`.
-- **Breaking:** `entry` of `Lahg` and `LahgServer` says which page is at `/`, whatever its name;
-  it was only for `Lahg.render()`. Unless you set it, it is `index.lah`. An entry that is not
-  there is named when the server starts.
+- A page with an ending like `.LAH` has the same address where file names keep case apart, as
+  on Linux.
 
 ## 1.9.0
 
