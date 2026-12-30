@@ -22,10 +22,7 @@ What each version brought. Its number leads to the release notes.
 
 ### [2.0.0](docs/release-notes-v2.0.0.md) (2026-12-31)
 
-- A new project begins with `views/home.lah`, no longer with `index.lah`. You may choose another
-  name with `lahg create --entry`, and change it later with `entry` in `lib/app.dart`.
-- **Breaking:** an application is written in LAH and Dart, and nothing else. `.jsx` files,
-  `.html` pages and scripts of its own are errors now; they were warnings.
+- **Breaking:** an application is written in LAH and Dart
 - To update, run `lahg migrate` with v1.9.0 first: [From v1.x to v2.0](docs/migration-v2.0.md).
 
 ### [1.9.0](docs/release-notes-v1.9.0.md) (2026-12-31)
