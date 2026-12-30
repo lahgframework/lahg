@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
 
 - Snippets `element`, `key`, `after` and `every` for `cycle.element`, `cycle.on`,
   `cycle.after` and `cycle.every`.

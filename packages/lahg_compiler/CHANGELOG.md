@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0
 
 - Handlers may have `if`, an early `return`, constants and variables, change the same state
   several times, and change state next to a call of the server or before opening a page.

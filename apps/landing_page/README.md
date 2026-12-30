@@ -39,7 +39,7 @@ well as in `docs/`, in the same pull request. No check notices when one was forg
 From "Server function" on, the pages build one application out of `lahg create tugas`. Code
 below a file name, as `` `lib/app.dart`: ``, replaces that file of the pages before.
 
-`v1.5.1`, `lahg-sdk-1.5.1`, "LAHG 1.5.1" and "versi 1.5.1" have to name the current version;
+`v1.6.0`, `lahg-sdk-1.6.0`, "LAHG 1.6.0" and "versi 1.6.0" have to name the current version;
 `tools/check_release.dart` compares them. Write a version of the past without any of that, as in
 "sejak 1.0.0".
 

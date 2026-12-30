@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0
 
 - `Browser.hover` and `Browser.drag`, with the real mouse of the browser.
 

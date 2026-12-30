@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0
 
 - `data-lahg-run` has the steps of a handler that does several things, or some under a
   condition. `runIslandSteps` runs them.

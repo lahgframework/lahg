@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0
 
 - Lists have `toSpliced(start, count, ...items)`, a copy with items taken out and put in.
 
