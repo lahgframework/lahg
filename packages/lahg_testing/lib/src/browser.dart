@@ -167,9 +167,22 @@ class Browser {
 
   /// Clicks the middle of the element [selector] finds, scrolling to it
   /// first. Fails when something else lies on top.
+  ///
+  /// While one page fades into the next (`@view-transition`), a picture lies
+  /// over all of it: this waits until that is gone.
   Future<void> click(String selector) async {
     final at = await eval('''
-      (() => {
+      (async () => {
+        const frame = () => new Promise((done) => {
+          requestAnimationFrame(done);
+          setTimeout(done, 100);
+        });
+        const isFading = () => document.getAnimations().some((a) =>
+            a.effect?.pseudoElement?.startsWith('::view-transition'));
+        await frame();
+        for (const end = Date.now() + 5000; isFading() && Date.now() < end;) {
+          await frame();
+        }
         const e = document.querySelector(${jsonEncode(selector)});
         if (!e) return 'there is no such element';
         e.scrollIntoView({block: 'nearest', behavior: 'instant'});

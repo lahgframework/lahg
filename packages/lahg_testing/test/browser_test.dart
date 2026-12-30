@@ -44,6 +44,31 @@ void main() {
       expect(File(runtime).lastModifiedSync(), built);
     });
 
+    test('clicks on a page that is fading in', () async {
+      String page(String name, String next) =>
+          '''
+function $name() {
+  return (
+    <main>
+      <style>{'@view-transition { navigation: auto; } ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.6s; }'}</style>
+      <h1>$name</h1>
+      <a href="$next">Next</a>
+    </main>
+  );
+}
+export default $name;
+''';
+      final server = await serveFiles({
+        'views/one.lah': page('One', '/two'),
+        'views/two.lah': page('Two', '/one'),
+      }, clientRuntime: runtime);
+      await browser.open('${server.uri('/one')}');
+      for (final title in ['Two', 'One', 'Two']) {
+        await browser.navigates(() => browser.click('a'));
+        expect(await browser.text('h1'), title);
+      }
+    });
+
     test('hydrates, clicks, types and presses keys', () async {
       final server = await serveFiles({
         'views/index.lah': _page,
