@@ -1,40 +1,47 @@
 # LAHG v2.0.0
 
 An application is written in two languages: LAH for components and their state, Dart for the
-server. This version takes away everything else that 1.x still accepted with a warning. An
-application for which `lahg analyze` of v1.9 has no warnings, and which does not set `entry`,
-needs no changes in its code.
+server. LAHG 2.0 takes away the rest, which 1.x still accepted with a warning, and lets you
+name the first page of your application.
+
+**Do you have to change something?** Not if `lahg analyze` of v1.9 has no warnings and your
+application does not set `entry`. Otherwise see [Updating](#updating).
 
 ## New
 
-- **The page at `/` can have any name.** `entry` of `Lahg` and `LahgServer` says which one it is,
-  such as `entry: 'home.lah'`. Before, it was always the one called `index`. The server says so
-  when the page is not there.
-- **`lahg create --entry dashboard`** begins a project with `views/dashboard.lah`. Without
-  `--entry` the page is `views/home.lah`; new projects have no `index.lah`.
+- **A new project begins with `home`.** `lahg create shop` makes `views/home.lah`, the page at
+  `/`. There is no `index.lah` any more.
+- **You choose the name.** `lahg create shop --entry dashboard` makes `views/dashboard.lah`
+  instead. To change it later, rename the file and `entry` in `lib/app.dart`.
+- **`entry` says which page is at `/`**, in `Lahg` and `LahgServer`. Before, it was always the one
+  called `index`. When there is no such page, the server says so as it starts.
+- **The address of a script of another site may be put together**, as in
+  ``src={`https://maps.example/js?key=${key}`}``. How it begins says whose it is.
+- **A page called `Big.LAH` has the address `/Big`** on Linux as well, as on Windows.
 
-## Removed
+## Removed (breaking)
 
-- **`.jsx` files.** Components are `.lah` files; the syntax is the same.
-- **Pages and skeletons in `.html`**, also `404.html` and `500.html`. A `.lah` page may return
-  [`<html>`](language.md#the-document) where it matters what the document is like.
-- **Scripts of an application**: `<script>` with code, `onclick="…"`, `href="javascript:…"`
-  and `.js` among the static files. [Only LAH and Dart](language.md#only-lah-and-dart) says
-  what to use instead.
-- `HtmlDocument`, `rewriteHtmlAssets` and `Scope.given` of `lahg_compiler`, and
-  `islandDropsAttribute` of `lahg_render`.
+| Gone | Instead |
+|---|---|
+| `.jsx` files | the same file as `.lah`; the syntax is the same |
+| pages in `.html`, also `404.html` and `500.html` | a `.lah` page, which may return [`<html>`](language.md#the-document) |
+| scripts of an application: `<script>` with code, `onclick="…"`, `href="javascript:…"`, `.js` among the static files | [state, queries, actions and elements](language.md#only-lah-and-dart) of LAH |
+| `HtmlDocument` and `rewriteHtmlAssets` of `lahg_compiler` | a `.lah` page |
+| `Scope.given` of `lahg_compiler` | nothing; it was deprecated |
+| `islandDropsAttribute` of `lahg_render` | `attributeText`, which answers `null` |
 
-CSS stays, in files and as objects. A `<script>` of another site stays a warning, and one that
-holds data is fine. The address of a script may be put together now, as in
-``src={`https://maps.example/js?key=${key}`}``: how it begins says whose it is.
+What stays: CSS in files and as objects, a `<script>` that holds data, and one of another site,
+with a warning.
 
-## Changed
+## Changed (breaking)
 
-- `entry` is `index.lah` unless you set it; it was `index.html`. When you set another page,
-  `index.lah` is a page as any other, at `/index`.
-- What is left of the above in an application is an error, LAHG2004, in `lahg analyze`,
-  `lahg dev`, `lahg build` and the editor, with the place of the import. The server names the
-  files in the folder of pages that it does not serve.
+- **What is gone is an error now**, LAHG2004, in `lahg analyze`, `lahg dev`, `lahg build` and the
+  editor, with the file and the line. The server names the files among the pages that it does
+  not serve.
+- **An application that does not set `entry`** has `index.lah` at `/`, as before. The default of
+  `entry` was `index.html`.
+- **An application that sets `entry`** has that page at `/` now, and `index.lah` at `/index`.
+  Before, `entry` was only for `Lahg.render()`.
 
 ## Updating
 

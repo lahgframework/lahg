@@ -2,10 +2,10 @@
 
 ## 2.0.0
 
+- `lahg create` begins with `views/home.lah` as the page at `/`, no longer `views/index.lah`.
+- New option `lahg create --entry <name>` gives that page another name.
 - **Breaking:** `lahg analyze`, `lahg dev` and `lahg build` fail for `.jsx` files, `.html` pages
   and scripts of the application (LAHG2004). `lahg migrate` turns the first two into `.lah`.
-- `lahg create --entry <name>` names the page at `/`. Without it that is `views/home.lah`, no
-  longer `views/index.lah`.
 - `lahg format` formats `.lah` files only.
 
 ## 1.9.0
