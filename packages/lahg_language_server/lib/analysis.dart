@@ -6,7 +6,7 @@
 library;
 
 export 'src/completion.dart';
-export 'src/foreign.dart' show foreignFile;
+export 'src/foreign.dart' show foreignFile, ownScripts;
 export 'src/format.dart';
 export 'src/module.dart';
 export 'src/project.dart';

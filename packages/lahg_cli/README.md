@@ -45,6 +45,7 @@ lahg dev
 | `lahg test` | runs its tests |
 | `lahg analyze` | checks `.lah`, `.jsx` and `.html` files without running anything |
 | `lahg format` | formats `.lah` and `.jsx` files |
+| `lahg migrate` | turns `.jsx` files and `.html` pages into `.lah` files, for LAHG 2.0 |
 | `lahg doctor` | checks the installation and the project |
 | `lahg sdk info`, `verify`, `use` | shows and checks the installed SDK, makes a project use it |
 | `lahg language-server` | serves an editor (LSP over standard input and output) |
@@ -236,6 +237,18 @@ lahg format [--check] [files or folders]
 `format` corrects indentation, trailing space and blank lines; it does not break
 or join lines. With `--check` it changes nothing and fails when something is not
 formatted.
+
+### lahg migrate
+
+```console
+lahg migrate [--check]
+```
+
+LAHG 2.0 accepts LAH and Dart only. This command renames `.jsx` files to `.lah`, writes
+`.html` pages as `.lah` pages, and changes the imports and the paths in Dart that name them. A
+page is changed only if the result is without errors. What it cannot do, such as replacing a
+script, it lists, and ends with 1. With `--check` it changes nothing and ends with 1 when there
+is something to do. See [From v1.x to v2.0](../../docs/migration-v2.0.md).
 
 ### lahg doctor
 

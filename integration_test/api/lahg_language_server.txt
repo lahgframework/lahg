@@ -77,6 +77,7 @@ List<Suggestion> completionsAt(LahgProject project, String path, String text, in
 Diagnostic? foreignFile(String path)
 String formatSource(String source, {int indent = 2})
 Set<String> hookNames
+Iterable<Diagnostic> ownScripts(String path, ModuleNames names)
 
 library package:lahg_language_server/language_server.dart
 

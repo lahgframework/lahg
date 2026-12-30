@@ -63,6 +63,9 @@ Deprecated now:
 |---|---|---|
 | `islandDropsAttribute` (`lahg_render`) | `attributeText` answers `null` | 2.0.0 |
 | `.jsx` files, pages and skeletons in `.html`, scripts of an application | [LAH and Dart](language.md#only-lah-and-dart) | 2.0.0 |
+| `HtmlDocument` (`lahg_compiler`), `index.html` as the default for `entry` of `Lahg` and `LahgServer` | a `.lah` page that returns [`<html>`](language.md#the-document); `index.lah` | 2.0.0 |
+
+[From v1.x to v2.0](migration-v2.0.md) says how to change an application.
 
 ## Plugins
 

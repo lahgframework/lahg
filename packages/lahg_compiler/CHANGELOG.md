@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A page may return `<html>`: its attributes, those of `<body>` and the content of `<head>`
+  become those of the document. Before, `<html>` ended up inside of `<body>`, and the language
+  of a page was always `en`.
+- Deprecated: `HtmlDocument`. It will be removed in 2.0.0.
+
 ## 1.8.0
 
 - A component with state of its own follows the props it is given, and the functions it is

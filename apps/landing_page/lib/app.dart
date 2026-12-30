@@ -1,7 +1,6 @@
 import 'package:lahg_server/lahg_server.dart';
 
 import 'content.dart';
-import 'plugins.dart';
 
 /// Builds the website.
 LahgServer createApp({int port = 8080}) {
@@ -11,7 +10,6 @@ LahgServer createApp({int port = 8080}) {
     port: port,
     views: 'views',
     publicDir: 'public',
-    plugins: createPlugins(),
     data: (page, params, query) => switch (page) {
       'views/index.lah' => {'copy': content.landing},
       'views/docs/index.lah' => {

@@ -1,0 +1,203 @@
+import 'dart:io';
+
+import 'package:lahg_cli/src/exit_codes.dart';
+import 'package:lahg_cli/src/project/html_page.dart';
+import 'package:lahg_compiler/lahg_compiler.dart';
+import 'package:test/test.dart';
+
+import 'support.dart';
+
+const _pubspec = 'name: app\ndependencies:\n  lahg_server: any\n';
+
+void main() {
+  late Directory folder;
+  setUp(() => folder = temporaryFolder());
+
+  String read(String path) => File('${folder.path}/$path').readAsStringSync();
+  bool exists(String path) => File('${folder.path}/$path').existsSync();
+
+  test('an application of .jsx and .html becomes one of .lah', () async {
+    writeFiles(folder, {
+      'pubspec.yaml': _pubspec,
+      'views/index.html':
+          '<!DOCTYPE html>\n<html lang="id">\n<head>\n'
+          '  <title>Demo</title>\n</head>\n<body class="app">\n'
+          '  <div id="root" module="../components/app.jsx"></div>\n'
+          '  <a href="/about.html">About</a>\n</body>\n</html>\n',
+      'views/about.html': '<p>About</p>',
+      'views/404.html': '<h1>Nothing here</h1>',
+      'views/card.lah':
+          "import { Card } from '../components/card.jsx';\n\n"
+          'export default () => <Card />;\n',
+      'components/app.jsx':
+          "import './app.css';\nimport { Card } from \"./card.jsx\";\n\n"
+          'export default () => <Card />;\n',
+      'components/app.css': 'p {}',
+      'components/card.jsx': 'export function Card() { return <b>card</b>; }\n',
+      'tool/report.html': '<p>of a tool</p>',
+      'lib/app.dart':
+          "final a = Route('/x', file: 'views/about.html');\n"
+          "final b = render('components/app.jsx');\n"
+          "final c = 'https://example.com/other.html';\n",
+    });
+    final before = read('lib/app.dart');
+
+    var (code, output) = await lahg(folder, ['migrate', '--check']);
+    expect(code, ExitCode.failure, reason: output);
+    expect(output, contains('views/index.html -> views/index.lah'));
+    expect(output, contains('7 files to change, 1 places to look at'));
+    expect(read('lib/app.dart'), before);
+    expect(exists('views/index.lah'), isFalse);
+
+    (code, output) = await lahg(folder, ['migrate']);
+    expect(code, ExitCode.failure, reason: output);
+    expect(output, contains('views/index.lah:11: it names about.html'));
+    expect(read('views/index.lah'), '''
+import App from '../components/app.lah';
+
+function Index() {
+  return (
+    <html lang="id">
+      <head>
+        <title>Demo</title>
+      </head>
+      <body className="app">
+        <div id="root"><App /></div>
+        <a href="/about.html">About</a>
+      </body>
+    </html>
+  );
+}
+
+export default Index;
+''');
+    expect(read('views/404.lah'), contains('function Page404() {'));
+    expect(read('views/card.lah'), contains("'../components/card.lah'"));
+    expect(read('components/app.lah'), contains('"./card.lah"'));
+    expect(
+      read('lib/app.dart'),
+      "final a = Route('/x', file: 'views/about.lah');\n"
+      "final b = render('components/app.lah');\n"
+      "final c = 'https://example.com/other.html';\n",
+    );
+    for (final gone in [
+      'views/index.html',
+      'views/about.html',
+      'components/app.jsx',
+      'components/card.jsx',
+    ]) {
+      expect(exists(gone), isFalse, reason: gone);
+    }
+    expect(exists('tool/report.html'), isTrue);
+
+    writeFiles(folder, {
+      'views/index.lah': read('views/index.lah')
+          .replaceFirst('/about.html', '/about'),
+    });
+    (code, output) = await lahg(folder, ['migrate', '--check']);
+    expect(code, ExitCode.success, reason: output);
+    expect(output, contains('nothing to do'));
+    (code, output) = await lahg(folder, ['analyze', '--strict']);
+    expect(code, ExitCode.success, reason: output);
+    expect((await lahg(folder, ['format', '--check'])).$1, ExitCode.success);
+  });
+
+  test('what it cannot change stays as it is, and is listed', () async {
+    final files = {
+      'pubspec.yaml': _pubspec,
+      'views/index.html': '<button onclick="go()">go</button>',
+      'views/script.html': '<p>a</p><script>go()</script>',
+      'views/missing.html': '<div module="nowhere.jsx"></div>',
+      'views/both.html': '<p>old</p>',
+      'views/both.lah': 'export default () => <p>new</p>;\n',
+      'views/old.jsx': 'export default () => <p>old</p>;\n',
+      'views/old.lah':
+          'export default () => <main><script>go()</script>'
+          '<script src="https://maps.example/a.js"></script></main>;\n',
+      'public/app.js': 'go();',
+      'public/a.html': '<p>a</p>',
+    };
+    writeFiles(folder, files);
+    final (code, output) = await lahg(folder, ['migrate']);
+    expect(code, ExitCode.failure);
+    for (final line in [
+      'views/index.html: write it as a .lah page; it has a script of its own',
+      'views/script.html: write it as a .lah page; it has a script of its own',
+      'views/missing.html: write it as a .lah page; module not found',
+      'views/both.html: both.lah exists as well and is the one that is shown',
+      'views/old.jsx: old.lah exists as well',
+      'views/old.lah:1: an application has no JavaScript of its own',
+      'public/app.js: an application has no JavaScript of its own',
+      'public/a.html: it is never sent',
+      '0 files changed, 8 places to look at',
+    ]) {
+      expect(output, contains(line));
+    }
+    for (final MapEntry(key: path, value: text) in files.entries) {
+      expect(read(path), text, reason: path);
+    }
+    expect(exists('views/index.lah'), isFalse);
+  });
+
+  group('an .html page', () {
+    /// What is in the body of the page made of [html].
+    String shown(String html) {
+      final page = pageOfHtml(html, path: 'views/a.html');
+      final result = LahgRuntime(root: folder)
+          .renderModuleSourceResult('${folder.path}/a.lah', page);
+      expect(result.warnings, isEmpty);
+      return RegExp(
+        r'<body>(.*)</body>',
+        dotAll: true,
+      ).firstMatch(result.html)![1]!;
+    }
+
+    for (final (what, html, expected) in [
+      (
+        'space that shows',
+        '<p>\n  one <b>two</b>\n  <i>three</i>,\n  four\n</p>',
+        '<p>one <b>two</b> <i>three</i>, four</p>',
+      ),
+      (
+        'signs of the language',
+        '<p title="a &quot;b&quot; {c}">{a} &lt;b&gt; &amp; "c" &copy;</p>',
+        '<p title="a &quot;b&quot; {c}">{a} &lt;b&gt; &amp; &quot;c&quot; ©</p>',
+      ),
+      ('preformatted text', '<pre>a\n  \\b\n</pre>', '<pre>a\n  \\b\n</pre>'),
+      (
+        'what may be left out',
+        '<ul><li>a<li>b</ul><br><input disabled>',
+        '<ul><li>a</li><li>b</li></ul><br><input disabled="">',
+      ),
+      (
+        'styles and data',
+        '<p>a</p><style>\na > b { color: red }\n</style>'
+            '<script type="application/ld+json">{"a": "`\${b}"}</script>',
+        '<p>a</p><style>\na > b { color: red }\n</style>'
+            '<script type="application/ld+json">{"a": "`\${b}"}</script>',
+      ),
+      (
+        'drawings and comments',
+        '<!-- a */ b --><svg viewBox="0 0 1 1"><path d="M0"/></svg>',
+        '<svg viewBox="0 0 1 1"><path d="M0"></path></svg>',
+      ),
+      (
+        'the script of LAHG is left out',
+        '<p>a</p><script defer src="/_lahg/runtime.js"></script>',
+        '<p>a</p>',
+      ),
+      (
+        'a form',
+        '<form method="post"><label for="n">Name</label> '
+            '<input id="n" name="n"><select><option>a<option selected>b'
+            '</select><textarea>x\n y</textarea></form>',
+        '<form method="post"><label for="n">Name</label> '
+            '<input id="n" name="n"><select><option>a</option>'
+            '<option selected="">b</option></select>'
+            '<textarea>x\n y</textarea></form>',
+      ),
+    ]) {
+      test(what, () => expect(shown(html), expected));
+    }
+  });
+}

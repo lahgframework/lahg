@@ -78,7 +78,9 @@ export default Login;
 `GET /login` renders it into a complete document: generated
 `<!DOCTYPE html>` / `<html>` / `<head>` / `<body>`, the component's
 `<title>`, `<meta>` and `<link>` elements hoisted into `<head>`, and collected
-CSS injected as `<style>`.
+CSS injected as `<style>`. A page that returns `<html>` itself decides on its
+attributes, those of `<body>` and the content of `<head>`; see
+[the document](../../docs/language.md#the-document).
 
 Because a `.lah` file is just a module, it stays **composable** — the same
 file imported elsewhere is a plain component with no skeleton:

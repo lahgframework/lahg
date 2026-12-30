@@ -18,6 +18,7 @@ Future<void> main() async {
     await _islands(folder);
     await _inner(folder);
     await _values(folder);
+    await _document(folder);
   } finally {
     folder.deleteSync(recursive: true);
   }
@@ -81,6 +82,95 @@ Future<String> _whole(Directory folder, Map<Object?, Object?> props) async =>
     (await PageCompiler(
       runtime: LahgRuntime(root: folder),
     ).renderResultAsync(File('${folder.path}/page.lah'), props: props)).html;
+
+/// A page that returns `<html>` is the document, in one piece and in several.
+Future<void> _document(Directory folder) async {
+  const page = r"""
+    import { Layout } from './layout.lah';
+    function Page({ later }) {
+      return (
+        <Layout theme="a > b">
+          <meta name="author" content="me" />
+          <h1>Hi</h1>
+          <Await value={later}>{(text) => <p>{text}</p>}</Await>
+        </Layout>
+      );
+    }
+    export default Page;
+  """;
+  File('${folder.path}/layout.lah').writeAsStringSync(r"""
+    export function Layout({ theme, children }) {
+      return (
+        <html lang="id" data-theme={theme}>
+          <head>
+            <title>Halo</title>
+            <base href="/x/" />
+            <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: '{"a":1}' }} />
+          </head>
+          <body className="app">
+            <main>{children}</main>
+          </body>
+        </html>
+      );
+    }
+  """);
+  const head =
+      '<!DOCTYPE html>\n<html lang="id" data-theme="a &gt; b">\n<head>\n'
+      '<meta charset="UTF-8">\n'
+      '<meta name="viewport" content="width=device-width, initial-scale=1.0">\n'
+      '<title>Halo</title>\n'
+      '<base href="/x/"><script type="application/ld+json">{"a":1}</script>\n'
+      '<meta name="author" content="me">\n</head>\n<body class="app">\n'
+      '<main><h1>Hi</h1>';
+  final later = Completer<String>();
+  final streamed = await _stream(
+    folder,
+    page,
+    {'later': Deferred(later.future)},
+    before: (piece) {
+      if (!later.isCompleted) later.complete('now');
+    },
+  );
+  _equal('its first piece', streamed.pieces.first, head);
+  _equal(
+    'its last piece',
+    streamed.pieces.last,
+    '<p>now</p></main>\n</body>\n</html>\n',
+  );
+  _equal(
+    'in one piece',
+    await _whole(folder, {'later': 'now'}),
+    '$head<p>now</p></main>\n</body>\n</html>\n',
+  );
+
+  Future<String> whole(String source) async {
+    File('${folder.path}/page.lah')
+        .writeAsStringSync('export default () => $source;');
+    return _whole(folder, const {});
+  }
+
+  _equal(
+    'a language of its own or the usual one',
+    (await whole('<html className="x"><p>a</p></html>')).contains(
+      '<html lang="en" class="x">',
+    ),
+    true,
+  );
+  _equal(
+    'without a head and a body',
+    (await whole('<html lang="de"><title>T</title><p>a</p></html>')).endsWith(
+      '<title>T</title>\n</head>\n<body>\n<p>a</p>\n</body>\n</html>\n',
+    ),
+    true,
+  );
+  _equal(
+    'an element that only starts like it',
+    (await whole('<html-view>a</html-view>')).contains(
+      '<body>\n<html-view>a</html-view>\n</body>',
+    ),
+    true,
+  );
+}
 
 Future<void> _pieces(Directory folder) async {
   const page = r"""

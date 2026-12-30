@@ -25,6 +25,9 @@ class _ModuleTarget {
 }
 
 /// An HTML skeleton that can host JSX modules.
+///
+/// Deprecated: write a `.lah` page that returns `<html>`. This will be removed
+/// in 2.0.0.
 class HtmlDocument {
   HtmlDocument(this.source);
 

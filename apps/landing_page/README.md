@@ -69,5 +69,4 @@ all pages.
 | `views/`, `components/`, `styles/` | pages, what they are made of, and how they look |
 | `public/` | static files |
 | `lib/app.dart` | props of the pages |
-| `lib/plugins.dart` | marks pages as Indonesian (`<html lang="id">`) |
 | `tool/` | turns `content/` into Dart, and the website into files |
