@@ -219,7 +219,7 @@ export default Page;
 
       expect(finds("const a = cycle.action('t.add', { relod: ['t.list'] });"), [
         '3:13 LAHG1018 cycle.action(\'t.add\', …) has no option "relod": '
-            'it takes data, reset, reload and open',
+            'it takes data, reset, reload, open and expect',
       ]);
       expect(finds("const a = cycle.action('add a task');"), [
         startsWith('3:13 LAHG1018 cycle.action() takes the name'),
