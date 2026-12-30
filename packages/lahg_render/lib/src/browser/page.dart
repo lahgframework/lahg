@@ -5,12 +5,15 @@ library;
 import 'dart:async';
 import 'dart:convert' show jsonDecode;
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 
+import 'package:lahg_core/language.dart' show encodePart;
 import 'package:lahg_dom/browser.dart' show startDrag;
 import 'package:lahg_dom/lahg_dom.dart';
 import 'package:web/web.dart';
 
 import '../service_stub.dart' show rpcError;
+import 'visitor.dart';
 
 /// What the page layer asks of the island layer.
 abstract interface class IslandLayer {
@@ -34,6 +37,7 @@ void startPage(IslandLayer islands) {
   final started = _layer != null;
   _layer = islands;
   if (started) return;
+  checkUser();
   document.addEventListener('click', _onClick.toJS);
   document.addEventListener('submit', _onSubmit.toJS);
   document.addEventListener('change', _onChange.toJS);
@@ -150,6 +154,10 @@ const Set<String> _disableable = <String>{
 /// interleave their swaps and leave the DOM showing the older response last.
 Future<void> _pending = Future<void>.value();
 
+/// The time in milliseconds. `DateTime` would bring dates and calendars along.
+@JS('Date.now')
+external double currentTime();
+
 /// Header (and `<meta name="lahg-csrf">`) carrying the CSRF token of the
 /// visitor's session; absent for visitors without one.
 const String _csrfHeader = 'X-Lahg-CSRF';
@@ -172,17 +180,19 @@ Future<Response> sendRequest(
   final local = URL(url, document.baseURI).origin == window.location.origin;
 
   Future<Response> send() async {
-    final init = RequestInit(method: method);
-    init.headers =
-        <String, String>{
-              runtimeHeader: '1',
-              ...headers,
-              if (local) _csrfHeader: ?_csrfToken,
-            }.jsify()
-            as JSObject;
+    final sent = JSObject();
+    <String, String>{
+      runtimeHeader: '1',
+      ...headers,
+      if (local) _csrfHeader: ?_csrfToken,
+    }.forEach((name, value) => sent[name] = value.toJS);
+    final init = RequestInit(method: method)..headers = sent;
     if (body != null) init.body = body.toJS;
     final response = await window.fetch(url.toJS, init).toDart;
-    if (local) _csrfToken = response.headers.get(_csrfHeader) ?? _csrfToken;
+    if (local) {
+      _csrfToken = response.headers.get(_csrfHeader) ?? _csrfToken;
+      if (response.headers.get(userHeader) case final user?) changeUser(user);
+    }
     return response;
   }
 
@@ -579,8 +589,10 @@ String _serialize(HTMLFormElement form) {
   return parts.join('&');
 }
 
-String _pair(String name, String value) =>
-    '${Uri.encodeQueryComponent(name)}=${Uri.encodeQueryComponent(value)}';
+String _pair(String name, String value) => '${_part(name)}=${_part(value)}';
+
+/// As forms are sent, with `+` for a space.
+String _part(String text) => encodePart(text).replaceAll('%20', '+');
 
 /// Replaces [element]'s target node with the same node taken from the
 /// response document — the whole point of the runtime: the page updates

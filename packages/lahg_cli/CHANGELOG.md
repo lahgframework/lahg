@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0
+
+- No changes since 1.6.0.
+
 ## 1.6.0
 
 - `lahg analyze`, `lahg dev` and `lahg build` warn of code that is neither LAH nor Dart, as

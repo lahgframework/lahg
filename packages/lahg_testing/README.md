@@ -77,7 +77,8 @@ test('counts', () async {
 another.
 
 `hydrationChanges()` compares the page with what the server sent and lists every
-difference. `findBrowser()` is `null` where there is no Chrome; use it for `skip:`.
+difference. `findBrowser()` is `null` where there is no Chrome; use it for `skip:`. With
+`LAHG_REQUIRE_BROWSER=1`, for CI, it throws instead.
 
 ## Plugins
 

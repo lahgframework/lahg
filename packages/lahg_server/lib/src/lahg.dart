@@ -2070,7 +2070,9 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     final tags = _runtimeTags(html);
     if (tags.isEmpty) return html;
 
-    final index = html.toLowerCase().indexOf('</head>');
+    // The page of the compiler has it in small letters, and early.
+    var index = html.indexOf('</head>');
+    if (index < 0) index = html.toLowerCase().indexOf('</head>');
     if (index < 0) return '$tags\n$html';
     return '${html.substring(0, index)}$tags\n${html.substring(index)}';
   }
@@ -2078,11 +2080,14 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   /// What [html] needs in its head to be interactive.
   String _runtimeTags(String html) {
     // base64url and "~", "." only, so nothing to escape.
-    final csrf = LahgContext.current?.sessionOrNull?.csrfToken;
+    final session = LahgContext.current?.sessionOrNull;
+    final csrf = session?.csrfToken;
+    final user = session == null ? null : sessionUserTag(session);
     final runtime = asset(clientRuntimeUrl);
     final islands = asset(_islandsUrl);
     return [
       if (csrf != null) '<meta name="lahg-csrf" content="$csrf">',
+      if (user != null) '<meta name="lahg-user" content="$user">',
       // The runtime would only ask for it once it runs. With a page that
       // waits for some of its islands, that may be never.
       if ((assets?.files.containsKey(_islandsUrl) ?? false) &&

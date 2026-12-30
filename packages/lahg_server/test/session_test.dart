@@ -105,6 +105,7 @@ void main() {
     }) => serve(
       files: {
         'views/form.lah': 'function P({ csrfToken }) { return <form><input type="hidden" name="_csrf" value={csrfToken} /></form>; }\nexport default P;',
+        'views/live.lah': 'function P() { return <button data-lahg-post="/x">x</button>; }\nexport default P;',
       },
       clientRuntime: 'unused.js',
       routes: (lahg) {
@@ -230,6 +231,35 @@ void main() {
       await browser.post('/logout');
       expect(browser.cookies, isEmpty);
       expect((await who(stolen))['id'], isNull);
+    });
+
+    test('a page says which user it is for, without the id', () async {
+      final browser = Browser(await start());
+      Future<String?> user() async =>
+          RegExp('<meta name="lahg-user" content="([^"]*)">')
+              .firstMatch((await browser.get('/live')).body)
+              ?.group(1);
+
+      await browser.post('/set/cart/3');
+      expect(browser.last['x-lahg-user'], isNull);
+      expect(await user(), isNull, reason: 'a session, but nobody signed in');
+
+      await browser.post('/login/7');
+      final ada = browser.last['x-lahg-user'];
+      expect(ada, matches(RegExp(r'^[\w-]{16}$')));
+      expect(await user(), ada);
+      await browser.post('/rotate');
+      expect(await user(), ada);
+
+      await browser.post('/login/8');
+      final other = browser.last['x-lahg-user'];
+      expect(other, isNot(ada));
+      expect(await user(), other);
+      await browser.post('/logout');
+      expect(browser.last['x-lahg-user'], '-');
+      expect(await user(), isNull);
+      await browser.post('/login/7');
+      expect(await user(), ada);
     });
 
     test('rotating keeps everything but the identifier', () async {

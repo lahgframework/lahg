@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.0
+
+- The script of the browser is 4 % smaller: it uses the functions of the browser for
+  addresses, times and headers instead of those of Dart.
+- State with `keep: true` that a signed-in user wrote is deleted when the next page is for
+  nobody or for somebody else. What was written before signing in stays.
+
 ## 1.6.0
 
 - `data-lahg-run` has the steps of a handler that does several things, or some under a

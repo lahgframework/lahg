@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.0
+
+- `encodePart` and `decodePart` in `language.dart`, for parts of addresses. In the browser
+  they use what that has.
+
 ## 1.6.0
 
 - Lists have `toSpliced(start, count, ...items)`, a copy with items taken out and put in.

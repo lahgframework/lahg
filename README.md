@@ -20,6 +20,12 @@ command, and it does not need Node.js.
 
 What each version brought. Its number leads to the release notes.
 
+### [1.7.0](docs/release-notes-v1.7.0.md) (2026-12-31)
+
+- What a signed-in user wrote into state with `keep: true` is deleted after they sign out.
+- Pages with many components that have state are rendered about 15 % faster, and the script
+  of the browser is 4 % smaller.
+
 ### [1.6.0](docs/release-notes-v1.6.0.md) (2026-12-30)
 
 - Handlers can have conditions and several steps, and hear every event of the browser.

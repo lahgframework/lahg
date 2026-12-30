@@ -450,6 +450,14 @@ class Session {
   );
 }
 
+/// Tells the client runtime one signed-in user from another, `null` for
+/// nobody: what the browser keeps of a user goes when they sign out. Not
+/// exported.
+String? sessionUserTag(Session session) => switch (session._record?.principal) {
+  null => null,
+  final principal => SessionManager._userTag(principal),
+};
+
 // ---------------------------------------------------------------------------
 // Manager
 // ---------------------------------------------------------------------------
@@ -523,10 +531,27 @@ class SessionManager {
     _markPrivate(context);
     // The page still holds the token of the previous identifier.
     context.request.response.headers.set(csrfHeader, csrf._issue(id));
+    if (record.principal case final principal?) {
+      _tellUser(context, _userTag(principal));
+    }
   }
 
-  void _clearCookie(LahgContext context) =>
-      context.deleteCookie(cookieName, secure: secure);
+  void _clearCookie(LahgContext context) {
+    context.deleteCookie(cookieName, secure: secure);
+    _tellUser(context, '-');
+  }
+
+  /// The page that is open deletes what the browser keeps of somebody else.
+  static void _tellUser(LahgContext context, String user) =>
+      context.request.response.headers.set(_userHeader, user);
+
+  /// Response header saying who is signed in now, `-` for nobody.
+  static const String _userHeader = 'X-Lahg-User';
+
+  /// Tells one user from another without showing the id.
+  static String _userTag(Principal principal) => base64Url
+      .encode(sha256.convert(utf8.encode('lahg:${principal.id}')).bytes)
+      .substring(0, 16);
 
   /// Keeps shared caches from storing what belongs to one visitor.
   static void _markPrivate(LahgContext context) => context

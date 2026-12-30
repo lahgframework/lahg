@@ -11,6 +11,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Tests in Chrome fail where there is none, instead of being skipped.
+  LAHG_REQUIRE_BROWSER: "1"
+
 jobs:
   # ---------------------------------------------------------------------------
   # Every package on its own: dependencies, analysis, all of its tests. The
@@ -66,25 +70,17 @@ jobs:
           include-hidden-files: true
 
   # ---------------------------------------------------------------------------
-  # The browser runtime in the other engines, and a production build of
+  # The browser runtime in Firefox, and a production build of
   # examples/library_app with sign-in, forms, dialogs and navigation. Chrome is part
-  # of the job above.
+  # of the job above, and Safari in macos.yml, which is started by hand.
   # ---------------------------------------------------------------------------
   browsers:
-    name: browsers (${{ matrix.browser }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - browser: firefox
-            os: ubuntu-latest
-          - browser: safari
-            os: macos-latest
+    name: browsers (firefox)
+    runs-on: ubuntu-latest
     env:
       MOZ_HEADLESS: "1"
       # The browser has to be there: without it the test fails.
-      LAHG_TEST_BROWSERS: ${{ matrix.browser }}
+      LAHG_TEST_BROWSERS: firefox
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -94,12 +90,8 @@ jobs:
         with:
           sdk: 3.14.0
 
-      - name: Allow Safari to be driven
-        run: sudo safaridriver --enable
-        if: matrix.browser == 'safari'
-
       - name: Browser runtime
-        run: dart run tools/check_release.dart --only lahg_render,tests --browsers ${{ matrix.browser }}
+        run: dart run tools/check_release.dart --only lahg_render,tests --browsers firefox
 
       - name: A production build
         run: dart test test/browsers_test.dart
@@ -216,7 +208,8 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # The SDK for each platform, used the way somebody does who downloads it. The
-  # archives of the run of a tagged commit are what a release consists of.
+  # archives of the run of a tagged commit are what a release consists of; the
+  # one for macOS comes from macos.yml.
   # ---------------------------------------------------------------------------
   sdk:
     name: sdk (${{ matrix.os }})
@@ -224,7 +217,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

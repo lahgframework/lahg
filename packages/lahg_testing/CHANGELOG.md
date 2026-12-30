@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.0
+
+- With `LAHG_REQUIRE_BROWSER=1`, tests that need Chrome fail where there is none instead of
+  being skipped.
+
 ## 1.6.0
 
 - `Browser.hover` and `Browser.drag`, with the real mouse of the browser.

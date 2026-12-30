@@ -11,6 +11,9 @@ import 'package:test/test.dart';
 /// group('in the browser', () { ... },
 ///     skip: findBrowser() == null ? 'needs Chrome' : null);
 /// ```
+///
+/// With `LAHG_REQUIRE_BROWSER=1` it throws instead of returning `null`: on a
+/// machine that is to run every test, a missing browser is a failure.
 String? findBrowser() {
   final named = Platform.environment['CHROME_EXECUTABLE'];
   if (named != null) return named;
@@ -22,7 +25,15 @@ String? findBrowser() {
     for (final name in ['google-chrome', 'chromium', 'chromium-browser'])
       '/usr/bin/$name',
   ];
-  return candidates.where((path) => File(path).existsSync()).firstOrNull;
+  final found = candidates.where((path) => File(path).existsSync()).firstOrNull;
+  if (found == null && Platform.environment['LAHG_REQUIRE_BROWSER'] == '1') {
+    throw StateError(
+      'There is no Chrome, and LAHG_REQUIRE_BROWSER is set. Looked for:\n'
+      '${candidates.join('\n')}\n'
+      'CHROME_EXECUTABLE names one that is elsewhere',
+    );
+  }
+  return found;
 }
 
 /// Starts a [Browser] and closes it after the test, or after all tests when

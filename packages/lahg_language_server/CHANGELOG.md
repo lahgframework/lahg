@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0
+
+- No changes since 1.6.0.
+
 ## 1.6.0
 
 - LAHG2004 warns of code that is neither LAH nor Dart: `<script>` in a component, `.jsx`

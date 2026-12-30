@@ -6,8 +6,10 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:js_interop';
+import 'dart:math';
 
-import 'package:lahg_core/language.dart' show attributeText, safeAttribute;
+import 'package:lahg_core/language.dart'
+    show attributeText, decodePart, encodePart, safeAttribute;
 import 'package:lahg_dom/browser.dart';
 import 'package:lahg_dom/lahg_dom.dart';
 import 'package:web/web.dart';
@@ -20,6 +22,7 @@ import '../reconcile.dart';
 import '../service_stub.dart';
 import 'kept_values.dart';
 import 'page.dart';
+import 'visitor.dart';
 
 /// Prefix of the RPC doors on the server: `POST /_lahg/rpc/<action>`.
 const String rpcPrefix = '/_lahg/rpc/';
@@ -38,6 +41,12 @@ void bindIslands([Set<Element> wanted = const {}]) {
   if (_isListening) return;
   _isListening = true;
   window.addEventListener('pageshow', _onPageShow.toJS);
+  onUserChange = () {
+    if (_keptValues.names.isEmpty) return;
+    claimKept();
+    _keptValues.forgetUnsaved();
+    _takeKept();
+  };
 }
 
 bool _isListening = false;
@@ -47,12 +56,9 @@ bool _isListening = false;
 void _onPageShow(PageTransitionEvent event) {
   if (event.persisted) {
     _leaving = null;
+    if (hasUserLeft()) _keptValues.forgetUnsaved();
     // Another page may have changed it since.
-    for (final name in _keptValues.names) {
-      if (_keptValues.current(name) case (:final value)?) {
-        _sharedValues.put(name, value);
-      }
-    }
+    _takeKept();
     _islandRoots.forEach(_showLeft);
     // What the queries answered may be long ago.
     _reloadQueries();
@@ -64,6 +70,15 @@ void _onPageShow(PageTransitionEvent event) {
     if (state == null || !_islandParts.containsKey(id)) return;
     _passOn(root, state, _changedFields(root));
   });
+}
+
+/// Gives the page what the browser keeps now.
+void _takeKept() {
+  for (final name in _keptValues.names) {
+    if (_keptValues.current(name) case (:final value)?) {
+      _sharedValues.put(name, value);
+    }
+  }
 }
 
 /// Makes the fields of island [root] that opened the other page show the state
@@ -1132,7 +1147,9 @@ void _bindListener(Element element, _Part part, IslandListener listener) {
 class _TimerRun {
   /// What it runs for, `null` while it does not.
   String? cause;
-  DateTime due = DateTime(0);
+
+  /// When it is over, as [currentTime] tells it.
+  double due = 0;
   bool isDone = false;
 }
 
@@ -1141,17 +1158,17 @@ final Expando<List<_TimerRun>> _timerRuns = Expando();
 void _bindTimer(Element element, _Part part, IslandTimer timer, _TimerRun run) {
   final (:time, :isRepeated, when: condition, :steps) = timer;
   Timer? running;
-  var pause = Duration.zero;
+  var pause = 0.0;
 
   void schedule() {
-    final left = run.due.difference(DateTime.now());
-    running = Timer(left.isNegative ? Duration.zero : left, () {
+    final left = max(0, run.due - currentTime());
+    running = Timer(Duration(microseconds: (left * 1000).round()), () {
       running = null;
       if (isRepeated) {
-        final now = DateTime.now();
-        run.due = run.due.add(pause);
+        final now = currentTime();
+        run.due += pause;
         // The computer slept, or the browser held it back.
-        if (run.due.isBefore(now)) run.due = now.add(pause);
+        if (run.due < now) run.due = now + pause;
         schedule();
       } else {
         run.isDone = true;
@@ -1178,13 +1195,8 @@ void _bindTimer(Element element, _Part part, IslandTimer timer, _TimerRun run) {
         if (milliseconds is! num || !milliseconds.isFinite) {
           throw IslandException('"$milliseconds" is no time');
         }
-        pause = Duration(
-          microseconds: (milliseconds * 1000).round().clamp(
-            isRepeated ? 10000 : 0,
-            // What a browser can wait for.
-            0x7fffffff * 1000,
-          ),
-        );
+        // What a browser can wait for.
+        pause = milliseconds.toDouble().clamp(isRepeated ? 10 : 0, 0x7fffffff);
         cause = jsonEncode([value, milliseconds]);
       }
     } catch (error) {
@@ -1196,7 +1208,7 @@ void _bindTimer(Element element, _Part part, IslandTimer timer, _TimerRun run) {
       run
         ..cause = cause
         ..isDone = false
-        ..due = DateTime.now().add(pause);
+        ..due = currentTime() + pause;
     }
     if (cause != null && !run.isDone && running == null) schedule();
   });
@@ -1565,12 +1577,12 @@ List<({Object? key, Node node})> _readEachItems(Comment start, Comment end) {
 }
 
 String? _rowKey(Node row) => _isRowStart(row)
-    ? Uri.decodeComponent(row.nodeValue!.substring(_rowStart.length))
+    ? decodePart(row.nodeValue!.substring(_rowStart.length))
     : (row as Element).getAttribute('data-lahg-k');
 
 void _setRowKey(Node row, String key) {
   if (_isRowStart(row)) {
-    row.nodeValue = '$_rowStart${Uri.encodeComponent(key)}';
+    row.nodeValue = '$_rowStart${encodePart(key)}';
   } else {
     (row as Element).setAttribute('data-lahg-k', key);
   }
@@ -1905,7 +1917,7 @@ URL _ownAddress(String written) {
 /// The action whose success opened a page, while that is loaded. Running it
 /// again would do the same thing twice. When the page does not come, as with
 /// a download, it can run again after [until].
-({ReactiveState state, String into, DateTime until})? _leaving;
+({ReactiveState state, String into, double until})? _leaving;
 
 /// Opens the page [address] after a success with the answer [data], and says
 /// whether this page is left for it.
@@ -2082,7 +2094,7 @@ void _runAction(
   if (_leaving case final leaving?
       when identical(leaving.state, state) &&
           leaving.into == into &&
-          DateTime.now().isBefore(leaving.until)) {
+          currentTime() < leaving.until) {
     return;
   }
 
@@ -2127,11 +2139,7 @@ void _runAction(
     });
     if (options.open case final address?
         when _openAfter(address, answer.data)) {
-      _leaving = (
-        state: state,
-        into: into,
-        until: DateTime.now().add(const Duration(seconds: 5)),
-      );
+      _leaving = (state: state, into: into, until: currentTime() + 5000);
       return;
     }
     _reloadQueries(options.reload);

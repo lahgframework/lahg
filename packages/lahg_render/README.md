@@ -114,7 +114,7 @@ bundle, no virtual DOM.
 | `data-lahg-island="id"` | island root; its id keys the live state |
 | `data-lahg-state='{"count":0}'` | serialised initial state |
 | `data-lahg-share='{"open":"panel"}'` | state key → the name under which islands share it: a change in one is a change in all |
-| `data-lahg-keep="draft step"` | names of shared state that is kept in `sessionStorage` for the other pages |
+| `data-lahg-keep="draft step"` | names of shared state that is kept in `sessionStorage` for the other pages, until the user signs out |
 | `data-lahg-on='{"click":["count"]}'` | DOM event → the state keys that event updates |
 | `data-lahg-update='{"count":"count + 1"}'` | state key → expression evaluated on update; `"blur form"` as key is for `form` on `blur` only, where two events update one key |
 | `data-lahg-rpc='{"click":{"action":"todos.toggle","args":"{id: 1}"}}'` | event → RPC: POST `/_lahg/rpc/<action>` with the evaluated args, apply the returned state. `data`, `error` and `busy` name state keys for the outcome; `into` the one of a `cycle.action()`, with `key` for one of its rows and `open` for the page after a success |
@@ -163,8 +163,8 @@ bundle, no virtual DOM.
 ## Building
 
 `lahg build` calls `ClientRuntime.buildForProduction()`, which can split the
-runtime: `lahg.js` (navigation, swaps, forms; about 45 KB gzipped) and
-`islands.js` (24 KB), fetched when the page has an island that is due. Together
+runtime: `lahg.js` (navigation, swaps, forms; about 46 KB gzipped) and
+`islands.js` (38 KB), fetched when the page has an island that is due. Together
 they are larger than one script, so `lahg build` only does this where a page
 gains from it.
 
@@ -189,5 +189,5 @@ await LahgServer(root: 'app', clientRuntime: runtime.artifact.path).start();
   `build/lahg.js`, has another content or comes from another folder.
 * `build/lahg.js` is **git-ignored** — sources are the truth, the artifact is
   reproducible on any machine with the Dart SDK.
-* The size gate (enforced in tests) is **150 KB gzipped**; the current build
-  has about 62 KB.
+* The size gate (enforced in tests) is **82 KB gzipped**; the current build
+  has about 77 KB.

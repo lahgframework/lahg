@@ -2,6 +2,7 @@
 /// server checks them when it renders, the browser fills them in.
 library;
 
+import 'encoding.dart';
 import 'operators.dart';
 
 /// `:id` as a whole segment of a path, or as the value of a query.
@@ -42,7 +43,7 @@ String fillAddress(String address, Map<Object?, Object?> values) {
         text.split(_separator).any((part) => part == '.' || part == '..')) {
       throw FormatException('":$name" of "$address" cannot be "$text"');
     }
-    return '${match[1]}${Uri.encodeComponent(text)}';
+    return '${match[1]}${encodePart(text)}';
   });
 }
 
