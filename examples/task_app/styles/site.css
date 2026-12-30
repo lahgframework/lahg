@@ -1,3 +1,10 @@
+/* One page fades into the next, where the browser can do that. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+
 body {
   margin: 0;
   background: var(--lahg-color-background);

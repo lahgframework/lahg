@@ -4,7 +4,8 @@ import FormField from 'package:lahg_ui/composites/form-field.lah';
 // Knows nothing of the list and the count. After a success, `reload` asks every
 // query of the page with these names again.
 function AddTask(props, cycle) {
-  const title = cycle.state('');
+  // What was typed is still there after a look at another page.
+  const title = cycle.state('', { share: 'new-task', keep: true });
   const add = cycle.action('tasks.add', { reset: ['title'], reload: ['tasks.list', 'tasks.count'] });
   return (
     <form className="add" noValidate onSubmit={() => add.run({ title: title.value })}>

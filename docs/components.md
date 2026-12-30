@@ -107,7 +107,8 @@ export default Page;
 ```
 
 A component that calls `cycle.state` or `useState` is an island of its own. Inside another island it
-cannot use the state or the handlers of that one; the compiler warns about it. Values
+cannot use the state or the handlers of that one; the compiler warns about it. Both can
+declare the same state with [`share`](language.md#shared-state) instead. Values
 that come from state stay alive through any number of components without state,
 also when they go through expressions, class names or `{...rest}`.
 

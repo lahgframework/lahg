@@ -69,7 +69,7 @@ reads it. This follows the state:
 | components | the state may be passed on as props and `children`, through any number of components without state of their own |
 
 | constants | `const total = price * count`, also through `useMemo`, a context, or a hook of your own that returns a value, a list or an object |
-| `cycle.state` | `const title = cycle.state('')` holds a value of any type. It is read as `{title.value}`, and changed with `title.value = …`, `title.set(…)` or `title.update((old) => …)`. `const [title, setTitle] = useState('')` does the same with two names |
+| `cycle.state` | `const title = cycle.state('')` holds a value of any type. It is read as `{title.value}`, and changed with `title.value = …`, `title.set(…)` or `title.update((old) => …)`. `const [title, setTitle] = useState('')` does the same with two names. Components can [share](#shared-state) it |
 | `cycle.query` | `const tasks = cycle.query('tasks.list', { page: 1 })` asks a server function when the page is open, and is read as `tasks.isBusy`, `tasks.data` or `tasks.error`; see [below](#queries) |
 | `cycle.action` | `const add = cycle.action('tasks.add')` calls a server function with `add.run({ title })` and is read as `add.isBusy`, `add.data` or `add.error`; see [below](#actions) |
 | `cycle.navigator` | `cycle.navigator.to('/tasks')` opens another page from an event handler; see [below](#navigation) |
@@ -119,6 +119,84 @@ Nothing else in such a handler happens. Of the event they can read
 `validationMessage`. Loops, conditions around a change and variables are reported, since
 the handler would do nothing.
 
+### Shared state
+
+State belongs to the component that declares it. With `share`, all components of the page
+that use the same name have it together, wherever they are:
+
+```jsx
+function Toggle(props, cycle) {
+  const open = cycle.state(false, { share: 'panel' });
+  return <button type="button" onClick={() => open.value = !open.value}>{open.value ? 'Hide' : 'Show'}</button>;
+}
+
+function Panel(props, cycle) {
+  const open = cycle.state(false, { share: 'panel' });
+  return <section>{open.value && <p>Version 1</p>}</section>;
+}
+
+function Page() {
+  return (
+    <main>
+      <title>Panel</title>
+      <h1>Panel</h1>
+      <Toggle />
+      <Panel />
+    </main>
+  );
+}
+
+export default Page;
+```
+
+- It is for what belongs to the user interface: an open panel, a draft, what is selected.
+  Components that show the same data of the server ask the same [query](#queries).
+- A component inside of another one with state can change that state only in this way.
+- Write the same first value everywhere. Where they differ, the one of the component that
+  is rendered first counts, and that is reported.
+- The value stays as long as the page: a component that appears later has it as it is now.
+  Another page, or a reload, starts with the first value again, unless it is
+  [kept](#state-that-is-kept).
+- A name has letters, digits, `.`, `_` and `-`. It may be worked out, as in
+  `` { share: `note-${id}` } ``, but not from state: that is reported. A name that only one place uses and that is nearly another one
+  is reported, since it is probably misspelled.
+- A component that shares state is brought to life as soon as the page is there, also with
+  `data-lahg-hydrate`.
+
+### State that is kept
+
+Every page starts with the first values of its state. With `keep`, shared state is there
+again on the next page that uses the name, and after a reload:
+
+```jsx
+function NewTask(props, cycle) {
+  const title = cycle.state('', { share: 'new-task', keep: true });
+  const add = cycle.action('tasks.add', { reset: ['title'] });
+  return (
+    <form onSubmit={() => add.run({ title: title.value })}>
+      <input aria-label="Title" value={title.value} onInput={(e) => title.value = e.target.value} />
+      <button type="submit" disabled={add.isBusy}>Add</button>
+    </form>
+  );
+}
+
+export default NewTask;
+```
+
+- The browser keeps one value for each name, as JSON in the `sessionStorage` of the tab. It
+  is gone when the tab is closed, and other tabs do not have it.
+- The last change counts, also on a page that the visitor comes back to.
+- `reset` of an [action](#actions) takes out what is kept. A form that is posted without an
+  action does not: its draft is there again on the next page.
+- The server does not know the value. The page is sent with the first one, and shows the
+  other as soon as the script runs.
+- When the browser stores nothing, or what is stored is of another type than the first value,
+  the state starts with the first value.
+- **Signing out does not delete it.** Whoever uses the tab next can see it, so keep nothing
+  that only one person may read.
+- It is for drafts and steps. A filter or a page number belongs into the
+  [address](#navigation), and data on the server.
+
 ### Queries
 
 `cycle`, the second parameter of a component, asks a
@@ -148,15 +226,33 @@ export default TaskList;
 
 - The input is an object of texts, numbers, booleans, lists and objects. It is part of the
   page, so a visitor can read and change it: the server function checks it.
-- The input is what it was when the page was rendered. State in it is reported, since the
-  query does not follow it; run an [action](#actions) where the state changes.
+- State in the input is followed: when it changes, the query is asked again. While somebody
+  types, it waits for a pause of a quarter of a second. Of several answers the one to the
+  last input counts.
+- Meanwhile, and after a failure, the page has the data from before. `isBusy` is for the
+  first answer, and for the next one after a failure.
 - Queries of a page with the same name and input share one request.
 - An action asks a query again with [`reload`](#actions).
 - When a visitor comes back to the page with the back or forward button, the queries are
   asked again. The page shows the data it had until the answer is there.
 
+```jsx
+function Search(props, cycle) {
+  const text = cycle.state('');
+  const found = cycle.query('tasks.find', { text: text.value });
+  return (
+    <section>
+      <input aria-label="Search" value={text.value} onInput={(e) => text.value = e.target.value} />
+      <ul>{found.data?.map((task) => <li key={task.id}>{task.title}</li>)}</ul>
+    </section>
+  );
+}
+
+export default Search;
+```
+
 `cycle.query(() => cycle.service('tasks').call('list', {}), [])` is the longer way to write
-`cycle.query('tasks.list')`.
+`cycle.query('tasks.list')`. It does not follow state.
 
 ### Actions
 
@@ -258,6 +354,38 @@ export default Page;
 Actions run one after the other, in the order of the clicks. Each is busy from its click
 on, also while it waits for the one before.
 
+A page can show the result before the server has answered, when there is no doubt what it
+will be. This row says that a task is done from the click on, and has its button again when
+the server refuses:
+
+```jsx
+function TaskList(props, cycle) {
+  const tasks = cycle.query('tasks.list');
+  const finish = cycle.action('tasks.finish', { reload: ['tasks.list'] });
+  return (
+    <ul>
+      {tasks.data?.map((task) => (
+        <li key={task.id}>
+          {task.title}
+          {task.done || finish.of(task.id).isBusy || finish.of(task.id).isSuccess
+            ? <b>Done</b>
+            : <button type="button" onClick={() => finish.of(task.id).run({ id: task.id })}>Finish</button>}
+          {finish.of(task.id).isError && <p role="alert">{finish.of(task.id).error.message}</p>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default TaskList;
+```
+
+- `isSuccess` is for the moment between the answer and the new list. It stays, so this is not
+  for something that can be undone on the same page, nor for ids that are used again.
+- Other components, such as a count, follow when the server has answered.
+- A visitor who leaves at once may do so before the server has all calls.
+- Something new has no id before the server gives it one. Show that it is being added instead.
+
 [Components](components.md#a-page-that-talks-to-the-server) has a larger example with
 `lahg_ui`, and [Services](services.md) the Dart code behind it.
 
@@ -336,6 +464,29 @@ export default Tasks;
 - When a visitor comes back to the page, such a field shows what the address says, and not
   what was chosen on leaving.
 
+#### From one page to the next
+
+Browsers can let one page fade into the next. A stylesheet that all pages have turns it on:
+
+```css
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+
+  .site-header {
+    view-transition-name: header;
+  }
+}
+```
+
+- It works for links as well as for `cycle.navigator`, between pages of the same site that
+  both have the rule.
+- An element with a `view-transition-name` that is on both pages moves from its old place to
+  the new one, or stays. A name may be on a page only once.
+- A browser that does not know the rule shows the next page as always, and so does one whose
+  user wants less motion.
+
 ### Names and options that are wrong
 
 The server knows its functions, so it logs a warning when it renders a page that calls one
@@ -367,7 +518,7 @@ calls the server does not run for this: nothing is sent because a page is shown.
 - A variable that is assigned to (`let label = 'a'; if (open) label = 'b';`) keeps its value.
   Write `const label = open ? 'b' : 'a'`; this is reported.
 - A component with state of its own is an island of its own. It cannot change the state of
-  the one around it; inside the rows of a list, new rows start with the state the first
+  the one around it, unless both [share](#shared-state) it; inside the rows of a list, new rows start with the state the first
   row was sent with.
 - `useEffect` runs on the server, once per render, and never in the browser. Compute what
   depends on the state instead of keeping it in a second state, and do in the handler what

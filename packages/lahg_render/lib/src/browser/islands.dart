@@ -14,6 +14,7 @@ import '../island.dart';
 import '../reactive.dart';
 import '../reconcile.dart';
 import '../service_stub.dart';
+import 'kept_values.dart';
 import 'page.dart';
 
 /// Prefix of the RPC doors on the server: `POST /_lahg/rpc/<action>`.
@@ -42,6 +43,12 @@ bool _isListening = false;
 void _onPageShow(PageTransitionEvent event) {
   if (event.persisted) {
     _leaving = null;
+    // Another page may have changed it since.
+    for (final name in _keptValues.names) {
+      if (_keptValues.current(name) case (:final value)?) {
+        _sharedValues.put(name, value);
+      }
+    }
     // What the queries answered may be long ago.
     _reloadQueries();
     return;
@@ -116,6 +123,61 @@ ReactiveState _newState(Map<String, Object?> values) {
   return state;
 }
 
+/// What islands share with `cycle.state(first, { share: 'name' })`. A value
+/// stays as long as the page, also while no island on it shows it.
+final SharedValues _sharedValues = SharedValues(onChange: _keptValues.save);
+
+/// Those that other pages of the site have as well: `{ keep: true }`.
+final KeptValues _keptValues = KeptValues();
+
+/// The names of what island [root] shares and the browser keeps.
+Set<String> _keptNames(Element root) => {
+  ...?root
+      .getAttribute('${_prefix}keep')
+      ?.split(' ')
+      .where((name) => name.isNotEmpty),
+};
+
+/// Gives the page what was kept of island [root], as far as it is not there
+/// already.
+void _restoreKept(Element root, ReactiveState state) {
+  final names = _keptNames(root);
+  if (names.isEmpty) return;
+  _sharedKeys(root).forEach((key, name) {
+    if (!names.contains(name) || _keptValues.knows(name)) return;
+    _keptValues.start(name, _firstValues[state]?[key]);
+    if (_sharedValues.has(name)) return;
+    if (_keptValues.read(name) case (:final value)?) {
+      _sharedValues.put(name, value);
+    }
+  });
+}
+
+/// Whether the visitor came back to this page or loaded it again, so that the
+/// browser may have filled in what was in the fields before.
+final bool _isComingBack = () {
+  try {
+    final entries = window.performance.getEntriesByType('navigation').toDart;
+    final entry = entries.firstOrNull as PerformanceNavigationTiming?;
+    return entry != null &&
+        const {'back_forward', 'reload'}.contains(entry.type);
+  } catch (_) {
+    return false;
+  }
+}();
+
+/// The keys that island [root] shares, with the names they are shared by.
+Map<String, String> _sharedKeys(Element root) {
+  final source = root.getAttribute('${_prefix}share');
+  if (source == null) return const {};
+  try {
+    return islandShares(source);
+  } catch (error) {
+    console.warn('lahg: $error'.toJS);
+    return const {};
+  }
+}
+
 /// Root element each live island was bound to — how a rebind after a swap
 /// tells an island that stayed in the page from one the response brought.
 final Map<String, Element> _islandRoots = <String, Element>{};
@@ -123,6 +185,8 @@ final Map<String, Element> _islandRoots = <String, Element>{};
 /// When island [root] is to be bound.
 String _hydrateStrategy(Element root) {
   if (_wanted.contains(root)) return 'immediate';
+  // What it shows can change at any time, through another island.
+  if (root.hasAttribute('${_prefix}share')) return 'immediate';
   final raw = root.getAttribute('${_prefix}hydrate')?.trim().toLowerCase();
   switch (raw) {
     case 'idle':
@@ -315,7 +379,7 @@ void _rebindAfterSwap() {
 ///    runtime refused. Markers are authoritative and no mismatch is
 ///    reported — there is no second opinion to compare against.
 void _bindIslands() {
-  _disposeIslands();
+  disposeAllIslands();
 
   final rootsById = <String, Element>{};
   final roots = document.querySelectorAll('[data-lahg-island]');
@@ -634,13 +698,18 @@ void disposeIsland(String islandId) {
     _pendingCancels.remove(cancel);
   }
   _islandParts.remove(islandId)?.end();
-  _islandStates.remove(islandId);
+  final state = _islandStates.remove(islandId);
+  if (state != null) _sharedValues.leave(state);
   // Marks the element, so a later swap elsewhere does not revive the island.
   _islandRoots.remove(islandId)?.setAttribute('${_prefix}disposed', '');
 }
 
-/// Ends all islands.
-void disposeAllIslands() => _disposeIslands();
+/// Ends all islands, and forgets what they shared.
+void disposeAllIslands() {
+  _disposeIslands();
+  _sharedValues.clear();
+  _keptValues.clear();
+}
 
 /// Ends every island before the page is bound again, so that those which were
 /// swapped out let go of their elements.
@@ -656,6 +725,7 @@ void _disposeIslands() {
     part.end();
   }
   _islandParts.clear();
+  _islandStates.values.forEach(_sharedValues.leave);
   _islandStates.clear();
   _islandRoots.clear();
 }
@@ -683,6 +753,10 @@ void _bindIslandNow(Element root, String id, ReactiveState state) {
       console.warn('lahg: island state is not serialisable: $error'.toJS);
     }
   });
+  // Only now: binding took it that the page shows the state it was sent with.
+  _restoreKept(root, state);
+  _sharedValues.join(state, _sharedKeys(root));
+  _followQueries(root, part);
   _passOn(root, state, changed);
 }
 
@@ -775,6 +849,11 @@ void _passOn(Element root, ReactiveState state, List<_Filled> filled) {
         when shown == (_isCheckable(field) ? '$checked' : value)) {
       continue;
     }
+    // What was kept is newer than what the browser remembers of the field.
+    if (_isComingBack && _isKeptIn(field, root)) {
+      _show(field, scope);
+      continue;
+    }
     if (_isCheckable(field)) {
       (field as HTMLInputElement).checked = checked;
     } else {
@@ -798,13 +877,37 @@ void _passOn(Element root, ReactiveState state, List<_Filled> filled) {
     if (!isTold) continue;
     _told[field] = '$checked $value';
     // The handler may have made something else of it.
-    if (_shownBy(field, scope) case final shown?) {
-      if (_isCheckable(field)) {
-        (field as HTMLInputElement).checked = shown == 'true';
-      } else {
-        _setInputValue(field, shown);
-      }
+    _show(field, scope);
+  }
+}
+
+/// Puts into [field] what the state [scope] wants there.
+void _show(Element field, Map<String, Object?> scope) {
+  if (_shownBy(field, scope) case final shown?) {
+    if (_isCheckable(field)) {
+      (field as HTMLInputElement).checked = shown == 'true';
+    } else {
+      _setInputValue(field, shown);
     }
+  }
+}
+
+/// Whether what somebody enters in [field] of island [root] goes to state that
+/// the browser keeps.
+bool _isKeptIn(Element field, Element root) {
+  final names = _keptNames(root);
+  if (names.isEmpty) return false;
+  final owner = _islandElementOf(field);
+  if (owner == null) return false;
+  final shares = _sharedKeys(root);
+  try {
+    final on = islandEvents(owner.getAttribute('${_prefix}on') ?? '');
+    return [
+      ...?on['input'],
+      ...?on['change'],
+    ].any((key) => names.contains(shares[key]));
+  } catch (_) {
+    return false; // reported when the event comes
   }
 }
 
@@ -1224,6 +1327,80 @@ typedef _Query = ({
   String slot,
 });
 
+/// The input each query of a state was asked with last, by its key.
+final Expando<Map<String, String>> _askedWith = Expando();
+
+/// Queries whose input has changed, by their state and key.
+final Map<(ReactiveState, String), ({Element root, _Query query})> _changed =
+    {};
+Timer? _changedTimer;
+
+/// How long nobody has to type before a query is asked again.
+const Duration _typingPause = Duration(milliseconds: 250);
+
+/// Whether the state changes now because somebody types.
+bool _isTyping = false;
+
+/// Asks the queries of island [root] again when state in their input changes.
+void _followQueries(Element root, _Part part) {
+  final source = root.getAttribute('${_prefix}query');
+  if (source == null || source.isEmpty) return;
+  final List<_Query> queries;
+  try {
+    queries = islandQueries(source);
+  } catch (_) {
+    return; // reported where they are asked
+  }
+  final state = part.state;
+  for (final query in queries) {
+    if (_isJson(query.args)) continue; // no state in it
+    part.follow('query:${query.key}', () {
+      final input = jsonEncode(evaluateIsland(query.args, state: state));
+      final asked = _askedWith[state]?[query.key];
+      if (asked == null || asked == input) return;
+      _changed[(state, query.key)] = (root: root, query: query);
+      _changedTimer?.cancel();
+      _changedTimer = Timer(
+        _isTyping ? _typingPause : Duration.zero,
+        _askChanged,
+      );
+    });
+  }
+}
+
+bool _isJson(String source) {
+  try {
+    jsonDecode(source);
+    return true;
+  } on FormatException {
+    return false;
+  }
+}
+
+/// Asks the queries whose input is another one than they were asked with.
+/// Those of several islands with the same input share a request.
+void _askChanged() {
+  final changed = Map.of(_changed);
+  _changed.clear();
+  final requests = <String, Future<_Answer>>{};
+  changed.forEach((of, query) {
+    final (state, key) = of;
+    if (!identical(
+      _islandStates[query.root.getAttribute('${_prefix}island')],
+      state,
+    )) {
+      return; // the island has ended
+    }
+    try {
+      final input = evaluateIsland(query.query.args, state: state);
+      if (_askedWith[state]?[key] == jsonEncode(input)) return;
+    } catch (_) {
+      // Becomes the error of the query.
+    }
+    unawaited(_resolveQuery(query.root, query.query, requests));
+  });
+}
+
 /// The name of the server function [query] calls.
 String _queryName(_Query query) =>
     query.service.isEmpty ? query.method : '${query.service}.${query.method}';
@@ -1267,7 +1444,9 @@ Future<void> _resolveQuery(
   final _Answer answer;
   try {
     final args = evaluateIsland(query.args, state: state);
-    answer = await (requests['$name ${jsonEncode(args)}'] ??= _post(
+    final input = jsonEncode(args);
+    (_askedWith[state] ??= {})[query.key] = input;
+    answer = await (requests['$name $input'] ??= _post(
       name,
       args,
       anyObject: true,
@@ -1364,10 +1543,16 @@ void _islandEvent(Element target, String type, Event event) {
     return;
   }
 
+  // What follows the state runs in a microtask, before this is over.
+  _isTyping =
+      type == 'input' &&
+      target.matches('input,textarea') &&
+      !_isCheckable(target);
   if (_navigate(element, type, scope, _eventOf(event)) ||
       _runUpdates(element, type, scope, _eventOf(event)) && followsDefault) {
     event.preventDefault();
   }
+  scheduleMicrotask(() => _isTyping = false);
 }
 
 /// [written] as an address of this site; an [IslandException] for others.
@@ -1577,6 +1762,8 @@ void _runAction(
     }
     put('success', answer.data);
     if (data != null) state[data] = answer.data;
+    // The island may have ended meanwhile, and others go on.
+    _sharedValues.refresh(state);
     sent.forEach((name, value) {
       // What was typed or opened since belongs to the next run.
       if (state[name] == value) state[name] = _firstValues[state]?[name];

@@ -200,6 +200,16 @@ class ServiceStubException extends FrameworkException
   String toString()
   final Map<String, Object?>? error
   final int status
+class SharedValues
+  SharedValues({void Function(String, Object?)? onChange})
+  bool has(String name)
+  final void Function(String, Object?)? onChange
+  int memberCount(String name)
+  void clear()
+  void join(ReactiveState state, Map<String, String> keys)
+  void leave(ReactiveState state)
+  void put(String name, Object? value)
+  void refresh(ReactiveState state)
 Set<String> applyIslandUpdates(Map<String, String> updates, Map<String, Object?> state, {Object? event})
 void clearStubs()
 Object? evaluateIsland(String source, {required Map<String, Object?> state, Object? event})
@@ -215,6 +225,7 @@ Map<String, ({String address, String method, String? values})> islandNavigations
 List<({String args, String key, String method, String service, String slot})> islandQueries(String source)
 Map<String, ({String action, String args})> islandRpc(String source)
 Map<String, Map<String, String>> islandRpcTargets(String source)
+Map<String, String> islandShares(String source)
 Map<String, Object?> islandState(String source)
 String islandText(Object? value)
 Map<String, String> islandUpdates(String source)

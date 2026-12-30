@@ -24,6 +24,16 @@
     "description": "A value that changes in the browser",
     "body": "const ${1:value} = cycle.state(${2:''});"
   },
+  "Shared state": {
+    "prefix": "share",
+    "description": "A value that components of the page share",
+    "body": "const ${1:open} = cycle.state(${2:false}, { share: '${3:name}' });"
+  },
+  "Kept state": {
+    "prefix": "keep",
+    "description": "A value that is there again on the next page",
+    "body": "const ${1:draft} = cycle.state(${2:''}, { share: '${3:name}', keep: true });"
+  },
   "State with a setter": {
     "prefix": "useState",
     "description": "A value that changes in the browser, for functions without cycle",

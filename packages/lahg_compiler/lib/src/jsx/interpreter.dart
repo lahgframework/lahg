@@ -31,6 +31,7 @@ import '../optimizer/rewriter.dart' show childrenOf;
 import '../optimizer/static_markup.dart';
 import 'ast.dart';
 
+import 'package:lahg_core/lahg_core.dart' show closestName;
 import 'package:lahg_core/language.dart'
     show
         addressParameters,
@@ -871,6 +872,7 @@ class LahgRuntime {
     } catch (_) {
       // Without data that was to be expected.
     }
+    _evaluator.checkSharedNames(rc);
     return [
       for (final error in rc.misuses) ?diagnosticOf(error, file: path),
       for (final (message, span) in rc.withoutEffect)
@@ -994,6 +996,7 @@ class LahgRuntime {
   );
 
   RenderResult _result(String html, RenderContext rc) {
+    _evaluator.checkSharedNames(rc);
     // Degraded state values are reported before the payload is built, so
     // they surface as warnings alongside the (possibly degraded) state.
     final warnings = List<String>.unmodifiable(<String>[
@@ -2199,9 +2202,11 @@ class Evaluator {
         return callTarget(method, args, scope, rc);
       }
       if (key == 'effect') frame.effectCalls.add((expression, scope));
-      if (key == 'query' && args.firstOrNull is String) {
-        if (expression.arguments case [_, final input, ...]) {
-          frame.queryInputs.add((input, scope));
+      if (key == 'state') {
+        if (expression.arguments.elementAtOrNull(1) case ObjectExpression(
+          properties: {'share': final name},
+        )) {
+          frame.shareNames.add((name, scope));
         }
       }
       if (key == 'action') {
@@ -2217,6 +2222,15 @@ class Evaluator {
       frame.lastCell = null;
       rc!.lastCall = null;
       final made = callTarget(method, args, scope, rc);
+      if (key == 'query' && args.firstOrNull is String) {
+        if (expression.arguments case [_, final input, ...]) {
+          frame.queryInputs.add((input, scope, frame.lastCell!.slot));
+        }
+      }
+      if (frame.lastCell?.share case final share?) {
+        final isKept = frame.lastCell!.isKept;
+        _checkShared(share, expression, args.firstOrNull, isKept, rc);
+      }
       frame.lastCell?.action?.cellNamed = (name) =>
           rc.resolver(this)?.cellOf(IdentifierExpression(name), scope) ??
           // A name a hook was given is one of the component around it.
@@ -2776,12 +2790,8 @@ class Evaluator {
   Object? _cycleMember(UICycle cycle, String key) {
     switch (key) {
       case 'state':
-        return (List<Object?> args) => cycle.state(
-          args.isNotEmpty ? args.first : null,
-          key: args.length > 1 && args[1] is Map
-              ? (args[1] as Map)['key'] as String?
-              : null,
-        );
+        return (List<Object?> args) =>
+            cycle.stateWith(args.elementAtOrNull(0), args.elementAtOrNull(1));
       case 'effect':
         return (List<Object?> args) => cycle.effect(
           args.isNotEmpty ? args.first : null,
@@ -3235,11 +3245,15 @@ class Evaluator {
   }
 
   /// The attributes of the element that stands for [island]: its id and state,
-  /// and the queries the browser has to send.
+  /// what of it is shared, and the queries the browser has to send.
   static String _rootMarker(Island island) {
     final state = RenderContext.encodeState(island.state);
+    final shares = island.shares;
+    final keeps = island.keeps;
     final marker =
-        ' data-lahg-island="${island.id}" data-lahg-state="${escapeHtml(state)}"';
+        ' data-lahg-island="${island.id}" data-lahg-state="${escapeHtml(state)}"'
+        '${shares.isEmpty ? '' : ' data-lahg-share="${escapeHtml(jsonEncode(shares))}"'}'
+        '${keeps.isEmpty ? '' : ' data-lahg-keep="${escapeHtml(keeps.join(' '))}"'}';
     if (island.pendingQueries.isEmpty) return marker;
     final queries = jsonEncode([
       for (final query in island.pendingQueries) query.toJson(),
@@ -3752,7 +3766,8 @@ class Evaluator {
       rc.warnWithoutEffect(
         '{${_sketch(expression)}} belongs to the state of a component around '
         'this one, which has state of its own: it stays what it was when the '
-        'page was rendered. Keep the state in one of the two',
+        'page was rendered. Keep the state in one of the two, or give both '
+        "the same with cycle.state(…, { share: 'name' })",
         expression.span,
       );
     }
@@ -3810,13 +3825,40 @@ class Evaluator {
         condition.span,
       );
     }
-    for (final (input, scope) in frame.queryInputs) {
+    for (final (input, scope, slot) in frame.queryInputs) {
+      if (resolver.readsAround(input, scope)) {
+        rc.warnWithoutEffect(
+          'the query with {${_sketch(input)}} does not follow the state of a '
+          'component around this one: give both the same with '
+          "cycle.state(…, { share: 'name' })",
+          input.span,
+        );
+      }
       if (resolver.isFixed(input, scope)) continue;
+      final source = _bindingSource(input, scope, rc, requireState: false);
+      if (source == null) {
+        rc.warnWithoutEffect(
+          'the query with {${_sketch(input)}} is asked with the first value of '
+          'the state, and not again when that changes, since the browser '
+          'cannot evaluate it',
+          input.span,
+        );
+        continue;
+      }
+      for (final query in resolver.island.pendingQueries) {
+        if (query.slot == slot) query.argsSource = source;
+      }
+    }
+    for (final (name, scope) in frame.shareNames) {
+      if (resolver.isFixed(name, scope) && !resolver.readsAround(name, scope)) {
+        continue;
+      }
       rc.warnWithoutEffect(
-        'the query with {${_sketch(input)}} is asked with the first value of '
-        'the state, and not again when that changes: run a cycle.action() in '
-        'the event handler that changes it',
-        input.span,
+        'the name {${_sketch(name)}} for share of cycle.state() depends on '
+        'state, and stays what it was when the page was rendered: rows that '
+        'are added later would all share the same. Use a name that does not '
+        'change',
+        name.span,
       );
     }
     for (final (address, scope) in frame.openings) {
@@ -4590,7 +4632,8 @@ class Evaluator {
         rc.warnWithoutEffect(
           'event handler ${attribute.name} was passed to a component with '
           'state of its own, from where the state around it is out of reach: '
-          'keep the state in one of the two',
+          'keep the state in one of the two, or give both the same with '
+          "cycle.state(…, { share: 'name' })",
           attribute.value?.span,
           nested: true,
         );
@@ -5191,6 +5234,102 @@ class Evaluator {
     }
   }
 
+  /// Remembers that [call] declares the state [share] with the value [first],
+  /// and warns when another component said something else.
+  void _checkShared(
+    String share,
+    CallExpression call,
+    Object? first,
+    bool isKept,
+    RenderContext rc,
+  ) {
+    final known = rc.shared[share];
+    if (known == null || rc.isTemplate) return;
+    final written = call.arguments.firstOrNull;
+    final isWritten = written == null || _isWritten(written);
+    final isFirst = known.places.isEmpty;
+    known.places.add(call.span);
+    if (isFirst) {
+      known
+        ..isWritten = isWritten
+        ..isKept = isKept;
+      return;
+    }
+    if (isKept != known.isKept) {
+      final place = _placeOf(known.places.first);
+      _warnShared(
+        'cycle.state() with share "$share" has keep: true in one place and not '
+        'in another${place == null ? '' : ' ($place)'}. Write the same in both',
+        call.span,
+        rc,
+      );
+    }
+    // Without the data of the page, only what stands there can be compared.
+    if (rc.samples != null && !(isWritten && known.isWritten)) return;
+    if (_isSame(first, known.value)) return;
+    final place = _placeOf(known.places.first);
+    _warnShared(
+      'cycle.state() with share "$share" has another first value than the one '
+      'rendered before it${place == null ? '' : ' ($place)'}, and that one '
+      'counts. Write the same in both',
+      call.span,
+      rc,
+    );
+  }
+
+  /// Whether [expression] is a value that stands in the source.
+  static bool _isWritten(Expression expression) => switch (expression) {
+    LiteralExpression() => true,
+    ArrayExpression() || ObjectExpression() || UnaryExpression() => childrenOf(
+      expression,
+    ).every((child) => child is Expression && _isWritten(child)),
+    _ => false,
+  };
+
+  static bool _isSame(Object? a, Object? b) {
+    if (identical(a, b) || a == b) return true;
+    if (a is List && b is List) {
+      return a.length == b.length &&
+          a.indexed.every((item) => _isSame(item.$2, b[item.$1]));
+    }
+    if (a is Map && b is Map) {
+      return a.length == b.length &&
+          a.entries.every(
+            (entry) =>
+                b.containsKey(entry.key) && _isSame(entry.value, b[entry.key]),
+          );
+    }
+    return false;
+  }
+
+  /// Warns about a name of shared state that one place alone uses, when it is
+  /// nearly that of another: it is probably misspelled.
+  void checkSharedNames(RenderContext rc) {
+    String letters(String name) => name.replaceAll(RegExp('[0-9]'), '');
+    final reported = <String>{};
+    for (final MapEntry(key: name, value: state) in rc.shared.entries) {
+      // What is kept may have its other place on another page.
+      if (state.places.length != 1 || state.isKept) continue;
+      final close = closestName(name, [
+        for (final other in rc.shared.keys)
+          // `tab-1` and `tab-2` are meant.
+          if (other != name && letters(other) != letters(name)) other,
+      ]);
+      if (close == null || reported.contains(close)) continue;
+      reported.add(name);
+      _warnShared(
+        'no other component shares the state "$name", did you mean "$close"?',
+        state.places.single,
+        rc,
+      );
+    }
+  }
+
+  void _warnShared(String problem, SourceSpan? span, RenderContext rc) {
+    _warnAt(problem, span, rc);
+    rc.withoutEffect.add((problem, span));
+  }
+
   /// Warns when the server knows no function [name], written at [span].
   void _checkFunction(String name, SourceSpan? span, RenderContext rc) {
     final problem = runtime.checkServerFunction?.call(name);
@@ -5199,13 +5338,16 @@ class Evaluator {
 
   /// Warns about [problem], and says where in the source it is.
   void _warnAt(String problem, SourceSpan? span, RenderContext rc) {
-    final file = span?.file;
-    rc.warn(
-      span == null
-          ? problem
-          : '$problem (${file == null ? '' : '${runtime._displayPath(file)}:'}'
-                '${span.start.line}:${span.start.column})',
-    );
+    final place = _placeOf(span);
+    rc.warn(place == null ? problem : '$problem ($place)');
+  }
+
+  /// [span] as somebody looks for it: `views/tasks.lah:3:28`.
+  String? _placeOf(SourceSpan? span) {
+    if (span == null) return null;
+    final file = span.file;
+    return '${file == null ? '' : '${runtime._displayPath(file)}:'}'
+        '${span.start.line}:${span.start.column}';
   }
 
   /// `add.run({title: title})` → what [_rpcCall] gives for `rpc()`, and

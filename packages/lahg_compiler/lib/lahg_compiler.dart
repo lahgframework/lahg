@@ -92,6 +92,7 @@ export 'src/render/render_context.dart'
         InstanceFrame,
         Island,
         RenderContext,
+        SharedState,
         StateCell,
         UICycle;
 export 'src/render/render_result.dart' show RenderResult;
@@ -101,4 +102,4 @@ export 'src/shared/source_location.dart';
 /// Version of this package, mirrored in `pubspec.yaml` and the CHANGELOG so
 /// a dependency's behaviour can be traced to the exact release that
 /// introduced it.
-const String lahgCompilerVersion = '1.4.0';
+const String lahgCompilerVersion = '1.5.0';

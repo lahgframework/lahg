@@ -241,6 +241,40 @@ export default Page;
       ]);
     });
 
+    test('and tells what is wrong with shared state', () {
+      List<String> finds(String first, String second) => check(
+        'function Other(props, cycle) {\n'
+        '  const b = cycle.state($second);\n'
+        '  return <i>{b.value}</i>;\n'
+        '}\n'
+        'function Page({ start }, cycle) {\n'
+        '  const a = cycle.state($first);\n'
+        '  return <p>{a.value}<Other /></p>;\n'
+        '}\n'
+        'export default Page;\n',
+      );
+
+      expect(finds("1, { share: 'a' }", "1, { share: 'a' }"), isEmpty);
+      expect(finds("1, { shared: 'a' }", '1'), [
+        contains('LAHG1018 cycle.state() has no option "shared"'),
+      ]);
+      expect(finds("1, { share: 'a' }", "2, { share: 'a' }"), [
+        allOf(startsWith('2:'), contains('has another first value')),
+      ]);
+      expect(finds("1, { share: 'panelOpen' }", "1, { share: 'panelOpne' }"), [
+        contains('did you mean "'),
+      ]);
+      expect(finds('1, { keep: true }', '1'), [
+        contains('LAHG1018 cycle.state(): keep needs share'),
+      ]);
+      expect(finds("1, { share: 'a', keep: true }", '1'), isEmpty);
+      // Known only with the data of the page.
+      expect(finds('1, { share: start, keep: true }', '1'), isEmpty);
+      expect(finds("start, { share: 'a' }", "1, { share: 'a' }"), isEmpty);
+      expect(finds('1, { share: start }', "1, { share: 'a' }"), isEmpty);
+      expect(finds('1, { share: `a-\${start}` }', '1'), isEmpty);
+    });
+
     test('and tells of a reset that names no state', () {
       expect(
         check('''

@@ -28,13 +28,12 @@ import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
 import 'package:lahg_core/lahg_core.dart'
-    show LogLevel, PluginException, PluginRegistry;
+    show LogLevel, PluginException, PluginRegistry, closestName;
 import 'package:lahg_validation/lahg_validation.dart';
 
 import 'access.dart';
 import 'build_assets.dart';
 import 'cache_policy.dart';
-import 'closest_name.dart';
 import 'context.dart';
 import 'delivery.dart';
 import 'errors.dart';

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0
+
+- No changes since 1.4.0.
+
 ## 1.4.0
 
 - New warning when a rendered page opens an address with `cycle.navigator` where nothing

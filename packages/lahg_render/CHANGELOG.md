@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0
+
+- `data-lahg-share` names state that islands have together; `SharedValues` keeps it. An
+  island with it is bound at once.
+- A query is asked again when the state in its `args` changes, after a pause while somebody
+  types. Queries with the same new input share one request.
+- `data-lahg-keep` names shared state that is kept in the `sessionStorage` of the tab.
+
 ## 1.4.0
 
 - Runs `cycle.navigator`: `data-lahg-go` says which page an event opens. Only addresses of

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+
+- `Browser.click` waits while one page fades into the next with `@view-transition`. It failed,
+  since nothing can be clicked until then.
+
 ## 1.4.0
 
 - No changes since 1.3.0.

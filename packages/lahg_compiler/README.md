@@ -283,14 +283,18 @@ function TodoList(props, cycle) {
 }
 ```
 
-- `cycle.state(initial)` → `{value, set(v), update(fn), key}`. It may be
+- `cycle.state(initial, {share, keep})` → `{value, set(v), update(fn), key}`. Components that
+  give the same name as `share` have the
+  [state together](../../docs/language.md#shared-state), and `keep: true` has it on the
+  other pages, too. It may be
   called inside conditionals — unlike `useState`, which needs a fixed call
   order. What it holds is its `value`: `{title}` in place of `{title.value}`
   is reported. It may be passed on whole, `<Field state={title} />`, to a
   component without state of its own.
 - `cycle.query('todos.list', input)` → `{status, data, error, isIdle, isBusy,
   isSuccess, isError}`: what a server function answers, asked by the browser; see
-  [queries](../../docs/language.md#queries). `cycle.query(fn, deps)` takes a
+  [queries](../../docs/language.md#queries). It is asked again when state in the input
+  changes. `cycle.query(fn, deps)` takes a
   function instead. A synchronous result renders immediately; a
   `Future` renders as `busy` and is resolved by the browser runtime.
 - `cycle.action(name, {data, reset, reload})` → `{status, data, error, isIdle, isBusy,
@@ -369,7 +373,7 @@ PackageConfig.find(Directory('app'));   // .dart_tool/package_config.json, or nu
 runtime.packageConfig;                  // the same, cached and re-read on change
 
 // Version traceability:
-lahgCompilerVersion;   // '1.4.0'
+lahgCompilerVersion;   // '1.5.0'
 ```
 
 ## Optimization

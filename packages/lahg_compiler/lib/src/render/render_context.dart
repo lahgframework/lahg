@@ -59,6 +59,12 @@ class StateCell {
   /// this holds is its `value`.
   bool isCycle = false;
 
+  /// The name under which components share this, or `null`.
+  String? share;
+
+  /// Whether the browser keeps this for the other pages of the site.
+  bool isKept = false;
+
   /// With `cycle.action()`, what it calls; this holds how that went.
   ActionBinding? action;
 
@@ -67,6 +73,25 @@ class StateCell {
 
   /// The key used in `data-lahg-state` and every derived binding.
   String get key => name ?? slot;
+}
+
+/// State that the components of a page share: what `share` of `cycle.state()`
+/// names.
+class SharedState {
+  SharedState(this.value);
+
+  /// The first value, from the component that was rendered first.
+  final Object? value;
+
+  /// Where in the source it is declared.
+  final Set<SourceSpan?> places = {};
+
+  /// Whether [value] stands in the source as it is, and does not depend on the
+  /// data of the page.
+  bool isWritten = false;
+
+  /// Whether the browser keeps it for the other pages of the site.
+  bool isKept = false;
 }
 
 /// A state cell created by `UICycle.state()` — exposes `.value` and `.set()`.
@@ -263,9 +288,28 @@ class UICycle {
   /// `const count = cycle.state(0)` → key `"count"`.
   /// When the key cannot be determined (e.g. inside an expression), a
   /// deterministic slot key (`h0`, `h1`, ...) is used instead.
-  CycleState state(Object? initial, {String? key}) {
+  ///
+  /// With the name [share], all components of the page that use it have the
+  /// same value, which starts as what the first of them says. With [keep], the
+  /// other pages of the site have it as well.
+  CycleState state(
+    Object? initial, {
+    String? key,
+    String? share,
+    bool keep = false,
+  }) {
     final slot = _frame.nextSlot();
-    final cell = StateCell(slot: slot, initial: initial)..isCycle = true;
+    if (share != null) {
+      if (_rc.shared[share] case final known?) {
+        initial = known.value;
+      } else if (!_rc.isTemplate) {
+        _rc.shared[share] = SharedState(initial);
+      }
+    }
+    final cell = StateCell(slot: slot, initial: initial)
+      ..isCycle = true
+      ..share = share
+      ..isKept = keep && share != null;
     if (key != null) cell.name = key;
     _frame.cells.add(cell);
     _frame.lastCell = cell;
@@ -276,6 +320,53 @@ class UICycle {
 
     // Wrap set/update to write through to the StateCell.
     return _SyncedCycleState(state, cell);
+  }
+
+  /// [state] with the [options] an application wrote.
+  CycleState stateWith(Object? initial, Object? options) {
+    if (options == null) return state(initial);
+    if (options is! Map) {
+      throw CycleUseException(
+        'cycle.state() takes an object as its options, such as '
+        "{ share: 'panel' }",
+      );
+    }
+    for (final key in options.keys) {
+      if (!const {'keep', 'key', 'share'}.contains(key)) {
+        throw CycleUseException(
+          'cycle.state() has no option "$key": it takes share and keep',
+        );
+      }
+    }
+    final share = options['share'];
+    final isMissing = _isIncomplete(share, _actionName);
+    if (!isMissing &&
+        options.containsKey('share') &&
+        (share is! String || !_actionName.hasMatch(share))) {
+      throw CycleUseException(
+        'cycle.state(): share takes a name of letters, digits, ".", "_" and '
+        "\"-\", such as { share: 'panel' }",
+      );
+    }
+    final keep = options['keep'];
+    if (keep is! bool && options.containsKey('keep') && !_rc.isExample) {
+      throw CycleUseException(
+        'cycle.state(): keep is true or false, such as '
+        "{ share: 'draft', keep: true }",
+      );
+    }
+    if (keep == true && !options.containsKey('share')) {
+      throw CycleUseException(
+        'cycle.state(): keep needs share, the name the value is kept under, '
+        "such as { share: 'draft', keep: true }",
+      );
+    }
+    return state(
+      initial,
+      key: options['key'] as String?,
+      share: isMissing ? null : share as String?,
+      keep: keep == true,
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -778,8 +869,9 @@ class PendingQuery {
   final String method;
 
   /// Args as a source expression, evaluated against island state in the
-  /// browser (same as `data-lahg-rpc` args).
-  final String argsSource;
+  /// browser (same as `data-lahg-rpc` args). When its value changes, the
+  /// browser asks again.
+  String argsSource;
 
   /// Island id this query belongs to.
   final String islandId;
@@ -957,8 +1049,11 @@ class InstanceFrame {
   /// Calls of `useEffect` and `cycle.effect`, and the scope they are in.
   final List<(Expression, Scope)> effectCalls = [];
 
-  /// The input of each `cycle.query('tasks.list', {…})`.
-  final List<(Expression, Scope)> queryInputs = [];
+  /// The input of each `cycle.query('tasks.list', {…})`, and its hook slot.
+  final List<(Expression, Scope, String)> queryInputs = [];
+
+  /// The `share` of each `cycle.state(first, {…})`.
+  final List<(Expression, Scope)> shareNames = [];
 
   /// Whether the component asked for `cycle.navigator` while it ran.
   bool navigates = false;
@@ -1062,6 +1157,17 @@ class Island {
     for (final cell in frame.cells) cell.key: _jsonSafe(cell.value),
   };
 
+  /// The keys of the state that is shared, with the names it is shared by.
+  Map<String, String> get shares => {
+    for (final cell in frame.cells) cell.key: ?cell.share,
+  };
+
+  /// The names of the shared state that the browser keeps.
+  Set<String> get keeps => {
+    for (final cell in frame.cells)
+      if (cell.isKept) cell.share!,
+  };
+
   /// State keys whose value could not be represented in JSON with its type
   /// intact (deeply) — the hydration payload reports these as diagnostics
   /// instead of silently shipping a different type to the browser.
@@ -1127,6 +1233,12 @@ class RenderContext {
   /// How many more missing lists get an item while a page is tried without
   /// data (see `LahgRuntime.tryPage`); `null` in every other render.
   int? samples;
+
+  /// Whether what is being rendered is one of the templates of a page.
+  bool get isTemplate => isExample && samples == null;
+
+  /// The state that components share, by its name.
+  final Map<String, SharedState> shared = {};
 
   /// What the server said about the addresses that were checked: a list has
   /// the same one in every row.

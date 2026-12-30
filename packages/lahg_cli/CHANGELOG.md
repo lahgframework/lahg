@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0
+
+- No changes since 1.4.0.
+
 ## 1.4.0
 
 - New applications of the template `fullstack` use `cycle.state` and `cycle.action` in place

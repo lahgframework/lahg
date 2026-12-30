@@ -26,7 +26,7 @@
 library;
 
 export 'package:lahg_compiler/lahg_compiler.dart';
-export 'package:lahg_core/lahg_core.dart';
+export 'package:lahg_core/lahg_core.dart' hide closestName;
 export 'package:lahg_validation/lahg_validation.dart';
 
 export 'src/access.dart';
