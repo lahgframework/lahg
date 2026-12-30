@@ -203,7 +203,7 @@ busy. A `ConfirmButton` opens its dialog and closes it again by itself. For a di
 open until the server has answered, take a `ConfirmDialog` and keep its `open` in the state:
 `reset: ['removing']` of the action closes it, and only after a success.
 
-`views/index.lah`:
+`views/home.lah`:
 
 ```jsx
 import AddTask from '../components/add_task.lah';

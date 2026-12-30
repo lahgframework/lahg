@@ -49,7 +49,7 @@ void main() {
     change('styles/site.css', '40rem', '50rem');
     expect(
       (await messages.next('css'))['pages'],
-      containsAll(['views/404.lah', 'views/index.lah', 'views/post.lah']),
+      containsAll(['views/404.lah', 'views/home.lah', 'views/post.lah']),
     );
     write('public/new.txt', 'new');
     expect(await messages.next('reload'), {'type': 'reload'});
@@ -67,14 +67,14 @@ void main() {
     expect((await get('$url/about')).status, 404);
 
     // Every broken file is reported, and disappears when it is fixed.
-    final (index, post) = (read('views/index.lah'), read('views/post.lah'));
-    write('views/index.lah', index.replaceFirst('</ul>', ''));
+    final (index, post) = (read('views/home.lah'), read('views/post.lah'));
+    write('views/home.lah', index.replaceFirst('</ul>', ''));
     var problems = (await messages.next('problems'))['problems']! as List;
     expect(problems, hasLength(1));
     write('views/post.lah', post.replaceFirst('{post.text}', "{'oops}"));
     problems = (await messages.next('problems'))['problems']! as List;
     expect(problems.map((p) => (p as Map)['file']), [
-      'views/index.lah',
+      'views/home.lah',
       'views/post.lah',
     ]);
     expect((problems.last as Map)['kind'], 'lexer');
@@ -82,10 +82,10 @@ void main() {
     final broken = await get(url);
     expect(broken.status, 500);
     expect(broken.body, contains('id="lahg-problems"'));
-    expect(broken.body, contains('views/index.lah:'));
+    expect(broken.body, contains('views/home.lah:'));
     write('views/post.lah', post);
     expect((await messages.next('problems'))['problems'], hasLength(1));
-    write('views/index.lah', index);
+    write('views/home.lah', index);
     expect((await messages.next('problems'))['problems'], isEmpty);
     await messages.next('reload');
     expect((await get(url)).status, 200);

@@ -139,7 +139,7 @@ void main() {
     final folder = Directory.systemTemp.createTempSync('docs_app_');
     addTearDown(() => deleteFolder(folder));
     _writeApplication(folder);
-    final view = renderFile('views/index.lah', root: folder);
+    final view = renderFile('views/home.lah', root: folder);
     expect(view, isAccessible);
     // Both of its components are in it.
     expect(view.html, allOf(contains('New task'), contains('Loading')));

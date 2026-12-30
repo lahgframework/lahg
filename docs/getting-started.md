@@ -65,14 +65,16 @@ terminal and over the page.
 
 | Path | What it is |
 |---|---|
-| `views/` | pages; `views/about.lah` is served at `/about` |
+| `views/` | pages; `views/about.lah` is served at `/about`, `views/home.lah` at `/` |
 | `components/` | what pages are made of |
 | `styles/`, `public/` | stylesheets; files anyone may download |
 | `lib/app.dart` | builds the application: routes, data, functions for the browser |
 | `bin/server.dart` | starts it |
 | `test/` | tests |
 
-The other templates are `minimal`, `ssr` and `api`.
+The other templates are `minimal`, `ssr` and `api`. The page at `/` can have any name:
+`lahg create shop --entry dashboard` begins with `views/dashboard.lah`, and `entry` in
+`lib/app.dart` says which one it is.
 
 ## A page
 

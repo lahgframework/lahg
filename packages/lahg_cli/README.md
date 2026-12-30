@@ -83,7 +83,8 @@ yourself is left alone.
 ### lahg create
 
 ```console
-lahg create <name> [--template minimal|ssr|fullstack|api] [--no-pub] [--lahg-path <folder>]
+lahg create <name> [--template minimal|ssr|fullstack|api] [--entry <page>]
+            [--no-pub] [--lahg-path <folder>]
 ```
 
 | Template | |
@@ -92,6 +93,10 @@ lahg create <name> [--template minimal|ssr|fullstack|api] [--no-pub] [--lahg-pat
 | `ssr` | pages rendered from data, shared components, a dynamic route, a 404 page |
 | `fullstack` | an interactive component, server functions, a SQLite database |
 | `api` | a JSON API without pages |
+
+`--entry` names the page at `/`: with `--entry dashboard` it is `views/dashboard.lah`, without
+it `views/home.lah`. The name is in `lib/app.dart`, as `entry`; to change it later, change it
+there and rename the file.
 
 The name must be a valid Dart package name (`my_app`). It may be a path; the last
 part is the name. An existing folder is only used when it is empty: no file is

@@ -59,12 +59,14 @@ Buka `http://localhost:8080`. Halaman diperbarui setiap kali berkas disimpan. Ke
 
 | Lokasi | Isi |
 |---|---|
-| `views/` | Halaman. `views/about.lah` tersedia di `/about`. |
+| `views/` | Halaman. `views/about.lah` tersedia di `/about`, dan `views/home.lah` di `/`. |
 | `lib/app.dart` | Susunan aplikasi: data, server function, dan layanan |
 | `styles/` | CSS yang diimpor dari berkas `.lah` |
 | `public/` | Berkas yang dapat diunduh siapa saja |
 | `test/` | Pengujian |
 | `bin/server.dart` | Program yang menjalankan server |
+
+Nama halaman utama dapat ditentukan sendiri. `lahg create tugas --entry dashboard` membuat `views/dashboard.lah`, dan nilai `entry` di `lib/app.dart` menentukan halaman yang tersedia di `/`.
 
 Simpan komponen yang digunakan bersama di folder `components/`.
 

@@ -1,9 +1,17 @@
 # LAHG v2.0.0
 
 An application is written in two languages: LAH for components and their state, Dart for the
-server. This version takes away everything else that 1.x still accepted with a warning. It has
-no new features, and an application for which `lahg analyze` of v1.9 has no warnings needs no
-changes in its code.
+server. This version takes away everything else that 1.x still accepted with a warning. An
+application for which `lahg analyze` of v1.9 has no warnings, and which does not set `entry`,
+needs no changes in its code.
+
+## New
+
+- **The page at `/` can have any name.** `entry` of `Lahg` and `LahgServer` says which one it is,
+  such as `entry: 'home.lah'`. Before, it was always the one called `index`. The server says so
+  when the page is not there.
+- **`lahg create --entry dashboard`** begins a project with `views/dashboard.lah`. Without
+  `--entry` the page is `views/home.lah`; new projects have no `index.lah`.
 
 ## Removed
 
@@ -22,7 +30,8 @@ holds data is fine. The address of a script may be put together now, as in
 
 ## Changed
 
-- `entry` of `Lahg` and `LahgServer` is `index.lah` unless you set it.
+- `entry` is `index.lah` unless you set it; it was `index.html`. When you set another page,
+  `index.lah` is a page as any other, at `/index`.
 - What is left of the above in an application is an error, LAHG2004, in `lahg analyze`,
   `lahg dev`, `lahg build` and the editor, with the place of the import. The server names the
   files in the folder of pages that it does not serve.

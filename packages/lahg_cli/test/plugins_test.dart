@@ -177,7 +177,7 @@ data: _dataFor,
   plugins: createPlugins(),''');
   writeFiles(project, {
     'lib/plugins.dart': _plugins,
-    'views/index.lah': _home,
+    'views/home.lah': _home,
     'components/shout.lah': _shout,
   });
   return project;
@@ -197,7 +197,7 @@ void main() {
     String read(String path) => File('$build/$path').readAsStringSync();
     final manifest = jsonDecode(read('lahg.json')) as Map;
     expect(manifest['pluginsApplied'], isTrue);
-    final page = read('app/views/index.lah');
+    final page = read('app/views/home.lah');
     expect(page, contains('<Shout text="hello" />'));
     // Used by the changed tree only, and kept for it.
     expect(page, contains('hidden'));
@@ -315,7 +315,7 @@ void main() {
           'export default Bad;\n',
       'views/typo.lah':
           'function T() { return <p>@shout(a)</p>; }\n'
-          "const a = '@shout(b)'; import { none } from './index.lah';\n"
+          "const a = '@shout(b)'; import { none } from './home.lah';\n"
           'export default T;\n',
     });
     (code, text) = await lahg(project, ['analyze', '--json']);
@@ -352,7 +352,7 @@ void main() {
     // A module with a syntax only the plugin knows is no problem …
     var from = dev.lines.length;
     writeFiles(project, {
-      'views/index.lah': _home.replaceFirst('@shout(hello)', '@shout(world)'),
+      'views/home.lah': _home.replaceFirst('@shout(hello)', '@shout(world)'),
     });
     await dev.says('reloaded', from: from);
     expect((await get(url)).body, contains('<b>WORLD!</b>'));
@@ -364,7 +364,7 @@ void main() {
           .replaceFirst('required: true, ', '')
           .replaceFirst('@shout', '@whisper'),
     });
-    await dev.says('views/index.lah', from: from);
+    await dev.says('views/home.lah', from: from);
     from = dev.lines.length;
     writeFiles(project, {
       'lib/plugins.dart': _plugins.replaceFirst('required: true, ', ''),

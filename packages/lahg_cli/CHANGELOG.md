@@ -4,6 +4,8 @@
 
 - **Breaking:** `lahg analyze`, `lahg dev` and `lahg build` fail for `.jsx` files, `.html` pages
   and scripts of the application (LAHG2004). `lahg migrate` turns the first two into `.lah`.
+- `lahg create --entry <name>` names the page at `/`. Without it that is `views/home.lah`, no
+  longer `views/index.lah`.
 - `lahg format` formats `.lah` files only.
 
 ## 1.9.0

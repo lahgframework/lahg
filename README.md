@@ -24,6 +24,7 @@ What each version brought. Its number leads to the release notes.
 
 - An application is written in LAH and Dart, and nothing else: `.jsx` files, `.html` pages and
   scripts of its own are errors now.
+- The page at `/` can have any name: `entry` says which, and `lahg create --entry` begins with it.
 - [From v1.x to v2.0](docs/migration-v2.0.md) and `lahg migrate` prepare an application for it.
 
 ### [1.9.0](docs/release-notes-v1.9.0.md) (2026-12-31)

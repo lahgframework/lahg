@@ -328,9 +328,15 @@ void main() {
       expect(code, 0, reason: output);
       expect(output, contains('cd app\n  dart pub get\n  lahg dev'));
       final project = Directory('${folder.path}/app');
-      expect(File('${project.path}/views/index.lah').existsSync(), isTrue);
+      expect(
+        [
+          for (final file in Directory('${project.path}/views').listSync())
+            file.uri.pathSegments.last,
+        ],
+        ['home.lah'],
+      );
 
-      final views = File('${project.path}/views/index.lah')
+      final views = File('${project.path}/views/home.lah')
         ..writeAsStringSync('mine');
       final (again, reason) = await lahg(folder, [
         'create', 'app', '--no-pub', //
@@ -343,6 +349,49 @@ void main() {
       expect((await lahg(folder, ['create', 'empty', '--no-pub'])).$1, 0);
       File('${folder.path}/file').writeAsStringSync('mine');
       expect((await lahg(folder, ['create', 'file', '--no-pub'])).$1, 1);
+    });
+
+    test('the page at / has the name that --entry gives', () async {
+      for (final (i, (template, name, file)) in [
+        ('minimal', 'dashboard', 'dashboard'),
+        ('ssr', 'sign-in.lah', 'sign-in'),
+        ('fullstack', 'Task_List2', 'Task_List2'),
+        ('minimal', 'index', 'index'),
+      ].indexed) {
+        final (code, output) = await lahg(folder, [
+          'create', 'app$i', '--no-pub', '-t', template, '--entry', name, //
+        ]);
+        expect(code, 0, reason: output);
+        String read(String path) =>
+            File('${folder.path}/app$i/$path').readAsStringSync();
+        expect(read('views/$file.lah'), contains('export default Home;'));
+        expect(read('lib/app.dart'), contains("entry = '$file.lah';"));
+        expect(
+          File('${folder.path}/app$i/views/home.lah').existsSync(),
+          isFalse,
+        );
+      }
+    });
+
+    test('refuses an --entry that cannot be a page', () async {
+      for (final (template, name, reason) in [
+        ('minimal', '', 'cannot name a page'),
+        ('minimal', '_home', 'cannot name a page'),
+        ('minimal', '../home', 'cannot name a page'),
+        ('minimal', 'shop/home', 'cannot name a page'),
+        ('minimal', '404', 'cannot name a page'),
+        ('minimal', 'home.html', 'cannot name a page'),
+        ('minimal', 'my page', 'cannot name a page'),
+        ('ssr', 'Post', 'has another page called "Post"'),
+        ('api', 'home', 'has no pages'),
+      ]) {
+        final (code, output) = await lahg(folder, [
+          'create', 'app', '--no-pub', '-t', template, '--entry', name, //
+        ]);
+        expect(code, ExitCode.usage, reason: name);
+        expect(output, contains(reason), reason: name);
+      }
+      expect(folder.listSync(), isEmpty);
     });
 
     test('refuses names that are not package names', () async {

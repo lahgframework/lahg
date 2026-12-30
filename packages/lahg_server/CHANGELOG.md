@@ -5,7 +5,9 @@
 - **Breaking:** pages are `.lah` files. An `.html` or `.jsx` file in the folder of pages has no
   address and is named when the server starts; `404.html` and `500.html` are not used. Run
   `lahg migrate`.
-- **Breaking:** `entry` of `Lahg` and `LahgServer` is `index.lah` unless you set it.
+- **Breaking:** `entry` of `Lahg` and `LahgServer` says which page is at `/`, whatever its name;
+  it was only for `Lahg.render()`. Unless you set it, it is `index.lah`. An entry that is not
+  there is named when the server starts.
 
 ## 1.9.0
 

@@ -162,7 +162,11 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   /// Directory the pages, components and assets live in.
   final Directory root;
 
-  /// Page shown by [render] when no path is given.
+  /// The page at `/`, and the one [render] shows when no path is given: a
+  /// file in [views], or a path below [root] when it has a `/`.
+  ///
+  /// It can have any name, such as `home.lah`. `index.lah` is only the name
+  /// that is looked for when you set none.
   final String entry;
 
   /// Whether [serve] also answers other files (css, js, images, fonts...)
@@ -307,10 +311,14 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   /// when one is configured.
   String get _entryPath {
     final path = _viewsPath;
-    return path != null && !entry.contains('/') && !entry.contains('\\')
-        ? '$path/$entry'
-        : entry;
+    final name = entry.replaceAll('\\', '/');
+    return path != null && !name.contains('/') ? '$path/$name' : name;
   }
+
+  /// [entry] as an absolute path, in lower case: file names may ignore it.
+  late final String _entryFile = LahgRuntime.normalizePath(
+    '${root.path}/$_entryPath',
+  ).toLowerCase();
 
   /// [views] as a normalized relative POSIX path (`views`), or `null` when
   /// pages live directly under [root].
@@ -511,7 +519,7 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
 
   /// All page routes under [views] (or [root]) as URL routes, sorted.
   ///
-  /// * `index.lah` → `/`
+  /// * [entry] → `/`
   /// * `about.lah` → `/about`
   /// * `blog/index.lah` → `/blog`
   /// * `blog/post.lah` → `/blog/post`
@@ -530,8 +538,8 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     return file == null ? null : _routeOfFile(LahgRuntime.normalizePath(file));
   }
 
-  /// Page files that nobody can reach, as messages; empty when there are none.
-  /// `LahgServer.start` prints these.
+  /// Page files that nobody can reach, and an [entry] that is not there, as
+  /// messages; empty when there are none. `LahgServer.start` prints these.
   ///
   /// Of `about.lah` and `about/index.lah`, which compete for one URL, only one
   /// is served. An `.html` page or a `.jsx` file is not, since LAHG 2.0.
@@ -545,6 +553,9 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
       for (final file in _formerPages)
         '${_relativeToRoot(file)} is not served: pages and components are .lah '
             'files; run "lahg migrate"',
+      // Without pages, as in an API, nobody has set one.
+      if (entry != 'index.lah' && resolvePage('/') == null)
+        'there is no page $_entryPath, which is the entry',
     ];
     for (final MapEntry(key: route, value: files) in byRoute.entries) {
       if (files.map(stem).toSet().length < 2) continue;
@@ -559,22 +570,20 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     return conflicts..sort();
   }
 
-  /// URL route a page file maps to: `index.lah` → `/`, `blog/post.lah` →
+  /// URL route a page file maps to: [entry] → `/`, `blog/post.lah` →
   /// `/blog/post`, `blog/index.lah` → `/blog`.
   String _routeOfFile(String normalized) {
+    if (normalized.toLowerCase() == _entryFile) return '/';
     var relative = normalized.startsWith(_pageBasePrefix)
         ? normalized.substring(_pageBasePrefix.length)
         : normalized;
     if (relative.toLowerCase().endsWith('.lah')) {
       relative = relative.substring(0, relative.length - 4);
     }
-    final stem = relative.toLowerCase();
-    if (stem == 'index') {
-      relative = '';
-    } else if (stem.endsWith('/index')) {
+    if (relative.toLowerCase().endsWith('/index')) {
       relative = relative.substring(0, relative.length - '/index'.length);
     }
-    return relative.isEmpty ? '/' : '/$relative';
+    return '/$relative';
   }
 
   /// Directory prefix page files live under (`<root>/views/` or `<root>/`).
@@ -588,7 +597,7 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   /// Resolves a URL path to an absolute page file under [root], or `null`.
   ///
   /// Resolution order for `/about`: `about.lah`, then `about/index.lah`. `/`
-  /// maps to `index.lah` and `/page.lah` to itself. Paths that escape [root]
+  /// maps to [entry] and `/page.lah` to itself. Paths that escape [root]
   /// never resolve. `404.lah` and `500.lah` are not public routes; pass
   /// [errorPage] to resolve them. Private paths (see [isPrivatePath]) never resolve.
   ///
@@ -608,8 +617,8 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     }
     final clean = cleanUrlPath(target);
     final lower = clean.toLowerCase();
-    final candidates = clean == '/'
-        ? const <String>['index.lah']
+    final candidates = lower == (prefix ?? '/').toLowerCase()
+        ? <String>['/$_entryPath']
         : lower.endsWith('.lah')
         ? <String>[clean]
         : <String>['$clean.lah', '$clean/index.lah'];

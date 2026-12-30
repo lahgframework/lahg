@@ -41,6 +41,8 @@ void main() {
         'shop',
         '--template',
         'fullstack',
+        '--entry',
+        'dashboard',
       ]);
       expect(
         await create.exitCode,
@@ -178,7 +180,7 @@ void main() {
         expect((await get('$production$path')).$1, 404, reason: path);
       }
       // A page answers under its file name as well, rendered.
-      final (_, byName, _) = await get('$production/views/index.lah');
+      final (_, byName, _) = await get('$production/views/dashboard.lah');
       expect(byName, allOf(contains('<h1>'), isNot(contains('export'))));
       await chrome.open('$production/');
       await chrome.type('#title', 'Ship it');

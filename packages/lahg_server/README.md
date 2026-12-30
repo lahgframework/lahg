@@ -22,6 +22,7 @@ Future<void> main() async {
     root: 'app',
     port: 1234,
     views: 'views', // pages live in app/views/
+    entry: 'home.lah', // the page at /, with any name
     routes: (lahg) {
       // Code-first: wins over declared and file-based routes.
       lahg.get('/tentang', file: 'views/tentang.lah');
@@ -37,7 +38,7 @@ Page files resolve to URLs like this:
 
 ```dart
 //   app/views/login.lah        -> /login
-//   app/views/index.lah        -> /
+//   app/views/home.lah         -> /           (the `entry`)
 //   app/views/about.lah        -> /about
 //   app/views/blog/index.lah   -> /blog
 //   app/views/_draft.lah       -> never a route (`_` segments are private)
@@ -751,7 +752,7 @@ final lahg = Lahg(root: 'app', views: 'views');
 server.listen(lahg.serve);             // routes -> pages -> assets -> 404
 
 // Manual rendering (mostly for tests / custom servers):
-final html = lahg.render();             // app/views/index.lah
+final html = lahg.render();             // the entry
 lahg.render('login.lah');               // any page under root
 lahg.compiler.render(File('x.lah'));    // .lah -> full document, directly
 await lahg.renderPageAsync('index.lah', params, query);  // async data provider
@@ -832,7 +833,7 @@ result.html; result.css; result.warnings; result.state;   // island states
 | --- | --- |
 | any registered pattern | code-first routes (`lahg.get`, `group`, ...) |
 | `export const route = '/x'` | declared route in the page file |
-| `/` | `views/index.lah` |
+| `/` | the page that `entry` names, such as `views/home.lah`; `views/index.lah` when you set none |
 | `/about` | `views/about.lah`, `about/index.lah` |
 | `/blog/` | `views/blog/index.lah` |
 | `/_draft` | never — `_` segments are private (404) |

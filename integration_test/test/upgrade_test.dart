@@ -88,7 +88,7 @@ void main() {
 
       await run(folder, ['create', 'shop'], ExitCode.success);
       final project = Directory('${folder.path}/shop');
-      File('${project.path}/views/index.lah').deleteSync();
+      File('${project.path}/views/home.lah').deleteSync();
       _files.forEach(
         (path, text) => File('${project.path}/$path')
           ..createSync(recursive: true)

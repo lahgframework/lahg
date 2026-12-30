@@ -271,6 +271,136 @@ void main() {
     });
   });
 
+  group('the entry', () {
+    Lahg app(Map<String, String> files, String entry, {String? views}) =>
+        Lahg(root: appWith(files), views: views, entry: entry);
+
+    test('is the page at /, whatever its name', () async {
+      for (final entry in ['home.lah', 'views/home.lah', r'views\home.lah']) {
+        final server = await TestServer.start(
+          LahgServer(
+            root: appWith({
+              'views/home.lah': page('HOME'),
+              'views/about.lah': page('ABOUT'),
+              'views/shop/index.lah': page('SHOP'),
+              'views/shop/home.lah': page('SHOP HOME'),
+            }),
+            port: 0,
+            views: 'views',
+            entry: entry,
+          ),
+        );
+        for (final (path, text) in [
+          ('/', 'HOME'),
+          ('/home', 'HOME'),
+          ('/views', 'HOME'),
+          ('/about', 'ABOUT'),
+          ('/shop', 'SHOP'),
+          ('/shop/home', 'SHOP HOME'),
+        ]) {
+          expect(
+            (await server.get(path)).body,
+            contains('<p>$text</p>'),
+            reason: '$entry $path',
+          );
+        }
+        final lahg = server.server.lahg;
+        expect(lahg.pages, ['/', '/about', '/shop', '/shop/home']);
+        expect(lahg.pageConflicts, isEmpty);
+        expect(lahg.render(), contains('HOME'));
+        // Who may see a page is asked with one address for all of them.
+        for (final path in [
+          '/',
+          '/home',
+          '/home.lah',
+          '/views/home',
+          '/x/..',
+        ]) {
+          expect(lahg.pageAddressOf(path), '/', reason: path);
+        }
+      }
+    });
+
+    test('may be anywhere among the pages, and without a folder for them', () {
+      final deep = app(
+        {'views/shop/start.lah': page('START')},
+        'views/shop/start.lah',
+        views: 'views',
+      );
+      expect(deep.pages, ['/']);
+      expect(deep.resolvePage('/'), endsWith('views/shop/start.lah'));
+      final flat = app({'main.lah': page('MAIN')}, 'main.lah');
+      expect(flat.pages, ['/']);
+      expect(flat.resolvePage('/'), endsWith('/main.lah'));
+    });
+
+    test('makes index.lah a page as any other', () {
+      final lahg = app(
+        {'views/home.lah': page('HOME'), 'views/index.lah': page('INDEX')},
+        'home.lah',
+        views: 'views',
+      );
+      expect(lahg.pages, ['/', '/index']);
+      expect(lahg.resolvePage('/index'), endsWith('views/index.lah'));
+      expect(lahg.pageAddressOf('/index'), '/index');
+      expect(lahg.pageConflicts, isEmpty);
+    });
+
+    test('is index.lah when none is set', () {
+      final lahg = app(
+        {'views/home.lah': page('HOME'), 'views/index.lah': page('INDEX')},
+        'index.lah',
+        views: 'views',
+      );
+      expect(lahg.pages, ['/', '/home']);
+      expect(lahg.resolvePage('/'), endsWith('views/index.lah'));
+    });
+
+    test('that is not there or not to be shown is reported', () {
+      for (final entry in [
+        'hoem.lah', 'home', 'home.html', '_draft.lah', '404.lah', //
+        '../secret.lah', 'components/card.lah', '',
+      ]) {
+        final lahg = app(
+          {
+            'secret.lah': page('SECRET'),
+            'components/card.lah': page('SECRET'),
+            'views/home.lah': page('HOME'),
+            'views/_draft.lah': page('SECRET'),
+            'views/404.lah': page('LOST'),
+          },
+          entry,
+          views: 'views',
+        );
+        expect(lahg.resolvePage('/'), isNull, reason: entry);
+        expect(
+          lahg.pageConflicts.single,
+          allOf(startsWith('there is no page '), contains('the entry')),
+          reason: entry,
+        );
+      }
+      // An API has no pages, and nobody has named one.
+      expect(app({'lib/a.txt': ''}, 'index.lah').pageConflicts, isEmpty);
+    });
+
+    test('gives way to a route for / in Dart or in a page', () async {
+      final inPage = await TestServer.start(
+        LahgServer(
+          root: appWith({
+            'views/home.lah': page('HOME'),
+            'views/other.lah': page('OTHER', "export const route = '/';"),
+          }),
+          port: 0,
+          views: 'views',
+          entry: 'home.lah',
+          routes: (lahg) => lahg.get('/dart', handler: _text('DART')),
+        ),
+      );
+      expect((await inPage.get('/')).body, contains('OTHER'));
+      expect((await inPage.get('/home')).body, contains('HOME'));
+    });
+  });
+
   group('priority', () {
     test('code-first > declared > file-based', () async {
       final server = await serve(
