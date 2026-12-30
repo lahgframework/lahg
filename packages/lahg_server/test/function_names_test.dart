@@ -4,8 +4,8 @@ library;
 
 import 'dart:io';
 
+import 'package:lahg_core/lahg_core.dart' show closestName;
 import 'package:lahg_server/lahg_server.dart';
-import 'package:lahg_server/src/closest_name.dart';
 import 'package:test/test.dart';
 
 import 'http_support.dart';

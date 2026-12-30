@@ -239,6 +239,7 @@ final class ServerOnly<T>
   ServerOnly<T>(T value)
   String toString()
   final T value
+String? closestName(String name, Iterable<String> names)
 String lahgCoreVersion
 int pluginApiVersion
 

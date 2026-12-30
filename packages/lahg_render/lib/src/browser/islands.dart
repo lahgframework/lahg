@@ -116,6 +116,22 @@ ReactiveState _newState(Map<String, Object?> values) {
   return state;
 }
 
+/// What islands share with `cycle.state(first, { share: 'name' })`. A value
+/// stays as long as the page, also while no island on it shows it.
+final SharedValues _sharedValues = SharedValues();
+
+/// The keys that island [root] shares, with the names they are shared by.
+Map<String, String> _sharedKeys(Element root) {
+  final source = root.getAttribute('${_prefix}share');
+  if (source == null) return const {};
+  try {
+    return islandShares(source);
+  } catch (error) {
+    console.warn('lahg: $error'.toJS);
+    return const {};
+  }
+}
+
 /// Root element each live island was bound to — how a rebind after a swap
 /// tells an island that stayed in the page from one the response brought.
 final Map<String, Element> _islandRoots = <String, Element>{};
@@ -123,6 +139,8 @@ final Map<String, Element> _islandRoots = <String, Element>{};
 /// When island [root] is to be bound.
 String _hydrateStrategy(Element root) {
   if (_wanted.contains(root)) return 'immediate';
+  // What it shows can change at any time, through another island.
+  if (root.hasAttribute('${_prefix}share')) return 'immediate';
   final raw = root.getAttribute('${_prefix}hydrate')?.trim().toLowerCase();
   switch (raw) {
     case 'idle':
@@ -315,7 +333,7 @@ void _rebindAfterSwap() {
 ///    runtime refused. Markers are authoritative and no mismatch is
 ///    reported — there is no second opinion to compare against.
 void _bindIslands() {
-  _disposeIslands();
+  disposeAllIslands();
 
   final rootsById = <String, Element>{};
   final roots = document.querySelectorAll('[data-lahg-island]');
@@ -634,13 +652,17 @@ void disposeIsland(String islandId) {
     _pendingCancels.remove(cancel);
   }
   _islandParts.remove(islandId)?.end();
-  _islandStates.remove(islandId);
+  final state = _islandStates.remove(islandId);
+  if (state != null) _sharedValues.leave(state);
   // Marks the element, so a later swap elsewhere does not revive the island.
   _islandRoots.remove(islandId)?.setAttribute('${_prefix}disposed', '');
 }
 
-/// Ends all islands.
-void disposeAllIslands() => _disposeIslands();
+/// Ends all islands, and forgets what they shared.
+void disposeAllIslands() {
+  _disposeIslands();
+  _sharedValues.clear();
+}
 
 /// Ends every island before the page is bound again, so that those which were
 /// swapped out let go of their elements.
@@ -656,6 +678,7 @@ void _disposeIslands() {
     part.end();
   }
   _islandParts.clear();
+  _islandStates.values.forEach(_sharedValues.leave);
   _islandStates.clear();
   _islandRoots.clear();
 }
@@ -683,6 +706,8 @@ void _bindIslandNow(Element root, String id, ReactiveState state) {
       console.warn('lahg: island state is not serialisable: $error'.toJS);
     }
   });
+  // Only now: binding took it that the page shows the state it was sent with.
+  _sharedValues.join(state, _sharedKeys(root));
   _passOn(root, state, changed);
 }
 
@@ -1577,6 +1602,8 @@ void _runAction(
     }
     put('success', answer.data);
     if (data != null) state[data] = answer.data;
+    // The island may have ended meanwhile, and others go on.
+    _sharedValues.refresh(state);
     sent.forEach((name, value) {
       // What was typed or opened since belongs to the next run.
       if (state[name] == value) state[name] = _firstValues[state]?[name];

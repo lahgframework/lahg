@@ -92,6 +92,7 @@ export 'src/render/render_context.dart'
         InstanceFrame,
         Island,
         RenderContext,
+        SharedState,
         StateCell,
         UICycle;
 export 'src/render/render_result.dart' show RenderResult;

@@ -33,6 +33,7 @@
 ///   answers and logs.
 library;
 
+export 'src/closest_name.dart';
 export 'src/config.dart';
 export 'src/contracts.dart';
 export 'src/errors.dart';

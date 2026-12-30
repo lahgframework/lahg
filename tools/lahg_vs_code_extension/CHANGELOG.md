@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Snippet `share` for state that components share.
+
 ## 0.9.0
 
 - The snippets `state`, `field` and `page` use `cycle.state`. `useState` has a snippet of its

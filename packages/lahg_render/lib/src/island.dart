@@ -291,6 +291,23 @@ Map<String, String?> navigationQuery(Object? values) {
   };
 }
 
+/// `data-lahg-share` → state key → the name under which islands share it.
+///
+/// ```dart
+/// islandShares('{"isOpen":"panel"}'); // {isOpen: panel}
+/// ```
+Map<String, String> islandShares(String source) {
+  if (source.trim().isEmpty) return const {};
+  final decoded = _json(source, 'share');
+  if (decoded is! Map || decoded.values.any((name) => name is! String)) {
+    throw IslandException('share is not an object of names: $source');
+  }
+  return {
+    for (final MapEntry(:key, :value) in decoded.entries)
+      '$key': value as String,
+  };
+}
+
 /// `data-lahg-query` → list of pending queries the browser must resolve
 /// via ServiceStub.
 ///

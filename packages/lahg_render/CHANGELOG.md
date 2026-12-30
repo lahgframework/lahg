@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `data-lahg-share` names state that islands have together; `SharedValues` keeps it. An
+  island with it is bound at once.
+
 ## 1.4.0
 
 - Runs `cycle.navigator`: `data-lahg-go` says which page an event opens. Only addresses of

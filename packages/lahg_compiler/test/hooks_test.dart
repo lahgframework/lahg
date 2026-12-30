@@ -24,6 +24,7 @@ void main() {
   _unknownFunctions();
   _navigator();
   _opened();
+  _sharedState();
   _private();
   stdout.writeln('');
   stdout.writeln('$_checks checks, $_failures failed');
@@ -1142,6 +1143,108 @@ void _navigator() {
     _equal('during the render', 'no error', 'an error');
   } on CycleUseException catch (error) {
     _equal('$error', error.message.contains('is for event handlers'), true);
+  }
+}
+
+/// `cycle.state(first, { share: 'name' })`.
+void _sharedState() {
+  const panel = "const open = cycle.state(false, { share: 'panel' });";
+  const other =
+      "function Other(props, cycle) { const isOpen = cycle.state(false, { share: 'panel' });"
+      ' return <button onClick={() => isOpen.value = !isOpen.value}>{isOpen.value}</button>; }';
+
+  final result = _render(
+    '$panel return <main><p>{open.value}</p><Other /></main>;',
+    other,
+  );
+  _equal('no warnings', result.warnings, []);
+  _equal('each island says what it shares', _all(result.html, 'share'), [
+    '{"open":"panel"}',
+    '{"isOpen":"panel"}',
+  ]);
+  _equal('and changes its own', _all(result.html, 'update'), [
+    '{"isOpen":"!isOpen"}',
+  ]);
+  _equal(
+    'state that is not shared says nothing',
+    _render('const n = cycle.state(1); return <p>{n.value}</p>;').html
+        .contains('data-lahg-share'),
+    false,
+  );
+  _equal(
+    'a name is taken from what the page knows',
+    _all(
+      _render(
+        "const id = 7; const n = cycle.state(1, { share: `note-\${id}` }); return <p>{n.value}</p>;",
+      ).html,
+      'share',
+    ),
+    ['{"n":"note-7"}'],
+  );
+
+  // The first one rendered has the say, so the page agrees with itself.
+  RenderResult both(String first, String second) => _render(
+    'const a = cycle.state($first, { share: "list" }); '
+        'return <main><b>{a.value.length}</b><Other /></main>;',
+    'function Other(props, cycle) { const b = cycle.state($second, { share: "list" }); '
+        'return <i>{b.value.length}</i>; }',
+  );
+  _equal('the same twice', both('[{ a: 1 }]', '[{ a: 1 }]').warnings, []);
+  final differs = both('[1, 2]', '[]');
+  _equal('the first counts', differs.html.contains('>2</i>'), true);
+  _equal('and that is said once', differs.warnings.length, 1);
+  _equal(
+    'with both places (${differs.warnings})',
+    '${differs.warnings}'.contains('rendered before it (page.lah:3:') &&
+        '${differs.warnings}'.contains('(page.lah:1:'),
+    true,
+  );
+
+  List<String> names(String first, String second) => _render(
+    "const a = cycle.state(1, { share: '$first' }); return <p>{a.value}<Other /></p>;",
+    "function Other(props, cycle) { const b = cycle.state(1, { share: '$second' }); "
+        'return <i>{b.value}</i>; }',
+  ).warnings;
+  final misspelled = names('panelOpen', 'panelOpne');
+  _equal('a misspelled name: $misspelled', misspelled.length, 1);
+  _equal('says which', '$misspelled'.contains('did you mean "'), true);
+  _equal('other names', names('panel', 'draft'), []);
+  _equal('numbered names', names('tab-1', 'tab-2'), []);
+
+  // New rows are copies of one template, with one name.
+  List<String> rows(String list) => _render(
+    'const all = $list; return <ul>{all.map((id) => <Row key={id} id={id} />)}</ul>;',
+    "function Row({ id }, cycle) { const n = cycle.state(1, { share: `row-\${id}` }); "
+        'return <li>{n.value}</li>; }',
+  ).warnings;
+  _equal('rows that stay', rows('[1, 2]'), []);
+  final changing = rows('cycle.state([1, 2]).value');
+  _equal('rows that change: $changing', changing.length, 1);
+  _equal('why', '$changing'.contains('would all share the same'), true);
+
+  // A template is no part of the page yet.
+  final hidden = _render(
+    '$panel return <main>{open.value && <Other />}</main>;',
+    other.replaceFirst('cycle.state(false', 'cycle.state(true'),
+  );
+  _equal('in a template', hidden.warnings, []);
+  _equal('which shares, too', _all(hidden.html, 'share').length, 2);
+
+  for (final (call, message) in const [
+    ("cycle.state(1, { shared: 'a' })", 'has no option "shared"'),
+    ("cycle.state(1, 'a')", 'takes an object as its options'),
+    ('cycle.state(1, { share: true })', 'share takes a name'),
+    ("cycle.state(1, { share: '' })", 'share takes a name'),
+    ("cycle.state(1, { share: 'a b' })", 'share takes a name'),
+    ('cycle.state(1, { share: null })', 'share takes a name'),
+  ]) {
+    try {
+      _render('const n = $call; return <p>{n.value}</p>;');
+      _equal(call, 'no error', message);
+    } on CycleUseException catch (error) {
+      _equal('$call ($error)', error.message.contains(message), true);
+      _equal('$call: place', error.span?.start.line, 3);
+    }
   }
 }
 

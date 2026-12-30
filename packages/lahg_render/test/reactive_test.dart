@@ -35,6 +35,9 @@ Future<void> main() async {
   _section('Disposal');
   await _disposal();
 
+  _section('Shared values');
+  await _shared();
+
   _section('Scope overlay');
   await _scoped();
 
@@ -43,6 +46,66 @@ Future<void> main() async {
   if (_failures > 0) {
     exitCode = 1;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Shared values
+// ---------------------------------------------------------------------------
+
+Future<void> _shared() async {
+  final ctx = ReactiveContext(onError: _capture());
+  final shared = SharedValues();
+  final a = ReactiveState(ctx, {'open': false, 'n': 1});
+  final b = ReactiveState(ctx, {'isOpen': false, 'n': 1});
+  shared
+    ..join(a, {'open': 'panel'})
+    ..join(b, {'isOpen': 'panel'});
+
+  final seen = <Object?>[];
+  Effect(b, () => seen.add(b['isOpen'])).run();
+  a['open'] = true;
+  a['n'] = 2;
+  await Future<void>.delayed(Duration.zero);
+  _expect('the other state has it, under its own key', b['isOpen'], true);
+  _expect('and what reads it ran once', seen, [false, true]);
+  _expect('what is not shared stays', b['n'], 1);
+  b['isOpen'] = 'half';
+  _expect('it goes both ways', a['open'], 'half');
+  a['open'] = double.nan;
+  _expect('a value unlike itself ends', '${b['isOpen']}', 'NaN');
+  a['open'] = 'half';
+
+  final late = ReactiveState(ctx, {'x': false, 'y': false});
+  shared.join(late, {'x': 'panel', 'y': 'panel'});
+  _expect('one that comes later takes the value', late.toPlain(), {
+    'x': 'half',
+    'y': 'half',
+  });
+  late['x'] = 1;
+  _expect('two keys of a state share one name', late['y'], 1);
+
+  shared.leave(b);
+  a['open'] = 2;
+  _expect('one that left does not follow', b['isOpen'], 1);
+  b['isOpen'] = 3;
+  _expect('but what it is told still reaches the others', a['open'], 3);
+  a['open'] = 4;
+  shared.refresh(b);
+  _expect('and it can ask', b['isOpen'], 4);
+
+  shared
+    ..leave(a)
+    ..leave(late);
+  _expect('nobody is left', shared.memberCount('panel'), 0);
+  final next = ReactiveState(ctx, {'open': false});
+  shared.join(next, {'open': 'panel'});
+  _expect('the value is', next['open'], 4);
+
+  shared.clear();
+  next['open'] = 5;
+  final fresh = ReactiveState(ctx, {'open': false});
+  shared.join(fresh, {'open': 'panel'});
+  _expect('until it is forgotten', fresh['open'], false);
 }
 
 // ---------------------------------------------------------------------------

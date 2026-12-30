@@ -249,6 +249,7 @@ class Evaluator
   bool isComponentName(String name)
   bool isSingleElement(Object? value)
   final LahgRuntime runtime
+  void checkSharedNames(RenderContext rc)
 class ExportDefaultStatement extends Statement
   ExportDefaultStatement(Expression expression, {SourceSpan? span})
   final Expression expression
@@ -349,6 +350,7 @@ class InstanceFrame
   final List<(Expression, Scope)> effectCalls
   final List<(Expression, Scope)> openings
   final List<(Expression, Scope)> queryInputs
+  final List<(Expression, Scope)> shareNames
   final List<(Object, StateCell)> setters
   final List<PendingQuery> pendingQueries
   final List<StateCell> cells
@@ -363,6 +365,7 @@ class Island
   Map<String, List<String>> events
   Map<String, Map<String, String>> rpcs
   Map<String, Object?> get state
+  Map<String, String> get shares
   Map<String, String> updates
   Set<String> get degradedStateKeys
   String nextBlockId()
@@ -638,6 +641,7 @@ class RenderContext
   String nextId()
   bool get hasEffects
   bool get isNested
+  bool get isTemplate
   bool inRawText
   bool isExample
   bool isReported
@@ -646,6 +650,7 @@ class RenderContext
   final List<String> warnings
   final Map<Object?, Object?> globals
   final Map<String, Island> islands
+  final Map<String, SharedState> shared
   final Map<String, String?> checkedAddresses
   final Set<(String, SourceSpan?)> withoutEffect
   int? samples
@@ -697,6 +702,11 @@ class ShakenModules
   final List<String> removedFiles
   final Map<String, List<String>> removedNames
   final Map<String, String> sources
+class SharedState
+  SharedState(Object? value)
+  bool isWritten
+  final Object? value
+  final Set<SourceSpan?> places
 class SourceEditor
   (String, SourceMapping) apply()
   SourceEditor(String text, {required String path})
@@ -742,6 +752,7 @@ class StateCell
   StateCell({required String slot, required Object? initial})
   String get key
   String? name
+  String? share
   bool get hasStatus
   bool isCycle
   bool isQuery
@@ -806,7 +817,8 @@ class UICycle
   CycleQuery query(Object? fn, [Object? deps])
   CycleRef ref(Object? initial)
   CycleServiceStub service(String name)
-  CycleState state(Object? initial, {String? key})
+  CycleState state(Object? initial, {String? key, String? share})
+  CycleState stateWith(Object? initial, Object? options)
   Object? memo(Object? fn, [List<Object?>? deps])
   String id()
   UICycle(InstanceFrame _frame, RenderContext _rc, {Object? Function(Object?, List<Object?>)? invoke})

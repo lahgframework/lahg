@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- LAHG1018 for options that `cycle.state()` does not have, and LAHG2001 for shared state
+  with different first values or a name that is probably misspelled.
+
 ## 1.4.0
 
 - Completion after `cycle.` and `cycle.navigator.`.

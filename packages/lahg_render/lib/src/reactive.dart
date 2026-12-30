@@ -258,16 +258,29 @@ class ReactiveState extends MapBase<String, Object?> {
   /// A write that does not change the value (`==`) wakes nothing — the DOM
   /// is already correct. Adding a key that did not exist counts as a change
   /// even when the value is `null`.
+  ///
+  /// What others share under [key] changes for them as well; see
+  /// [SharedValues].
   void write(String key, Object? value) {
+    if (!_store(key, value)) return;
+    if (_shared case (:final values, :final names)?) {
+      if (names[key] case final name?) values._changed(name, value);
+    }
+  }
+
+  /// What this state shares: the values, and their names by its own keys.
+  ({SharedValues values, Map<String, String> names})? _shared;
+
+  /// Writes [value] here only, and says whether that changed something.
+  bool _store(String key, Object? value) {
     final had = _data.containsKey(key);
     final changed = had ? _data[key] != value : true;
-    if (!changed) return;
+    if (!changed) return false;
     _data[key] = value;
-    final subs = _subs[key];
-    if (subs == null || subs.isEmpty) return;
-    for (final effect in subs) {
+    for (final effect in _subs[key] ?? const <Effect>{}) {
       context.schedule(effect);
     }
+    return true;
   }
 
   /// A plain, untracked snapshot — what gets JSON-encoded into
@@ -323,6 +336,75 @@ class ReactiveState extends MapBase<String, Object?> {
     for (final entry in _subs.entries)
       if (entry.value.isNotEmpty) entry.key,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Values that several states share
+// ---------------------------------------------------------------------------
+
+/// Values that several states have in common, each under a name: what
+/// `cycle.state(first, { share: 'name' })` declares.
+///
+/// Every state keeps the value under a key of its own, so what reads it does
+/// not have to know. A write to one of them is a write to all.
+class SharedValues {
+  final Map<String, Object?> _values = {};
+  final Map<String, Set<({ReactiveState state, String key})>> _members = {};
+
+  /// How many keys of states follow the value [name].
+  int memberCount(String name) => _members[name]?.length ?? 0;
+
+  /// Lets [state] share its [keys], from a key to the name it is shared by.
+  ///
+  /// The first state brings the value along. Those that come later take the
+  /// one there is, also when no other state follows it any more.
+  void join(ReactiveState state, Map<String, String> keys) {
+    if (keys.isEmpty) return;
+    state._shared = (values: this, names: keys);
+    keys.forEach((key, name) {
+      (_members[name] ??= {}).add((state: state, key: key));
+      if (!_values.containsKey(name)) _values[name] = state._data[key];
+    });
+    refresh(state);
+  }
+
+  /// Ends that [state] follows the others. What is still written to it, such
+  /// as the answer to a call that was on its way, reaches them.
+  void leave(ReactiveState state) {
+    final shared = state._shared;
+    if (shared == null || !identical(shared.values, this)) return;
+    shared.names.forEach((key, name) {
+      _members[name]?.remove((state: state, key: key));
+    });
+  }
+
+  /// Gives [state] the values as they are now, also after it has left.
+  void refresh(ReactiveState state) {
+    final shared = state._shared;
+    if (shared == null || !identical(shared.values, this)) return;
+    shared.names.forEach((key, name) {
+      if (_values.containsKey(name)) state._store(key, _values[name]);
+    });
+  }
+
+  /// Forgets all values and who shares them.
+  void clear() {
+    for (final members in _members.values) {
+      for (final member in members) {
+        member.state._shared = null;
+      }
+    }
+    _members.clear();
+    _values.clear();
+  }
+
+  void _changed(String name, Object? value) {
+    if (!_values.containsKey(name)) return; // cleared since
+    _values[name] = value;
+    for (final member in _members[name]!) {
+      member.state._store(member.key, value);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

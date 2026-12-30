@@ -69,7 +69,7 @@ reads it. This follows the state:
 | components | the state may be passed on as props and `children`, through any number of components without state of their own |
 
 | constants | `const total = price * count`, also through `useMemo`, a context, or a hook of your own that returns a value, a list or an object |
-| `cycle.state` | `const title = cycle.state('')` holds a value of any type. It is read as `{title.value}`, and changed with `title.value = …`, `title.set(…)` or `title.update((old) => …)`. `const [title, setTitle] = useState('')` does the same with two names |
+| `cycle.state` | `const title = cycle.state('')` holds a value of any type. It is read as `{title.value}`, and changed with `title.value = …`, `title.set(…)` or `title.update((old) => …)`. `const [title, setTitle] = useState('')` does the same with two names. Components can [share](#shared-state) it |
 | `cycle.query` | `const tasks = cycle.query('tasks.list', { page: 1 })` asks a server function when the page is open, and is read as `tasks.isBusy`, `tasks.data` or `tasks.error`; see [below](#queries) |
 | `cycle.action` | `const add = cycle.action('tasks.add')` calls a server function with `add.run({ title })` and is read as `add.isBusy`, `add.data` or `add.error`; see [below](#actions) |
 | `cycle.navigator` | `cycle.navigator.to('/tasks')` opens another page from an event handler; see [below](#navigation) |
@@ -118,6 +118,49 @@ Nothing else in such a handler happens. Of the event they can read
 `type` and, of `target`, `name`, `value`, `checked`, `type`, `href` and
 `validationMessage`. Loops, conditions around a change and variables are reported, since
 the handler would do nothing.
+
+### Shared state
+
+State belongs to the component that declares it. With `share`, all components of the page
+that use the same name have it together, wherever they are:
+
+```jsx
+function Toggle(props, cycle) {
+  const open = cycle.state(false, { share: 'panel' });
+  return <button type="button" onClick={() => open.value = !open.value}>{open.value ? 'Hide' : 'Show'}</button>;
+}
+
+function Panel(props, cycle) {
+  const open = cycle.state(false, { share: 'panel' });
+  return <section>{open.value && <p>Version 1</p>}</section>;
+}
+
+function Page() {
+  return (
+    <main>
+      <title>Panel</title>
+      <h1>Panel</h1>
+      <Toggle />
+      <Panel />
+    </main>
+  );
+}
+
+export default Page;
+```
+
+- It is for what belongs to the user interface: an open panel, a draft, what is selected.
+  Components that show the same data of the server ask the same [query](#queries).
+- A component inside of another one with state can change that state only in this way.
+- Write the same first value everywhere. Where they differ, the one of the component that
+  is rendered first counts, and that is reported.
+- The value stays as long as the page: a component that appears later has it as it is now.
+  Another page, or a reload, starts with the first value again.
+- A name has letters, digits, `.`, `_` and `-`. It may be worked out, as in
+  `` { share: `note-${id}` } ``, but not from state: that is reported. A name that only one place uses and that is nearly another one
+  is reported, since it is probably misspelled.
+- A component that shares state is brought to life as soon as the page is there, also with
+  `data-lahg-hydrate`.
 
 ### Queries
 
@@ -367,7 +410,7 @@ calls the server does not run for this: nothing is sent because a page is shown.
 - A variable that is assigned to (`let label = 'a'; if (open) label = 'b';`) keeps its value.
   Write `const label = open ? 'b' : 'a'`; this is reported.
 - A component with state of its own is an island of its own. It cannot change the state of
-  the one around it; inside the rows of a list, new rows start with the state the first
+  the one around it, unless both [share](#shared-state) it; inside the rows of a list, new rows start with the state the first
   row was sent with.
 - `useEffect` runs on the server, once per render, and never in the browser. Compute what
   depends on the state instead of keeping it in a second state, and do in the handler what

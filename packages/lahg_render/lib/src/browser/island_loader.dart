@@ -63,7 +63,10 @@ class IslandLoader implements IslandLayer {
       final root = roots.item(i);
       if (root is! Element || _watched.containsKey(root)) continue;
       // A query of the island is asked at once, however late it is bound.
-      final asks = root.getAttribute('data-lahg-query')?.isNotEmpty ?? false;
+      // And one that shares state has to follow the others.
+      final asks =
+          (root.getAttribute('data-lahg-query')?.isNotEmpty ?? false) ||
+          root.hasAttribute('data-lahg-share');
       switch (root.getAttribute(_hydrate)?.trim().toLowerCase()) {
         case 'idle' when !asks:
           _watchIdle(root);

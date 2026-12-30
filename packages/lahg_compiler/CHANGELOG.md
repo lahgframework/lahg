@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `cycle.state(false, { share: 'panel' })`: components that use the same name have the state
+  together. A first value that differs from that of another component, and a name that is
+  probably misspelled, are reported.
+- `cycle.state()` refuses options it does not have, with the error LAHG1018. They did
+  nothing before.
+
 ## 1.4.0
 
 - `cycle.navigator` opens other pages of the site from an event handler:

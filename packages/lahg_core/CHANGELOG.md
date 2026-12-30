@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `closestName`, the one of several names that somebody probably meant.
+
 ## 1.4.0
 
 - `fillAddress`, `addressParameters` and `isRootedAddress` in `language.dart`, for addresses
