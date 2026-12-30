@@ -10,7 +10,6 @@
 library;
 
 export 'src/build.dart';
-export 'src/hydration.dart';
 export 'src/island.dart';
 export 'src/reactive.dart';
 export 'src/reconcile.dart';

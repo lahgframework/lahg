@@ -565,7 +565,6 @@ export default P;
       Timer(const Duration(milliseconds: 50), () => comments.complete(['a']));
       final html = (await server.get('/post')).body;
       expect(clientRuntimeTag.allMatches(html), hasLength(1));
-      expect(html, contains('__lahg_hydration__'));
       expect(
         html.indexOf(clientRuntimeTag),
         greaterThan(html.indexOf('island-1')),

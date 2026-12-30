@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The script of the browser is smaller: 76.1 KB instead of 80.0 KB, compressed. Its limit is
+  78 KB now, before 82.
+- Islands start from the state in their attributes alone. `ClientPayload`, `planHydration` and
+  what belongs to them are gone, with the messages `LAHG3001` to `LAHG3008` in the console of
+  the browser.
+
 ## 1.8.0
 
 - An island inside of another one has what it uses of that one, and changes it there:

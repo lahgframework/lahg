@@ -16,11 +16,10 @@ const String _hydrate = 'data-lahg-hydrate';
 /// `data-lahg-props`, which came with the end of the page.
 void takeLateProps() {
   final script = document.getElementById('__lahg_hydration__');
-  final source = script?.getAttribute('data-lahg-late');
-  if (source == null) return;
-  script!.removeAttribute('data-lahg-late');
+  if (script == null) return;
+  script.remove();
   try {
-    final islands = jsonDecode(source) as Map<String, Object?>;
+    final islands = jsonDecode(script.textContent!) as Map<String, Object?>;
     final roots = document.querySelectorAll('[$_island]');
     for (var i = 0; i < roots.length; i++) {
       final root = roots.item(i)! as Element;
@@ -186,9 +185,6 @@ class IslandLoader implements IslandLayer {
   @override
   void rebind() {
     if (_loaded case final layer?) return layer.rebind();
-    // The hydration payload describes the page as it was first; from here on
-    // only the islands' own markers do.
-    document.getElementById('__lahg_hydration__')?.remove();
     _watched.removeWhere((root, stop) {
       if (root.isConnected) return false;
       stop();

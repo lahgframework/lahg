@@ -151,9 +151,8 @@ Future<void> _document(Directory folder) async {
 
   _equal(
     'a language of its own or the usual one',
-    (await whole('<html className="x"><p>a</p></html>')).contains(
-      '<html lang="en" class="x">',
-    ),
+    (await whole('<html className="x"><p>a</p></html>'))
+        .contains('<html lang="en" class="x">'),
     true,
   );
   _equal(
@@ -165,9 +164,8 @@ Future<void> _document(Directory folder) async {
   );
   _equal(
     'an element that only starts like it',
-    (await whole('<html-view>a</html-view>')).contains(
-      '<body>\n<html-view>a</html-view>\n</body>',
-    ),
+    (await whole('<html-view>a</html-view>'))
+        .contains('<body>\n<html-view>a</html-view>\n</body>'),
     true,
   );
 }
@@ -365,7 +363,7 @@ Future<void> _inner(Directory folder) async {
   _equal(
     'the last one says what the inner component uses',
     streamed.pieces.last.contains(
-      r'data-lahg-late="{&quot;island-2&quot;:{&quot;n$&quot;:&quot;n&quot;}}"',
+      r'id="__lahg_hydration__">{"island-2":{"n$":"n"}}</script>',
     ),
     true,
   );
@@ -395,11 +393,9 @@ Future<void> _islands(Directory folder) async {
   final whole = await _whole(folder, {'v': 5});
   _equal('islands are the same as unstreamed', streamed.pieces.join(), whole);
   _equal(
-    'the payload has both and comes last',
-    streamed.pieces.last.contains('__lahg_hydration__') &&
-        streamed.pieces.last.contains('island-2') &&
-        !streamed.pieces.first.contains('__lahg_hydration__'),
-    true,
+    'islands that share nothing need no more than themselves',
+    streamed.pieces.join().contains('__lahg_hydration__'),
+    false,
   );
   // An island that wraps its content is only complete at its end.
   final wrapped = await _stream(

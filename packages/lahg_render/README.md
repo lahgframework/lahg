@@ -166,7 +166,7 @@ bundle, no virtual DOM.
 
 `lahg build` calls `ClientRuntime.buildForProduction()`, which can split the
 runtime: `lahg.js` (navigation, swaps, forms; about 46 KB gzipped) and
-`islands.js` (38 KB), fetched when the page has an island that is due. Together
+`islands.js` (37 KB), fetched when the page has an island that is due. Together
 they are larger than one script, so `lahg build` only does this where a page
 gains from it.
 
@@ -191,5 +191,5 @@ await LahgServer(root: 'app', clientRuntime: runtime.artifact.path).start();
   `build/lahg.js`, has another content or comes from another folder.
 * `build/lahg.js` is **git-ignored** — sources are the truth, the artifact is
   reproducible on any machine with the Dart SDK.
-* The size gate (enforced in tests) is **82 KB gzipped**; the current build
-  has about 77 KB.
+* The size gate (enforced in tests) is **78 KB gzipped**; the current build
+  has about 76 KB.

@@ -163,15 +163,12 @@ String stringify(Object? value) {
     return value.map((item) => item == null ? '' : stringify(item)).join(',');
   }
   if (value is Map) {
-    if (value
-        case {
-          'code': String(),
-          'message': final String message,
-          'status': num(),
-          'fields': Map(),
-        }
-        when value.length == 4) {
-      return message;
+    // Not a pattern: that is several times as much code in the browser.
+    if (value.length == 4 &&
+        value['code'] is String &&
+        value['status'] is num &&
+        value['fields'] is Map) {
+      if (value['message'] case final String message) return message;
     }
     return '{${[for (final MapEntry(:key, :value) in value.entries) '$key: ${stringify(value)}'].join(', ')}}';
   }

@@ -609,16 +609,7 @@ export default Counter;
   _expect('payload has version', json['version'], 1);
   _expect('payload has islands', (json['islands'] as List).length, 1);
   _expect('encode is stable', payload.encode(), payload.encode());
-  _expect(
-    'script tag carries the payload',
-    payload.scriptTag().contains('id="__lahg_hydration__"'),
-    true,
-  );
-  _expect(
-    'script tag is typed as json',
-    payload.scriptTag().startsWith('<script type="application/json"'),
-    true,
-  );
+  _expect('the islands say it all', payload.scriptTag(), '');
 
   // Safe embedding: markup and JS line terminators can never break out of
   // the script element or the JSON grammar.
@@ -640,8 +631,8 @@ export default Counter;
   _expect('escape sequence present', embedded.contains(r'\u003c/script'), true);
   _expect('line terminator escaped', embedded.contains(r'\u2028'), true);
   _expect(
-    'script tag cannot be closed early',
-    hostileResult.html.split('__lahg_hydration__').last.contains('<img'),
+    'the state cannot leave its attribute',
+    hostileResult.html.contains('<img'),
     false,
   );
 
@@ -776,14 +767,6 @@ export default App;
         withRuntime.html.indexOf('</body>'),
     true,
   );
-  final payloadAt = withRuntime.html.indexOf('__lahg_hydration__');
-  final runtimeAt = withRuntime.html.indexOf('runtime.js');
-  _expect('payload precedes the runtime script', payloadAt < runtimeAt, true);
-  _expect(
-    'payload sits in the body',
-    withRuntime.html.substring(payloadAt).contains('</head>'),
-    false,
-  );
 
   final noRuntime = compiler.compileDocument(page, filename: 'noruntime.lah');
   _expect(
@@ -791,21 +774,11 @@ export default App;
     noRuntime.html.contains('runtime.js'),
     false,
   );
-  _expect(
-    'payload still embedded without the runtime',
-    noRuntime.html.contains('__lahg_hydration__'),
-    true,
-  );
 
   final staticPage = compiler.compileDocument(
     'function App() { return <p>static</p>; }\nexport default App;\n',
     filename: 'static.lah',
     options: const CompilerOptions(runtimeScriptUrl: '/_lahg/runtime.js'),
-  );
-  _expect(
-    'static page has no hydration tag',
-    staticPage.html.contains('__lahg_hydration__'),
-    false,
   );
   _expect(
     'static page still gets the runtime',
@@ -820,11 +793,6 @@ export default App;
       emitHydration: false,
       runtimeScriptUrl: '/_lahg/runtime.js',
     ),
-  );
-  _expect(
-    'emitHydration false embeds no payload',
-    disabled.html.contains('__lahg_hydration__'),
-    false,
   );
   _expect(
     'runtime still loads when hydration is off',

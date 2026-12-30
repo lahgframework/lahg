@@ -67,14 +67,6 @@ ${_counter('sum', 'island-5', 0, extra: _share)}
 <button id="go" data-lahg-target="#box">go</button>'''
             .toJS;
     document.body!.append(host);
-    final payload = document.createElement('script');
-    payload.id = '__lahg_hydration__';
-    payload.setAttribute('type', 'application/json');
-    payload.textContent =
-        '{"version":1,"islands":['
-        '{"id":"island-1","component":"A","state":{"n":0}},'
-        '{"id":"island-2","component":"B","state":{"n":5}}]}';
-    document.body!.append(payload);
     runtime.main();
     await pumpEventQueue();
   });

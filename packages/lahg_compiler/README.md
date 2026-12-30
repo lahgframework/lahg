@@ -99,9 +99,8 @@ export — and parser nodes carry `SourceSpan`s for precise positions.
 
 ## Hydration payload (schema v1)
 
-Islands ship their metadata as JSON, embedded by page assembly as
-`<script type="application/json" id="__lahg_hydration__">` right before
-the runtime script:
+The islands of a page carry their state and bindings in `data-lahg-*` attributes, and the
+browser needs nothing else. `RenderResult.hydration` describes the same for tools and tests:
 
 ```json
 {
@@ -132,10 +131,10 @@ the runtime script:
 - `queries` — pending service queries, resolved by the browser runtime
   through `ServiceStub`.
 
-`HydrationPayload.embeddableJson()` escapes `<`, U+2028 and U+2029, so
-the payload can never close the script element or break JSON parsers.
-With `emitHydration: false` no payload is embedded; a page without
-islands gets none either.
+`HydrationPayload.embeddableJson()` escapes `<`, U+2028 and U+2029, so it can stand in a
+`<script>` element. A page that is sent in parts ends with
+`<script type="application/json" id="__lahg_hydration__">` when an island in it uses something
+of the one around it that was not known before.
 
 ## Engine: HTML + JSX + CSS
 
