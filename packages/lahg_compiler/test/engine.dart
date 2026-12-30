@@ -197,6 +197,42 @@ Future<void> _negative() async {
     (error) => error is LahgException && error.message.contains('nope'),
   );
 
+  // Only .lah files are modules, whether they are there or not.
+  final dir = Directory.systemTemp.createTempSync('lahg_foreign_');
+  try {
+    void write(String name, String text) =>
+        File('${dir.path}/$name').writeAsStringSync(text);
+    const component = 'export default () => <b>card</b>;';
+    write('card.jsx', component);
+    write('page.html', '<p>page</p>');
+    write('card.lah', component);
+    write('CARD2.LAH', component);
+    for (final name in ['card.jsx', 'page.html', 'gone.jsx']) {
+      _expectThrows(
+        '$name is no module',
+        () => LahgRuntime(root: dir.path).renderModule(name),
+        (error) =>
+            error is LahgException &&
+            error.message.contains('$name is no .lah file'),
+      );
+      write('uses.lah', "import C from './$name';\nexport default () => <C/>;");
+      _expectThrows(
+        '$name cannot be imported',
+        () => LahgRuntime(root: dir.path).renderModule('uses.lah'),
+        (error) => error is LahgException && error.message.contains(name),
+      );
+    }
+    for (final name in ['card.lah', 'CARD2.LAH']) {
+      _expect(
+        '$name is one',
+        LahgRuntime(root: dir.path).renderModule(name),
+        '<b>card</b>',
+      );
+    }
+  } finally {
+    dir.deleteSync(recursive: true);
+  }
+
   _expectThrows(
     'unclosed JSX raises ParseException',
     () => runtime.renderJsx('<div>'),

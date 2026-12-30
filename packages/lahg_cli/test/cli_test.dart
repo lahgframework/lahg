@@ -191,6 +191,68 @@ void main() {
       },
     );
 
+    test('what is no code of the application is left alone', () async {
+      writeFiles(folder, {
+        'pubspec.yaml': _pubspec,
+        'views/index.lah':
+            'export default ({ k }) => (\n  <main>\n'
+            '    <script type="application/ld+json">{\'{}\'}</script>\n'
+            '  </main>\n);\n',
+        // Output of tools, notes, and what has no address.
+        'doc/api/index.html': '<script>go()</script>',
+        'doc/api/search.js': 'go();',
+        'tool/build.js': 'go();',
+        'views/_old.html': '<p>a</p>',
+        'public/site.css': 'p {}',
+        'public/data.json': '{}',
+      });
+      final (code, output) = await lahg(folder, ['analyze', '--strict']);
+      expect(code, ExitCode.success, reason: output);
+      expect(output, contains('no problems in 1 files'));
+    });
+
+    test('a script of another site fails only with --strict', () async {
+      writeFiles(folder, {
+        'pubspec.yaml': _pubspec,
+        'views/index.lah':
+            'export default ({ k }) => '
+            '<script src={`https://maps.example/js?key=\${k}`} />;\n',
+      });
+      final (code, output) = await lahg(folder, ['analyze']);
+      expect(code, ExitCode.success, reason: output);
+      expect(output, contains('0 errors, 1 warnings'));
+      expect(
+        (await lahg(folder, ['analyze', '--strict'])).$1,
+        ExitCode.compilation,
+      );
+    });
+
+    test('every ending counts, however it is written', () async {
+      final files = {
+        'views/A.HTML': '<p>a</p>',
+        'components/B.JSX': 'export default () => <p>a</p>;\n',
+        'public/c.mjs': 'go();',
+        'public/d/e.cjs': 'go();',
+        'public/f.html': '<p>a</p>',
+      };
+      writeFiles(folder, {
+        'pubspec.yaml': _pubspec,
+        'views/index.lah': 'export default () => <p>a</p>;\n',
+        ...files,
+      });
+      final (code, output) = await lahg(folder, ['analyze', '--json']);
+      expect(code, ExitCode.compilation);
+      expect(
+        (jsonDecode(output) as List).map((p) => (p as Map)['file']),
+        unorderedEquals(files.keys),
+      );
+      // It formats modules only.
+      expect((await lahg(folder, ['format'])).$1, ExitCode.success);
+      for (final MapEntry(:key, :value) in files.entries) {
+        expect(File('${folder.path}/$key').readAsStringSync(), value);
+      }
+    });
+
     test('format changes what --check complains about', () async {
       writeFiles(folder, {
         'pubspec.yaml': _pubspec,

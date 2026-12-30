@@ -17,7 +17,8 @@ changes in its code.
   `islandDropsAttribute` of `lahg_render`.
 
 CSS stays, in files and as objects. A `<script>` of another site stays a warning, and one that
-holds data is fine.
+holds data is fine. The address of a script may be put together now, as in
+``src={`https://maps.example/js?key=${key}`}``: how it begins says whose it is.
 
 ## Changed
 

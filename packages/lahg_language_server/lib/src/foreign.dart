@@ -58,7 +58,7 @@ Iterable<Diagnostic> foreignScripts(String path, ModuleNames names) sync* {
     final attributes = {
       for (final attribute in element.attributes)
         if (attribute case JsxNameAttribute(:final name, :final value))
-          name.toLowerCase(): value is LiteralExpression ? value.value : null,
+          name.toLowerCase(): _startOf(value),
     };
     if (attributes['type'] case final String type when _isData(type)) continue;
     final source = attributes['src'];
@@ -80,6 +80,15 @@ Iterable<Diagnostic> foreignScripts(String path, ModuleNames names) sync* {
     }
   }
 }
+
+/// The text of [value], or what it begins with when only that is written down,
+/// as in ``src={`https://maps.example/js?key=${key}`}``.
+Object? _startOf(Object? value) => switch (value) {
+  LiteralExpression(:final value) => value,
+  TemplateExpression(parts: [final String start, ...]) => start,
+  BinaryExpression(operator: '+', :final left) => _startOf(left),
+  _ => null,
+};
 
 bool _isData(String type) {
   final name = type.trim().toLowerCase();

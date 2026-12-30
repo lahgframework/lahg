@@ -151,6 +151,126 @@ void main() {
     });
   });
 
+  group('only .lah files are pages:', () {
+    const old = {
+      'views/old.html': '<p>OLD</p>',
+      'views/card.jsx': 'export default () => <p>OLD</p>;',
+      'views/404.html': '<p>OLD</p>',
+      'views/500.html': '<p>OLD</p>',
+    };
+
+    test('the start page, folders and pages of errors are found', () async {
+      final server = await serve(
+        files: {
+          'views/index.lah': page('HOME'),
+          'views/shop/index.lah': page('SHOP'),
+          'views/Big.LAH': page('BIG'),
+          'views/404.lah': page('LOST'),
+        },
+      );
+      expect((await server.get('/')).body, contains('HOME'));
+      expect((await server.get('/shop')).body, contains('SHOP'));
+      expect((await server.get('/Big')).body, contains('BIG'));
+      final lost = await server.get('/nowhere');
+      expect((lost.status, lost.body.contains('LOST')), (404, true));
+      expect(server.server.lahg.pageConflicts, isEmpty);
+    });
+
+    test('others have no address, also not as pages of errors', () async {
+      final server = await serve(
+        files: {...old, 'views/ok.lah': page('OK')},
+        routes: (lahg) =>
+            lahg.get('/boom', handler: (_, _) => throw StateError('x')),
+      );
+      expect(server.server.lahg.pages, ['/ok']);
+      for (final path in ['/old', '/old.html', '/card', '/card.jsx', '/404']) {
+        final answer = await server.get(path);
+        expect((answer.status, answer.body), (404, 'Not Found'), reason: path);
+      }
+      final boom = await server.get('/boom');
+      expect((boom.status, boom.body), (500, 'Internal Server Error'));
+    });
+
+    test('a route that names one fails, and says so only in development', () async {
+      void routes(Lahg lahg) => lahg
+        ..get('/a', file: 'views/old.html')
+        ..get('/b', file: 'views/card.jsx');
+      final files = {
+        ...old,
+        'views/c.lah':
+            "export const routes = [{ route: '/c1', file: 'views/old.html' }];",
+      };
+      final closed = await serve(files: files, routes: routes);
+      final open = await serve(
+        files: files,
+        routes: routes,
+        exposeErrors: true,
+      );
+      for (final (path, name) in [
+        ('/a', 'old.html'),
+        ('/b', 'card.jsx'),
+        ('/c1', 'old.html'),
+      ]) {
+        final answer = await closed.get(path);
+        expect(answer.status, 500, reason: path);
+        expect(answer.body, isNot(contains('OLD')), reason: path);
+        expect(answer.body, isNot(contains(name)), reason: path);
+        expect(
+          (await open.get(path)).body,
+          contains('$name is no .lah file'),
+          reason: path,
+        );
+      }
+    });
+
+    test(
+      'the server names those with a place of a page when it starts',
+      () async {
+        final written = _Lines();
+        final server = await IOOverrides.runZoned(
+          () => TestServer.start(
+            LahgServer(
+              root: appWith({
+                ...old,
+                'views/ok.lah': page('OK'),
+                'views/_part.html': '<p>private</p>',
+                'views/notes.txt': 'x',
+                'components/card.jsx': '1;',
+                'report/index.html': '<p>of a tool</p>',
+              }),
+              port: 0,
+              views: 'views',
+            ),
+          ),
+          stderr: () => written,
+        );
+        expect((await server.get('/ok')).status, 200);
+        final named = [
+          for (final line in written.lines)
+            if (line.contains('is not served')) line,
+        ];
+        expect(named, hasLength(old.length));
+        for (final path in old.keys) {
+          expect(named.join('\n'), contains('$path is not served'));
+        }
+        expect(named.first, contains('run "lahg migrate"'));
+      },
+    );
+
+    test('Lahg.render() shows index.lah, and no other kind', () {
+      final root = appWith({...old, 'index.lah': page('ENTRY')});
+      expect(Lahg(root: root).render(), contains('ENTRY'));
+      expect(
+        () => Lahg(root: root, entry: 'views/old.html').render(),
+        throwsA(isA<LahgException>()),
+      );
+      expect(
+        () => Lahg(root: appWith({'index.html': 'x'})).render(),
+        throwsA(isA<LahgException>()),
+      );
+    });
+  });
+
   group('priority', () {
     test('code-first > declared > file-based', () async {
       final server = await serve(
@@ -574,4 +694,15 @@ void main() {
     expect(embed['content-security-policy'], hydrationSafeCsp);
     expect(embed['permissions-policy'], 'camera=()');
   });
+}
+
+/// What a program writes to the terminal.
+class _Lines implements Stdout {
+  final List<String> lines = [];
+
+  @override
+  void writeln([Object? object = '']) => lines.add('$object');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }

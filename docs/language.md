@@ -929,3 +929,6 @@ export default Visit;
 - **A Content-Security-Policy has to name its site.** `hydrationSafeCsp` allows scripts of
   your own site only, so write a policy with `script-src 'self' https://maps.example`, and
   whatever else the script loads.
+- **Its address begins in the markup**, so that LAHG can see whose it is:
+  ``src={`https://maps.example/js?key=${key}`}`` is fine, `src={address}` is taken for a script
+  of your own.

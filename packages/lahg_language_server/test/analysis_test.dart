@@ -130,7 +130,7 @@ export default P;
     test('a script is reported, unless it holds data', () {
       expect(
         check('''
-function P({ src }) {
+function P({ src, k }) {
   return (
     <main>
       <script src="/own.js" defer />
@@ -139,6 +139,10 @@ function P({ src }) {
       <script async src="https://a.example/x.js" />
       <script src="//b.example/y.js" />
       <script type="application/ld+json">{'{}'}</script>
+      <script src={`https://c.example/js?key=\${k}`} />
+      <script src={'https://d.example/js?key=' + k + '&v=1'} />
+      <script src={`/own.js?v=\${k}`} />
+      <script src={`\${k}//e.example/js`} />
     </main>
   );
 }
@@ -149,8 +153,21 @@ export default P;
             '$line:8 LAHG2004 an application has no JavaScript of its own',
           '7:8 LAHG2004 script of another site: https://a.example/x.js',
           '8:8 LAHG2004 script of another site: //b.example/y.js',
+          '10:8 LAHG2004 script of another site: https://c.example/js?key=',
+          '11:8 LAHG2004 script of another site: https://d.example/js?key=',
+          for (final line in [12, 13])
+            '$line:8 LAHG2004 an application has no JavaScript of its own',
         ],
       );
+    });
+
+    test('only the script of another site is no error', () {
+      final path = write(
+        'views/p.lah',
+        'export default () => <p onclick="go()"><script src="/a.js" />'
+            '<script src="https://a.example/x.js" /></p>;',
+      );
+      expect(project.check(path).map((d) => d.isError), [true, true, false]);
     });
 
     test('and so is an attribute that is one', () {
@@ -192,6 +209,18 @@ export default P;
         expect(found.file, file);
         expect(found.suggestion, contains('.lah'));
       }
+      for (final path in [
+        'A.JSX',
+        'a.Html',
+        'a.htm',
+        'a.js',
+        'a.mjs',
+        'a.cjs',
+      ]) {
+        expect(foreignFile(path)?.isError, isTrue, reason: path);
+      }
+      expect(foreignFile('data/a.json'), isNull);
+      expect(foreignFile('jsx/html.lah'), isNull);
       expect(foreignFile('styles/site.css'), isNull);
       expect(foreignFile('views/index.lah'), isNull);
     });
