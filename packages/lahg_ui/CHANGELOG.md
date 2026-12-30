@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.0
+
+- No changes since 1.8.0.
+
 ## 1.8.0
 
 - New composite `confirm-button`: a button that asks before it does something. It keeps

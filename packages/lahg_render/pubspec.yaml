@@ -1,6 +1,6 @@
 name: lahg_render
 description: The lahg browser render runtime — turns the HTML, CSS and data-lahg-* instructions the compiler emits into a visual, interactive page (islands, bindings, hypermedia swap, RPC), written entirely in Dart and compiled to JS by the Dart SDK.
-version: 1.8.0
+version: 1.9.0
 repository: https://github.com/lahgframework/lahg
 publish_to: none
 
@@ -10,10 +10,10 @@ environment:
 dependencies:
   lahg_core:
     path: ../lahg_core
-    version: ^1.8.0
+    version: ^1.9.0
   lahg_dom:
     path: ../lahg_dom
-    version: ^1.8.0
+    version: ^1.9.0
   web: ^1.1.0
 
 dev_dependencies:

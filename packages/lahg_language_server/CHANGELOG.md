@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.9.0
 
 - The warnings of `.jsx` and `.html` files name `lahg migrate`.
 - `ownScripts` finds the scripts of an application in a module.

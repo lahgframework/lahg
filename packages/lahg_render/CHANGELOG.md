@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.9.0
 
 - The script of the browser is smaller: 76.1 KB instead of 80.0 KB, compressed. Its limit is
   78 KB now, before 82.

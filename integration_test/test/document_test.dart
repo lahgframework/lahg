@@ -63,7 +63,9 @@ void main() {
     await browser.until('$now === "id light day off 2 light"');
     expect(await browser.eval('document.title'), 'Halo');
     expect(
-      await browser.eval('document.querySelectorAll("html, head, body").length'),
+      await browser.eval(
+        'document.querySelectorAll("html, head, body").length',
+      ),
       3,
     );
   }, skip: skip);

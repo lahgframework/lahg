@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.9.0
 
 - A page has the state of its islands once, in their attributes. It used to be repeated in a
   `<script>` element at the end, which is only there now when a page that is sent in parts

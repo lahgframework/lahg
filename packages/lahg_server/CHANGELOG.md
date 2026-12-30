@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.9.0
 
 - `Lahg.render()` without a path shows `index.lah` when there is no `index.html`. The default of
   `entry` will be `index.lah` in 2.0.0.

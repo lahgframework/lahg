@@ -33,7 +33,7 @@ class Project {
   final Set<String> dependencies;
 
   /// The version of each dependency that `pubspec.yaml` takes from the tag of
-  /// a release: `ref: v1.8.0`.
+  /// a release: `ref: v1.9.0`.
   final Map<String, String> releases;
 
   /// The project [from] is in: the nearest folder upwards with a
