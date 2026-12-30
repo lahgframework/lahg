@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0
+
+- No changes since 1.6.0.
+
 ## 1.6.0
 
 - New: what components can do with elements, events, keys and the window, as a

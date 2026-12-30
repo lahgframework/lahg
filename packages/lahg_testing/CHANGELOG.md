@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.0
 
 - With `LAHG_REQUIRE_BROWSER=1`, tests that need Chrome fail where there is none instead of
   being skipped.

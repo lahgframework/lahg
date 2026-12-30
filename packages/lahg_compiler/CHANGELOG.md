@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.0
 
 - Pages with many components that have state are rendered about 15 % faster: what a handler
   does is worked out once per render instead of twice.

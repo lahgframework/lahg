@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.0
 
 - The script of the browser is 4 % smaller: it uses the functions of the browser for
   addresses, times and headers instead of those of Dart.

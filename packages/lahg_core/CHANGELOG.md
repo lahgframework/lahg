@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.0
 
 - `encodePart` and `decodePart` in `language.dart`, for parts of addresses. In the browser
   they use what that has.
