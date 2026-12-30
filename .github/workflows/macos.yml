@@ -1,0 +1,71 @@
+# What CI does on Linux and Windows for the other browsers and the SDK, on
+# macOS. Started by hand ("Run workflow"): when no machine comes for a job,
+# GitHub ends it after a while, and in CI that marked every run as failed.
+name: macOS
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Tests in Chrome fail where there is none, instead of being skipped.
+  LAHG_REQUIRE_BROWSER: "1"
+
+jobs:
+  safari:
+    name: browsers (safari)
+    runs-on: macos-latest
+    env:
+      # The browser has to be there: without it the test fails.
+      LAHG_TEST_BROWSERS: safari
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Dart SDK
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.14.0
+
+      - name: Allow Safari to be driven
+        run: sudo safaridriver --enable
+
+      - name: Browser runtime
+        run: dart run tools/check_release.dart --only lahg_render,tests --browsers safari
+
+      - name: A production build
+        run: dart test test/browsers_test.dart
+        working-directory: integration_test
+
+  sdk:
+    name: sdk (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Dart SDK
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.14.0
+
+      - name: Pack it, twice
+        run: dart run tools/check_release.dart --only sdk
+
+      - name: Use it
+        shell: bash
+        run: |
+          LAHG_TEST_SDK="$(ls ../build/sdk/*.tar.gz)"
+          export LAHG_TEST_SDK
+          dart test --reporter=expanded test/sdk_test.dart
+        working-directory: integration_test
+
+      - name: Keep it
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdk-${{ runner.os }}
+          path: build/sdk/*
+          if-no-files-found: error

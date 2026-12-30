@@ -41,7 +41,8 @@ dart pub get
 | everything else | `dart test` |
 
 Tests that need PostgreSQL are skipped unless `LAHG_TEST_POSTGRES_URL` names a database, such as
-`postgres://postgres:lahg@127.0.0.1:5432/postgres`.
+`postgres://postgres:lahg@127.0.0.1:5432/postgres`. Without Chrome the tests in it are skipped;
+with `LAHG_REQUIRE_BROWSER=1`, as in CI, they fail.
 
 Before a pull request:
 
@@ -79,7 +80,9 @@ an improvement without numbers from there.
 ## Release
 
 1. `dart run tools/check_release.dart` ends with exit code 0, on a clean checkout. CI runs
-   the same steps on Linux and Windows and tests browsers on Linux and macOS.
+   the same steps on Linux and Windows and tests Chrome and Firefox. Safari and the SDK
+   for macOS are in the workflow "macOS", which you start by hand: often no machine comes
+   for it. Say in the release notes when it did not run.
 2. Compare the benchmarks with the last baseline and store a new one.
 3. Versions, changelogs and release notes agree. All packages have the same version. The
    changelog in [README.md](README.md) begins with it too, in a line or two that say what is new,

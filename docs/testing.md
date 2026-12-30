@@ -63,6 +63,9 @@ void main() {
 }
 ```
 
+Without Chrome that test is skipped. Set `LAHG_REQUIRE_BROWSER=1` where every test has to
+run, such as in CI: then the tests fail and say where they looked.
+
 `browser` also has `hover`, `drag('#a', '#b')`, `type` and `eval`. All but `eval` do what a
 visitor does, so what is covered cannot be clicked, and what is not draggable not dragged.
 
