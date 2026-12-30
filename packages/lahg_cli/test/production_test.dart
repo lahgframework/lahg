@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:lahg_cli/src/production/app_modules.dart';
 import 'package:lahg_cli/src/production/browser_assets.dart';
 import 'package:lahg_cli/src/production/build_cache.dart';
+import 'package:lahg_cli/src/production/builder.dart' show moveFolder;
 import 'package:lahg_cli/src/production/static_assets.dart';
 import 'package:lahg_cli/src/project/module_check.dart';
 import 'package:lahg_cli/src/project/project.dart';
@@ -23,6 +24,32 @@ void main() {
   });
 
   String read(String path) => File('${folder.path}/$path').readAsStringSync();
+
+  test('a folder is moved as soon as nobody has it open', () async {
+    writeFiles(folder, {'stage/bin/server.exe': 'program'});
+    final stage = Directory('${folder.path}/stage');
+    final reader = File('${stage.path}/bin/server.exe').openSync();
+    // As a virus scanner does, for a moment.
+    final closed = Future<void>.delayed(
+      const Duration(milliseconds: 200),
+      reader.closeSync,
+    );
+    if (Platform.isWindows) {
+      expect(
+        () => stage.renameSync('${folder.path}/build'),
+        throwsA(isA<FileSystemException>()),
+      );
+    }
+    await moveFolder(stage, '${folder.path}/build');
+    await closed;
+    expect(read('build/bin/server.exe'), 'program');
+    expect(stage.existsSync(), isFalse);
+    // Nothing to wait for.
+    await expectLater(
+      moveFolder(stage, '${folder.path}/other'),
+      throwsA(isA<FileSystemException>()),
+    );
+  });
 
   test('the development client is that of the installed version', () async {
     void install(String text) {
