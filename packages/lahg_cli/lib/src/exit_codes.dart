@@ -15,7 +15,7 @@ abstract final class ExitCode {
   /// No lahg project here, or its configuration is invalid.
   static const int configuration = 3;
 
-  /// `.lah` or Dart code does not compile.
+  /// `.lah`, `.jsx` or Dart code does not compile.
   static const int compilation = 4;
 
   /// The Dart SDK, a dependency or a port is missing or unusable.

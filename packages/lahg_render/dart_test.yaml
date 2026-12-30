@@ -1,6 +1,0 @@
-# Files that run at the same time are frames of one browser tab: they have the
-# same sessionStorage and one focus, and take both from each other. To test in
-# several browsers at once, as CI does, run in the root of the repository
-#
-#   dart run tools/check_release.dart --only lahg_render,tests
-concurrency: 1

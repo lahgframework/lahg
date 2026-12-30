@@ -8,13 +8,11 @@ Setiap berkas di folder `views/` menjadi halaman dengan alamat yang sesuai:
 
 | Berkas | Alamat |
 |---|---|
-| `views/home.lah` | `/`, karena `entry` di `lib/app.dart` berisi `home.lah` |
+| `views/index.lah` | `/` |
 | `views/about.lah` | `/about` |
 | `views/blog/index.lah` | `/blog` |
 | `views/_draft.lah` | Tidak tersedia, karena diawali `_` |
 | `views/404.lah`, `views/500.lah` | Halaman kesalahan |
-
-Jika `entry` tidak diisi, halaman utama adalah `views/index.lah`.
 
 ## Alamat dengan parameter
 

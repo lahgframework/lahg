@@ -131,11 +131,20 @@ void _document() {
   }
   for (final attack in attacks.take(3)) {
     final css = CssRegistry()..register('color: $attack');
-    _expect(
-      'a registry with $attack has one end',
-      '</style'.allMatches(css.styleTag().toLowerCase()).length,
-      1,
-    );
+    for (final (name, html) in [
+      ('a registry', css.styleTag()),
+      (
+        'an HTML skeleton',
+        HtmlDocument('<html><head></head><body></body></html>')
+            .render(renderModule: (_) => '', css: css.render),
+      ),
+    ]) {
+      _expect(
+        '$name with $attack has one end',
+        '</style'.allMatches(html.toLowerCase()).length,
+        1,
+      );
+    }
   }
 }
 

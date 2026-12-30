@@ -232,6 +232,7 @@ class AppPlugins {
       final texts = <String, String>{};
       for (final file in used().difference(seen)) {
         seen.add(file);
+        if (file.toLowerCase().endsWith('.html')) continue;
         final String text;
         try {
           text = File(file).readAsStringSync();

@@ -14,6 +14,7 @@ void main() {
   _minification();
   _cssUrls();
   _manifest();
+  _html();
   _rendered();
   stdout.writeln('');
   stdout.writeln('$_checks checks, $_failures failed');
@@ -143,6 +144,30 @@ void _manifest() {
     'srcset',
     _assets.rewriteAttribute('img', 'srcset', '/logo.svg 1x, /big.png 2x'),
     '/logo.1a.svg 1x, /big.3c.png 2x',
+  );
+}
+
+void _html() {
+  const cases = {
+    '<img src="/logo.svg">': '<img src="/logo.1a.svg">',
+    "<IMG alt=x SRC = '/logo.svg' />": '<IMG alt=x SRC="/logo.1a.svg" />',
+    '<link rel="stylesheet" href=/css/site.css>':
+        '<link rel="stylesheet" href="/css/site.2b.css">',
+    '<link rel=canonical href="/logo.svg"><a href="/logo.svg">x</a>':
+        '<link rel=canonical href="/logo.svg"><a href="/logo.svg">x</a>',
+    '<!-- <img src="/logo.svg"> -->/logo.svg':
+        '<!-- <img src="/logo.svg"> -->/logo.svg',
+    '<script>"<img src=\'/logo.svg\'>"</script><img src="/logo.svg">':
+        '<script>"<img src=\'/logo.svg\'>"</script><img src="/logo.1a.svg">',
+    '<style>a{b:url(/big.png)}</style>':
+        '<style>a{b:url("/big.3c.png")}</style>',
+    '<p style="background:url(/big.png)">a < b</p>':
+        "<p style='background:url(\"/big.3c.png\")'>a < b</p>",
+    '<use xlink:href="/logo.svg#a"/>': '<use xlink:href="/logo.1a.svg#a"/>',
+  };
+  cases.forEach(
+    (html, expected) =>
+        _equal(html, rewriteHtmlAssets(html, _assets), expected),
   );
 }
 

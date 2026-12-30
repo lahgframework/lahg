@@ -883,7 +883,7 @@ calls the server does not run for this: nothing is sent because a page is shown.
 
 ## Only LAH and Dart
 
-Anything else is an error, LAHG2004, in `lahg analyze`, `lahg dev`, `lahg build` and the editor.
+`lahg analyze`, `lahg dev`, `lahg build` and the editor warn of anything else, as LAHG2004.
 `lahg migrate` changes the first two for you; [From v1.x to v2.0](migration-v2.0.md) says more.
 
 | | Instead |
@@ -893,8 +893,8 @@ Anything else is an error, LAHG2004, in `lahg analyze`, `lahg dev`, `lahg build`
 | `<script>` in a component, `onclick="…"`, `href="javascript:…"`, a `.js` file in the folder for static files | [state](#in-the-browser), [queries](#queries), [actions](#actions), [navigation](#navigation), [elements, keys and the window](#elements-keys-and-the-window), and Dart on the server |
 | a `<script>` of another site | see [below](#scripts-of-others) |
 
-The first two are not loaded and not sent. The last is a warning, which fails `lahg analyze`
-and `lahg build` only with `--strict`. A `<script>` that holds data, such as `application/ld+json`, is fine.
+The first three still work and end with 2.0. With `--strict` a warning fails `lahg analyze`
+and `lahg build`. A `<script>` that holds data, such as `application/ld+json`, is fine.
 
 ### Scripts of others
 
@@ -929,6 +929,3 @@ export default Visit;
 - **A Content-Security-Policy has to name its site.** `hydrationSafeCsp` allows scripts of
   your own site only, so write a policy with `script-src 'self' https://maps.example`, and
   whatever else the script loads.
-- **Its address begins in the markup**, so that LAHG can see whose it is:
-  ``src={`https://maps.example/js?key=${key}`}`` is fine, `src={address}` is taken for a script
-  of your own.

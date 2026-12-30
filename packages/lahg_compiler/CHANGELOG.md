@@ -1,13 +1,5 @@
 # Changelog
 
-## 2.0.0
-
-- **Breaking:** modules are `.lah` files. Loading another file, or importing one, fails with
-  "is no .lah file"; `.jsx` was deprecated since 1.6.0.
-- **Breaking:** `HtmlDocument`, deprecated in 1.9.0, and `rewriteHtmlAssets` are gone. A `.lah`
-  page may return `<html>`.
-- **Breaking:** `Scope.given`, which was deprecated, is gone.
-
 ## 1.9.0
 
 - A page has the state of its islands once, in their attributes. It used to be repeated in a

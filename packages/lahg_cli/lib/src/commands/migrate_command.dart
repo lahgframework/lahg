@@ -18,7 +18,7 @@ class MigrateCommand extends LahgCommand {
 
   @override
   String get description =>
-      'Turn .jsx files and .html pages of LAHG 1.x into .lah files.';
+      'Turn .jsx files and .html pages into .lah files, as LAHG 2.0 needs them.';
 
   @override
   Future<int> run() async {

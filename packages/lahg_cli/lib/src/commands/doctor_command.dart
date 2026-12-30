@@ -224,18 +224,18 @@ class DoctorCommand extends LahgCommand {
     if (errors > 0) {
       _say(
         _Status.fail,
-        '$errors errors in $count .lah files',
+        '$errors errors in $count .lah, .jsx and .html files',
         fix: 'Run "lahg analyze" to see them.',
         code: ExitCode.compilation,
       );
     } else if (warnings > 0) {
       _say(
         _Status.warn,
-        '$warnings warnings in $count .lah files',
+        '$warnings warnings in $count .lah, .jsx and .html files',
         fix: 'Run "lahg analyze" to see them.',
       );
     } else {
-      _say(_Status.pass, '$count .lah files without problems');
+      _say(_Status.pass, '$count .lah, .jsx and .html files without problems');
     }
   }
 

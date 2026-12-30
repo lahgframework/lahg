@@ -20,7 +20,7 @@ function Greeting({ name }) {
 export default Greeting;
 ```
 
-`views/home.lah`:
+`views/index.lah`:
 
 ```lah
 import Greeting from '../components/greeting.lah';

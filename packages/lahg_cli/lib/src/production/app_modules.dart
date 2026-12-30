@@ -54,10 +54,19 @@ class AppModules {
     var kept = sources;
     var removed = const <String>[];
     if (project.config.treeShaking && !dart.namesModulesAtRunTime) {
+      final html = [
+        for (final file in modules)
+          if (file.toLowerCase().endsWith('.html')) file,
+      ];
       final shaken = shakeModules(
-        sources,
+        {
+          for (final MapEntry(:key, :value) in sources.entries)
+            if (!html.contains(key)) key: value,
+        },
         entries: {
-          ...pages,
+          for (final page in pages)
+            if (!html.contains(page)) page,
+          for (final page in html) ...analyzer.importsOf(page),
           for (final file in modules)
             if (dart.words.contains(p.basenameWithoutExtension(file)) ||
                 _declaresRoutes.hasMatch(sources[file]!))
@@ -79,8 +88,11 @@ class AppModules {
             dart.words.contains(name) || names.contains(name),
       );
       kept = {
-        for (final file in shaken.sources.keys.toList()..sort())
-          file: shaken.sources[file]!,
+        for (final file in (<String>{
+          ...shaken.sources.keys,
+          ...html,
+        }).toList()..sort())
+          file: shaken.sources[file] ?? sources[file]!,
       };
       removed = shaken.removedFiles;
     }
@@ -116,7 +128,7 @@ class AppModules {
   static final _declaresRoutes = RegExp(r'\bexport\s+const\s+routes?\b');
 
   static Iterable<String> _filesNamedIn(String source) =>
-      RegExp(r'''['"]([^'"\n]+\.lah)['"]''')
+      RegExp(r'''['"]([^'"\n]+\.(?:lah|jsx))['"]''')
           .allMatches(source)
           .map((match) => match[1]!);
 
@@ -174,7 +186,7 @@ class _DartCode {
   static final _dynamic = RegExp(
     // The renderer used directly, …
     r'\b(?:renderModule\w*|renderJsx\w*|loadModule|LahgRuntime|PageCompiler|LahgCompiler)\b'
-    // … or a file name put together: '$name.lah', "${x}/y.lah", '.lah'.
-    r'''|['"][^'"\n]*\$[^'"\n]*\.lah\b|['"]\.lah['"]''',
+    // … or a file name put together: '$name.lah', "${x}/y.jsx", '.lah'.
+    r'''|['"][^'"\n]*\$[^'"\n]*\.(?:lah|jsx)\b|['"]\.(?:lah|jsx)['"]''',
   );
 }

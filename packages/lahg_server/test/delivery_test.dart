@@ -738,7 +738,7 @@ export default P;
       final lines = <String>[];
       final lahg =
           Lahg(
-              root: appWith({'index.lah': page('hi')}),
+              root: appWith({'index.html': 'hi'}),
               log: ServerLog(format: LogFormat.json, write: lines.add),
             )
             ..use(logRequests())
@@ -856,11 +856,11 @@ export default P;
     test('files are read once, until invalidate()', () async {
       final root = appWith({
         'views/index.lah':
-            "import './a.css';\nimport { word } from '../lib/w.lah';\n"
+            "import './a.css';\nimport { word } from '../lib/w.jsx';\n"
             'function P() { return <p>{word}</p>; }\nexport default P;',
         'views/a.css': 'p { color: red }',
-        'views/plain.lah': page('one'),
-        'lib/w.lah': "export const word = 'one';",
+        'views/plain.html': '<html><head></head><body>one</body></html>',
+        'lib/w.jsx': "export const word = 'one';",
         'public/s.txt': 'one',
       });
       final server = await start(root: root, watchFiles: false);
@@ -873,9 +873,9 @@ export default P;
         path,
         text,
       ).setLastModifiedSync(DateTime.now().add(const Duration(minutes: 1)));
-      later('lib/w.lah', "export const word = 'two';");
+      later('lib/w.jsx', "export const word = 'two';");
       later('views/a.css', 'p { color: blue }');
-      later('views/plain.lah', page('two'));
+      later('views/plain.html', '<html><head></head><body>two</body></html>');
       later('public/new.txt', 'new');
       later(
         'views/b.lah',

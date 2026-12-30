@@ -8,14 +8,14 @@ the browser.
 
 | Stage | Where | What happens |
 | --- | --- | --- |
-| Front-end | `src/jsx/{lexer,parser,ast}` | `.lah` → AST |
+| Front-end | `src/jsx/{lexer,parser,ast}` | `.lah` / `.jsx` → AST — one shared grammar |
 | Middle-end | `src/jsx/interpreter.dart` (`LahgRuntime`, `Evaluator`) | evaluate the module: scope, hooks, islands, context |
 | Codegen | the same emitter | HTML (escaped) + `data-lahg-*` + collected CSS + island state |
-| Assembly | `src/page.dart` (`PageCompiler`) | hoist `<title>/<meta>/<link>`, inject `<style>`, wrap the document |
+| Assembly | `src/page.dart` (`PageCompiler`) | hoist `<title>/<meta>/<link>`, inject `<style>`, wrap the skeleton |
 
 ## Pages
 
-The default export of a `.lah` file is the page. It need not name `<html>`:
+A `.lah` file contains no HTML skeleton. Its default export is the page:
 
 ```lahg
 function Login() {
@@ -30,7 +30,7 @@ export default Login;
 1. evaluates the module through `LahgRuntime` (this package's engine),
 2. hoists `<title>`, `<meta>` and `<link>` elements into `<head>`,
 3. injects collected CSS (`import './styles.css'` and `` css`...` ``) as `<style>`,
-4. wraps everything in a document, unless the page returns `<html>` itself.
+4. wraps everything in a generated skeleton.
 
 ```dart
 import 'package:lahg_compiler/lahg_compiler.dart';
@@ -136,7 +136,19 @@ browser needs nothing else. `RenderResult.hydration` describes the same for tool
 `<script type="application/json" id="__lahg_hydration__">` when an island in it uses something
 of the one around it that was not known before.
 
-## Engine: LAH + CSS
+## Engine: HTML + JSX + CSS
+
+HTML is the *skeleton* of the page; JSX files are *components* that fill it:
+
+```html
+<!-- index.html -->
+<!DOCTYPE html>
+<html>
+<body>
+  <div module="app.jsx"></div>
+</body>
+</html>
+```
 
 ```dart
 import 'package:lahg_compiler/lahg_compiler.dart';
@@ -144,13 +156,14 @@ import 'package:lahg_compiler/lahg_compiler.dart';
 final runtime = LahgRuntime(root: 'app');
 
 runtime.renderJsx('<h1 className="title">Halo World</h1>'); // snippet → HTML
-runtime.renderModule('app.lah');                            // module → HTML
+runtime.renderModule('app.jsx');                            // module → HTML
 runtime.css.render();                                       // collected CSS
 ```
 
 | Layer | Role |
 | --- | --- |
-| `*.lah` | Pages and components: `function`, `return`, JSX, `import`/`export default`. |
+| `index.html` | Document skeleton; any element with `module="*.jsx"` is filled with that module's rendered output. |
+| `*.jsx` / `*.lah` | Components: `function`, `return`, JSX, `import`/`export default`. |
 | CSS | `import './styles.css'`, inline `style={{...}}` objects, `className`, CSS-in-JS `` css`...` `` templates. |
 
 ### JSX features
@@ -308,7 +321,7 @@ Futures are awaited at render boundaries — globals, props, component return
 values and expression containers. There is no `await` keyword in JSX.
 
 ```dart
-await runtime.renderModuleAsync('app.lah', globals: {'user': fetchUser()});
+await runtime.renderModuleAsync('app.jsx', globals: {'user': fetchUser()});
 await runtime.renderJsxAsync('<p>{loadName()}</p>', globals: {...});
 ```
 
@@ -343,14 +356,18 @@ gives the same document in one piece.
 ### API
 
 ```dart
-// Module renderer (root = directory holding the .lah and .css files):
+// Module renderer (root = directory holding the JSX/CSS files):
 final runtime = LahgRuntime(root: 'app', cacheModules: true);
 runtime.renderJsx('<b>hi</b>');     // a raw JSX snippet
-runtime.renderModule('app.lah');    // one module file -> HTML
+runtime.renderModule('app.jsx');    // one module file -> HTML
 runtime.css.render();               // collected CSS body
 
-// A whole document, with <head> and collected CSS:
-final html = PageCompiler(runtime: runtime).render(File('app/login.lah'));
+// Document rendering (skeleton + module placeholders + CSS injection):
+final document = HtmlDocument(htmlSource);
+final html = document.render(
+  renderModule: (path) => runtime.renderModule(path),
+  css: () => runtime.css.render(),
+);
 
 // Errors: LahgException (runtime), ParseException (JSX syntax),
 // LexerException (JSX tokenization)
@@ -360,7 +377,7 @@ PackageConfig.find(Directory('app'));   // .dart_tool/package_config.json, or nu
 runtime.packageConfig;                  // the same, cached and re-read on change
 
 // Version traceability:
-lahgCompilerVersion;   // '2.0.0'
+lahgCompilerVersion;   // '1.9.0'
 ```
 
 ## Optimization
@@ -436,10 +453,11 @@ stylesheets and finished pages. `BuildPlugin`s take part in `lahg build`. See th
 
 ## Guarantees
 
-- **One grammar, one pipeline.** The browser half (`lahg_render`) executes exactly the subset
+- **One grammar, one pipeline.** `.lah` and `.jsx` are parsed by the same
+  front-end; the browser half (`lahg_render`) executes exactly the subset
   this package's codegen emits — that contract is source-tested on both
   sides.
-- **Composable.** The document is added only when the file is the page
+- **Composable.** The skeleton is added only when the file is the page
   entry. Imported by another module, the same file renders as a bare
   component.
 - **Errors stay precise.** `ParseException`/`LexerException` keep their

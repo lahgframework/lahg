@@ -249,9 +249,7 @@ class DevSession {
     // Tests are not part of the application.
     if (p.isWithin(_project.path('test'), path)) return false;
     return const {
-          '.dart', '.lah', '.css', //
-          // Not of an application, which is told so until they are gone.
-          '.jsx', '.html',
+          '.dart', '.lah', '.jsx', '.html', '.css', //
         }.contains(p.extension(path).toLowerCase()) &&
         !_isTemporary(name);
   }

@@ -33,7 +33,7 @@ class Project {
   final Set<String> dependencies;
 
   /// The version of each dependency that `pubspec.yaml` takes from the tag of
-  /// a release: `ref: v2.0.0`.
+  /// a release: `ref: v1.9.0`.
   final Map<String, String> releases;
 
   /// The project [from] is in: the nearest folder upwards with a
@@ -271,20 +271,19 @@ class Project {
 
   /// Whether [path] is a module the compiler reads.
   static bool isModule(String path) =>
-      p.extension(path).toLowerCase() == '.lah';
+      const {'.lah', '.jsx', '.html'}.contains(p.extension(path).toLowerCase());
 
-  /// Every `.lah` file of the application, static files aside.
+  /// Every `.lah`, `.jsx` and `.html` file of the application, static files
+  /// aside.
   List<String> get modules => [
     for (final file in filesIn(root))
       if (isModule(file) && !p.isWithin(public, file)) file,
   ];
 
   /// Whether the module [path] is reachable by its own URL.
-  bool isPage(String path) => isModule(path) && isPagePlace(path);
-
-  /// Whether a module at [path] would be reachable by its own URL.
-  bool isPagePlace(String path) =>
+  bool isPage(String path) =>
       p.isWithin(views, path) &&
+      p.extension(path).toLowerCase() != '.jsx' &&
       !p.split(p.relative(path, from: views)).any((s) => s.startsWith('_'));
 
   /// A checker for the application's modules.

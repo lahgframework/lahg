@@ -157,6 +157,10 @@ class Scope {
   /// The component this is the body of.
   InstanceFrame? component;
 
+  /// Has no effect any more: [origins] are known in every component.
+  @Deprecated('Use origins. This will be removed in 1.1.')
+  Map<String, Expression?>? given;
+
   /// The origin of what [call] gave, when it was made here or around here.
   Origin? originOfCall(Expression call) {
     for (Scope? scope = this; scope != null; scope = scope.parent) {
@@ -359,7 +363,7 @@ class _ParsedModule {
 // Runtime
 // ---------------------------------------------------------------------------
 
-/// Loads, evaluates and renders `.lah` modules.
+/// Loads, evaluates and renders JSX modules against an HTML skeleton.
 class LahgRuntime {
   LahgRuntime({
     required Object root,
@@ -376,7 +380,7 @@ class LahgRuntime {
        cacheModules = cacheModules;
 
   /// Root directory that module specifiers resolve against (usually the
-  /// directory the pages are in).
+  /// directory containing `index.html`).
   final Directory root;
 
   /// CSS collected from `import './styles.css'` and `css\`...\`` templates.
@@ -525,12 +529,6 @@ class LahgRuntime {
   }
 
   LahgModule _load(String absolute) {
-    if (!absolute.toLowerCase().endsWith('.lah')) {
-      throw LahgException(
-        '${_displayPath(absolute)} is no .lah file; components and pages are '
-        'written in LAH',
-      );
-    }
     if (cacheModules) {
       if (watchFiles && !_checked.contains(absolute)) _dropStale(absolute);
       final cached = _modules[absolute];

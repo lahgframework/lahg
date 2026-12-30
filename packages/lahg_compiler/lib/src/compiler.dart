@@ -1,5 +1,5 @@
 /// The `LahgCompiler` facade — a clean, simple entry point for compiling
-/// `.lah` source into HTML.
+/// `.lah` / `.jsx` source into HTML.
 ///
 /// This is a thin wrapper around [LahgRuntime] that provides:
 /// * `compile()` for JSX fragments and `compileDocument()` /

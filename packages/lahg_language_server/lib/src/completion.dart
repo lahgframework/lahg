@@ -259,7 +259,8 @@ List<Suggestion> _files(String path, String typed) {
             case final name
             when !name.startsWith('.') &&
                 name != self &&
-                (entry is Directory || RegExp(r'\.(lah|css)$').hasMatch(name)))
+                (entry is Directory ||
+                    RegExp(r'\.(lah|jsx|css)$').hasMatch(name)))
           Suggestion(entry is Directory ? '$name/' : name, SuggestionKind.file),
       ],
     ]..sort((a, b) => a.label.compareTo(b.label));

@@ -405,7 +405,7 @@ void main() {
     });
 
     // Every one of these files exists; none may be readable.
-    final private = {
+    const private = {
       'secret.txt': 'TOPSECRET',
       'data/app.db': 'TOPSECRET',
       'data/export.json': 'TOPSECRET',
@@ -414,16 +414,12 @@ void main() {
       'views/_draft.lah':
           'function D() { return <p>TOPSECRET</p>; }\n'
           'export default D;',
-      'views/data/report.lah': page('TOPSECRET'),
-      'views/.hidden/x.lah': page('TOPSECRET'),
+      'views/data/report.html': '<p>TOPSECRET</p>',
+      'views/.hidden/x.html': '<p>TOPSECRET</p>',
       'public/_wip.css': 'TOPSECRET',
       'public/data/x.json': 'TOPSECRET',
       'public/.npmrc': 'TOPSECRET',
-      'views/old.html': '<p>TOPSECRET</p>',
-      'views/old.jsx': '/* TOPSECRET */',
       'public/page.lah': '/* TOPSECRET */',
-      'public/part.jsx': '/* TOPSECRET */',
-      'public/whole.html': '<p>TOPSECRET</p>',
       'public/ok.css': 'fine',
     };
     const attacks = [
@@ -436,11 +432,10 @@ void main() {
       '/data/export.json', '/Data/export.json', '/data./export.json',
       '/.env', '/%2eenv', '/_internal/keys.json', '/%5finternal/keys.json',
       '/_draft', '/_draft.lah', '/x/../_draft', '/data/report',
-      '/data/report.lah', '/DATA/report', '/.hidden/x', '/views/_draft',
+      '/data/report.html', '/DATA/report', '/.hidden/x', '/views/_draft',
       '/views/data/report', '/_wip.css', '/%5fwip.css', '/data/x.json',
       '/.npmrc', '/page.lah', '/page.lah.', '/page.lah%20',
-      r'/page.lah::$DATA', '/PAGE.LAH', '/old', '/old.html', '/old.jsx',
-      '/part.jsx', '/PART.JSX', '/whole.html', '/whole', '/whole.html.',
+      r'/page.lah::$DATA', '/PAGE.LAH',
     ];
     for (final publicDir in ['public', null]) {
       test('hostile paths (publicDir: $publicDir)', () async {
@@ -463,12 +458,9 @@ void main() {
     }
 
     test('links cannot reach outside or into private files', () async {
-      final outside = appWith({
-        'x.css': 'TOPSECRET',
-        'p.lah': page('TOPSECRET'),
-      });
+      final outside = appWith({'x.css': 'TOPSECRET', 'p.html': 'TOPSECRET'});
       final root = appWith({
-        'views/real.lah': page('REAL'),
+        'views/real.html': '<p>REAL</p>',
         'data/db.css': 'TOPSECRET',
         'public/real.css': 'fine',
       });
@@ -478,7 +470,7 @@ void main() {
         link('public/out.css', '${outside.path}/x.css');
         link('public/outdir', outside.path);
         link('public/db.css', '${root.path}/data/db.css');
-        link('views/out.lah', '${outside.path}/p.lah');
+        link('views/out.html', '${outside.path}/p.html');
         link('views/loop', '${root.path}/views');
         link('public/alias.css', '${root.path}/public/real.css');
       } on FileSystemException {
@@ -534,7 +526,10 @@ void main() {
     test('custom 404 and 500 pages', () async {
       final server = await serve(
         routes: routes,
-        files: {'views/404.lah': page('LOST'), 'views/500.lah': page('SORRY')},
+        files: {
+          'views/404.html': '<p>LOST</p>',
+          'views/500.lah': page('SORRY'),
+        },
       );
       final lost = await server.get('/nothing');
       expect((lost.status, lost.mime), (404, 'text/html'));
@@ -597,7 +592,7 @@ function Counter({ params, query, start }) {
 export default Counter;
 export const route = '/counter/:id';
 ''',
-      'views/plain.lah': page('PLAIN'),
+      'views/plain.html': '<html><head></head><body>PLAIN</body></html>',
     });
     final live = await serve(
       root: root,

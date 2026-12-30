@@ -95,7 +95,7 @@ void main() {
   setUp(() async {
     root = Directory.systemTemp.createTempSync('lahg_lsp');
     File('${root.path}/pubspec.yaml').writeAsStringSync('name: x');
-    File('${root.path}/card.lah').writeAsStringSync(
+    File('${root.path}/card.jsx').writeAsStringSync(
       'function Card({ title }) { return <b>{title}</b>; }\nexport default Card;\n',
     );
     editor = Editor();
@@ -116,7 +116,7 @@ void main() {
     await start();
     open(
       'p.lah',
-      "import Card from './card.lah';\nexport default () => <Card/>;\n",
+      "import Card from './card.jsx';\nexport default () => <Card/>;\n",
     );
     // Notifications are handled in order, so an answer means they are done.
     await editor.ask('textDocument/documentSymbol', at('p.lah', 0, 0));
@@ -150,9 +150,9 @@ void main() {
       await start();
       open(
         'p.lah',
-        "import Card from './card.lah';\nexport default () => <Card/>;\n",
+        "import Card from './card.jsx';\nexport default () => <Card/>;\n",
       );
-      open('card.lah', 'const Card = 1;\n');
+      open('card.jsx', 'const Card = 1;\n');
       await editor.request('x');
       final problem = editor.diagnostics[uri('p.lah')]!.single as Map;
       expect(problem['code'], 'LAHG1011');
@@ -163,7 +163,7 @@ void main() {
     await start();
     open(
       'p.lah',
-      "import Card from './card.lah';\nfunction Page() {\n  return <Card/>;\n}\nexport default Page;\n",
+      "import Card from './card.jsx';\nfunction Page() {\n  return <Card/>;\n}\nexport default Page;\n",
     );
     final items =
         await editor.ask('textDocument/completion', at('p.lah', 2, 12)) as List;
@@ -174,11 +174,11 @@ void main() {
 
     final target =
         await editor.ask('textDocument/definition', at('p.lah', 2, 12)) as Map;
-    expect(target['uri'], uri('card.lah'));
+    expect(target['uri'], uri('card.jsx'));
     expect((target['range'] as Map)['start'], {'line': 0, 'character': 9});
     final file =
         await editor.ask('textDocument/definition', at('p.lah', 0, 20)) as Map;
-    expect(file['uri'], uri('card.lah'));
+    expect(file['uri'], uri('card.jsx'));
     expect(
       await editor.ask('textDocument/definition', at('p.lah', 3, 1)),
       isNull,

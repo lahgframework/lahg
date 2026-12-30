@@ -292,6 +292,12 @@ class HookSlot
   final List<Object?>? deps
   final Object? cleanup
   final Object? value
+class HtmlDocument
+  Future<String> renderAsync({required Future<String> Function(String) renderModule, Future<String> Function()? css})
+  HtmlDocument(String source)
+  List<String> get modulePaths
+  String render({required String Function(String) renderModule, String Function()? css})
+  final String source
 class HydrationIsland
   HydrationIsland({required String id, required String component, required Map<String, Object?> state, required Map<String, List<String>> events, required Map<String, String> updates, required Map<String, Map<String, String>> rpcs, required List<Map<String, Object?>> queries})
   Map<String, Object?> toJson()
@@ -697,6 +703,7 @@ class ReturnStatement extends Statement
 class Scope
   InstanceFrame? component
   Map<Expression, Origin>? calls
+  Map<String, Expression?>? given
   Map<String, Origin>? origins
   Object? lookup(String name)
   Origin? originOf(String name)
@@ -876,6 +883,7 @@ List<Statement> optimizeModule(List<Statement> statements, {required StaticMarku
 String? printExpression(Expression expression, {Map<String, String> rename = const <String, String>{}})
 Set<String> referencedNames(Iterable<Object> nodes)
 String rewriteCssUrls(String css, String? Function(String) replace)
+String rewriteHtmlAssets(String html, AssetManifest assets)
 ShakenModules shakeModules(Map<String, String> sources, {required Iterable<String> entries, required String? Function(String, String) resolve, bool Function(String) isNamedElsewhere = _nowhere})
 SourceSpan? sourceSpanOf(Object error)
 from lahg_core: styleObjectToCss

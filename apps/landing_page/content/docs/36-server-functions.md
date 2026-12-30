@@ -113,7 +113,7 @@ function AddTask(props, cycle) {
 export default AddTask;
 ```
 
-`views/home.lah`:
+`views/index.lah`:
 
 ```lah
 import AddTask from '../components/add_task.lah';

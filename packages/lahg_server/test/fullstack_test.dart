@@ -490,8 +490,8 @@ void main() {
     Future<TestServer> start({bool exposeErrors = false}) => serve(
       exposeErrors: exposeErrors,
       files: {
-        'views/404.lah': 'export default () => <h1>lost</h1>;',
-        'views/500.lah': 'export default () => <h1>broken</h1>;',
+        'views/404.html': '<h1>lost</h1>',
+        'views/500.html': '<h1>broken</h1>',
       },
       routes: (lahg) => lahg
         ..use(_testUser)
@@ -748,13 +748,11 @@ void main() {
 
     test('cleans up in reverse, after failures too', () async {
       final log = <String>[];
-      final cleaned = Completer<void>();
       final server = await serve(
         routes: (lahg) => lahg.get(
           '/x',
           handler: (request, _) {
             request.context
-              ..onDone(cleaned.complete)
               ..onDone(() => log.add('first'))
               ..onDone(() => throw StateError('cleanup'))
               ..onDone(() async => log.add('last'));
@@ -764,7 +762,7 @@ void main() {
       );
       expect((await server.get('/x')).status, 500);
       // The answer is out before the cleanups run.
-      await cleaned.future.timeout(const Duration(seconds: 10));
+      await pumpEventQueue();
       expect(log, ['last', 'first']);
     });
 

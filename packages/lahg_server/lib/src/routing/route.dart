@@ -4,7 +4,7 @@
 ///
 /// ```dart
 /// final routes = RouteTable(host: lahg)
-///   ..get('/', file: 'views/index.lah')           // renders a page file
+///   ..get('/', file: 'views/index.html')          // renders a page file
 ///   ..get('/tulisan/:slug', file: 'views/post.lah')  // dynamic segment
 ///   ..post('/masuk', handler: aksiMasuk)          // hand-written handler
 ///   ..redirect('/post/:slug', to: '/tulisan/:slug') // 302 with param reuse
@@ -439,7 +439,7 @@ String _describe(Route route) {
   return '"${route.pattern}"${source == null ? '' : ' (declared in $source)'}';
 }
 
-/// Renders a page file (`.lah`).
+/// Renders a page file (`.lah` through the compiler, `.html` as a skeleton).
 class PageRoute extends Route {
   PageRoute(super.pattern, {required this.file, required this.host});
 

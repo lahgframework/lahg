@@ -167,6 +167,7 @@ Map<String, ({Map<String, String> expect, String into, String? key, String? open
 String islandAttributeValue(Object? value)
 Map<String, String> islandAttributes(String source)
 ({String action, String args, ({Map<String, String> expect, String into, String? key, String? open, List<String> reload, List<String> reset})? options, Map<String, String> targets}) islandCall(Object? value)
+bool islandDropsAttribute(Object? value)
 ({String at, String? find})? islandElement(Object? argument)
 Map<String, List<String>> islandEvents(String source)
 Set<String> islandExpressionIdentifiers(String source)

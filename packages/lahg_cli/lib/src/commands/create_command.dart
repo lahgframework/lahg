@@ -24,14 +24,6 @@ class CreateCommand extends LahgCommand {
         },
         help: 'What to start from.',
       )
-      ..addOption(
-        'entry',
-        abbr: 'e',
-        valueHelp: 'name',
-        help:
-            'What to call the page at "/": a file in views/ '
-            '(defaults to "$defaultEntry").',
-      )
       ..addFlag(
         'pub',
         defaultsTo: true,
@@ -67,13 +59,6 @@ class CreateCommand extends LahgCommand {
     final template = projectTemplates.singleWhere(
       (template) => template.name == argResults!.option('template'),
     );
-    final named = argResults!.option('entry');
-    final entry = named?.replaceFirst(RegExp(r'\.lah$'), '') ?? defaultEntry;
-    if (named != null) {
-      if (entryProblem(entry, template) case final problem?) {
-        usageException(problem);
-      }
-    }
     final source = switch (argResults!.option('lahg-path')) {
       final path? => FrameworkSource.checkout(p.join(context.directory, path)),
       null => await FrameworkSource.detect(),
@@ -82,7 +67,6 @@ class CreateCommand extends LahgCommand {
       ...template.files(
         project,
         (package) => source.dependency(package, folder),
-        entry: entry,
       ),
       ...source.filesFor(['lahg_server', 'lahg_cli', ...template.packages]),
     });
@@ -113,21 +97,6 @@ class CreateCommand extends LahgCommand {
     return installed || !argResults!.flag('pub')
         ? ExitCode.success
         : ExitCode.environment;
-  }
-
-  /// Why the page at `/` of a [template] cannot be called [name], or `null`.
-  static String? entryProblem(String name, ProjectTemplate template) {
-    if (!template.hasPages) {
-      return 'the template ${template.name} has no pages, so no --entry';
-    }
-    if (!RegExp(r'^[a-zA-Z][a-zA-Z0-9_-]*$').hasMatch(name)) {
-      return '"$name" cannot name a page: use letters, digits, - and _, and '
-          'start with a letter';
-    }
-    if (template.hasPage(name.toLowerCase())) {
-      return 'the template ${template.name} has another page called "$name"';
-    }
-    return null;
   }
 
   /// Why [name] cannot be the name of a project, or `null`: it becomes the

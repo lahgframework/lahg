@@ -19,7 +19,8 @@ class AnalyzeCommand extends LahgCommand {
   String get name => 'analyze';
 
   @override
-  String get description => 'Check .lah files without running the application.';
+  String get description =>
+      'Check .lah, .jsx and .html files without running the application.';
 
   @override
   Future<int> run() async {

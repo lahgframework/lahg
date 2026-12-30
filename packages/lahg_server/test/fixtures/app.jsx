@@ -1,5 +1,5 @@
 import './styles.css';
-import { Card } from './_card.lah';
+import { Card } from './card.jsx';
 
 const items = ['Satu', 'Dua', 'Tiga'];
 const tone = 'blue';

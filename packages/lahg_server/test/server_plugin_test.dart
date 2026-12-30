@@ -520,7 +520,8 @@ void main() {
             'views/index.lah': "import './site.css';\n${page('SITE')}",
             'views/site.css': '.SITE { color: red }',
             'views/other.lah': page('x', "export const route = '/SITE';\n"),
-            'views/plain.lah': 'export default () => <html><head></head><body>p</body></html>;',
+            'views/plain.html':
+                '<!doctype html><html><head></head><body>p</body></html>',
           }),
           [Replace('SITE', 'acme')],
         ),
@@ -532,7 +533,7 @@ void main() {
       expect((await server.send('GET', '/acme')).status, 200);
       expect(
         (await server.send('GET', '/plain')).body,
-        contains('<!-- views/plain.lah --></body>'),
+        contains('<!-- views/plain.html --></body>'),
       );
     });
 

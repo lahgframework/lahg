@@ -126,7 +126,7 @@ void main() {
     final entered = Completer<void>();
     final app =
         Lahg(
-          root: appWith({'index.lah': page('hi')}),
+          root: appWith({'index.html': 'hi'}),
           log: ServerLog(write: lines.add),
         )..post(
           '/upload',

@@ -19,7 +19,7 @@ import 'package:lahg_validation/lahg_validation.dart' show ValidationException;
 ///
 /// Thrown by `renderPage`/`renderPageAsync` when the page file behind a route
 /// has vanished (deleted after the route was resolved); `Lahg.serve` answers
-/// it with the rendered `404.lah` — or plain `Not Found` — never a 500.
+/// it with the rendered `404.html` — or plain `Not Found` — never a 500.
 ///
 /// It extends `LahgException`, so existing `catch (e) where e is LahgException`
 /// handlers keep working.

@@ -1,10 +1,8 @@
-/// Checking all `.lah` files of an application, and that there are no others
-/// in their place.
+/// Checking all `.lah`, `.jsx` and `.html` files of an application.
 library;
 
 import 'package:lahg_compiler/lahg_compiler.dart' show LahgRuntime;
 import 'package:lahg_language_server/analysis.dart';
-import 'package:path/path.dart' as p;
 
 import '../diagnostics/problem.dart';
 import 'app_plugins.dart';
@@ -18,8 +16,8 @@ class ModuleCheck {
   final Project project;
   final LahgProject analyzer;
 
-  /// Problems of every module, file by file, and files that are neither LAH
-  /// nor Dart.
+  /// Problems of every module, file by file, and scripts among the static
+  /// files.
   List<Problem> run() {
     // Several pages may find the same in a component they share.
     final known = <(String?, int?, int?, String)>{};
@@ -28,23 +26,12 @@ class ModuleCheck {
         for (final found in analyzer.check(file, page: project.isPage(file)))
           if (known.add((found.file, found.line, found.column, found.message)))
             Problem.of(found, display: project.display),
-      for (final file in {
-        ...project.filesIn(project.root),
-        ...project.filesIn(project.public),
-      })
-        if (_isForeign(file))
-          if (foreignFile(file) case final found?
-              when known.add((found.file, null, null, found.message)))
-            Problem.of(found, display: project.display),
+      for (final file in project.filesIn(project.public))
+        if (foreignFile(file) case final found?
+            when known.add((found.file, null, null, found.message)))
+          Problem.of(found, display: project.display),
     ];
   }
-
-  /// Whether [file] is where the application has its own: an `.html` file
-  /// elsewhere may be output of a tool, and a script one of its parts.
-  bool _isForeign(String file) =>
-      p.isWithin(project.public, file) ||
-      p.extension(file).toLowerCase() == '.jsx' ||
-      p.extension(file).toLowerCase() == '.html' && project.isPagePlace(file);
 
   /// [run] after [plugins] took part, and what they found themselves.
   Future<List<Problem>> runWith(AppPlugins? plugins) async {
