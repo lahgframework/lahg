@@ -226,15 +226,33 @@ export default TaskList;
 
 - The input is an object of texts, numbers, booleans, lists and objects. It is part of the
   page, so a visitor can read and change it: the server function checks it.
-- The input is what it was when the page was rendered. State in it is reported, since the
-  query does not follow it; run an [action](#actions) where the state changes.
+- State in the input is followed: when it changes, the query is asked again. While somebody
+  types, it waits for a pause of a quarter of a second. Of several answers the one to the
+  last input counts.
+- Meanwhile, and after a failure, the page has the data from before. `isBusy` is for the
+  first answer, and for the next one after a failure.
 - Queries of a page with the same name and input share one request.
 - An action asks a query again with [`reload`](#actions).
 - When a visitor comes back to the page with the back or forward button, the queries are
   asked again. The page shows the data it had until the answer is there.
 
+```jsx
+function Search(props, cycle) {
+  const text = cycle.state('');
+  const found = cycle.query('tasks.find', { text: text.value });
+  return (
+    <section>
+      <input aria-label="Search" value={text.value} onInput={(e) => text.value = e.target.value} />
+      <ul>{found.data?.map((task) => <li key={task.id}>{task.title}</li>)}</ul>
+    </section>
+  );
+}
+
+export default Search;
+```
+
 `cycle.query(() => cycle.service('tasks').call('list', {}), [])` is the longer way to write
-`cycle.query('tasks.list')`.
+`cycle.query('tasks.list')`. It does not follow state.
 
 ### Actions
 

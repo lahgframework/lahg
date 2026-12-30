@@ -71,7 +71,26 @@ function TaskList(props, cycle) {
 export default TaskList;
 ```
 
-`cycle.query(nama, masukan)` memanggil server function segera setelah halaman terbuka. Masukan ditentukan saat halaman disusun dan tidak mengikuti state. Untuk masukan yang berubah, misalnya pencarian, gunakan `cycle.action` dengan opsi `data`.
+`cycle.query(nama, masukan)` memanggil server function segera setelah halaman terbuka. Jika masukan berisi state, data dimuat ulang setiap kali state tersebut berubah:
+
+`components/search.lah`:
+
+```lah
+function Search(props, cycle) {
+  const text = cycle.state('');
+  const found = cycle.query('tasks.find', { text: text.value });
+  return (
+    <section>
+      <input aria-label="Cari" value={text.value} onInput={(e) => text.value = e.target.value} />
+      <ul>{found.data?.map((task) => <li key={task.id}>{task.title}</li>)}</ul>
+    </section>
+  );
+}
+
+export default Search;
+```
+
+Selama pengguna mengetik, browser menunggu jeda singkat sebelum memanggil server. Data sebelumnya tetap ditampilkan sampai jawaban baru tiba.
 
 ## Mengubah data
 

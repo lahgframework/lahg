@@ -7,6 +7,9 @@
   probably misspelled, are reported.
 - `cycle.state('', { share: 'draft', keep: true })` keeps shared state for the other pages of
   the site and for a reload, as long as the tab is open.
+- `cycle.query('tasks.find', { text: text.value })` follows the state in its input: the
+  browser asks again when that changes. It was asked once, with a warning. An input the
+  browser cannot evaluate is still reported.
 - `cycle.state()` refuses options it does not have, with the error LAHG1018. They did
   nothing before.
 

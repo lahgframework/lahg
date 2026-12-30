@@ -756,6 +756,7 @@ void _bindIslandNow(Element root, String id, ReactiveState state) {
   // Only now: binding took it that the page shows the state it was sent with.
   _restoreKept(root, state);
   _sharedValues.join(state, _sharedKeys(root));
+  _followQueries(root, part);
   _passOn(root, state, changed);
 }
 
@@ -1326,6 +1327,80 @@ typedef _Query = ({
   String slot,
 });
 
+/// The input each query of a state was asked with last, by its key.
+final Expando<Map<String, String>> _askedWith = Expando();
+
+/// Queries whose input has changed, by their state and key.
+final Map<(ReactiveState, String), ({Element root, _Query query})> _changed =
+    {};
+Timer? _changedTimer;
+
+/// How long nobody has to type before a query is asked again.
+const Duration _typingPause = Duration(milliseconds: 250);
+
+/// Whether the state changes now because somebody types.
+bool _isTyping = false;
+
+/// Asks the queries of island [root] again when state in their input changes.
+void _followQueries(Element root, _Part part) {
+  final source = root.getAttribute('${_prefix}query');
+  if (source == null || source.isEmpty) return;
+  final List<_Query> queries;
+  try {
+    queries = islandQueries(source);
+  } catch (_) {
+    return; // reported where they are asked
+  }
+  final state = part.state;
+  for (final query in queries) {
+    if (_isJson(query.args)) continue; // no state in it
+    part.follow('query:${query.key}', () {
+      final input = jsonEncode(evaluateIsland(query.args, state: state));
+      final asked = _askedWith[state]?[query.key];
+      if (asked == null || asked == input) return;
+      _changed[(state, query.key)] = (root: root, query: query);
+      _changedTimer?.cancel();
+      _changedTimer = Timer(
+        _isTyping ? _typingPause : Duration.zero,
+        _askChanged,
+      );
+    });
+  }
+}
+
+bool _isJson(String source) {
+  try {
+    jsonDecode(source);
+    return true;
+  } on FormatException {
+    return false;
+  }
+}
+
+/// Asks the queries whose input is another one than they were asked with.
+/// Those of several islands with the same input share a request.
+void _askChanged() {
+  final changed = Map.of(_changed);
+  _changed.clear();
+  final requests = <String, Future<_Answer>>{};
+  changed.forEach((of, query) {
+    final (state, key) = of;
+    if (!identical(
+      _islandStates[query.root.getAttribute('${_prefix}island')],
+      state,
+    )) {
+      return; // the island has ended
+    }
+    try {
+      final input = evaluateIsland(query.query.args, state: state);
+      if (_askedWith[state]?[key] == jsonEncode(input)) return;
+    } catch (_) {
+      // Becomes the error of the query.
+    }
+    unawaited(_resolveQuery(query.root, query.query, requests));
+  });
+}
+
 /// The name of the server function [query] calls.
 String _queryName(_Query query) =>
     query.service.isEmpty ? query.method : '${query.service}.${query.method}';
@@ -1369,7 +1444,9 @@ Future<void> _resolveQuery(
   final _Answer answer;
   try {
     final args = evaluateIsland(query.args, state: state);
-    answer = await (requests['$name ${jsonEncode(args)}'] ??= _post(
+    final input = jsonEncode(args);
+    (_askedWith[state] ??= {})[query.key] = input;
+    answer = await (requests['$name $input'] ??= _post(
       name,
       args,
       anyObject: true,
@@ -1466,10 +1543,16 @@ void _islandEvent(Element target, String type, Event event) {
     return;
   }
 
+  // What follows the state runs in a microtask, before this is over.
+  _isTyping =
+      type == 'input' &&
+      target.matches('input,textarea') &&
+      !_isCheckable(target);
   if (_navigate(element, type, scope, _eventOf(event)) ||
       _runUpdates(element, type, scope, _eventOf(event)) && followsDefault) {
     event.preventDefault();
   }
+  scheduleMicrotask(() => _isTyping = false);
 }
 
 /// [written] as an address of this site; an [IslandException] for others.

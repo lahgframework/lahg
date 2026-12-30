@@ -349,8 +349,8 @@ class InstanceFrame
   final List<(Expression, Scope)> decisions
   final List<(Expression, Scope)> effectCalls
   final List<(Expression, Scope)> openings
-  final List<(Expression, Scope)> queryInputs
   final List<(Expression, Scope)> shareNames
+  final List<(Expression, Scope, String)> queryInputs
   final List<(Object, StateCell)> setters
   final List<PendingQuery> pendingQueries
   final List<StateCell> cells

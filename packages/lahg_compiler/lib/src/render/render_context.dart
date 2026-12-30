@@ -869,8 +869,9 @@ class PendingQuery {
   final String method;
 
   /// Args as a source expression, evaluated against island state in the
-  /// browser (same as `data-lahg-rpc` args).
-  final String argsSource;
+  /// browser (same as `data-lahg-rpc` args). When its value changes, the
+  /// browser asks again.
+  String argsSource;
 
   /// Island id this query belongs to.
   final String islandId;
@@ -1048,8 +1049,8 @@ class InstanceFrame {
   /// Calls of `useEffect` and `cycle.effect`, and the scope they are in.
   final List<(Expression, Scope)> effectCalls = [];
 
-  /// The input of each `cycle.query('tasks.list', {…})`.
-  final List<(Expression, Scope)> queryInputs = [];
+  /// The input of each `cycle.query('tasks.list', {…})`, and its hook slot.
+  final List<(Expression, Scope, String)> queryInputs = [];
 
   /// The `share` of each `cycle.state(first, {…})`.
   final List<(Expression, Scope)> shareNames = [];

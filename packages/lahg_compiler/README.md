@@ -293,7 +293,8 @@ function TodoList(props, cycle) {
   component without state of its own.
 - `cycle.query('todos.list', input)` → `{status, data, error, isIdle, isBusy,
   isSuccess, isError}`: what a server function answers, asked by the browser; see
-  [queries](../../docs/language.md#queries). `cycle.query(fn, deps)` takes a
+  [queries](../../docs/language.md#queries). It is asked again when state in the input
+  changes. `cycle.query(fn, deps)` takes a
   function instead. A synchronous result renders immediately; a
   `Future` renders as `busy` and is resolved by the browser runtime.
 - `cycle.action(name, {data, reset, reload})` → `{status, data, error, isIdle, isBusy,

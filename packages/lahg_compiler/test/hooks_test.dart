@@ -360,10 +360,17 @@ void _reported() {
     'effects do not run in the browser',
   );
   reports(
-    'state in the input of a query',
-    "$n const t = cycle.query('a.b', { n }); "
+    'state in the input of a query, in what the browser cannot do',
+    "$n const t = cycle.query('a.b', { n: [n].filter((x) => x > 1) }); "
         'return <button onClick={() => setN(2)}>{n}{t.status}</button>;',
     'is asked with the first value',
+  );
+  reports(
+    'state around the component in the input of a query',
+    '$n return <main>{n}$button<Inner n={n} /></main>;',
+    'does not follow the state of a component around',
+    "function Inner({ n }, cycle) { const t = cycle.query('a.b', { n }); "
+        'return <p>{t.status}</p>; }',
   );
   const add = "const add = cycle.action('a.b');";
   reports(
@@ -734,6 +741,40 @@ void _queries() {
         "const u = cycle.query(() => cycle.service('c').call('d', {}), []); $show",
     '[{"service":"a","method":"b","args":"{}","key":"t","slot":"h0"},'
         '{"service":"c","method":"d","args":"{}","key":"u","slot":"pending"}]',
+  );
+
+  // State in the input goes to the browser as such; the rest is worked out.
+  void follows(String what, String body, String expected, [String parts = '']) {
+    final result = _render(body, parts);
+    final queries = jsonDecode(_all(result.html, 'query').single) as List;
+    _equal(what, (queries.last as Map)['args'], expected);
+    _equal('$what: warnings', result.warnings, const <String>[]);
+    final payload = result.hydration!.toJson()['islands']! as List;
+    _equal(
+      '$what: payload',
+      (((payload.single as Map)['queries'] as List).last as Map)['args'],
+      expected,
+    );
+  }
+
+  const state = "const by = cycle.state('all');";
+  follows(
+    'state as input',
+    "$state const t = cycle.query('tasks.list', { by: by.value }); $show",
+    '{by: by}',
+  );
+  follows(
+    'next to what is fixed, behind a constant, in the second query',
+    "$state const page = 2; const input = { by: by.value.trim(), page }; "
+        "const u = cycle.query('a.b'); "
+        "const t = cycle.query('tasks.list', input); $show",
+    '{by: by.trim(), page: 2}',
+  );
+  follows(
+    'in a hook',
+    '$state const t = useTasks(cycle, by.value); $show',
+    '{by: by}',
+    "function useTasks(cycle, by) { return cycle.query('tasks.list', { by }); }",
   );
   final html = _render(
     "const t = cycle.query('tasks.list'); "

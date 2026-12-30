@@ -2202,11 +2202,6 @@ class Evaluator {
         return callTarget(method, args, scope, rc);
       }
       if (key == 'effect') frame.effectCalls.add((expression, scope));
-      if (key == 'query' && args.firstOrNull is String) {
-        if (expression.arguments case [_, final input, ...]) {
-          frame.queryInputs.add((input, scope));
-        }
-      }
       if (key == 'state') {
         if (expression.arguments.elementAtOrNull(1) case ObjectExpression(
           properties: {'share': final name},
@@ -2227,6 +2222,11 @@ class Evaluator {
       frame.lastCell = null;
       rc!.lastCall = null;
       final made = callTarget(method, args, scope, rc);
+      if (key == 'query' && args.firstOrNull is String) {
+        if (expression.arguments case [_, final input, ...]) {
+          frame.queryInputs.add((input, scope, frame.lastCell!.slot));
+        }
+      }
       if (frame.lastCell?.share case final share?) {
         final isKept = frame.lastCell!.isKept;
         _checkShared(share, expression, args.firstOrNull, isKept, rc);
@@ -3825,14 +3825,29 @@ class Evaluator {
         condition.span,
       );
     }
-    for (final (input, scope) in frame.queryInputs) {
+    for (final (input, scope, slot) in frame.queryInputs) {
+      if (resolver.readsAround(input, scope)) {
+        rc.warnWithoutEffect(
+          'the query with {${_sketch(input)}} does not follow the state of a '
+          'component around this one: give both the same with '
+          "cycle.state(…, { share: 'name' })",
+          input.span,
+        );
+      }
       if (resolver.isFixed(input, scope)) continue;
-      rc.warnWithoutEffect(
-        'the query with {${_sketch(input)}} is asked with the first value of '
-        'the state, and not again when that changes: run a cycle.action() in '
-        'the event handler that changes it',
-        input.span,
-      );
+      final source = _bindingSource(input, scope, rc, requireState: false);
+      if (source == null) {
+        rc.warnWithoutEffect(
+          'the query with {${_sketch(input)}} is asked with the first value of '
+          'the state, and not again when that changes, since the browser '
+          'cannot evaluate it',
+          input.span,
+        );
+        continue;
+      }
+      for (final query in resolver.island.pendingQueries) {
+        if (query.slot == slot) query.argsSource = source;
+      }
     }
     for (final (name, scope) in frame.shareNames) {
       if (resolver.isFixed(name, scope) && !resolver.readsAround(name, scope)) {
