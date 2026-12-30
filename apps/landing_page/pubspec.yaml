@@ -27,4 +27,3 @@ lahg:
   views: views
   public: public
   port: 8080
-  plugins: lib/plugins.dart

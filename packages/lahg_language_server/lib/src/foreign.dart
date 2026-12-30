@@ -7,9 +7,11 @@ import 'module.dart';
 
 // What to do instead of each kind.
 const _rename =
-    'rename it to .lah and adapt the imports, the syntax is the same; '
+    'run "lahg migrate", or rename it to .lah and adapt the imports; '
     'support for it ends with 2.0';
-const _page = 'write it as a .lah file; support for it ends with 2.0';
+const _page =
+    'run "lahg migrate", or write it as a .lah file; '
+    'support for it ends with 2.0';
 const _script =
     'use cycle.state, cycle.query or cycle.action, and Dart on the server; '
     'support for it ends with 2.0';
@@ -39,10 +41,23 @@ Diagnostic? foreignFile(String path) {
   return null;
 }
 
-/// The warnings for each `<script>` in the module at [path].
+/// Those of [foreignScripts] that are of the application, not of another site.
+Iterable<Diagnostic> ownScripts(String path, ModuleNames names) =>
+    foreignScripts(path, names).where((found) => found.suggestion == _script);
+
+/// The warnings for each `<script>` in the module at [path], and for each
+/// attribute that is one.
 ///
 /// One that holds data, such as `application/ld+json`, is no code.
 Iterable<Diagnostic> foreignScripts(String path, ModuleNames names) sync* {
+  for (final attribute in names.scriptAttributes) {
+    yield _warning(
+      path,
+      attribute.span,
+      'an application has no JavaScript of its own, as in ${attribute.name}="…"',
+      _script,
+    );
+  }
   for (final element in names.scripts) {
     final attributes = {
       for (final attribute in element.attributes)

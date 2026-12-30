@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.0
+
+- `lahg migrate` turns `.jsx` files and `.html` pages into `.lah` files, with the imports and
+  the paths in Dart that name them, and lists what is left to do for LAHG 2.0. `--check` only
+  lists.
+
 ## 1.8.0
 
 - No changes since 1.7.0.

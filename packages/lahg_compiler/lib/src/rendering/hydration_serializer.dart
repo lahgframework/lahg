@@ -47,7 +47,6 @@ library;
 
 import 'dart:convert';
 
-import '../jsx/interpreter.dart' show escapeHtml;
 import '../render/render_context.dart';
 
 /// One island's hydration record.
@@ -140,18 +139,19 @@ class HydrationPayload {
   /// `</script` or `<!--` can never appear in the output; the JS line
   /// terminators U+2028/U+2029 are escaped the same way — valid JSON in
   /// every position.
-  String embeddableJson() => encode()
+  String embeddableJson() => _embeddable(encode());
+
+  static String _embeddable(String json) => json
       .replaceAll('<', '\\u003c')
       .replaceAll('\u2028', '\\u2028')
       .replaceAll('\u2029', '\\u2029');
 
-  /// The complete `<script>` element carrying the payload (empty when
-  /// [isEmpty] — a static page needs no hydration data).
-  String scriptTag() => isEmpty
+  /// The `<script>` element with what the browser cannot read from the
+  /// islands themselves: their [lateProps]. Empty when there are none.
+  String scriptTag() => lateProps.isEmpty
       ? ''
-      : '<script type="application/json" id="$scriptId"'
-            '${lateProps.isEmpty ? '' : ' data-lahg-late="${escapeHtml(jsonEncode(lateProps))}"'}>'
-            '${embeddableJson()}</script>';
+      : '<script type="application/json" id="$scriptId">'
+            '${_embeddable(jsonEncode(lateProps))}</script>';
 
   @override
   String toString() =>

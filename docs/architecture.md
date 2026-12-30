@@ -1,6 +1,6 @@
 # LAHG Framework Architecture
 
-> **Milestone:** v1.8.0 (sections below
+> **Milestone:** v1.9.0 (sections below
 > describe the v0.1.0 Foundation unless they say otherwise)
 > **Status legend:** ✅ Implemented · 🟡 Partially implemented · 📋 Planned
 
@@ -292,7 +292,7 @@ expression. State cells and rows whose names clash get names of their own (`n_2`
 module with no props, where a missing list has one item, both sides of a condition on
 missing data are rendered, and a component that fails is skipped.
 
-### Islands inside of islands (v1.8.0)
+### Islands inside of islands (v1.9.0)
 
 An island has state of its own, and may use what belongs to those around it: their state,
 and the items of their lists. `RenderContext.linkTo` gives each a name in every island on

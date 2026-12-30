@@ -14,7 +14,7 @@ int _checks = 0;
 /// Size budget for the compiled runtime, gzipped: a little more than it has.
 /// Every interactive page loads it, so raise this only for something that is
 /// worth it, and say so in the changelog.
-const int _gzipBudget = 82 * 1024;
+const int _gzipBudget = 78 * 1024;
 
 Future<void> main() async {
   stdout.writeln('== lahg_render');

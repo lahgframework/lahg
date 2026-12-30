@@ -8,14 +8,6 @@ class BuildResult
   final bool built
   final int bytes
   final int gzipBytes
-class ClientPayload
-  IslandRecord? [](String id)
-  String toString()
-  bool get isEmpty
-  final List<IslandRecord> islands
-  static ClientPayload parse(String source)
-  static const String scriptId
-  static const int schemaVersion
 class ClientRuntime
   ClientRuntime({Directory? packageRoot, File? output, File? packages, String? dart})
   File get artifact
@@ -52,45 +44,6 @@ class ExpectedValues
   ExpectedValues(SharedValues _shared)
   Object? withChanges(ReactiveState state, String key, Object? value)
   void Function(bool) add(ReactiveState state, String key, Object? Function(Object?) change)
-abstract class HydrationDocument
-  HydrationDocument()
-  Iterable<String> get islandIds
-  String? stateJson(String id)
-class HydrationErrorCodes
-  static const String invalidPayload
-  static const String missingIsland
-  static const String orphanIsland
-  static const String stateMismatch
-  static const String stateMissing
-  static const String stateUnparseable
-  static const String unresolvableBinding
-  static const String unsupportedVersion
-class HydrationException implements Exception
-  HydrationException(String code, String message)
-  String toString()
-  final String code
-  final String message
-class HydrationMismatch
-  HydrationMismatch({required HydrationMismatchKind kind, required String code, required String islandId, required String message})
-  String toString()
-  final HydrationMismatchKind kind
-  final String code
-  final String islandId
-  final String message
-enum HydrationMismatchKind
-  HydrationMismatchKind()
-  value HydrationMismatchKind missingIsland
-  value HydrationMismatchKind orphanIsland
-  value HydrationMismatchKind stateMismatch
-  value HydrationMismatchKind stateMissing
-  value HydrationMismatchKind stateUnparseable
-  value HydrationMismatchKind unresolvableBinding
-class HydrationPlan
-  HydrationPlan({required List<IslandHydration> islands, required List<HydrationMismatch> mismatches})
-  String toString()
-  bool get clean
-  final List<HydrationMismatch> mismatches
-  final List<IslandHydration> islands
 typedef IslandAction = ({Map<String, String> expect, String into, String? key, String? open, List<String> reload, List<String> reset})
 typedef IslandCall = ({String action, String args, ({Map<String, String> expect, String into, String? key, String? open, List<String> reload, List<String> reset})? options, Map<String, String> targets})
 typedef IslandElement = ({String at, String? find})
@@ -98,13 +51,6 @@ class IslandException implements Exception
   IslandException(String message)
   String toString()
   final String message
-class IslandHydration
-  IslandHydration({required String id, required Map<String, Object?> state, IslandRecord? record, bool markMismatch = false})
-  String toString()
-  final IslandRecord? record
-  final Map<String, Object?> state
-  final String id
-  final bool markMismatch
 typedef IslandListener = ({String event, List<String> inside, List<String> keys, List<String> outside, List<Object?> steps, String? when})
 typedef IslandNavigation = ({String address, String method, String? values})
 abstract interface class IslandPage
@@ -113,26 +59,11 @@ abstract interface class IslandPage
   Object? valueOf(({String at, String? find}) element, String name)
   void onElement(({String at, String? find}) element, String method, List<Object?> arguments)
   void preventDefault()
-class IslandRecord
-  IslandRecord({required String id, required String component, required Map<String, Object?> state, required Map<String, List<String>> events, required Map<String, String> updates, required Map<String, Map<String, String>> rpcs, required List<Map<String, Object?>> queries})
-  String toString()
-  final List<Map<String, Object?>> queries
-  final Map<String, List<String>> events
-  final Map<String, Map<String, String>> rpcs
-  final Map<String, Object?> state
-  final Map<String, String> updates
-  final String component
-  final String id
 typedef IslandTimer = ({bool isRepeated, List<Object?> steps, String time, String? when})
 class LahgClientException implements Exception
   LahgClientException(String message)
   String toString()
   final String message
-class MapHydrationDocument implements HydrationDocument
-  Iterable<String> get islandIds
-  MapHydrationDocument([Map<String, String?>? states])
-  String? stateJson(String id)
-  void putIsland(String id, [String? stateJson])
 class ProductionRuntime
   List<RuntimeScript> get scripts
   ProductionRuntime({required RuntimeScript main, RuntimeScript? islands})
@@ -260,7 +191,6 @@ Map<String, String> islandWindow(String source)
 String navigationAddress(Object? address, Object? values)
 Map<String, String?> navigationQuery(Object? values)
 String openedAddress(String address, Object? answer)
-HydrationPlan planHydration({required ClientPayload payload, required HydrationDocument document})
 ReconcileResult<N> reconcileList<N>(ReconcileHost<N> host, List<({Object? key, N node})> current, List<Object?> newKeys, N Function(Object?, int) create)
 Map<String, Object?>? rpcError(String body)
 Map<String, Object?> rpcFailure(int status, String body)

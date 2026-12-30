@@ -1,6 +1,6 @@
 name: lahg_cli
 description: The lahg command line — create, develop, build, run, test and check lahg applications.
-version: 1.8.0
+version: 1.9.0
 repository: https://github.com/lahgframework/lahg
 publish_to: none
 
@@ -13,21 +13,22 @@ executables:
 dependencies:
   args: ^2.7.0
   crypto: ^3.0.6
+  html: ^0.15.6
   lahg_compiler:
     path: ../lahg_compiler
-    version: ^1.8.0
+    version: ^1.9.0
   lahg_core:
     path: ../lahg_core
-    version: ^1.8.0
+    version: ^1.9.0
   lahg_language_server:
     path: ../lahg_language_server
-    version: ^1.8.0
+    version: ^1.9.0
   lahg_render:
     path: ../lahg_render
-    version: ^1.8.0
+    version: ^1.9.0
   lahg_server:
     path: ../lahg_server
-    version: ^1.8.0
+    version: ^1.9.0
   path: ^1.9.0
   watcher: ^1.2.0
   web: ^1.1.0

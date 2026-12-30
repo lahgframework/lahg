@@ -14,6 +14,7 @@ import 'commands/dev_command.dart';
 import 'commands/doctor_command.dart';
 import 'commands/format_command.dart';
 import 'commands/language_server_command.dart';
+import 'commands/migrate_command.dart';
 import 'commands/sdk_command.dart';
 import 'commands/start_command.dart';
 import 'commands/test_command.dart';
@@ -82,6 +83,7 @@ class _LahgRunner extends CommandRunner<int> {
       TestCommand(_context),
       AnalyzeCommand(_context),
       FormatCommand(_context),
+      MigrateCommand(_context),
       DoctorCommand(_context),
       SdkCommand(_context),
       LanguageServerCommand(_context),

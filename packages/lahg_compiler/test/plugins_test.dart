@@ -368,11 +368,7 @@ Future<void> _documents() async {
     (runtime) {
       final html = render(runtime);
       _equal('a finished page', html.contains('<!-- a.lah --></body>'), true);
-      _equal(
-        'the same way each time',
-        render(runtime) == html && html.contains('__lahg_hydration__'),
-        true,
-      );
+      _equal('the same way each time', render(runtime) == html, true);
     },
   );
   await _with(

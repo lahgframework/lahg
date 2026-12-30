@@ -39,6 +39,7 @@ class ModuleNames
   Reference? referenceAt(int offset)
   final LexicalScope module
   final List<JsxElementNode> scripts
+  final List<JsxNameAttribute> scriptAttributes
   final List<LexicalScope> scopes
   final List<Reference> references
   final List<Statement> statements
@@ -77,12 +78,13 @@ List<Suggestion> completionsAt(LahgProject project, String path, String text, in
 Diagnostic? foreignFile(String path)
 String formatSource(String source, {int indent = 2})
 Set<String> hookNames
+Iterable<Diagnostic> ownScripts(String path, ModuleNames names)
 
 library package:lahg_language_server/language_server.dart
 
 class LanguageServer
   Future<int> run()
-  LanguageServer(RpcConnection _connection, {String version = '1.8.0'})
+  LanguageServer(RpcConnection _connection, {String version = '1.9.0'})
   final String version
 class RpcConnection
   Future<void> listen(FutureOr<Object?> Function(String, Object?, {Object? id}) handle)

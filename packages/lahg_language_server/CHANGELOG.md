@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.0
+
+- The warnings of `.jsx` and `.html` files name `lahg migrate`.
+- `onclick="…"` and `href="javascript:…"` are reported as LAHG2004, as `<script>` is.
+- `ownScripts` finds the scripts of an application in a module.
+
 ## 1.8.0
 
 - Completion of `cycle.window.confirm`.

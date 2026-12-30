@@ -100,14 +100,6 @@ void main() {
 <button id="away" data-lahg-post="https://elsewhere.example/x">x</button>'''
             .toJS;
     document.body!.append(host);
-    final payload = document.createElement('script')
-      ..id = '__lahg_hydration__'
-      ..setAttribute('type', 'application/json')
-      ..textContent =
-          '{"version":1,"islands":[{"id":"island-1","component":"A",'
-          '"state":{"title":"Milk","note":null,"problem":null,"saving":false,"count":0}},'
-          '{"id":"island-2","component":"B","state":$listState}]}';
-    document.body!.append(payload);
     runtime.main();
     await pumpEventQueue();
   });

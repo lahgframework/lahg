@@ -43,7 +43,7 @@ export default Products;
 
 - `import` menerima berkas `.lah` dan `.css`, dengan alamat relatif atau `package:nama/berkas`.
 - `export default` menentukan komponen utama. `export` di depan fungsi atau konstanta menyediakan nama tambahan.
-- Berkas di `views/` tidak memuat `<html>` dan `<body>`. Elemen `<title>`, `<meta>`, dan `<link>` dipindahkan ke `<head>` secara otomatis.
+- Berkas di `views/` cukup memuat isi halaman. Elemen `<title>`, `<meta>`, dan `<link>` dipindahkan ke `<head>` secara otomatis. Untuk menentukan bahasa halaman, kembalikan `<html lang="id">` sebagai elemen terluar.
 
 ## Ekspresi
 

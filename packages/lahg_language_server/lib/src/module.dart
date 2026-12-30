@@ -74,6 +74,10 @@ class ModuleNames {
   /// Every `<script>` written in the module.
   final List<JsxElementNode> scripts = [];
 
+  /// Every attribute of an HTML element whose text is a script: `onclick="…"`,
+  /// `href="javascript:…"`.
+  final List<JsxNameAttribute> scriptAttributes = [];
+
   Iterable<ImportStatement> get imports =>
       statements.whereType<ImportStatement>();
 
@@ -384,6 +388,18 @@ class ModuleNames {
         for (final attribute in attributes) {
           switch (attribute) {
             case JsxNameAttribute(:final name, :final value):
+              if (value case LiteralExpression(value: final String text)
+                  when !isComponent(node.name) &&
+                      (RegExp(
+                            '^on[a-z]',
+                            caseSensitive: false,
+                          ).hasMatch(name) ||
+                          RegExp(
+                            r'^\s*javascript:',
+                            caseSensitive: false,
+                          ).hasMatch(text))) {
+                scriptAttributes.add(attribute);
+              }
               _inBrowser(
                 RegExp('^on[A-Z]').hasMatch(name),
                 () => _expression(value),

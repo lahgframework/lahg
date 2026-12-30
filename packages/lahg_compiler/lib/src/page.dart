@@ -14,7 +14,8 @@ import 'rendering/hydration_serializer.dart';
 ///
 /// 1. evaluate the module's default export through [runtime] (the JSX engine
 ///    of `lahg_render`, with its module cache),
-/// 2. hoist `<title>`, `<meta>` and `<link>` elements out of the rendered
+/// 2. take the attributes of `<html>` and `<body>` and the content of `<head>`
+///    from a page that returns `<html>` as its root, and hoist `<title>`, `<meta>` and `<link>` elements out of the rendered
 ///    output into `<head>`,
 /// 3. inject the CSS collected during rendering (`import './styles.css'` and
 ///    `` css`...` `` templates) as a `<style>` tag,
@@ -37,7 +38,8 @@ class PageCompiler {
   /// Module loader/runtime used to evaluate `.lah` files.
   final LahgRuntime runtime;
 
-  /// Value of the generated `<html lang="...">` attribute.
+  /// Value of the generated `<html lang="...">` attribute, for pages that do
+  /// not return an `<html lang="...">` themselves.
   final String lang;
 
   /// Called once per warning a structured render produced (e.g. an event
@@ -95,15 +97,8 @@ class PageCompiler {
     final path = LahgRuntime.normalizePath(file.absolute.path);
     final body = runtime.renderModule(path, props: props);
 
-    final hoisted = _hoistHead(body);
     return runtime.finishDocument(
-      _skeleton(
-        title: hoisted.title ?? '',
-        path: path,
-        head: hoisted.tags,
-        css: runtime.css.render(),
-        body: hoisted.body,
-      ),
+      _skeleton(_partsOf(body), path: path, css: runtime.css.render()),
       path,
     );
   }
@@ -203,6 +198,7 @@ class PageCompiler {
     }
     final path = _path(file);
     String? sentCss;
+    var ownsDocument = false;
     var late = false;
     void look(String html) =>
         late = late || _lateHead.hasMatch(html.replaceAll(_svg, ''));
@@ -217,15 +213,10 @@ class PageCompiler {
           return write(html, last: false);
         }
         sentCss = css;
-        final hoisted = _hoistHead(html);
+        final parts = _partsOf(html);
+        ownsDocument = parts.html != null;
         return write(
-          _opening(
-                title: hoisted.title ?? '',
-                path: path,
-                head: hoisted.tags,
-                css: css,
-              ) +
-              hoisted.body,
+          _opening(parts, path: path, css: css) + parts.content,
           last: false,
         );
       },
@@ -243,8 +234,11 @@ class PageCompiler {
             'late to be part of the <head>',
     ]);
     final css = result.css;
+    final rest = ownsDocument
+        ? result.html.replaceFirst(_documentEnd, '')
+        : result.html;
     await write(
-      '${result.html}\n${_closing(hydration: embedHydration ? result.hydrationOrEmpty : null, css: css.startsWith(sent) ? css.substring(sent.length).trim() : css)}',
+      '$rest\n${_closing(hydration: embedHydration ? result.hydrationOrEmpty : null, css: css.startsWith(sent) ? css.substring(sent.length).trim() : css)}',
       last: true,
     );
     return null;
@@ -257,15 +251,12 @@ class PageCompiler {
   /// CSS, state, hydration payload and warnings intact. [path] is the
   /// module's display path — it drives the `<title>` fallback.
   RenderResult _assemblePath(String path, RenderResult result) {
-    final hoisted = _hoistHead(result.html);
     return RenderResult(
       html: runtime.finishDocument(
         _skeleton(
-          title: hoisted.title ?? '',
+          _partsOf(result.html),
           path: path,
-          head: hoisted.tags,
           css: result.css,
-          body: hoisted.body,
           hydration: embedHydration ? result.hydrationOrEmpty : null,
         ),
         path,
@@ -301,6 +292,51 @@ class PageCompiler {
   // Head hoisting
   // -------------------------------------------------------------------------
 
+  // Attributes, whose values may hold a `>`.
+  static const _attributes = r'''((?:[^>"']|"[^"]*"|'[^']*')*)''';
+  static final _htmlStart = RegExp('^\\s*<html(?=[\\s>])$_attributes>');
+  static final _headPart = RegExp(
+    '^\\s*<head(?=[\\s>])$_attributes>([\\s\\S]*?)(?:</head>|\$)',
+  );
+  static final _bodyStart = RegExp('^\\s*<body(?=[\\s>])$_attributes>');
+  static final _documentEnd = RegExp(r'(?:\s*</body>)?\s*</html>\s*$');
+  static final _langAttribute = RegExp(r'(?:^|\s)lang\s*=');
+
+  /// Takes the [rendered] page apart. One that starts with `<html>` says
+  /// itself what the attributes of `<html>` and `<body>` are, and what
+  /// `<head>` holds; it may not have come to its end yet.
+  _PageParts _partsOf(String rendered) {
+    final start = _htmlStart.firstMatch(rendered);
+    if (start == null) {
+      final (:body, :title, :tags) = _hoistHead(rendered);
+      return _PageParts(title: title, head: tags, content: body);
+    }
+    var rest = rendered.substring(start.end).replaceFirst(_documentEnd, '');
+    var head = '';
+    if (_headPart.firstMatch(rest) case final part?) {
+      head = part.group(2)!;
+      rest = rest.substring(part.end);
+    }
+    var bodyAttributes = '';
+    if (_bodyStart.firstMatch(rest) case final part?) {
+      bodyAttributes = part.group(1)!;
+      rest = rest.substring(part.end);
+    }
+    String? headTitle;
+    if (_titlePattern.firstMatch(head) case final match?) {
+      headTitle = match.group(1)!.trim();
+      head = head.replaceRange(match.start, match.end, '');
+    }
+    final (:body, :title, :tags) = _hoistHead(rest);
+    return _PageParts(
+      html: start.group(1)!,
+      title: headTitle ?? title,
+      head: [head.trim(), tags].where((part) => part.isNotEmpty).join('\n'),
+      body: bodyAttributes,
+      content: body,
+    );
+  }
+
   /// Pulls the document-level tags out of the rendered component output.
   ({String body, String? title, String tags}) _hoistHead(String body) {
     String? title;
@@ -327,26 +363,26 @@ class PageCompiler {
   // Skeleton
   // -------------------------------------------------------------------------
 
-  String _skeleton({
-    required String title,
+  String _skeleton(
+    _PageParts parts, {
     required String path,
-    required String head,
     required String css,
-    required String body,
     HydrationPayload? hydration,
   }) =>
-      '${_opening(title: title, path: path, head: head, css: css)}'
-      '$body\n'
+      '${_opening(parts, path: path, css: css)}'
+      '${parts.content}\n'
       '${_closing(hydration: hydration)}';
 
-  /// The document up to its content. Without a [title] it is named after the
+  /// The document up to its content. Without a title it is named after the
   /// module at [path].
-  String _opening({
-    required String title,
+  String _opening(
+    _PageParts parts, {
     required String path,
-    required String head,
     required String css,
   }) {
+    final head = parts.head;
+    final title = parts.title ?? '';
+    final attributes = parts.html ?? '';
     final lowerHead = head.toLowerCase();
     final hasCharset = lowerHead.contains('charset');
     final hasViewport =
@@ -359,7 +395,11 @@ class PageCompiler {
 
     final buffer = StringBuffer()
       ..writeln('<!DOCTYPE html>')
-      ..writeln('<html lang="$lang">')
+      ..writeln(
+        _langAttribute.hasMatch(attributes)
+            ? '<html$attributes>'
+            : '<html lang="$lang"$attributes>',
+      )
       ..writeln('<head>');
     if (!hasCharset) buffer.writeln('<meta charset="UTF-8">');
     if (!hasViewport) {
@@ -384,7 +424,7 @@ class PageCompiler {
     if (css.isNotEmpty) buffer.writeln(styleElement(css));
     buffer
       ..writeln('</head>')
-      ..writeln('<body>');
+      ..writeln('<body${parts.body}>');
     return buffer.toString();
   }
 
@@ -435,4 +475,24 @@ class PageCompiler {
     final normalized = path.replaceAll('\\', '/');
     return normalized.substring(normalized.lastIndexOf('/') + 1);
   }
+}
+
+/// A rendered page, taken apart for the document around it.
+class _PageParts {
+  const _PageParts({
+    this.html,
+    required this.title,
+    required this.head,
+    this.body = '',
+    required this.content,
+  });
+
+  /// The attributes of the page's own `<html>`; `null` when it has none.
+  final String? html;
+  final String? title;
+  final String head;
+
+  /// The attributes of its `<body>`.
+  final String body;
+  final String content;
 }

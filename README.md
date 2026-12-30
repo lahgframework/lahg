@@ -20,6 +20,12 @@ command, and it does not need Node.js.
 
 What each version brought. Its number leads to the release notes.
 
+### [1.9.0](docs/release-notes-v1.9.0.md) (2026-12-31)
+
+- `lahg migrate` turns `.jsx` files and `.html` pages into `.lah` files, for LAHG 2.0.
+- A page may return `<html>`, and so decide on its language and the attributes of `<body>`.
+- Pages and the script of the browser are smaller.
+
 ### [1.8.0](docs/release-notes-v1.8.0.md) (2026-12-31)
 
 - A component with state of its own follows its props and may change the state around it, so

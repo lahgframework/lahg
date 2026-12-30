@@ -307,13 +307,17 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   }
 
   /// Page file of [render] when no path is given — [entry] inside [views]
-  /// when one is configured.
+  /// when one is configured, or the `.lah` page of that name.
   String get _entryPath {
     final path = _viewsPath;
-    if (path != null && !entry.contains('/') && !entry.contains('\\')) {
-      return '$path/$entry';
+    final file = path != null && !entry.contains('/') && !entry.contains('\\')
+        ? '$path/$entry'
+        : entry;
+    if (!file.endsWith('.html') || File(_resolve(file)).existsSync()) {
+      return file;
     }
-    return entry;
+    final page = '${file.substring(0, file.length - 5)}.lah';
+    return File(_resolve(page)).existsSync() ? page : file;
   }
 
   /// [views] as a normalized relative POSIX path (`views`), or `null` when

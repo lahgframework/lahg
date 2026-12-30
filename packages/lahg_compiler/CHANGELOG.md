@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.0
+
+- A page has the state of its islands once, in their attributes. It used to be repeated in a
+  `<script>` element at the end, which is only there now when a page that is sent in parts
+  needs it.
+- A page may return `<html>`: its attributes, those of `<body>` and the content of `<head>`
+  become those of the document. Before, `<html>` ended up inside of `<body>`, and the language
+  of a page was always `en`.
+- Deprecated: `HtmlDocument`. It will be removed in 2.0.0.
+
 ## 1.8.0
 
 - A component with state of its own follows the props it is given, and the functions it is

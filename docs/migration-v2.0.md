@@ -1,0 +1,78 @@
+# From v1.x to v2.0
+
+LAHG 2.0 accepts applications written in LAH and Dart, and nothing else. It takes away what
+1.x warns of. An application without warnings from `lahg analyze` needs no changes.
+
+Prepare with v1.9, which has the tool for it and still runs everything old:
+
+1. Update to v1.9.0 and run `lahg sdk use`.
+2. Commit your work, so that you can see and undo what the tool does.
+3. Run `lahg migrate --check` to see what would change, then `lahg migrate`.
+4. Do by hand what it lists, until `lahg migrate --check` says there is nothing to do.
+5. Run `lahg analyze` and your tests, and open the pages.
+6. Update to v2.0.0.
+
+## What goes, and what to do
+
+| Gone in 2.0 | Instead | `lahg migrate` |
+|---|---|---|
+| `.jsx` files | the same file as `.lah` | renames them, and changes imports and paths in Dart |
+| pages in `.html`, with or without `module="…"` | a `.lah` page | writes them anew, and changes paths in Dart |
+| `404.html`, `500.html` | `404.lah`, `500.lah` | the same |
+| `<script>` with code of your own, `onclick="…"`, `href="javascript:…"`, `.js` among the static files | [state](language.md#in-the-browser), [queries](language.md#queries), [actions](language.md#actions), [elements, keys and the window](language.md#elements-keys-and-the-window) | lists them |
+| `HtmlDocument` of `lahg_compiler` | a `.lah` page | |
+| `Lahg.render()` without a path showing `index.html` | it shows `index.lah`; 1.9 does so when there is no `index.html` | |
+| `islandDropsAttribute` of `lahg_render` | `attributeText` answers `null` | |
+
+A `<script>` of another site, and one that holds data, are [still
+possible](language.md#scripts-of-others).
+
+## A page that was a skeleton
+
+A page that returns `<html>` says itself what the document is like, since v1.9:
+
+```html
+<!DOCTYPE html>
+<html lang="id">
+<head><title>Shop</title></head>
+<body class="app"><div module="app.jsx"></div></body>
+</html>
+```
+
+becomes
+
+```lahg
+import App from './app.lah';
+
+function Index() {
+  return (
+    <html lang="id">
+      <head>
+        <title>Shop</title>
+      </head>
+      <body className="app">
+        <div><App /></div>
+      </body>
+    </html>
+  );
+}
+
+export default Index;
+```
+
+See [the document](language.md#the-document) in the description of the language.
+
+## What to look at afterwards
+
+- **Components in the folder of pages.** A `.jsx` file has no address, a `.lah` file in `views/`
+  has one. So `views/card.jsx` becomes `views/_card.lah`: names that start with `_` are not
+  pages. You may move it out of `views/` instead.
+- **Addresses that end with `.html`.** `/about.html` was the page as well as `/about`; now only
+  the second is there. `lahg migrate` lists links to it in the application. For links from
+  elsewhere, add a route that redirects.
+- **Pages without a `lang`** get `lang="en"`. Write the language of the page into its `<html>`.
+- **Props.** The function `data` of `LahgServer` is asked for pages in `.lah`, and was not for
+  those in `.html`.
+- **Pages that `lahg migrate` leaves alone.** It changes a page only if the result is without
+  errors; for the others it says what is in the way. A script has to go first.
+- **Dart code that puts file names together**, such as `'$name.jsx'`, is not found by the tool.

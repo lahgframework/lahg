@@ -28,8 +28,8 @@ otherwise.
 ## What there is not
 
 `async` and `await`, `class`, `new`, `switch`, regular expressions, and the global objects
-of JavaScript: `Math`, `JSON`, `Object`, `Date`, `console`, `window`. There is no `sort`,
-`find`, `findIndex` or `flat`. Using them is an error; for some it says what to
+of JavaScript: `Math`, `JSON`, `Object`, `Date`, `console`, `window`. There is no `sort` or
+`flat`. Using them is an error; for some it says what to
 do instead. Prepare data in Dart,
 where all of this is easy, and pass it as props.
 
@@ -58,7 +58,44 @@ and `spellCheck`, which get the word.
 | `dangerouslySetInnerHTML={{ __html: text }}` | not escaped at all |
 | `` css`color: ${text}` `` | cannot leave the stylesheet, but can restyle the page and load addresses: **no texts of visitors here**; use `style={{ color: text }}` |
 
-The text inside of `<script>` and `<style>` is escaped as well. Use files for those.
+The text inside of `<script>` and `<style>` is escaped as well, which browsers do not undo
+there. Use files for styles. Data for search engines is written in Dart, as
+`jsonEncode(data).replaceAll('<', r'\u003c')`, and shown with
+`<script type="application/ld+json" dangerouslySetInnerHTML={{ __html: text }} />`.
+
+### The document
+
+A page needs to return only its content. `<title>`, `<meta>` and `<link>` in it go into the
+`<head>`, and the document around it has `lang="en"`. A page that wants more returns `<html>`,
+itself or through a component:
+
+```jsx
+function Layout({ title, children }, cycle) {
+  const isDark = cycle.state(false);
+  return (
+    <html lang="id" data-theme={isDark.value ? 'dark' : 'light'}>
+      <head>
+        <title>{title}</title>
+        <base href="/" />
+      </head>
+      <body className="app">
+        <button onClick={() => isDark.value = !isDark.value}>Theme</button>
+        {children}
+      </body>
+    </html>
+  );
+}
+
+function Page() {
+  return <Layout title="Beranda"><h1>Halo</h1></Layout>;
+}
+
+export default Page;
+```
+
+`<html>` has to be the outermost element. The attributes of `<html>` and `<body>` follow
+state like those of other elements. `<head>` and `<body>` may be left out, and the character
+set and the viewport are added when the page does not name them.
 
 ## In the browser
 
@@ -846,13 +883,14 @@ calls the server does not run for this: nothing is sent because a page is shown.
 
 ## Only LAH and Dart
 
-`lahg analyze`, `lahg dev`, `lahg build` and the editor warn of anything else, as LAHG2004:
+`lahg analyze`, `lahg dev`, `lahg build` and the editor warn of anything else, as LAHG2004.
+`lahg migrate` changes the first two for you; [From v1.x to v2.0](migration-v2.0.md) says more.
 
 | | Instead |
 |---|---|
-| a `.jsx` file | rename it to `.lah`; the syntax is the same |
-| a page or skeleton in `.html` | a `.lah` page |
-| `<script>` in a component, a `.js` file in the folder for static files | [state](#in-the-browser), [queries](#queries), [actions](#actions), [navigation](#navigation), [elements, keys and the window](#elements-keys-and-the-window), and Dart on the server |
+| a `.jsx` file | rename it to `.lah`; the syntax is the same. In the folder of pages, begin its name with `_`, or it becomes a page |
+| a page or skeleton in `.html` | a `.lah` page, which may return [the document](#the-document) |
+| `<script>` in a component, `onclick="…"`, `href="javascript:…"`, a `.js` file in the folder for static files | [state](#in-the-browser), [queries](#queries), [actions](#actions), [navigation](#navigation), [elements, keys and the window](#elements-keys-and-the-window), and Dart on the server |
 | a `<script>` of another site | see [below](#scripts-of-others) |
 
 The first three still work and end with 2.0. With `--strict` a warning fails `lahg analyze`

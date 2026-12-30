@@ -263,27 +263,21 @@ Map<String, IslandNavigation> islandNavigations(String source) {
 
 /// The use of `cycle.navigator` that [value], decoded from an attribute,
 /// describes.
-IslandNavigation islandNavigation(Object? value) => switch (value) {
-  {'method': 'back'} => (method: 'back', address: '', values: null),
-  {'method': 'setQuery', 'values': final String values} => (
-    method: 'setQuery',
-    address: '',
-    values: values,
-  ),
-  {
-    'method': final String method && ('to' || 'replace'),
-    'address': final String address,
-  } =>
-    (
-      method: method,
-      address: address,
-      values: switch (value['values']) {
-        final String values => values,
-        _ => null,
-      },
-    ),
-  _ => throw IslandException('go has no method and address: $value'),
-};
+IslandNavigation islandNavigation(Object? value) {
+  if (value is Map<Object?, Object?>) {
+    final method = value['method'];
+    final address = value['address'];
+    final values = value['values'];
+    final query = values is String ? values : null;
+    if (method == 'back' || method == 'setQuery' && query != null) {
+      return (method: '$method', address: '', values: query);
+    }
+    if ((method == 'to' || method == 'replace') && address is String) {
+      return (method: '$method', address: address, values: query);
+    }
+  }
+  throw IslandException('go has no method and address: $value');
+}
 
 /// `data-lahg-run` → DOM event name → the steps of a handler that does more
 /// than the other attributes can say, for [runIslandSteps].
@@ -405,33 +399,37 @@ void runIslandSteps(
   /// Whether [steps] ran to their end.
   bool run(List<Object?> steps) {
     for (final step in steps) {
-      switch (step) {
-        case {'set': final String key, 'to': final source}:
-          scope[key] = value(source);
-        case {'let': final String name, 'to': final source}:
-          scope.held[name] = value(source);
-        case {'if': final source}:
-          final chosen = step[isTruthy(value(source)) ? 'then' : 'else'];
-          if (chosen is List<Object?> && !run(chosen)) return false;
-        case {'do': final List<Object?> steps}:
-          run(steps);
-        case {'call': final binding}:
-          call(islandCall(binding), scope);
-        case {'go': final binding}:
-          go(islandNavigation(binding), scope);
-        case {'stop': _}:
-          return false;
-        case {'dom': final String method, 'at': _}:
-          page?.onElement(elementOf(step), method, argumentsOf(step));
-        case {'read': final String name, 'of': final String wanted, 'at': _}:
-          scope.held[name] = page?.valueOf(elementOf(step), wanted);
-        case {'window': final String method}:
-          final answer = page?.onWindow(method, argumentsOf(step));
-          if (step['read'] case final String name) scope.held[name] = answer;
-        case {'prevent': _}:
-          page?.preventDefault();
-        default:
-          throw IslandException('unknown step of a handler: $step');
+      // One lookup per kind. As patterns of a map, this is several times as
+      // much code in the browser.
+      if (step is! Map<Object?, Object?>) {
+        throw IslandException('unknown step of a handler: $step');
+      }
+      if (step['set'] case final String key) {
+        scope[key] = value(step['to']);
+      } else if (step['let'] case final String name) {
+        scope.held[name] = value(step['to']);
+      } else if (step['if'] case final source?) {
+        final chosen = step[isTruthy(value(source)) ? 'then' : 'else'];
+        if (chosen is List<Object?> && !run(chosen)) return false;
+      } else if (step['do'] case final List<Object?> steps) {
+        run(steps);
+      } else if (step['call'] case final binding?) {
+        call(islandCall(binding), scope);
+      } else if (step['go'] case final binding?) {
+        go(islandNavigation(binding), scope);
+      } else if (step['stop'] != null) {
+        return false;
+      } else if (step['dom'] case final String method) {
+        page?.onElement(elementOf(step), method, argumentsOf(step));
+      } else if (step['of'] case final String wanted) {
+        scope.held['${step['read']}'] = page?.valueOf(elementOf(step), wanted);
+      } else if (step['window'] case final String method) {
+        final answer = page?.onWindow(method, argumentsOf(step));
+        if (step['read'] case final String name) scope.held[name] = answer;
+      } else if (step['prevent'] != null) {
+        page?.preventDefault();
+      } else {
+        throw IslandException('unknown step of a handler: $step');
       }
     }
     return true;
@@ -1186,9 +1184,9 @@ class _Parser {
     return tokens[pos++].text;
   }
 
-  /// conditional → logical-or
+  /// A condition, or what stands before one.
   _Node expression() {
-    final condition = _logicalOr();
+    final condition = _binary(1);
     if (!at('?')) return condition;
     next();
     final consequent = expression();
@@ -1197,59 +1195,39 @@ class _Parser {
     return _Conditional(condition, consequent, alternate);
   }
 
-  _Node _logicalOr() {
-    var left = _logicalAnd();
-    while (at('||') || at('??')) {
-      final operator = tokens[pos++].text;
-      left = _Binary(left, operator, _logicalAnd());
-    }
-    return left;
-  }
-
-  _Node _logicalAnd() {
-    var left = _equality();
-    while (at('&&')) {
-      next();
-      left = _Binary(left, '&&', _equality());
-    }
-    return left;
-  }
-
-  _Node _equality() {
-    var left = _relational();
-    while (at('==') || at('!=') || at('===') || at('!==')) {
-      final operator = tokens[pos++].text;
-      left = _Binary(left, operator, _relational());
-    }
-    return left;
-  }
-
-  _Node _relational() {
-    var left = _additive();
-    while (at('<') || at('>') || at('<=') || at('>=')) {
-      final operator = tokens[pos++].text;
-      left = _Binary(left, operator, _additive());
-    }
-    return left;
-  }
-
-  _Node _additive() {
-    var left = _multiplicative();
-    while (at('+') || at('-')) {
-      final operator = tokens[pos++].text;
-      left = _Binary(left, operator, _multiplicative());
-    }
-    return left;
-  }
-
-  _Node _multiplicative() {
+  /// Operators and what they apply to, those that bind less than [level] left
+  /// out.
+  _Node _binary(int level) {
     var left = _unary();
-    while (at('*') || at('/') || at('%')) {
-      final operator = tokens[pos++].text;
-      left = _Binary(left, operator, _unary());
+    while (current.kind == _Kind.punct) {
+      final operator = current.text;
+      final own = _levels[operator] ?? 0;
+      if (own < level) break;
+      next();
+      left = _Binary(left, operator, _binary(own + 1));
     }
     return left;
   }
+
+  /// How strongly the operators bind.
+  static const _levels = {
+    '||': 1,
+    '??': 1,
+    '&&': 2,
+    '==': 3,
+    '!=': 3,
+    '===': 3,
+    '!==': 3,
+    '<': 4,
+    '>': 4,
+    '<=': 4,
+    '>=': 4,
+    '+': 5,
+    '-': 5,
+    '*': 6,
+    '/': 6,
+    '%': 6,
+  };
 
   _Node _unary() {
     if (at('!') || at('-') || at('+')) {

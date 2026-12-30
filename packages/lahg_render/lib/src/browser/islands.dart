@@ -14,7 +14,6 @@ import 'package:lahg_dom/browser.dart';
 import 'package:lahg_dom/lahg_dom.dart';
 import 'package:web/web.dart';
 
-import '../hydration.dart';
 import '../island.dart';
 import '../json_equality.dart';
 import '../reactive.dart';
@@ -460,18 +459,6 @@ void _rebindAfterSwap() {
 /// Binds every island on the page: state in, effects out.
 ///
 /// Runs once at start-up; swaps go through [_rebindAfterSwap].
-///
-/// Two sources of state, in order of authority:
-///
-/// 1. **The hydration payload** (`#__lahg_hydration__`, schema v1) when it
-///    parses: [planHydration] decides each island's effective state (the
-///    payload wins any disagreement with the marker), every disagreement
-///    is reported as data — a console line plus a
-///    `data-lahg-hydration="mismatch"` marker on the island root — and
-///    only a *rejected* payload falls through.
-/// 2. **The `data-lahg-state` markers** alone: no payload, or one this
-///    runtime refused. Markers are authoritative and no mismatch is
-///    reported — there is no second opinion to compare against.
 void _bindIslands() {
   disposeAllIslands();
 
@@ -483,17 +470,9 @@ void _bindIslands() {
     final id = node.getAttribute('${_prefix}island');
     if (id == null || id.isEmpty) continue;
     rootsById[id] = node;
-    // Re-derived from this bind's plan below; a stale marker from an
-    // earlier bind must not outlive the disagreement that caused it.
-    node.removeAttribute('${_prefix}hydration');
   }
 
-  final payload = _readHydrationPayload();
-  if (payload != null) {
-    _hydrateFromPayload(payload, rootsById);
-  } else {
-    _startFromMarkers(rootsById);
-  }
+  _startFromMarkers(rootsById);
   // Only now that all have their state: one binds those inside of it as well.
   _scheduleAll(rootsById);
 
@@ -509,72 +488,8 @@ void _scheduleAll(Map<String, Element> roots) => roots.forEach((id, root) {
   }
 });
 
-/// The page's hydration payload, or `null` when there is none (a page
-/// without hydration metadata) or it was rejected.
-///
-/// A rejection is data, never an exception: the page falls back to the
-/// state markers and keeps working. [HydrationException] carries the
-/// stable code the report is keyed by.
-ClientPayload? _readHydrationPayload() {
-  final script = document.getElementById('__lahg_hydration__');
-  if (script == null) return null;
-  final source = script.textContent;
-  if (source == null || source.trim().isEmpty) return null;
-  try {
-    return ClientPayload.parse(source);
-  } catch (error) {
-    final code = error is HydrationException ? error.code : 'LAHG3001';
-    final detail = error is HydrationException ? error.message : '$error';
-    console.warn(
-      'lahg: hydration payload rejected [$code]: $detail — '
-              'falling back to state markers'
-          .toJS,
-    );
-    return null;
-  }
-}
-
-/// Starts the islands of the page from [payload]: the plan decides every
-/// island's effective state, each disagreement is reported, and only islands
-/// the plan accepts get one.
-///
-/// Islands the plan refuses (a document island with no usable marker)
-/// keep their markup untouched — reported, never guessed at.
-void _hydrateFromPayload(
-  ClientPayload payload,
-  Map<String, Element> rootsById,
-) {
-  final plan = planHydration(
-    payload: payload,
-    document: _DomHydrationDocument(rootsById),
-  );
-
-  for (final mismatch in plan.mismatches) {
-    console.warn(
-      'lahg: hydration [${mismatch.code}] ${mismatch.islandId}: '
-              '${mismatch.message}'
-          .toJS,
-    );
-    // The marker is derived from the mismatch list, which covers both a
-    // hydrated island's `markMismatch` and a refused island's report.
-    rootsById[mismatch.islandId]?.setAttribute(
-      '${_prefix}hydration',
-      'mismatch',
-    );
-  }
-
-  for (final island in plan.islands) {
-    final root = rootsById[island.id];
-    if (root == null) continue; // reported as missingIsland above
-    // ReactiveState copies the plan's map, so later writes never mutate
-    // the payload record.
-    _islandStates[island.id] = _newState(island.state);
-    _islandRoots[island.id] = root;
-  }
-}
-
-/// The no-payload path: every island's `data-lahg-state` marker is the
-/// whole truth, exactly as before hydration metadata existed.
+/// Gives each of the islands [rootsById] the state its `data-lahg-state` has.
+/// One without a usable state keeps its markup untouched.
 void _startFromMarkers(Map<String, Element> rootsById) {
   rootsById.forEach((id, root) {
     try {
@@ -586,20 +501,6 @@ void _startFromMarkers(Map<String, Element> rootsById) {
       console.warn('lahg: $error'.toJS);
     }
   });
-}
-
-/// The document as [planHydration] sees it: island roots by id, each
-/// island's raw state marker.
-class _DomHydrationDocument implements HydrationDocument {
-  _DomHydrationDocument(this._roots);
-
-  final Map<String, Element> _roots;
-
-  @override
-  Iterable<String> get islandIds => _roots.keys;
-
-  @override
-  String? stateJson(String id) => _roots[id]?.getAttribute('${_prefix}state');
 }
 
 List<Object?> _uniqueEachKeys(List<Object?> keys) {
@@ -2438,25 +2339,17 @@ Future<_Answer> _post(
     if (!response.ok) {
       return failed(response.status, text, '${response.status}');
     }
-    return switch (jsonDecode(text)) {
-      {'success': true, 'data': final data} => (
-        data: data,
-        state: null,
-        failure: null,
-      ),
-      {'success': true} => (data: null, state: null, failure: null),
-      {'state': final Map<Object?, Object?> state} => (
-        data: state,
-        state: state,
-        failure: null,
-      ),
-      final Map<Object?, Object?> data when anyObject => (
-        data: data,
-        state: null,
-        failure: null,
-      ),
-      _ => failed(response.status, text, 'no state in the answer'),
-    };
+    final answer = jsonDecode(text);
+    if (answer is Map<Object?, Object?>) {
+      if (answer['success'] == true) {
+        return (data: answer['data'], state: null, failure: null);
+      }
+      if (answer['state'] case final Map<Object?, Object?> state) {
+        return (data: state, state: state, failure: null);
+      }
+      if (anyObject) return (data: answer, state: null, failure: null);
+    }
+    return failed(response.status, text, 'no state in the answer');
   } catch (error) {
     return failed(0, '', '$error');
   }
@@ -2637,17 +2530,18 @@ void _showModal(HTMLDialogElement dialog, bool open) {
 /// Sets the value of a form control (or the `value` attribute of anything
 /// else that carries one).
 void _setInputValue(Element element, String value) {
-  switch (element.tagName.toLowerCase()) {
-    case 'input':
-      (element as HTMLInputElement).value = value;
-    case 'textarea':
-      (element as HTMLTextAreaElement).value = value;
-    case 'select':
-      (element as HTMLSelectElement).value = value;
-    default:
-      element.setAttribute('value', value);
+  if (_isField(element.tagName.toLowerCase())) {
+    (element as HTMLInputElement).value = value;
+  } else {
+    element.setAttribute('value', value);
   }
 }
+
+/// Whether an element of this [tag] has the properties `value` and
+/// `validationMessage`. The type to read them by does not matter: in the
+/// browser it is a name for the object, whichever it is.
+bool _isField(String tag) =>
+    tag == 'input' || tag == 'textarea' || tag == 'select';
 
 /// `$event` for the expression engine: a plain map of what the handler
 /// reads (`$event.target.value`), built from the DOM event that [element]
@@ -2689,30 +2583,24 @@ class _EventValues extends MapBase<String, Object?> {
 }
 
 Map<String, Object?> _elementState(Element element) {
-  final map = <String, Object?>{'tagName': element.tagName.toLowerCase()};
+  final tag = element.tagName.toLowerCase();
+  final map = <String, Object?>{'tagName': tag};
   final name = element.getAttribute('name');
   if (name != null) map['name'] = name;
   final href = element.getAttribute('href');
   if (href != null) map['href'] = href;
 
-  switch (element.tagName.toLowerCase()) {
-    case 'input':
-      final input = element as HTMLInputElement;
-      map['value'] = input.value;
-      map['checked'] = input.checked;
-      map['type'] = (input.getAttribute('type') ?? 'text').toLowerCase();
-      map['validationMessage'] = input.validationMessage;
-    case 'textarea':
-      final area = element as HTMLTextAreaElement;
-      map['value'] = area.value;
-      map['validationMessage'] = area.validationMessage;
-    case 'select':
-      final select = element as HTMLSelectElement;
-      map['value'] = select.value;
-      map['validationMessage'] = select.validationMessage;
-    default:
-      map['value'] = element.getAttribute('value') ?? '';
-      map['textContent'] = element.textContent ?? '';
+  if (_isField(tag)) {
+    final field = element as HTMLInputElement;
+    map['value'] = field.value;
+    map['validationMessage'] = field.validationMessage;
+    if (tag == 'input') {
+      map['checked'] = field.checked;
+      map['type'] = (field.getAttribute('type') ?? 'text').toLowerCase();
+    }
+  } else {
+    map['value'] = element.getAttribute('value') ?? '';
+    map['textContent'] = element.textContent ?? '';
   }
   return map;
 }
