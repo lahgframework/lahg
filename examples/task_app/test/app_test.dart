@@ -113,10 +113,24 @@ void main() {
     }
     expect(await browser.text('#add'), 'Add');
 
-    // Each row is busy for itself, also while it waits for another.
+    // Each row is busy for itself, also while it waits for another. It says
+    // that the task is done before the server does, and never takes that back.
     await browser.until("document.querySelectorAll('.tasks li').length === 2");
+    final client = server.client();
+    const badges = "document.querySelectorAll('.tasks .lahg-badge').length";
     await browser.click('[aria-label="Finish Tea"]');
     await browser.click('[aria-label="Finish Bread"]');
+    await browser.until("$badges === 2");
+    await browser.eval('''
+      window.__least = 2;
+      new MutationObserver(() => { window.__least = Math.min(window.__least, $badges); })
+          .observe(document.querySelector('.tasks'), { childList: true, subtree: true });
+    ''');
+    expect((await client.call('tasks.count', {})).data, {
+      'open': 2,
+      'total': 2,
+    });
+    expect(await browser.text('#count'), '2 of 2 open');
     await browser.until(
       "document.querySelectorAll('.tasks .busy').length === 2",
     );
@@ -124,8 +138,9 @@ void main() {
       "document.querySelectorAll('.tasks .busy').length === 1",
     );
     await browser.until(
-      "document.querySelectorAll('.tasks .lahg-badge').length === 2",
+      "document.querySelector('#count').innerText === '0 of 2 open'",
     );
+    expect(await browser.eval('window.__least'), 2);
 
     await browser.click('[aria-label="Remove Tea"]');
     await browser.until("document.querySelector('#remove').open");
@@ -134,6 +149,23 @@ void main() {
     expect(await browser.eval("document.querySelector('#remove').open"), true);
     await browser.until("!document.querySelector('#remove').open");
     expect(browser.errors, isEmpty);
+
+    // Refused, the task is not done after all.
+    await client.call('tasks.add', {'title': 'Milk'});
+    await browser.open('${server.uri('/')}');
+    await browser.until("document.querySelectorAll('.tasks li').length === 2");
+    await client.call('tasks.remove', {'id': 3});
+    await browser.click('[aria-label="Finish Milk"]');
+    await browser.until("$badges === 2");
+    await browser.until(
+      "document.querySelector('[aria-label=\"Finish Milk\"]')?.innerText.trim() "
+      "=== 'Try again'",
+    );
+    expect(await browser.eval(badges), 1);
+    expect(
+      await browser.text('.tasks [role=alert]'),
+      'This task is not there any more',
+    );
   }, skip: findBrowser() == null ? 'needs Chrome' : null);
 
   test('shows what went wrong, at its place', () async {

@@ -354,6 +354,38 @@ export default Page;
 Actions run one after the other, in the order of the clicks. Each is busy from its click
 on, also while it waits for the one before.
 
+A page can show the result before the server has answered, when there is no doubt what it
+will be. This row says that a task is done from the click on, and has its button again when
+the server refuses:
+
+```jsx
+function TaskList(props, cycle) {
+  const tasks = cycle.query('tasks.list');
+  const finish = cycle.action('tasks.finish', { reload: ['tasks.list'] });
+  return (
+    <ul>
+      {tasks.data?.map((task) => (
+        <li key={task.id}>
+          {task.title}
+          {task.done || finish.of(task.id).isBusy || finish.of(task.id).isSuccess
+            ? <b>Done</b>
+            : <button type="button" onClick={() => finish.of(task.id).run({ id: task.id })}>Finish</button>}
+          {finish.of(task.id).isError && <p role="alert">{finish.of(task.id).error.message}</p>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default TaskList;
+```
+
+- `isSuccess` is for the moment between the answer and the new list. It stays, so this is not
+  for something that can be undone on the same page, nor for ids that are used again.
+- Other components, such as a count, follow when the server has answered.
+- A visitor who leaves at once may do so before the server has all calls.
+- Something new has no id before the server gives it one. Show that it is being added instead.
+
 [Components](components.md#a-page-that-talks-to-the-server) has a larger example with
 `lahg_ui`, and [Services](services.md) the Dart code behind it.
 
@@ -431,6 +463,29 @@ export default Tasks;
 - Anybody can write into an address, so the server function checks its input as always.
 - When a visitor comes back to the page, such a field shows what the address says, and not
   what was chosen on leaving.
+
+#### From one page to the next
+
+Browsers can let one page fade into the next. A stylesheet that all pages have turns it on:
+
+```css
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+
+  .site-header {
+    view-transition-name: header;
+  }
+}
+```
+
+- It works for links as well as for `cycle.navigator`, between pages of the same site that
+  both have the rule.
+- An element with a `view-transition-name` that is on both pages moves from its old place to
+  the new one, or stays. A name may be on a page only once.
+- A browser that does not know the rule shows the next page as always, and so does one whose
+  user wants less motion.
 
 ### Names and options that are wrong
 

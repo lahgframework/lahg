@@ -1,7 +1,8 @@
 # task_app
 
 A task list, and a page for each task. Three components load and change the data of the list
-with `cycle`, and know nothing of each other. The navigation is new in v1.4.0.
+with `cycle`, and know nothing of each other. The navigation is new in v1.4.0; what
+`keep` does, in v1.5.0.
 
 ```bash
 cd examples/task_app
@@ -25,17 +26,19 @@ are no accounts: everybody who opens the page has the same list. For accounts, s
 | `open` | going back to the list after a task was removed on its own page, only after a success |
 | `cycle.navigator.setQuery` | the filter, in the address as `/?show=open`: it survives a reload, and is still there when somebody comes back from a task |
 | `cycle.navigator.back` | the way back from a task to the list as it was |
-| `finish.of(task.id)` | a status and an error for each row, so a failed one offers “Try again” |
+| `finish.of(task.id)` | a status and an error for each row: it shows “Done” from the click on, and offers “Try again” when that failed |
+
+[styles/site.css](styles/site.css) lets one page fade into the next with `@view-transition`.
 
 ## Seeing every state
 
 | State | How to get there |
 | --- | --- |
 | busy | change anything. Under `lahg dev` every change takes one second longer, because SQLite answers too fast to see it. `TASK_DELAY` sets another time in milliseconds, `0` for none |
-| busy, two at once | click Finish on two rows; the server gets them one after the other |
+| busy, two at once | click Finish on two rows. Both say “Done” at once, in grey until the server has them; it gets them one after the other |
 | success | add a task: a message appears, the form is empty, and the list and the count follow |
 | error in a field | add nothing, or a task that is on the list already |
-| error in a row | open the page in two tabs, remove a task in one, click Finish in the other |
+| error in a row | open the page in two tabs, remove a task in one, click Finish in the other: “Done” goes away again |
 | error in the dialog | stop the server and remove a task |
 
 A title in the list is a link and not `cycle.navigator.to`: that works without a script, and

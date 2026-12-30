@@ -112,6 +112,18 @@ export default ArticleTools;
 
 Untuk berpindah setelah sebuah action berhasil, gunakan [opsi `open`](/docs/server-functions#mengubah-data).
 
+Agar satu halaman memudar ke halaman berikutnya, tambahkan aturan berikut ke stylesheet yang dipakai semua halaman:
+
+```css
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+```
+
+Browser yang belum mendukungnya menampilkan halaman berikutnya seperti biasa.
+
 ## Formulir
 
 Formulir biasa bekerja tanpa skrip. Daftarkan penerimanya di `routes`, kemudian alihkan pengguna dengan status `303` agar pemuatan ulang halaman tidak mengirim formulir dua kali:
