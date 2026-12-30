@@ -84,8 +84,33 @@ ${_shows('other-type', '1', 'other-type', keep: 'other-type')}
 ${_shows('nothing', 'null', 'nothing', keep: 'nothing')}
 ${_shows('not-kept', '"first"', 'not-kept')}''';
 
+/// Gives this file a part of the storage for itself.
+///
+/// Test files run at the same time as frames of one tab, which have the same
+/// `sessionStorage`. The runtime of another file is a page for nobody, and
+/// deletes what this one keeps for somebody, as it should.
+void _useOwnStorage() => globalContext.callMethod<JSAny?>(
+  'eval'.toJS,
+  """
+(() => {
+  const all = window.sessionStorage, own = 'keep-test:';
+  const names = () => Object.keys(all).filter((name) => name.startsWith(own));
+  const storage = {
+    getItem: (name) => all.getItem(own + name),
+    setItem: (name, value) => all.setItem(own + name, value),
+    removeItem: (name) => all.removeItem(own + name),
+    clear: () => names().forEach((name) => all.removeItem(name)),
+    key: (i) => names()[i]?.slice(own.length) ?? null,
+    get length() { return names().length; },
+  };
+  Object.defineProperty(window, 'sessionStorage', {configurable: true, get: () => storage});
+})()"""
+      .toJS,
+);
+
 void main() {
   setUpAll(() async {
+    _useOwnStorage();
     globalContext['fetch'] = ((JSAny url, JSAny init) {
       final answer = Completer<Response>();
       _calls.add(answer);
