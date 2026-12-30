@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.8.0
 
 - An island inside of another one has what it uses of that one, and changes it there:
   `data-lahg-props`. `data-lahg-first` has the first values for a copy that a list or a

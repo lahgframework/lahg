@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.8.0
 
 - `cycle.window.confirm`: `windowQuestion`, and `runWindowMethod` returns the answer.
 

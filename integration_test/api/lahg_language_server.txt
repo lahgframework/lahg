@@ -82,7 +82,7 @@ library package:lahg_language_server/language_server.dart
 
 class LanguageServer
   Future<int> run()
-  LanguageServer(RpcConnection _connection, {String version = '1.7.0'})
+  LanguageServer(RpcConnection _connection, {String version = '1.8.0'})
   final String version
 class RpcConnection
   Future<void> listen(FutureOr<Object?> Function(String, Object?, {Object? id}) handle)

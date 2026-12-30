@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.8.0
 
 - A component with state of its own follows the props it is given, and the functions it is
   given change the state around it. So a row of a list can have state. Before, it showed

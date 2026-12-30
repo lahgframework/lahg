@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.0
+
+- No changes since 1.7.0.
+
 ## 1.7.0
 
 - Pages for a signed-in user have `<meta name="lahg-user">`, and answers that sign somebody

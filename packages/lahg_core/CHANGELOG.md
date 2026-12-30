@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.8.0
 
 - `listMethods` and `callListMethod` in `language.dart`: `map`, `filter`, `find`, `findIndex`,
   `some` and `every`, the same on the server and in the browser.
