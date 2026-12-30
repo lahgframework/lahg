@@ -20,6 +20,12 @@ command, and it does not need Node.js.
 
 What each version brought. Its number leads to the release notes.
 
+### [1.5.0](docs/release-notes-v1.5.0.md) (2026-12-30)
+
+- Components share state with `cycle.state(false, { share: 'panel' })`. With `keep: true` it is
+  there on the next page and after a reload, too.
+- `cycle.query` follows the state in its input, such as the text of a search.
+
 ### [1.4.0](docs/release-notes-v1.4.0.md) (2026-12-30)
 
 - `cycle.navigator` opens another page from an event handler, and keeps filters and page

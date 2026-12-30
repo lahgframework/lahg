@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
 
 - `data-lahg-share` names state that islands have together; `SharedValues` keeps it. An
   island with it is bound at once.

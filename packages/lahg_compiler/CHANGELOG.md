@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
 
 - `cycle.state(false, { share: 'panel' })`: components that use the same name have the state
   together. A first value that differs from that of another component, and a name that is

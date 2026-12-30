@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 - Snippets `share` for state that components share, and `keep` for state that other pages
   have, too.

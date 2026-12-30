@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
 
 - `closestName`, the one of several names that somebody probably meant.
 
