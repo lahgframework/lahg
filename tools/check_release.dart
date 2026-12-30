@@ -411,7 +411,7 @@ _Tests _testsOf(Directory package) {
 
 /// `dart test`, saying how many tests were skipped and why.
 Future<_Outcome> _test(
-  IOSink log,
+  StringSink log,
   Directory package,
   List<String> files, {
   String? platform,
@@ -426,6 +426,61 @@ Future<_Outcome> _test(
         ? outcome
         : _test(log, package, apart, platform: platform);
   }
+  if (platform != null && files.length > 1) {
+    return _testInBrowsers(log, package, files, platform);
+  }
+  return _testTogether(log, package, files, platform);
+}
+
+/// Runs browser tests in several browsers at the same time, and in each of
+/// them one file after another.
+///
+/// `dart test` loads files that run at the same time as frames of one tab.
+/// These have the same `sessionStorage` and only one focus, and take both
+/// from each other.
+Future<_Outcome> _testInBrowsers(
+  StringSink log,
+  Directory package,
+  List<String> files,
+  String platform,
+) async {
+  final count = (Platform.numberOfProcessors ~/ 3).clamp(2, 4);
+  final parts = [
+    for (var i = 0; i < count && i < files.length; i++)
+      [for (var j = i; j < files.length; j += count) files[j]],
+  ];
+  final results = await Future.wait([
+    for (final part in parts)
+      () async {
+        final lines = StringBuffer();
+        return (
+          lines,
+          await _testTogether(lines, package, part, platform, oneByOne: true),
+        );
+      }(),
+  ]);
+  // The end of the log is what is shown of a failure.
+  final failed = results.where((r) => r.$2.status != _Status.passed);
+  for (final (lines, _) in [
+    ...results.where((r) => r.$2.status == _Status.passed),
+    ...failed,
+  ]) {
+    log.write(lines);
+  }
+  if (failed.isNotEmpty) return failed.first.$2;
+  final details = {for (final (_, outcome) in results) ?outcome.detail};
+  return details.isEmpty
+      ? _passed
+      : (status: _Status.passed, detail: details.join('; '));
+}
+
+Future<_Outcome> _testTogether(
+  StringSink log,
+  Directory package,
+  List<String> files,
+  String? platform, {
+  bool oneByOne = false,
+}) async {
   final skipped = <String>{};
   final outcome = await _run(
     log,
@@ -433,6 +488,7 @@ Future<_Outcome> _test(
     [
       'test',
       if (platform != null) ...['-p', platform],
+      if (oneByOne) '--concurrency=1',
       '--reporter=expanded',
       ...files,
     ],
@@ -815,7 +871,7 @@ Future<_Outcome> _audit(
 // ---------------------------------------------------------------------------
 
 Future<_Outcome> _run(
-  IOSink log,
+  StringSink log,
   Directory folder,
   List<String> arguments, {
   void Function(String line)? onLine,
