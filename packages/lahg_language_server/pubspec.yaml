@@ -11,6 +11,9 @@ dependencies:
   lahg_compiler:
     path: ../lahg_compiler
     version: ^1.5.1
+  lahg_dom:
+    path: ../lahg_dom
+    version: ^1.5.1
 
 dev_dependencies:
   test: ^1.25.0

@@ -119,6 +119,8 @@ class LahgProject {
         return known;
       }
       final module = _parse(file, File(file).readAsStringSync());
+      // It goes by the time alone, which two quick changes can share.
+      if (_read.containsKey(file)) _runtime.invalidate([file]);
       _read[file] = (stat.modified, stat.size, module);
       return module;
     } on FileSystemException {

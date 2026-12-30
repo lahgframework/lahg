@@ -318,6 +318,25 @@ export default Page;
       expect(finds('1, { share: `a-\${start}` }', '1'), isEmpty);
     });
 
+    test('again, also after two changes at the same time', () {
+      final time = DateTime(2026, 1, 2, 3, 4, 5);
+      List<String> finds(String options) {
+        final file = write(
+          'views/p.lah',
+          'function Page(props, cycle) {\n'
+              '  const a = cycle.state(1, $options);\n'
+              '  return <p>{a.value}</p>;\n'
+              '}\n'
+              'export default Page;\n',
+        );
+        File(file).setLastModifiedSync(time);
+        return [for (final found in project.check(file)) found.message];
+      }
+
+      expect(finds("{ shared: 'a' }"), hasLength(1));
+      expect(finds("{ share: 'a' }"), isEmpty);
+    });
+
     test('and tells of a reset that names no state', () {
       expect(
         check('''
@@ -527,6 +546,14 @@ export default Page;
       expect(at('<b onClick={() => cycle.na|'), contains('navigator'));
       expect(at('cycle.navigator.|'), ['to', 'replace', 'back', 'setQuery']);
       expect(at('bicycle.|'), isEmpty);
+      expect(at('cycle.|'), containsAll(['element', 'on', 'after', 'every']));
+      expect(at('cycle.window.|'), containsAll(['width', 'scrollTo', 'copy']));
+      expect(
+        at('const box = cycle.element(); const go = () => box.|'),
+        containsAll(['focus', 'placeBy', 'find', 'isOpen']),
+      );
+      expect(at('const box = cycle.state(1); box.|'), isEmpty);
+      expect(at('<p |'), containsAll(['onPointerDown={}', 'onDrop={}']));
     });
 
     test('files to import', () {

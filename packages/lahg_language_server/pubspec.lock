@@ -160,7 +160,7 @@ packages:
     source: path
     version: "1.5.1"
   lahg_dom:
-    dependency: transitive
+    dependency: "direct main"
     description:
       path: "../lahg_dom"
       relative: true
