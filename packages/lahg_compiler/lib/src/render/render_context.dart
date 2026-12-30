@@ -303,7 +303,7 @@ class CycleWindow {
     }
     return (List<Object?> _) => throw CycleUseException(
       'cycle.window.$name() is for event handlers, such as onClick={() => '
-      'cycle.window.$name(${method.example})}',
+      '${name == windowQuestion ? '{ if (cycle.window.$name(${method.example})) … }' : 'cycle.window.$name(${method.example})'}}',
     );
   }
 }
@@ -1655,6 +1655,15 @@ class RenderContext {
 
   /// Deterministic, render-unique id: `:r1:`, `:r2:`, ...
   String nextId() => ':r${++_idCounter}:';
+
+  /// How many ids [nextId] has given.
+  int get idCount => _idCounter;
+
+  /// Those of the ids after the first [count] that [html] has in it.
+  List<String> idsSince(int count, String html) => [
+    for (var id = count + 1; id <= _idCounter; id++)
+      if (html.contains(':r$id:')) ':r$id:',
+  ];
 
   // -------------------------------------------------------------------------
   // Component instances (hook state)

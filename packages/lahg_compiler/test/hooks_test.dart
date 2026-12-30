@@ -327,6 +327,87 @@ void _elements() {
     events: 'keydown',
   );
 
+  // A question, asked only when the answer matters.
+  Map<String, Object?> ask(int held, String text) => {
+    'read': '\$$held',
+    'window': 'confirm',
+    'with': '[$text]',
+  };
+  does('onClick', "{ if (cycle.window.confirm('Sure?')) n.value = 2; }", [
+    ask(0, '"Sure?"'),
+    {
+      'if': r'$0',
+      'then': [set('n', '2')],
+    },
+  ]);
+  does('onClick', "cycle.window.confirm('Sure?') && rpc('a.b', {})", [
+    ask(0, '"Sure?"'),
+    {
+      'if': r'$0',
+      'then': [
+        {
+          'call': {'action': 'a.b', 'args': '{}'},
+        },
+      ],
+    },
+  ]);
+  does(
+    'onClick',
+    r'{ if (!cycle.window.confirm(`Take ${s.value}?`)) return; n.value++; }',
+    [
+      ask(0, r'`Take ${s}?`'),
+      {
+        'if': r'!$0',
+        'then': [
+          {'stop': true},
+        ],
+      },
+      set('n', 'n + 1'),
+    ],
+  );
+  does(
+    'onClick',
+    "{ if (n.value > 1 && !cycle.window.confirm('Sure?')) return; "
+        "s.value = ''; }",
+    [
+      {'let': r'$0', 'to': 'n > 1'},
+      {
+        'if': r'$0',
+        'then': [
+          ask(1, '"Sure?"'),
+          {'let': r'$0', 'to': r'!$1'},
+        ],
+      },
+      {
+        'if': r'$0',
+        'then': [
+          {'stop': true},
+        ],
+      },
+      set('s', '""'),
+    ],
+  );
+  does(
+    'onClick',
+    "{ const isSure = n.value < 2 || cycle.window.confirm('Sure?'); "
+        'if (isSure) n.value++; }',
+    [
+      {'let': r'$0', 'to': 'n < 2'},
+      {
+        'if': r'!$0',
+        'then': [
+          ask(2, '"Sure?"'),
+          {'let': r'$0', 'to': r'$2'},
+        ],
+      },
+      {'let': r'$1', 'to': r'$0'},
+      {
+        'if': r'$1',
+        'then': [set('n', 'n + 1')],
+      },
+    ],
+  );
+
   // A component without state has a handler in the browser, too.
   final alone = _render(
     'const a = cycle.element();'
@@ -381,6 +462,11 @@ void _elements() {
   _refuses(click("box.find('a').find('b').focus()"), 'one selector for both');
   _refuses(click('{ cycle.element(); }'), 'belongs in the body');
   _refuses('$box return <p ref={box}>{box.width}</p>;', 'only known in the');
+  _refuses(click('cycle.window.confirm() && n.set(2)'), 'confirm()');
+  _refuses(
+    "$box return <p ref={box}>{cycle.window.confirm('a')}</p>;",
+    'for event handlers',
+  );
   _refuses(
     '$box box.focus(); return <p ref={box}>x</p>;',
     'for event handlers',

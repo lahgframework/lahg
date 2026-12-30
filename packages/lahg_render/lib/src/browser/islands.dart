@@ -1434,9 +1434,9 @@ class _Page implements IslandPage {
       readElementValue(_find(element), name);
 
   @override
-  void onWindow(String method, List<Object?> args) {
+  Object? onWindow(String method, List<Object?> args) {
     _ctx.flushNow();
-    runWindowMethod(method, args);
+    return runWindowMethod(method, args);
   }
 
   @override
@@ -1686,7 +1686,7 @@ void _bindList(
       ],
       wanted,
       (key, _) {
-        final content = template.content.cloneNode(true);
+        final content = _copyForRow(template);
         Node? row = content.firstChild;
         while (row != null && !_isRow(row)) {
           row = row.nextSibling;
@@ -1714,6 +1714,41 @@ void _bindList(
     }
     refresh(items);
   });
+}
+
+int _copies = 0;
+
+/// What [template] holds, for one more row. The ids that `useId` gave its
+/// example (`data-lahg-ids`) are other ones in every copy.
+Node _copyForRow(HTMLTemplateElement template) {
+  final content = template.content.cloneNode(true) as DocumentFragment;
+  if (template.getAttribute('data-lahg-ids') case final ids?) {
+    final copy = '-${++_copies}:';
+    _renameIds(content, {
+      for (final id in ids.split(' '))
+        id: '${id.substring(0, id.length - 1)}$copy',
+    });
+  }
+  return content;
+}
+
+void _renameIds(DocumentFragment content, Map<String, String> names) {
+  final elements = content.querySelectorAll('*');
+  for (var at = 0; at < elements.length; at++) {
+    final element = elements.item(at)! as Element;
+    final attributes = element.attributes;
+    for (var i = 0; i < attributes.length; i++) {
+      final attribute = attributes.item(i)!;
+      final before = attribute.value;
+      if (!before.contains(':r')) continue;
+      var value = before;
+      names.forEach((id, name) => value = value.replaceAll(id, name));
+      if (value != before) attribute.value = value;
+    }
+    if (element.isA<HTMLTemplateElement>()) {
+      _renameIds((element as HTMLTemplateElement).content, names);
+    }
+  }
 }
 
 final RegExp _isName = RegExp(r'^[A-Za-z_$][A-Za-z0-9_$]*$');

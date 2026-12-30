@@ -761,6 +761,24 @@ In a handler, `cycle.window` also has `scrollTo({ top: 0, smooth: true })`, `scr
 `setTitle('3 new')`, `copy(text)` and `print()`. Browsers let a page copy on `https:` and
 `localhost` only.
 
+`cycle.window.confirm(text)` asks the visitor in a dialog of the browser, and is `true` for a
+yes. What comes after it waits for the answer:
+
+```jsx
+function Row({ task, onRemove }, cycle) {
+  const remove = () => {
+    if (!cycle.window.confirm(`Delete ${task.title}?`)) return;
+    onRemove(task.id);
+  };
+  return <li>{task.title} <button onClick={remove}>Delete</button></li>;
+}
+```
+
+It works in handlers, and in the functions they call, and asks only when the answer matters:
+`isDirty.value && !cycle.window.confirm('Leave?')` asks nothing while `isDirty` is false. A
+dialog that looks like the rest of the page is
+[`ConfirmButton`](components.md#a-page-that-talks-to-the-server) of `lahg_ui`.
+
 ### Names and options that are wrong
 
 The server knows its functions, so it logs a warning when it renders a page that calls one

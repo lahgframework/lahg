@@ -646,6 +646,7 @@ class RenderContext
   Island openIsland(InstanceFrame frame, {required bool decorateRoot})
   Island? get island
   List<(Object, Object?)> takeEffects()
+  List<String> idsSince(int count, String html)
   Map<String, ({Island island, Scope row})> items
   Map<String, Map<String, Object?>> get islandState
   Object? readProvider(Context context)
@@ -670,6 +671,7 @@ class RenderContext
   final Map<String, SharedState> shared
   final Map<String, String?> checkedAddresses
   final Set<(String, SourceSpan?)> withoutEffect
+  int get idCount
   int? samples
   static Set<String> stateKeys(Island island)
   static StateCell? cellOfSetter(Island island, Object setter)

@@ -592,6 +592,8 @@ class BindingResolver {
           _partly(key, scope),
           computed: true,
         );
+      case CallExpression() when _isQuestion(node, scope):
+        return _ask(node, scope);
       case CallExpression(callee: MemberExpression callee):
         return CallExpression(
           MemberExpression(
@@ -815,6 +817,116 @@ class BindingResolver {
     final held = '\$${_held++}';
     reads.add({'read': held, ...wanted});
     return IdentifierExpression(held);
+  }
+
+  /// Whether [node] is `cycle.window.confirm(…)`.
+  bool _isQuestion(Object node, Scope scope) =>
+      node is CallExpression &&
+      switch (node.callee) {
+        MemberExpression(
+          property: LiteralExpression(value: windowQuestion),
+          computed: false,
+        ) =>
+          windowMethodBy(node.callee, scope) == windowQuestion,
+        _ => false,
+      };
+
+  bool _asks(Object node, Scope scope) =>
+      _mayAsk(node) &&
+      (_isQuestion(node, scope) ||
+          childrenOf(node).any((child) => _asks(child, scope)));
+
+  /// Whether something in [node] is called like a question: most are not, and
+  /// need no closer look.
+  static bool _mayAsk(Object node) => _mayAskOf[node] ??= switch (node) {
+    ArrowFunctionExpression() => false,
+    CallExpression(
+      callee: MemberExpression(
+        property: LiteralExpression(value: windowQuestion),
+      ),
+    ) =>
+      true,
+    _ => childrenOf(node).any(_mayAsk),
+  };
+
+  static final Expando<bool> _mayAskOf = Expando('mayAsk');
+
+  /// Asks what [question] does before the step that uses the answer.
+  Expression _ask(CallExpression question, Scope scope) {
+    final reads = this.reads;
+    if (reads == null) throw const _Unresolvable();
+    final arguments = question.arguments;
+    final method = windowMethods[windowQuestion]!;
+    if (method.problemWith(arguments.length) case final problem?) {
+      throw CycleUseException(
+        'cycle.window.$windowQuestion() $problem',
+        span: question.span,
+      );
+    }
+    final text = printExpression(
+      ArrayExpression([_partly(arguments.single, scope)]),
+    );
+    if (text == null) throw const _Unresolvable();
+    _replaced = true;
+    final held = '\$${_held++}';
+    reads.add({'read': held, 'window': windowQuestion, 'with': text});
+    return IdentifierExpression(held);
+  }
+
+  /// [test] in a way that a question in it is asked only when the answer
+  /// matters: what is done before, and what is left to decide after that.
+  (List<HandlerNode>, Expression, Scope) _asked(Expression test, Scope scope) {
+    switch (test) {
+      case LogicalExpression(:final operator, :final left, :final right)
+          when _asks(test, scope):
+        final (before, first, from) = _asked(left, scope);
+        final name = '\$${_held++}';
+        final names = Scope(scope)
+          ..define(name, null)
+          ..origins = {name: HeldOrigin(name)};
+        final value = IdentifierExpression(name);
+        final (after, second, at) = _asked(right, scope);
+        return (
+          [
+            ...before,
+            HoldNode(name, first, from),
+            ChoiceNode(
+              switch (operator) {
+                '&&' => value,
+                '||' => UnaryExpression('!', value),
+                _ => BinaryExpression(
+                  '===',
+                  value,
+                  const LiteralExpression(null),
+                ),
+              },
+              names,
+              [...after, HoldNode(name, second, at)],
+              const [],
+            ),
+          ],
+          value,
+          names,
+        );
+      case UnaryExpression(:final operator, :final operand)
+          when _asks(operand, scope):
+        final (before, value, from) = _asked(operand, scope);
+        return (before, UnaryExpression(operator, value), from);
+      case ConditionalExpression() when _asks(test, scope):
+        throw const _Unresolvable();
+      default:
+        return (const [], test, scope);
+    }
+  }
+
+  List<HandlerNode> _choose(
+    Expression condition,
+    Scope scope,
+    List<HandlerNode> then,
+    List<HandlerNode> otherwise,
+  ) {
+    final (before, test, from) = _asked(condition, scope);
+    return [...before, ChoiceNode(test, from, then, otherwise)];
   }
 
   /// The element that [node] stands for, whatever it is called here: what
@@ -1336,8 +1448,8 @@ class BindingResolver {
           :final thenBranch,
           :final elseBranch,
         ):
-          nodes.add(
-            ChoiceNode(
+          nodes.addAll(
+            _choose(
               condition,
               scope,
               inner(thenBranch),
@@ -1384,10 +1496,11 @@ class BindingResolver {
       _nameAs(name, value, scope);
       return const [];
     }
-    final node = _hold(value, scope);
+    final (before, given, from) = _asked(value, scope);
+    final node = _hold(given, from);
     (scope.origins ??= {})[name] = HeldOrigin(node.name);
     scope.define(name, null);
-    return [node];
+    return [...before, node];
   }
 
   HoldNode _hold(Expression value, Scope scope) =>
@@ -1440,18 +1553,16 @@ class BindingResolver {
           };
           return goesOn ? after : const [];
         }
-        return [
-          switch (operator) {
-            '&&' => ChoiceNode(left, scope, after, const []),
-            '||' => ChoiceNode(left, scope, const [], after),
-            _ => ChoiceNode(
-              BinaryExpression('===', left, const LiteralExpression(null)),
-              scope,
-              after,
-              const [],
-            ),
-          },
-        ];
+        return switch (operator) {
+          '&&' => _choose(left, scope, after, const []),
+          '||' => _choose(left, scope, const [], after),
+          _ => _choose(
+            BinaryExpression('===', left, const LiteralExpression(null)),
+            scope,
+            after,
+            const [],
+          ),
+        };
       case ConditionalExpression(
         :final condition,
         :final consequent,
@@ -1460,7 +1571,7 @@ class BindingResolver {
         final then = inner(consequent);
         final otherwise = inner(alternate);
         if (then.isEmpty && otherwise.isEmpty) break;
-        return [ChoiceNode(condition, scope, then, otherwise)];
+        return _choose(condition, scope, then, otherwise);
       case AssignmentExpression(
             target: IdentifierExpression(:final name) && final target,
             :final operator,
@@ -1516,8 +1627,17 @@ class BindingResolver {
         return [...kept, if (_stops(nodes)) CalledNode(nodes) else ...nodes];
       default:
     }
+    // Which part of it decides whether to ask cannot be told apart here.
+    if (_asksLate(node, scope)) throw const _Unresolvable();
     return [DoNode((expression: node, scope: scope))];
   }
+
+  /// Whether something in [node] decides whether a question is asked.
+  bool _asksLate(Object node, Scope scope) =>
+      _mayAsk(node) &&
+      ((node is LogicalExpression || node is ConditionalExpression) &&
+              _asks(node, scope) ||
+          childrenOf(node).any((child) => _asksLate(child, scope)));
 
   HoldNode _holdAgain(String name, Expression value, Scope scope) =>
       HoldNode((_originOf(name, scope)! as HeldOrigin).name, value, scope);

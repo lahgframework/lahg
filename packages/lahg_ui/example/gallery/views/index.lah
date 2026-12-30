@@ -7,6 +7,7 @@ import Spinner from 'package:lahg_ui/primitives/spinner.lah';
 import AlertDialog from 'package:lahg_ui/composites/alert-dialog.lah';
 import CodeBlock from 'package:lahg_ui/composites/code-block.lah';
 import Combobox from 'package:lahg_ui/composites/combobox.lah';
+import ConfirmButton from 'package:lahg_ui/composites/confirm-button.lah';
 import ConfirmDialog from 'package:lahg_ui/composites/confirm-dialog.lah';
 import DropdownField from 'package:lahg_ui/composites/dropdown-field.lah';
 import FormField from 'package:lahg_ui/composites/form-field.lah';
@@ -108,6 +109,8 @@ function Gallery({ page, found }) {
           <Button id="tell" variant="outline" onClick={() => setTelling(true)}>About</Button>
           <Spinner label="Looking for more" />
         </p>
+        <ConfirmButton id="clear" variant="outline" disabled={drafts === 0} title="Delete all drafts?" confirmLabel="Delete all" destructive={true}
+          details={`There are ${drafts} of them.`} onConfirm={() => setDrafts(0)}>Delete all</ConfirmButton>
       </Card>
 
       <ConfirmDialog id="delete" open={asking} title="Delete the draft?" confirmLabel="Delete" destructive={true}

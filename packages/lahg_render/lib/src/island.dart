@@ -292,6 +292,7 @@ IslandNavigation islandNavigation(Object? value) => switch (value) {
 /// | `{"dom": "focus", "at": "e1", …}` | does something with an element, see [IslandElement] |
 /// | `{"read": "$0", "of": "width", "at": "e1", …}` | remembers a value of an element |
 /// | `{"window": "scrollTo", "with": "[{top: 0}]"}` | does something with the window |
+/// | `{"read": "$0", "window": "confirm", "with": "[\"Sure?\"]"}` | remembers what the visitor answers |
 /// | `{"prevent": true}` | the browser does not do what it would |
 Map<String, List<Object?>> islandPrograms(String source) {
   if (source.trim().isEmpty) return const {};
@@ -353,8 +354,8 @@ abstract interface class IslandPage {
   /// The value [name] of [element].
   Object? valueOf(IslandElement element, String name);
 
-  /// Calls [method] of the window.
-  void onWindow(String method, List<Object?> arguments);
+  /// Calls [method] of the window. The result is the answer to a question.
+  Object? onWindow(String method, List<Object?> arguments);
 
   /// Keeps the browser from doing what it does by itself after the event.
   void preventDefault();
@@ -417,7 +418,8 @@ void runIslandSteps(
         case {'read': final String name, 'of': final String wanted, 'at': _}:
           scope.held[name] = page?.valueOf(elementOf(step), wanted);
         case {'window': final String method}:
-          page?.onWindow(method, argumentsOf(step));
+          final answer = page?.onWindow(method, argumentsOf(step));
+          if (step['read'] case final String name) scope.held[name] = answer;
         case {'prevent': _}:
           page?.preventDefault();
         default:

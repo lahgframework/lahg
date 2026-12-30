@@ -7,6 +7,10 @@
   condition makes.
 - What an action answers after its component has left the page no longer overwrites what
   happened to its other rows since.
+- `cycle.window.confirm`: a step of a handler keeps the answer. `IslandPage.onWindow` returns
+  it.
+- Rows that the browser adds have ids of their own for `useId`. Before, they shared one, so a
+  label could belong to the field of another row. `data-lahg-ids` lists them.
 
 ## 1.7.0
 

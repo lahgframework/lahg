@@ -166,14 +166,13 @@ and shows that something is going on.
 import Badge from 'package:lahg_ui/primitives/badge.lah';
 import Button from 'package:lahg_ui/primitives/button.lah';
 import Card from 'package:lahg_ui/primitives/card.lah';
-import ConfirmDialog from 'package:lahg_ui/composites/confirm-dialog.lah';
+import ConfirmButton from 'package:lahg_ui/composites/confirm-button.lah';
 import Spinner from 'package:lahg_ui/primitives/spinner.lah';
 
 function TaskList(props, cycle) {
-  const removing = cycle.state(null);
   const tasks = cycle.query('tasks.list');
   const finish = cycle.action('tasks.finish', { reload: ['tasks.list'] });
-  const remove = cycle.action('tasks.remove', { reset: ['removing'], reload: ['tasks.list'] });
+  const remove = cycle.action('tasks.remove', { reload: ['tasks.list'] });
   return (
     <Card title="Tasks">
       {tasks.isBusy && <Spinner label="Loading" />}
@@ -186,15 +185,12 @@ function TaskList(props, cycle) {
               ? <Badge tone="success">done</Badge>
               : <Button size="small" busy={finish.of(task.id).isBusy}
                   onClick={() => finish.of(task.id).run({ id: task.id })}>Finish</Button>}
-            <Button size="small" variant="ghost" onClick={() => removing.value = task}>Remove</Button>
+            <ConfirmButton size="small" variant="ghost" busy={remove.of(task.id).isBusy}
+              title="Remove this task?" details={task.title} confirmLabel="Remove" destructive={true}
+              onConfirm={() => remove.of(task.id).run({ id: task.id })}>Remove</ConfirmButton>
           </li>
         ))}
       </ul>
-      <ConfirmDialog open={removing.value !== null} title="Remove this task?" confirmLabel="Remove"
-        destructive={true} busy={remove.isBusy}
-        onConfirm={() => remove.run({ id: removing.value.id })} onCancel={() => removing.value = null}>
-        {removing.value?.title}
-      </ConfirmDialog>
     </Card>
   );
 }
@@ -203,7 +199,9 @@ export default TaskList;
 ```
 
 `finish.of(task.id)` gives each row a state of its own, so only the button that was clicked is
-busy. `reset: ['removing']` closes the dialog, and only after a success.
+busy. A `ConfirmButton` opens its dialog and closes it again by itself. For a dialog that stays
+open until the server has answered, take a `ConfirmDialog` and keep its `open` in the state:
+`reset: ['removing']` of the action closes it, and only after a success.
 
 `views/index.lah`:
 

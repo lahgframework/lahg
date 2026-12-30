@@ -18,6 +18,7 @@ const _composites = {
   'AlertDialog': 'alert-dialog',
   'CodeBlock': 'code-block',
   'Combobox': 'combobox',
+  'ConfirmButton': 'confirm-button',
   'ConfirmDialog': 'confirm-dialog',
   'DropdownField': 'dropdown-field',
   'FormField': 'form-field',
@@ -50,7 +51,7 @@ String page(String jsx, {Map<String, String> state = const {}}) {
   ];
   return '''
 ${imports.join('\n')}
-function Page(props) {
+function Page(props, cycle) {
   ${hooks.join('\n  ')}
   return <main>$jsx</main>;
 }

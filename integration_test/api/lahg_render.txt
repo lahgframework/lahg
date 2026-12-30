@@ -104,9 +104,9 @@ typedef IslandListener = ({String event, List<String> inside, List<String> keys,
 typedef IslandNavigation = ({String address, String method, String? values})
 abstract interface class IslandPage
   IslandPage()
+  Object? onWindow(String method, List<Object?> arguments)
   Object? valueOf(({String at, String? find}) element, String name)
   void onElement(({String at, String? find}) element, String method, List<Object?> arguments)
-  void onWindow(String method, List<Object?> arguments)
   void preventDefault()
 class IslandRecord
   IslandRecord({required String id, required String component, required Map<String, Object?> state, required Map<String, List<String>> events, required Map<String, String> updates, required Map<String, Map<String, String>> rpcs, required List<Map<String, Object?>> queries})

@@ -11,6 +11,8 @@
   state, which it has nothing to do with.
 - What a component with state returns at once because of a prop that follows state is
   reported, like everywhere else.
+- `cycle.window.confirm(text)` in a handler asks the visitor, and the handler goes on with the
+  answer.
 
 ## 1.7.0
 

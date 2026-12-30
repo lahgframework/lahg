@@ -4187,9 +4187,13 @@ class Evaluator {
         'data-lahg-each="${escapeHtml(plan.source)}" '
         'data-lahg-item="${escapeHtml(plan.names.item)}"'
         '${plan.names.index == null ? '' : ' data-lahg-index="${escapeHtml(plan.names.index!)}"'}'
-        '${plan.keyExpr == null ? '' : ' data-lahg-key="${escapeHtml(plan.keyExpr!)}"'}'
-        '>',
+        '${plan.keyExpr == null ? '' : ' data-lahg-key="${escapeHtml(plan.keyExpr!)}"'}',
       );
+      final head = block.toString();
+      block
+        ..clear()
+        ..write('>');
+      final idCount = rc.idCount;
       // Rendered with the first item (or a dummy) to capture the bindings.
       final sample = items.isNotEmpty ? items.first : _dummyEachItem();
       final template = _recover(
@@ -4201,8 +4205,13 @@ class Evaluator {
           _warnStays(child.expression!, rc, problem);
           return _node(child, scope, pass, out);
         }
+        final example = block.toString();
+        final ids = rc.idsSince(idCount, example);
+        out.write(head);
+        // Every copy needs ids of its own.
+        if (ids.isNotEmpty) out.write(' data-lahg-ids="${ids.join(' ')}"');
         out
-          ..write(block)
+          ..write(example)
           ..write('</template><!--/lahg:each:$id-->');
       });
     });

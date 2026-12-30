@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New composite `confirm-button`: a button that asks before it does something. It keeps
+  track of its dialog itself, also in the row of a list.
+
 ## 1.7.0
 
 - No changes since 1.6.0.

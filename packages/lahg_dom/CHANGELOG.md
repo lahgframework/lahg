@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `cycle.window.confirm`: `windowQuestion`, and `runWindowMethod` returns the answer.
+
 ## 1.7.0
 
 - No changes since 1.6.0.
