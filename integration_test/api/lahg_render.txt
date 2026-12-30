@@ -88,6 +88,7 @@ class HydrationPlan
   final List<IslandHydration> islands
 typedef IslandAction = ({String into, String? key, String? open, List<String> reload, List<String> reset})
 typedef IslandCall = ({String action, String args, ({String into, String? key, String? open, List<String> reload, List<String> reset})? options, Map<String, String> targets})
+typedef IslandElement = ({String at, String? find})
 class IslandException implements Exception
   IslandException(String message)
   String toString()
@@ -99,7 +100,14 @@ class IslandHydration
   final Map<String, Object?> state
   final String id
   final bool markMismatch
+typedef IslandListener = ({String event, List<String> inside, List<String> keys, List<String> outside, List<Object?> steps, String? when})
 typedef IslandNavigation = ({String address, String method, String? values})
+abstract interface class IslandPage
+  IslandPage()
+  Object? valueOf(({String at, String? find}) element, String name)
+  void onElement(({String at, String? find}) element, String method, List<Object?> arguments)
+  void onWindow(String method, List<Object?> arguments)
+  void preventDefault()
 class IslandRecord
   IslandRecord({required String id, required String component, required Map<String, Object?> state, required Map<String, List<String>> events, required Map<String, String> updates, required Map<String, Map<String, String>> rpcs, required List<Map<String, Object?>> queries})
   String toString()
@@ -110,6 +118,7 @@ class IslandRecord
   final Map<String, String> updates
   final String component
   final String id
+typedef IslandTimer = ({bool isRepeated, List<Object?> steps, String time, String? when})
 class LahgClientException implements Exception
   LahgClientException(String message)
   String toString()
@@ -221,9 +230,11 @@ String islandAttributeValue(Object? value)
 Map<String, String> islandAttributes(String source)
 ({String action, String args, ({String into, String? key, String? open, List<String> reload, List<String> reset})? options, Map<String, String> targets}) islandCall(Object? value)
 bool islandDropsAttribute(Object? value)
+({String at, String? find})? islandElement(Object? argument)
 Map<String, List<String>> islandEvents(String source)
 Set<String> islandExpressionIdentifiers(String source)
 String islandInputValue(Object? value)
+List<({String event, List<String> inside, List<String> keys, List<String> outside, List<Object?> steps, String? when})> islandListeners(String source)
 ({String address, String method, String? values}) islandNavigation(Object? value)
 Map<String, ({String address, String method, String? values})> islandNavigations(String source)
 Map<String, List<Object?>> islandPrograms(String source)
@@ -233,8 +244,10 @@ Map<String, Map<String, String>> islandRpcTargets(String source)
 Map<String, String> islandShares(String source)
 Map<String, Object?> islandState(String source)
 String islandText(Object? value)
+List<({bool isRepeated, List<Object?> steps, String time, String? when})> islandTimers(String source)
 Map<String, String> islandUpdates(String source)
 Map<String, String> islandUpdatesOf(String event, Iterable<String> keys, Map<String, String> updates)
+Map<String, String> islandWindow(String source)
 String navigationAddress(Object? address, Object? values)
 Map<String, String?> navigationQuery(Object? values)
 String openedAddress(String address, Object? answer)
@@ -242,7 +255,7 @@ HydrationPlan planHydration({required ClientPayload payload, required HydrationD
 ReconcileResult<N> reconcileList<N>(ReconcileHost<N> host, List<({Object? key, N node})> current, List<Object?> newKeys, N Function(Object?, int) create)
 Map<String, Object?>? rpcError(String body)
 Map<String, Object?> rpcFailure(int status, String body)
-void runIslandSteps(List<Object?> steps, Map<String, Object?> state, {Object? event, required void Function(({String action, String args, ({String into, String? key, String? open, List<String> reload, List<String> reset})? options, Map<String, String> targets}), Map<String, Object?>) call, required void Function(({String address, String method, String? values}), Map<String, Object?>) go})
+void runIslandSteps(List<Object?> steps, Map<String, Object?> state, {Object? event, required void Function(({String action, String args, ({String into, String? key, String? open, List<String> reload, List<String> reset})? options, Map<String, String> targets}), Map<String, Object?>) call, required void Function(({String address, String method, String? values}), Map<String, Object?>) go, IslandPage? page})
 ServiceStub service(String name, {ServiceStubConfig? config})
 void setFetchImpl(Future<Map<String, Object>> Function(String, Map<String, Object>) impl)
 Set<String> stateSetBy(List<Object?> steps)

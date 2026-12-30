@@ -4,6 +4,10 @@
 
 - `data-lahg-run` has the steps of a handler that does several things, or some under a
   condition. `runIslandSteps` runs them.
+- `data-lahg-events`, `-ref`, `-window`, `-listen` and `-timers` are what `cycle.element()`,
+  `cycle.window`, `cycle.on`, `cycle.after` and `cycle.every` become. The page listens to an
+  event only when something on it handles that.
+- `data-lahg-drag` is the text that dragging an element brings.
 - A field that follows state and opened another page shows the state again when the visitor
   comes back, not what was chosen to leave.
 

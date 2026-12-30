@@ -82,6 +82,26 @@
     "description": "Opens another page of the site from an event handler (lahg 1.4)",
     "body": "cycle.navigator.to('${1:/tasks}')"
   },
+  "Element": {
+    "prefix": ["element", "cycle.element"],
+    "description": "An element for event handlers to work with, given to it as ref={…} (lahg 1.6)",
+    "body": "const ${1:field} = cycle.element();"
+  },
+  "Key for the whole page": {
+    "prefix": ["key", "cycle.on"],
+    "description": "Does something when a key is pressed anywhere on the page (lahg 1.6)",
+    "body": "cycle.on('keydown', () => $0, { key: '${1:Escape}' });"
+  },
+  "After a while": {
+    "prefix": ["after", "cycle.after"],
+    "description": "Does something once, some milliseconds after a value is there (lahg 1.6)",
+    "body": "cycle.after(${1:5000}, () => $0, { when: ${2:note.value} });"
+  },
+  "Again and again": {
+    "prefix": ["every", "cycle.every"],
+    "description": "Does something every so many milliseconds while a value is true (lahg 1.6)",
+    "body": "cycle.every(${1:1000}, () => $0, { when: ${2:isRunning.value} });"
+  },
   "Stylesheet": {
     "prefix": "style",
     "description": "Imports a stylesheet",

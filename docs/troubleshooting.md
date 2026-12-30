@@ -15,6 +15,13 @@ is state at all: a `let` in a component is evaluated once, on the server.
 only the server can work out is reported and left out. If there is no warning, open the console of the browser: the
 runtime reports what it could not evaluate.
 
+**An element does nothing when a handler asks it to.** `cycle.element()` has to be the `ref` of
+an element that is on the page at that moment. The console of the browser says when it is
+not. The focus only goes to what can have it: give a `<div>` a `tabindex="-1"`.
+
+**Nothing can be dropped somewhere.** The browser refuses it unless the place has
+`onDragOver={(e) => e.preventDefault()}`.
+
 **Nothing on the page is interactive.** `/_lahg/runtime.js` has to load. When you start the
 server yourself, without the `lahg` command, it needs `clientRuntime:`. A
 Content-Security-Policy has to allow `script-src 'self'`; `hydrationSafeCsp` does.

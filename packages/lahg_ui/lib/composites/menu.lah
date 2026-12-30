@@ -1,0 +1,58 @@
+import '../styles/tokens.css';
+import '../styles/popups.css';
+import Button from '../primitives/button.lah';
+import { required } from '../utilities/check.lah';
+
+// A button that opens a list of things to do. `items` are { id, label } with
+// `disabled` or `href` if wanted, and `onSelect` is told the `id` of the chosen
+// one. The browser opens the list, closes it on Escape and on a click elsewhere,
+// and gives the focus back to the button.
+function Menu({ label, items, onSelect, id, side = 'bottom-start', className, children, ...rest }, cycle) {
+  required('Menu', 'label', label);
+  required('Menu', 'items', items);
+  const own = useId();
+  const name = id || own;
+  const button = cycle.element();
+  const list = cycle.element();
+
+  const placed = (e) => {
+    if (e.newState === 'open') list.placeBy(button, side);
+  };
+  const opened = (e) => {
+    if (e.newState === 'open') list.focusFirst('[role=menuitem]');
+  };
+  const pressed = (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      list.focusNext('[role=menuitem]');
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      list.focusPrevious('[role=menuitem]');
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      list.focusFirst('[role=menuitem]');
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      list.focusLast('[role=menuitem]');
+    } else if (e.key === 'Tab') {
+      list.hidePopover();
+    }
+  };
+  const openedByKey = (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      list.showPopover();
+    }
+  };
+  return (
+    <div className={'lahg-popup-box' + (className ? ' ' + className : '')}>
+      <Button variant="outline" {...rest} ref={button} popovertarget={name} aria-haspopup="menu" aria-label={children ? label : null} onKeyDown={openedByKey}>{children || label}</Button>
+      <div ref={list} id={name} popover="auto" role="menu" aria-label={label} className="lahg-popup lahg-menu" onBeforeToggle={placed} onToggle={opened} onKeyDown={pressed}>
+        {items.map((item) => (
+          <Button key={item.id} variant="ghost" role="menuitem" tabindex="-1" className="lahg-menu-item" href={item.href} disabled={item.disabled} onClick={() => { list.hidePopover(); onSelect && onSelect(item.id); }}>{item.label}</Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+export default Menu;

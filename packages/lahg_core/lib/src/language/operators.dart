@@ -318,6 +318,21 @@ Object? _ofList(List<Object?> target, String name, List<Object?> args) {
       ];
     case 'reverse':
       return target.reversed.toList();
+    case 'toSpliced':
+      final start = _within(
+        [_fromEnd(args, target.length)],
+        0,
+        target.length,
+        0,
+      );
+      if (args.isEmpty) return target.toList();
+      final left = target.length - start;
+      final taken = args.length == 1 ? left : _within(args, 1, left, 0);
+      return [
+        ...target.take(start),
+        ...args.skip(2),
+        ...target.skip(start + taken),
+      ];
     case 'fill':
       return List<Object?>.filled(target.length, first);
     case 'at':

@@ -48,6 +48,24 @@ void main() {
     expect(callMethod([null], 'at', [0]), isNull);
   });
 
+  test('toSpliced takes out and puts in, and leaves the list alone', () {
+    const list = [1, 2, 3, 4];
+    for (final (arguments, result) in [
+      (<Object?>[], [1, 2, 3, 4]),
+      ([1], [1]),
+      ([1, 1], [1, 3, 4]),
+      ([1, 2, 'a', 'b', 'c'], [1, 'a', 'b', 'c', 4]),
+      ([4, 0, 5], [1, 2, 3, 4, 5]),
+      ([-1, 1], [1, 2, 3]),
+      ([-9, 1], [2, 3, 4]),
+      ([9, 9, 5], [1, 2, 3, 4, 5]),
+      ([0, -1], [1, 2, 3, 4]),
+    ]) {
+      expect(callMethod(list, 'toSpliced', arguments), result);
+    }
+    expect(list, [1, 2, 3, 4]);
+  });
+
   test('numbers in another base: right, or refused', () {
     expect(callMethod(255, 'toString', [16]), 'ff');
     expect(callMethod(255.0, 'toString', [16]), 'ff');

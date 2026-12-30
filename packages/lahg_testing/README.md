@@ -73,6 +73,9 @@ test('counts', () async {
 });
 ```
 
+`hover('#help')` moves the mouse onto an element, and `drag('#a', '#b')` drags one onto
+another.
+
 `hydrationChanges()` compares the page with what the server sent and lists every
 difference. `findBrowser()` is `null` where there is no Chrome; use it for `skip:`.
 

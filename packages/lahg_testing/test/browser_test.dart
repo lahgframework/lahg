@@ -99,6 +99,50 @@ export default $name;
       expect(browser.errors, isEmpty);
     });
 
+    test('hovers and drags', () async {
+      final server = await serveFiles({
+        'views/index.lah': '''
+function Page() {
+  const [inside, setInside] = useState('no');
+  const [got, setGot] = useState('nothing');
+  return (
+    <main>
+      <p id="plain">Plain</p>
+      <button id="over" onMouseEnter={() => setInside('yes')} onMouseLeave={() => setInside('no')}>{inside}</button>
+      <p id="card" draggable="true" data-lahg-drag="card 7">Card</p>
+      <p id="target" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); setGot(e.data); }}>{got}</p>
+    </main>
+  );
+}
+export default Page;
+''',
+      }, clientRuntime: runtime);
+      await browser.open('${server.uri('/')}');
+      await browser.hover('#over');
+      await browser.until(
+        "document.querySelector('#over').textContent === 'yes'",
+      );
+      await browser.hover('#plain');
+      await browser.until(
+        "document.querySelector('#over').textContent === 'no'",
+      );
+      await browser.drag('#card', '#target');
+      await browser.until(
+        "document.querySelector('#target').textContent === 'card 7'",
+      );
+      await expectLater(
+        browser.drag('#plain', '#target'),
+        throwsA(
+          isA<TestFailure>().having(
+            (e) => e.message,
+            '',
+            contains('cannot be dragged'),
+          ),
+        ),
+      );
+      expect(browser.errors, isEmpty);
+    });
+
     test('follows a redirect, and says when nobody answers', () async {
       final server = await serveFiles(
         {'views/index.lah': _page},

@@ -308,6 +308,12 @@ function TodoList(props, cycle) {
   runtime issues it through its `ServiceStub` and writes the answer into the
   state key the component reads (renaming that cell rewrites the key, so the
   binding never goes stale).
+- `cycle.element()`, `cycle.on(event, handler, {key, inside, outside, when})`,
+  `cycle.after(ms, handler, {when})`, `cycle.every(ms, handler, {when})` and
+  `cycle.window` are for the page in the browser; see
+  [elements, keys and the window](../../docs/language.md#elements-keys-and-the-window).
+  What there is stands in [`lahg_dom`](../lahg_dom/README.md). They become
+  `data-lahg-ref`, `-listen`, `-timers`, `-window` and steps in `data-lahg-run`.
 - `cycle.effect(fn, deps)`, `cycle.cleanup(fn)`, `cycle.memo(fn, deps)`,
   `cycle.ref(initial)` and `cycle.id()` round out the API.
 

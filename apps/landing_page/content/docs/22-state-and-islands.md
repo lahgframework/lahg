@@ -33,7 +33,8 @@ Fungsi pada atribut seperti `onClick`, `onInput`, `onChange`, dan `onSubmit` dis
 
 - perubahan state;
 - pemanggilan [action](/docs/server-functions);
-- [perpindahan halaman](/docs/routing#berpindah-halaman).
+- [perpindahan halaman](/docs/routing#berpindah-halaman);
+- tindakan pada [elemen](#elemen-tombol-dan-waktu), misalnya memindahkan fokus.
 
 Handler dapat menggunakan `if`, `return`, konstanta, dan variabel. Perulangan dan `try` tidak didukung:
 
@@ -117,6 +118,47 @@ Bagian berikut hanya dihitung satu kali di server:
 | `{format(count.value)}` dengan fungsi buatan sendiri | Ekspresi langsung di dalam markup |
 
 Perintah `lahg dev` dan `lahg analyze` menampilkan peringatan `does not follow the state in the browser` untuk penulisan tersebut. Peringatan ini tidak mencakup semua kasus, sehingga hasilnya tetap perlu diperiksa di browser.
+
+## Elemen, tombol, dan waktu
+
+`cycle` juga menyediakan akses ke elemen, event di seluruh halaman, waktu, dan jendela browser:
+
+`components/search.lah`:
+
+```lah
+function Search(props, cycle) {
+  const text = cycle.state('');
+  const note = cycle.state('');
+  const field = cycle.element();
+  cycle.on('keydown', () => field.focus(), { key: 'F2' });
+  cycle.after(3000, () => note.value = '', { when: note.value });
+  const clear = () => {
+    text.value = '';
+    note.value = 'Isian dikosongkan.';
+    field.focus();
+  };
+  return (
+    <section>
+      <input ref={field} aria-label="Cari" value={text.value} onInput={(e) => text.value = e.target.value} />
+      <button type="button" onClick={clear}>Kosongkan</button>
+      <p role="status">{note.value}</p>
+      {!cycle.window.isOnline && <p>Tidak ada jaringan.</p>}
+    </section>
+  );
+}
+
+export default Search;
+```
+
+| Penulisan | Kegunaan |
+|---|---|
+| `cycle.element()` | Elemen yang diberi `ref`. Handler dapat memanggil `focus`, `select`, `scrollIntoView`, `showPopover`, `placeBy`, dan lainnya, serta membaca ukuran dan posisinya. |
+| `cycle.on(event, handler, { key, outside, when })` | Event di seluruh halaman selama komponen ditampilkan. |
+| `cycle.after(ms, handler, { when })` | Menjalankan handler satu kali setelah waktu tertentu. |
+| `cycle.every(ms, handler, { when })` | Menjalankan handler berulang kali. |
+| `cycle.window` | Ukuran, posisi gulir, jaringan, dan preferensi tampilan. |
+
+Daftar lengkapnya tersedia di [referensi bahasa](https://github.com/lahgframework/lahg/blob/master/docs/language.md#elements-keys-and-the-window).
 
 ## Berbagi state
 

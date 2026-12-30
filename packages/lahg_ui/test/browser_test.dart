@@ -288,6 +288,198 @@ void main() {
       );
     });
 
+    test('Menu opens, moves the focus, chooses, and gives it back', () async {
+      await browser.open('${(await gallery()).uri('/')}');
+      const button = '[popovertarget=file]';
+      const open = "document.querySelector('#file').matches(':popover-open')";
+      Future<Object?> focused() =>
+          browser.eval('document.activeElement.textContent');
+
+      // With room below it.
+      await browser.eval(
+        "document.querySelector('$button').scrollIntoView({block: 'center'})",
+      );
+      await browser.click(button);
+      await browser.until("document.activeElement.textContent === 'New'");
+      final [below, start] = await browser.eval('''(() => {
+            const a = document.querySelector('$button').getBoundingClientRect();
+            const b = document.querySelector('#file').getBoundingClientRect();
+            return [b.top - a.bottom, b.left - a.left];
+          })()''') as List;
+      expect(below, inInclusiveRange(0, 12));
+      expect(start, closeTo(0, 1));
+      // Not on what is disabled, and around.
+      await browser.press('ArrowDown');
+      expect(await focused(), 'Share');
+      await browser.press('ArrowDown');
+      expect(await focused(), 'New');
+      await browser.press('End');
+      expect(await focused(), 'Share');
+      await browser.press('Enter');
+      await browser.until("document.querySelector('.lahg-toast')");
+      expect(await browser.text('.lahg-toast span'), 'Share was chosen.');
+      expect(await browser.eval(open), isFalse);
+      expect(await browser.hasFocus(button), isTrue);
+
+      await browser.press('ArrowDown');
+      await browser.until("document.activeElement.textContent === 'New'");
+      await browser.press('Escape');
+      await browser.until('!$open');
+      expect(await browser.hasFocus(button), isTrue);
+
+      await browser.click(button);
+      await browser.until(open);
+      await browser.click('h1');
+      await browser.until('!$open');
+    });
+
+    test('Toast goes when it is closed, or by itself', () async {
+      final server = await serveFiles({
+        'views/index.lah': page(
+          '<Button id="a" onClick={() => setT("Saved")}>A</Button>'
+          '<Button id="b" onClick={() => setU("Stays")}>B</Button>'
+          '<Toast message={t} duration={300} onClose={() => { setT(null); setN(n + 1); }} />'
+          '<Toast message={u} duration={0} onClose={() => setU(null)} className="stays" />'
+          '<p id="n">{n}</p>',
+          state: {'t': 'null', 'u': 'null', 'n': '0'},
+        ),
+      }, clientRuntime: runtime);
+      await browser.open('${server.uri('/')}');
+      await browser.click('#a');
+      await browser.until("document.querySelector('.lahg-toast')");
+      await browser.until("!document.querySelector('.lahg-toast')");
+      expect(await browser.text('#n'), '1');
+      await browser.click('#b');
+      await browser.until("document.querySelector('.stays .lahg-toast')");
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await browser.click('.stays .lahg-toast button');
+      await browser.until("!document.querySelector('.lahg-toast')");
+      expect(await browser.text('#n'), '1');
+    });
+
+    test('Tooltip shows for the mouse and for the focus', () async {
+      await browser.open('${(await gallery()).uri('/')}');
+      const open =
+          "document.querySelector('#undo-tip').matches(':popover-open')";
+      await browser.hover('#undo');
+      await browser.until(open);
+      expect(
+        await browser.eval(
+          "document.querySelector('#undo-tip').getBoundingClientRect().bottom"
+          " <= document.querySelector('#undo').getBoundingClientRect().top",
+        ),
+        isTrue,
+      );
+      await browser.hover('h1');
+      await browser.until('!$open');
+      await browser.click('[popovertarget=file]');
+      await browser.press('Escape');
+      await browser.press('Tab');
+      expect(await browser.hasFocus('#undo'), isTrue);
+      await browser.until(open);
+      await browser.press('Escape');
+      await browser.until('!$open');
+    });
+
+    test('Tabs change with a click and with the arrows', () async {
+      await browser.open('${(await gallery()).uri('/')}');
+      Future<void> shows(String name) => browser.until('''
+        [...document.querySelectorAll('[role=tabpanel]')]
+            .filter((e) => e.checkVisibility()).map((e) => e.id).join() === 'drinks-$name'
+        && document.querySelector('[role=tab][aria-selected=true]').id === 'drinks-tab-$name'
+        && document.querySelectorAll('[role=tab][tabindex="0"]').length === 1
+      ''');
+      await shows('tea');
+      await browser.click('#drinks-tab-coffee');
+      await shows('coffee');
+      await browser.press('ArrowRight');
+      await shows('cocoa');
+      await browser.press('ArrowRight');
+      await shows('tea');
+      await browser.press('ArrowLeft');
+      await shows('cocoa');
+      await browser.press('Home');
+      await shows('tea');
+      await browser.press('Tab');
+      expect(await browser.hasFocus('#drinks-tea'), isTrue);
+    });
+
+    test('Combobox proposes what has the text', () async {
+      final server = await serveFiles({
+        'views/index.lah': page(
+          '<Combobox label="City" name="city" value={t} onChange={setT} onSelect={setV} '
+          'options={["Bandung", {value: "jkt", label: "Jakarta"}, {value: "mdn", label: "Medan"}]} />'
+          '<p id="v">{v}</p>',
+          state: {'t': "''", 'v': "''"},
+        ),
+      }, clientRuntime: runtime);
+      await browser.open('${server.uri('/')}');
+      const field = "document.querySelector('#city')";
+      Future<Object?> shown() => browser.eval(
+        "[...document.querySelectorAll('[role=option]')]"
+        ".filter((e) => e.checkVisibility()).map((e) => e.textContent).join()",
+      );
+      Future<void> expanded(bool isOpen) =>
+          browser.until("$field.getAttribute('aria-expanded') === '$isOpen'");
+
+      await browser.click('#city');
+      await expanded(true);
+      expect(await shown(), 'Bandung,Jakarta,Medan');
+      await browser.press('d');
+      await browser.until("$field.value === 'd'");
+      expect(await shown(), 'Bandung,Medan');
+      expect(await browser.hasFocus('#city'), isTrue);
+      await browser.press('ArrowDown');
+      await browser.press('ArrowDown');
+      expect(await browser.eval('document.activeElement.textContent'), 'Medan');
+      await browser.press('Enter');
+      await browser.until("$field.value === 'Medan'");
+      await expanded(false);
+      expect(await browser.text('#v'), 'mdn');
+      expect(await browser.hasFocus('#city'), isTrue);
+
+      await browser.type('#city', 'jak');
+      await expanded(true);
+      await browser.click('[role=option]:not([hidden])');
+      await browser.until("$field.value === 'Jakarta'");
+      expect(await browser.text('#v'), 'jkt');
+      await browser.press('ArrowDown');
+      await expanded(true);
+      await browser.press('Escape');
+      await expanded(false);
+      expect(await browser.hasFocus('#city'), isTrue);
+    });
+
+    test('SortableList is put in order with buttons and the mouse', () async {
+      await browser.open('${(await gallery()).uri('/')}');
+      Future<void> order(String labels, String ids) => browser.until('''
+        [...document.querySelectorAll('#tasks .lahg-sortable-label')]
+            .map((e) => e.textContent).join() === '$labels'
+        && [...document.querySelectorAll('#tasks [name=task]')]
+            .map((e) => e.value).join() === '$ids'
+      ''');
+      await order('Plan,Write,Test', '1,2,3');
+      const down = '#tasks [data-item="1"] [data-way=down]';
+      const up = '#tasks [data-item="1"] [data-way=up]';
+      await browser.click(down);
+      await order('Write,Plan,Test', '2,1,3');
+      expect(await browser.hasFocus(down), isTrue);
+      await browser.press('Enter');
+      await order('Write,Test,Plan', '2,3,1');
+      expect(await browser.hasFocus(up), isTrue, reason: 'down is disabled');
+
+      await browser.drag(
+        '#tasks li:nth-of-type(3) .lahg-sortable-label',
+        '#tasks li:nth-of-type(1)',
+      );
+      await order('Plan,Write,Test', '1,2,3');
+      await browser.drag(
+        '#tasks li:nth-of-type(1) .lahg-sortable-label',
+        '#tasks li:nth-of-type(2)',
+      );
+      await order('Write,Plan,Test', '2,1,3');
+    });
+
     test('is the look of a form of lahg_forms', () async {
       final got = <Object?>[];
       final server = await serveFiles(

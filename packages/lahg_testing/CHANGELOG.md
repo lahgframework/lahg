@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `Browser.hover` and `Browser.drag`, with the real mouse of the browser.
+
 ## 1.5.1
 
 - No changes since 1.5.0.

@@ -141,6 +141,55 @@ void main() {
     );
   });
 
+  test('what controls a popover says whether it is open', () async {
+    final field = _el('field')
+      ..setAttribute('aria-expanded', 'false')
+      ..setAttribute('aria-controls', 'other tip');
+    _run('tip', 'placeBy', ['field', 'bottom-start']);
+    _run('tip', 'showPopover');
+    expect(field.getAttribute('aria-expanded'), 'true');
+    expect(_el('anchor').hasAttribute('aria-expanded'), isFalse);
+    final width = readElementValue(_el('field'), 'width');
+    final given = (_el('tip') as HTMLElement).style.getPropertyValue(
+      '--lahg-anchor-width',
+    );
+    expect(
+      double.parse(given.replaceFirst('px', '')),
+      closeTo(width! as num, 0.1),
+    );
+    _run('tip', 'hidePopover');
+    expect(field.getAttribute('aria-expanded'), 'false');
+    _run('tip', 'togglePopover');
+    expect(field.getAttribute('aria-expanded'), 'true');
+    _run('tip', 'hidePopover');
+  });
+
+  test('what is dragged and pasted brings its text', () {
+    DragEvent drag(String type, DataTransfer data) =>
+        DragEvent(type, DragEventInit(dataTransfer: data));
+
+    final data = DataTransfer();
+    final item = _el('anchor')..setAttribute('data-lahg-drag', 'list 2');
+    startDrag(drag('dragstart', data), item);
+    expect(eventDetails(drag('drop', data))['data'], 'list 2');
+
+    // Something to carry, for browsers that need it, but not over the own.
+    final empty = DataTransfer();
+    startDrag(drag('dragstart', empty), _el('a'));
+    expect(empty.items.length, 1);
+    final link = DataTransfer()..setData('text/plain', 'https://a.example');
+    startDrag(drag('dragstart', link), _el('c'));
+    expect(link.getData('text/plain'), 'https://a.example');
+    startDrag(Event('dragstart'), item);
+
+    expect(
+      eventDetails(InputEvent('input', InputEventInit(data: 'x')))['data'],
+      'x',
+    );
+    expect(eventDetails(Event('drop')).containsKey('data'), isFalse);
+    expect(eventDetails(Event('paste')).containsKey('data'), isFalse);
+  });
+
   test('the window is followed until that ends', () async {
     var changes = 0;
     final stop = watchWindow({'width', 'scrollY'}, () => changes++);

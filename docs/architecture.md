@@ -40,6 +40,7 @@ lahg/
 ├── packages/
 │   ├── lahg_core/         ✅ shared contracts
 │   ├── lahg_compiler/     ✅ compilation pipeline
+│   ├── lahg_dom/          ✅ elements, events and the window: contract and browser code
 │   ├── lahg_render/       ✅ browser runtime
 │   ├── lahg_server/       ✅ HTTP server
 │   ├── lahg_database/     ✅ persistence, migrations
@@ -110,6 +111,13 @@ Zero LAHG dependencies (Dart SDK only). Contains:
 | `lib/src/browser/island_loader.dart` | loads the island layer on demand and keeps events until then |
 | `bin/runtime.dart`, `bin/runtime_split.dart` | entry points → `build/lahg.js`, in one script or two |
 | `lib/src/build.dart` | artifact location / staleness / build |
+
+### lahg_dom ✅ (v1.6.0)
+
+| Module | Role |
+| --- | --- |
+| `lib/lahg_dom.dart` | what components can do with elements, events, keys and the window, as plain Dart: the compiler checks against it, the language server completes from it |
+| `lib/browser.dart` | the code that does it, used by `lahg_render` only |
 
 ### lahg_server ✅
 
@@ -213,16 +221,17 @@ check them and to tell the pages concerned.
 ```text
 lahg_core
    ↑
-   ├── lahg_compiler
-   ├── lahg_render
+   ├── lahg_compiler ──► lahg_dom
+   ├── lahg_render ──► lahg_dom
    ├── lahg_validation, lahg_cache
    ├── lahg_database ◄── lahg_database_postgres
    ├── lahg_server ──► lahg_compiler, lahg_database, lahg_validation, lahg_core
    │      ↑
    │      └── lahg_db, lahg_session, lahg_auth, lahg_forms, lahg_testing
-   ├── lahg_language_server ──► lahg_compiler
+   ├── lahg_language_server ──► lahg_compiler, lahg_dom
    └── lahg_cli ──► lahg_server, lahg_compiler, lahg_render, lahg_language_server
 
+lahg_dom ──► nothing
 lahg_ui ──► nothing
 
 examples/todo_app ──► lahg_server, lahg_core, lahg_database, lahg_render
@@ -237,7 +246,8 @@ Enforced rules:
    `integration_test` structural canary).
 2. The compiler does not import the server.
 3. The browser runtime does not import server implementation (it imports
-   only `lahg_core`, which is pure Dart — safe under `dart compile js`).
+   only `lahg_core`, which is pure Dart — safe under `dart compile js` —
+   and `lahg_dom`, whose browser code nothing else imports).
 4. No cycles exist; the graph is a DAG by construction (also verified there).
 5. The build of the browser runtime fails if a server package is among its
    inputs.

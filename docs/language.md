@@ -21,7 +21,7 @@ otherwise.
 | statements | `if`, `for`, `for…of`, `for…in`, `while`, `do…while`, `break`, `continue`, `return`, `throw`, `try…catch…finally` |
 | expressions | literals, templates, `?:`, `&&`, `\|\|`, `??`, `?.`, spreads, computed keys, assignment, `++`, `typeof` |
 | on texts | `length`, `at`, `charAt`, `charCodeAt`, `concat`, `endsWith`, `includes`, `indexOf`, `lastIndexOf`, `padEnd`, `padStart`, `repeat`, `replace`, `replaceAll`, `slice`, `split`, `startsWith`, `substring`, `toLowerCase`, `toUpperCase`, `trim`, `trimEnd`, `trimStart` |
-| on lists | `length`, `at`, `concat`, `fill`, `includes`, `indexOf`, `join`, `lastIndexOf`, `reverse`, `slice`; with a function `every`, `filter`, `forEach`, `map`, `reduce`, `some` |
+| on lists | `length`, `at`, `concat`, `fill`, `includes`, `indexOf`, `join`, `lastIndexOf`, `reverse`, `slice`, `toSpliced`; with a function `every`, `filter`, `forEach`, `map`, `reduce`, `some` |
 | on numbers | `toFixed`, `toPrecision`, `toString` |
 | hooks | `useState`, `useReducer`, `useMemo`, `useCallback`, `useRef`, `useEffect`, `useId`, `createContext` with `useContext`, functions `use…` of your own, and the [`cycle`](../packages/lahg_compiler/README.md#the-cycle-api) object |
 
@@ -71,12 +71,12 @@ reads it. This follows the state:
 | conditions | `open && <p />`, `a ? <A /> : b ? <B /> : <C />`, `name \|\| <i>nobody</i>` |
 | lists | `items.map((item, i) => …)`, with one element, several in `<>…</>`, a condition, a text or another list per row; `({ id, name }) => …` works too |
 | components | the state may be passed on as props and `children`, through any number of components without state of their own |
-
 | constants | `const total = price * count`, also through `useMemo`, a context, or a hook of your own that returns a value, a list or an object |
 | `cycle.state` | `const title = cycle.state('')` holds a value of any type. It is read as `{title.value}`, and changed with `title.value = …`, `title.set(…)` or `title.update((old) => …)`. `const [title, setTitle] = useState('')` does the same with two names. Components can [share](#shared-state) it |
 | `cycle.query` | `const tasks = cycle.query('tasks.list', { page: 1 })` asks a server function when the page is open, and is read as `tasks.isBusy`, `tasks.data` or `tasks.error`; see [below](#queries) |
 | `cycle.action` | `const add = cycle.action('tasks.add')` calls a server function with `add.run({ title })` and is read as `add.isBusy`, `add.data` or `add.error`; see [below](#actions) |
 | `cycle.navigator` | `cycle.navigator.to('/tasks')` opens another page from an event handler; see [below](#navigation) |
+| `cycle.window` | `{cycle.window.width > 600 && <p />}` follows the window of the browser; see [below](#elements-keys-and-the-window) |
 
 Give rows a `key`: a row that stays keeps its element, with focus and selection.
 
@@ -123,7 +123,9 @@ A handler does one thing after the other:
   the reducer;
 - it runs an [action](#actions) or calls `rpc()`, which changes the state through
   `{data: setNote, error: setError, busy: setBusy}`;
-- it [opens a page](#navigation).
+- it [opens a page](#navigation);
+- it [does something with an element](#elements-keys-and-the-window), such as moving the
+  focus or showing a popover.
 
 `if`, `else`, an early `return`, `&&`, `||`, `? :`, constants, variables and functions of your
 own work in it as well:
@@ -161,8 +163,8 @@ export default NewTask;
   the handler loses the text when the server refuses it, `reset` does not.
 - One that calls the server and then opens a page only does the call, since the page would
   be gone before the answer is there. That is reported; the option `open` is for it.
-- Of the event it can read `type` and, of `target`, `name`, `value`, `checked`, `type`, `href`
-  and `validationMessage`.
+- Of the event it can read `type`, what [belongs to its kind](#events), such as `key`, and,
+  of `target`, `name`, `value`, `checked`, `type`, `href` and `validationMessage`.
 - Loops, `try`, functions of Dart and of JavaScript, such as `Date.now()`, and
   `{ a, ...rest }` cannot run in the browser. They are reported and the handler is left out,
   since half of it would be worse than nothing.
@@ -538,6 +540,172 @@ Browsers can let one page fade into the next. A stylesheet that all pages have t
 - A browser that does not know the rule shows the next page as always, and so does one whose
   user wants less motion.
 
+### Elements, keys and the window
+
+`cycle.element()` stands for an element of the page. It is given to the element as `ref`,
+and handlers work with it. `cycle.on` hears an event of the whole page:
+
+```jsx
+function Search(props, cycle) {
+  const field = cycle.element();
+  const text = cycle.state('');
+  cycle.on('keydown', (e) => {
+    e.preventDefault();
+    field.focus();
+  }, { key: 'Mod+K' });
+  const clear = () => {
+    text.value = '';
+    field.focus();
+  };
+  return (
+    <search>
+      <input ref={field} aria-label="Search" value={text.value} onInput={(e) => text.value = e.target.value} />
+      <button type="button" onClick={clear}>Clear</button>
+    </search>
+  );
+}
+
+export default Search;
+```
+
+What a handler can do with an element:
+
+| | |
+|---|---|
+| `focus()`, `blur()`, `select()`, `click()` | as in the browser; `select` marks the text in a field |
+| `focusFirst()`, `focusLast()`, `focusNext()`, `focusPrevious()` | moves the focus among what can have it in the element, or among what a selector finds, `focusNext('[role=tab]')`. After the last comes the first |
+| `scrollIntoView()`, `scrollTo({ top: 0 })`, `scrollBy({ left: 200 })` | scrolls; `smooth: true` does so visibly |
+| `showPopover()`, `hidePopover()`, `togglePopover()` | for an element with `popover` |
+| `placeBy(button, 'bottom-start')` | puts it next to another element and keeps it there. Sides are `top`, `right`, `bottom` and `left`, alone or with `-start` or `-end`. It takes the opposite side when only that has room |
+| `submit()`, `reset()`, `play()`, `pause()` | for forms, sounds and videos |
+| `find('li')` | the first element in it with that selector, for one of the above: `list.find('li').focus()` |
+
+And what it can read: `width`, `height`, `top`, `left`, `right`, `bottom`, `scrollTop`,
+`scrollLeft`, `scrollWidth`, `scrollHeight`, `value`, `checked`, `text`, `exists`,
+`isFocused` and `isOpen`. These are what they are at that moment, and nothing follows them:
+put what the page has to show into state, `size.value = box.width`. In markup they are an
+error.
+
+`e.target` and `e.currentTarget` have the same methods and values, so
+`onFocus={(e) => e.target.select()}` needs no `cycle.element()`.
+
+A component that hands `ref` on, `<input {...rest} />`, can be given one:
+`<Input ref={field} />` works with `lahg_ui`. An element without a counterpart on the page,
+since a condition took it away, is left alone, and the browser's console says so.
+
+#### Events
+
+Any event of the browser can be handled, as `on` and its name: `onKeyDown`,
+`onPointerMove`, `onScroll`, `onPaste`, `onDrop`, `onToggle`, `onTransitionEnd`. A name that
+there is not is reported.
+
+| Events of | have |
+|---|---|
+| keys | `key`, `repeat`, `ctrlKey`, `shiftKey`, `altKey`, `metaKey` |
+| mouse and pointer | `button`, `clientX`, `clientY`, `pointerType`, and the keys that are held |
+| the wheel | `deltaX`, `deltaY` |
+| pasting, dropping, typing | `data`, the text |
+| popovers | `newState`, `oldState`: `'open'` or `'closed'` |
+
+- `e.preventDefault()` keeps the browser from what it would do. It comes too late in
+  `onWheel`, `onTouchStart` and `onTouchMove`, which is reported.
+- An event goes to the nearest element that handles it, and not on to the ones around it.
+  `onMouseEnter`, `onMouseLeave`, `onScroll`, `onToggle` and `onLoad` are only about the
+  element itself.
+- To drag something, give it `draggable="true"` and what the drop has to know,
+  `data-lahg-drag={task.id}`, which is `e.data` there. The place to drop it needs
+  `onDragOver={(e) => e.preventDefault()}`.
+
+`cycle.on(event, handler, options)` hears an event wherever it happens on the page, as long
+as the component is there, and those of the window: `resize`, `online`, `offline`,
+`hashchange`, `pageshow`, `pagehide`, `beforeprint`, `afterprint`.
+
+| Option | |
+|---|---|
+| `key` | for `keydown` and `keyup`: `'Escape'`, `'Ctrl+S'`, or a list. `Mod` is Cmd on a Mac and Ctrl elsewhere |
+| `outside`, `inside` | an element or a list: only when it happens outside of all, or inside of one |
+| `when` | only while this is true |
+
+```jsx
+function Filter(props, cycle) {
+  const isOpen = cycle.state(false);
+  const panel = cycle.element();
+  const close = () => isOpen.value = false;
+  cycle.on('click', close, { outside: panel, when: isOpen.value });
+  cycle.on('keydown', close, { key: 'Escape', when: isOpen.value });
+  return (
+    <div ref={panel}>
+      <button type="button" aria-expanded={isOpen.value ? 'true' : 'false'} onClick={() => isOpen.value = !isOpen.value}>Filter</button>
+      {isOpen.value && <p>What to show</p>}
+    </div>
+  );
+}
+
+export default Filter;
+```
+
+For something that opens over the page, `popover` is less work: the browser closes it on
+Escape and on a click elsewhere. `Menu`, `Tooltip` and `Combobox` in
+[`lahg_ui`](../packages/lahg_ui/README.md) are made that way.
+
+#### Time
+
+```jsx
+function Clock(props, cycle) {
+  const seconds = cycle.state(0);
+  const isRunning = cycle.state(false);
+  const note = cycle.state('');
+  cycle.every(1000, () => seconds.value++, { when: isRunning.value });
+  cycle.after(3000, () => note.value = '', { when: note.value });
+  const toggle = () => {
+    isRunning.value = !isRunning.value;
+    note.value = isRunning.value ? 'Started' : 'Stopped';
+  };
+  return (
+    <section>
+      <p>{seconds.value} s</p>
+      <button type="button" onClick={toggle}>{isRunning.value ? 'Stop' : 'Start'}</button>
+      <p role="status">{note.value}</p>
+    </section>
+  );
+}
+
+export default Clock;
+```
+
+- `cycle.after(milliseconds, handler)` does it once, after the component is on the page. With
+  `when` the time begins when that becomes true, and again when it becomes another value; it
+  ends when that is not true any more.
+- `cycle.every(milliseconds, handler)` does it again and again, at least 10 milliseconds
+  apart, while the component is there and `when` is true.
+- The time may come from state. Nothing is left running when the component goes.
+
+`cycle.on`, `cycle.after`, `cycle.every` and `cycle.element` belong in the body of the
+component, before its markup. A component that uses them needs an element of its own on the
+page.
+
+#### The window
+
+| | |
+|---|---|
+| `width`, `height` | the size of the window |
+| `scrollX`, `scrollY` | how far the page is scrolled |
+| `isOnline` | whether there is a network |
+| `isVisible` | whether the page is in view, and not behind another tab |
+| `prefersDark`, `prefersReducedMotion` | what the visitor set in the system |
+
+`cycle.window` has these, and the page follows them like state. The server does not know them
+and sends the page for 1280 × 800, at the top, online, in view, light, with movement; what
+differs changes as soon as the script runs. So use CSS for what depends on the width alone,
+and this where the content is another one.
+
+In a handler, `cycle.window` also has `scrollTo({ top: 0, smooth: true })`, `scrollBy`,
+`setTitle('3 new')`, `copy(text)` and `print()`. Browsers let a page copy on `https:` and
+`localhost` only.
+
+A component that reads `cycle.window` has state, and is an island of its own. Read it in the
+page and pass the value on where the component has to work with the state of the page.
+
 ### Names and options that are wrong
 
 The server knows its functions, so it logs a warning when it renders a page that calls one
@@ -573,8 +741,10 @@ calls the server does not run for this: nothing is sent because a page is shown.
   row was sent with.
 - `useEffect` runs on the server, once per render, and never in the browser. Compute what
   depends on the state instead of keeping it in a second state, and do in the handler what
-  belongs to an event. There is no timer and no access to `document`.
-  An effect that changes the state is reported.
+  belongs to an event. An effect that changes the state is reported. For time there are
+  [`cycle.after` and `cycle.every`](#time).
+- There is no `document` and no `window`; what components can do with them is
+  [listed](#elements-keys-and-the-window).
 - State is sent to the browser. Never put anything secret into it.
 - There is no way to run JavaScript of your own from a component.
 
@@ -586,7 +756,7 @@ calls the server does not run for this: nothing is sent because a page is shown.
 |---|---|
 | a `.jsx` file | rename it to `.lah`; the syntax is the same |
 | a page or skeleton in `.html` | a `.lah` page |
-| `<script>` in a component, a `.js` file in the folder for static files | [state](#in-the-browser), [queries](#queries), [actions](#actions), [navigation](#navigation), and Dart on the server |
+| `<script>` in a component, a `.js` file in the folder for static files | [state](#in-the-browser), [queries](#queries), [actions](#actions), [navigation](#navigation), [elements, keys and the window](#elements-keys-and-the-window), and Dart on the server |
 | a `<script>` of another site | see [below](#scripts-of-others) |
 
 The first three still work and end with 2.0. With `--strict` a warning fails `lahg analyze`

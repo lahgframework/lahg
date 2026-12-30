@@ -70,6 +70,9 @@ file yang terbuka.
 | `each` | satu elemen untuk setiap item |
 | `when` | markup bersyarat |
 | `rpc`, `form` | formulir yang memanggil server function |
+| `element` | `cycle.element`, elemen untuk event handler (lahg 1.6) |
+| `key` | `cycle.on`, tombol untuk seluruh halaman (lahg 1.6) |
+| `after`, `every` | `cycle.after` dan `cycle.every`, sekali atau berulang (lahg 1.6) |
 | `style` | import stylesheet |
 | `copy` | tombol yang menyalin teks (lahg 1.1 atau yang lebih baru) |
 

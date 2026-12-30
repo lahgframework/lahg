@@ -1793,7 +1793,6 @@ void _islandEvent(Element target, String type, Event event) {
   // the island handled it, so it must not happen a second time.
   final followsDefault =
       type == 'submit' || type == 'click' && element.closest('a[href]') != null;
-  if (type == 'dragstart') _carrySomething(event);
 
   // Layer 3: `rpc('action', args)` — the server answers with the island's
   // full new state.
@@ -2383,13 +2382,6 @@ void _setInputValue(Element element, String value) {
     default:
       element.setAttribute('value', value);
   }
-}
-
-/// Some browsers only drag what carries data.
-void _carrySomething(Event event) {
-  if (!event.isA<DragEvent>()) return;
-  final data = (event as DragEvent).dataTransfer;
-  if (data != null && data.items.length == 0) data.setData('text/plain', '');
 }
 
 /// `$event` for the expression engine: a plain map of what the handler

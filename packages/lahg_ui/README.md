@@ -1,7 +1,7 @@
 # lahg_ui
 
 Components for LAHG pages. Primitives are thin layers over native elements; composites
-are made of primitives. There is no CSS framework and no JavaScript of its own.
+are made of primitives. There is no CSS framework, and everything is LAH and CSS.
 
 ```yaml
 dependencies:
@@ -69,6 +69,12 @@ A `Button` is `type="button"` unless you say `type="submit"`.
 | `alert-dialog` | Dialog, Card, Button | `open`, `title`, `onClose`, `closeLabel` |
 | `pagination` | Button | `page`, `pages`, `href` or `onPage`, `label`, `previousLabel`, `nextLabel`, `pageLabel` |
 | `code-block` | Button | the code goes inside; `title`, `language`, `copy`, `copyLabel`, `copiedLabel`, `failedLabel` |
+| `combobox` | Label, Input | `label`, `name`, `hint`, `error`, `options`, `value`, `onChange`, `onSelect` |
+| `menu` | Button | `label`, `items`: `{id, label, disabled, href}`, `onSelect`, `side`; what is inside is shown on the button |
+| `tooltip` | | `id`, `text`, `side` |
+| `toast` | Button | `message`, `onClose`, `duration`, `tone`, `closeLabel` |
+| `tabs` | Button | `label`, `tabs`: `{id, label, content}`, `selected`, `onSelect` |
+| `sortable-list` | Button | `label`, `items`: `{id, label}`, `onChange`, `name`, `upLabel`, `downLabel` |
 | `login-form` | FormField, PasswordField, Button | `action`, `csrfToken`, `next`, `problem`, `email`, labels |
 
 Other props of the fields go to the native field. Its `id` is the `name` unless given.
@@ -82,6 +88,42 @@ Other props of the fields go to the native field. Its `id` is the `name` unless 
 `copy={false}` leaves it out. It does not color anything. The `<code>` has the class
 `language-…`, which highlighters look for, and code colored on the server goes inside:
 `<span dangerouslySetInnerHTML={{ __html: html }} />`.
+
+```jsx
+import Button from 'package:lahg_ui/primitives/button.lah';
+import Menu from 'package:lahg_ui/composites/menu.lah';
+import SortableList from 'package:lahg_ui/composites/sortable-list.lah';
+import Toast from 'package:lahg_ui/composites/toast.lah';
+import Tooltip from 'package:lahg_ui/composites/tooltip.lah';
+
+function Plan(props, cycle) {
+  const steps = cycle.state([{ id: 1, label: 'Write' }, { id: 2, label: 'Test' }]);
+  const note = cycle.state(null);
+  return (
+    <main>
+      <h1>Plan</h1>
+      <Menu label="Share" onSelect={(id) => note.value = 'Shared by ' + id}
+        items={[{ id: 'mail', label: 'By mail' }, { id: 'link', label: 'As a link' }]} />
+      <Tooltip id="undo-tip" text="Puts the steps back in order">
+        <Button aria-describedby="undo-tip" onClick={() => steps.value = [{ id: 1, label: 'Write' }, { id: 2, label: 'Test' }]}>Undo</Button>
+      </Tooltip>
+      <SortableList label="Steps" items={steps.value} onChange={(next) => steps.value = next} />
+      <Toast message={note.value} onClose={() => note.value = null} />
+    </main>
+  );
+}
+export default Plan;
+```
+
+- `Menu` opens below its button; the arrow keys, Home and End go through it, Escape
+  closes it. `side` is one of [these](../../docs/language.md#elements-keys-and-the-window).
+  It is a `<div>`, which HTML does not allow in a `<p>`.
+- `Toast` calls `onClose` after `duration` milliseconds, 5000 unless given; with 0 it stays.
+- `Tabs` have all contents on the page and show one. The arrow keys change it.
+- `Combobox` proposes the options that have what is typed, but takes any text. `onChange`
+  is told the text, `onSelect` the `value` of a chosen option.
+- `SortableList` can be dragged, and has buttons for the keyboard. With a `name`, a form
+  sends the ids in their order.
 
 They keep no state: what changes comes from the page, as `open` and `shown` do. The one
 exception is `LoginForm`, which remembers whether the password is shown. LAHG keeps the
@@ -128,11 +170,15 @@ Selectors are single classes, so a `className` of yours declared later wins.
   `ConfirmDialog` it starts on the button that does nothing.
 - The colors of both schemes reach a contrast of 4.5 for text and 3 for borders and the
   focus ring. A test checks that; it cannot check colors of yours.
+- A `Menu` and the options of a `Combobox` give the focus back when they close, also with
+  Escape. What a `Tooltip` is about has to refer to it with `aria-describedby`.
 - Animations slow down for people who ask for less motion.
 
 ## Limits
 
-- Dialogs need JavaScript.
+- Dialogs, `Combobox`, `Menu`, `SortableList`, `Tabs`, `Toast` and `Tooltip` need the script
+  of the page. Without it a menu can be opened, but its entries do nothing unless they have
+  `href`, a combobox is a text field, and tabs show the selected one.
 - So does the button of a `CodeBlock`, which is not there without. Browsers copy on
   `https:` and `localhost` only; elsewhere the button selects the code and says so.
 - Props that decide which elements there are have to stay the same: `href`, `hint`,

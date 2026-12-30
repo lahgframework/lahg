@@ -60,10 +60,12 @@ void runElementMethod(
     case 'scrollBy':
       element.scrollBy(_scroll(first));
     case 'showPopover':
+      _tellWhetherOpen(element);
       if (!isShownPopover(element)) html.showPopover();
     case 'hidePopover':
       if (isShownPopover(element)) html.hidePopover();
     case 'togglePopover':
+      _tellWhetherOpen(element);
       html.togglePopover();
     case 'placeBy':
       final anchor = find(first);
@@ -225,9 +227,36 @@ Map<String, Object?> eventDetails(Event event) {
     'pointerType': ?details.pointerType,
     'deltaX': ?details.deltaX,
     'deltaY': ?details.deltaY,
+    'data': ?_dataOf(event),
     'newState': ?details.newState,
     'oldState': ?details.oldState,
   };
+}
+
+/// The text that [event] brings.
+String? _dataOf(Event event) {
+  try {
+    return switch (event.type) {
+      'drop' => (event as DragEvent).dataTransfer?.getData('text/plain'),
+      'paste' => (event as ClipboardEvent).clipboardData?.getData('text/plain'),
+      'input' || 'beforeinput' => (event as _Details).data,
+      _ => null,
+    };
+  } catch (_) {
+    return null; // an event that somebody made up
+  }
+}
+
+/// Gives the drag that [event] starts what [element] says with
+/// `data-lahg-drag`. Some browsers only drag what carries something.
+void startDrag(Event event, Element element) {
+  if (!event.isA<DragEvent>()) return;
+  final data = (event as DragEvent).dataTransfer;
+  if (data == null) return;
+  final text = element.getAttribute('data-lahg-drag');
+  if (text != null || data.items.length == 0) {
+    data.setData('text/plain', text ?? '');
+  }
 }
 
 /// The parts of the many kinds of events; each has some of them.
@@ -245,6 +274,7 @@ extension type _Details._(JSObject _) implements JSObject {
   external String? get pointerType;
   external num? get deltaX;
   external num? get deltaY;
+  external String? get data;
   external String? get newState;
   external String? get oldState;
 }
@@ -322,6 +352,36 @@ void _moveFocus(
   (choose(items, at) as HTMLElement).focus();
 }
 
+/// Popovers whose [_tellWhetherOpen] is taken care of.
+final Expando<bool> _isTold = Expando();
+
+/// Keeps `aria-expanded` of what controls [popover] in step with it, for
+/// elements that have it: those with the `id` of the popover in their
+/// `aria-controls`. A button with `popovertarget` needs none of that.
+void _tellWhetherOpen(Element popover) {
+  if (popover.id.isEmpty || (_isTold[popover] ?? false)) return;
+  _isTold[popover] = true;
+  popover.addEventListener(
+    'beforetoggle',
+    ((Event event) {
+      if (event.target != popover) return;
+      final isOpen = (event as _Details).newState == 'open';
+      final controls = document.querySelectorAll(
+        '[aria-expanded][aria-controls]',
+      );
+      for (var i = 0; i < controls.length; i++) {
+        final control = controls.item(i)! as Element;
+        if (control
+            .getAttribute('aria-controls')!
+            .split(' ')
+            .contains(popover.id)) {
+          control.setAttribute('aria-expanded', '$isOpen');
+        }
+      }
+    }).toJS,
+  );
+}
+
 /// The elements that were put next to another one, and where.
 final Map<HTMLElement, ({Element anchor, String side})> _placed = {};
 JSFunction? _follower;
@@ -360,8 +420,10 @@ void _placeAll() {
 }
 
 void _place(HTMLElement element, Element anchor, String side) {
+  final by = anchor.getBoundingClientRect();
   final style = element.style;
   style
+    ..setProperty('--lahg-anchor-width', '${by.width}px')
     ..position = 'fixed'
     ..margin = '0'
     ..right = 'auto'
@@ -380,7 +442,6 @@ void _place(HTMLElement element, Element anchor, String side) {
       ..visibility = ''
       ..display = display;
   }
-  final by = anchor.getBoundingClientRect();
   final place = placeBox(
     anchor: (left: by.left, top: by.top, width: by.width, height: by.height),
     size: (width: own.width, height: own.height),

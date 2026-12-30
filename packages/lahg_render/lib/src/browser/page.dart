@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert' show jsonDecode;
 import 'dart:js_interop';
 
+import 'package:lahg_dom/browser.dart' show startDrag;
 import 'package:lahg_dom/lahg_dom.dart';
 import 'package:web/web.dart';
 
@@ -40,6 +41,7 @@ void startPage(IslandLayer islands) {
   // These do not bubble, but every event passes the document on its way down.
   document.addEventListener('blur', _onBlur.toJS, true.toJS);
   document.addEventListener('close', _onClose.toJS, true.toJS);
+  document.addEventListener('dragstart', _onDragStart.toJS, true.toJS);
   window.addEventListener('pageshow', _onPageShow.toJS);
   listenToHandlers();
   _scrollToItems();
@@ -270,6 +272,15 @@ void _onBlur(Event event) => _route(event, 'blur');
 
 /// A `<dialog>` was closed: with Escape, by a form inside it or by the page.
 void _onClose(Event event) => _route(event, 'close');
+
+/// What is dragged carries what it says with `data-lahg-drag="text"`, which
+/// the drop reads as `e.data`.
+void _onDragStart(Event event) {
+  final target = event.target;
+  if (target == null || !target.isA<Element>()) return;
+  final element = (target as Element).closest('[draggable=true]');
+  if (element != null) startDrag(event, element);
+}
 
 /// Elements that [_scrollToItems] has seen. From then on the visitor scrolls.
 final Expando<bool> _scrolled = Expando();

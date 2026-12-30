@@ -339,19 +339,22 @@ class ImportStatement extends Statement
   final String source
   final String? defaultName
 class InstanceFrame
+  CycleReaction? lastReaction
   InstanceFrame(String key)
   Iterable<(Object? Function(), Object?)> get effects
   Object? lastSetter
   StateCell? lastCell
   String nextId()
   String nextSlot()
-  bool navigates
+  bool isDone
+  bool needsBrowser
   final List<(Expression, Scope)> decisions
   final List<(Expression, Scope)> effectCalls
   final List<(Expression, Scope)> openings
   final List<(Expression, Scope)> shareNames
   final List<(Expression, Scope, String)> queryInputs
   final List<(Object, StateCell)> setters
+  final List<CycleReaction> reactions
   final List<PendingQuery> pendingQueries
   final List<StateCell> cells
   final Map<String, HookSlot> slots
@@ -366,12 +369,14 @@ class Island
   Map<String, Map<String, String>> rpcs
   Map<String, Object?> get state
   Map<String, String> get shares
+  Map<String, String> get windowKeys
   Map<String, String> updates
   Set<String> get degradedStateKeys
   Set<String> get keeps
   String nextBlockId()
   bool rootConsumed
   final InstanceFrame frame
+  final List<CycleReaction> reactions
   final List<PendingQuery> pendingQueries
   final Set<String> stateKeys
   final String id
@@ -640,8 +645,10 @@ class RenderContext
   Origin originOfProvider(Context context)
   RenderContext({Map<Object?, Object?> globals = const {}, CssRegistry? css})
   Set<String> extraBindingKeys
+  String nextElementId()
   String nextId()
   bool get hasEffects
+  bool get hasElements
   bool get isNested
   bool get isTemplate
   bool inRawText
@@ -817,6 +824,7 @@ class TryStatement extends Statement
   final String? catchParam
 class UICycle
   CycleAction action(Object? name, [Object? options])
+  CycleElement element()
   CycleNavigator get navigator
   CycleQuery query(Object? fn, [Object? deps])
   CycleRef ref(Object? initial)
@@ -826,9 +834,13 @@ class UICycle
   Object? memo(Object? fn, [List<Object?>? deps])
   String id()
   UICycle(InstanceFrame _frame, RenderContext _rc, {Object? Function(Object?, List<Object?>)? invoke})
+  final CycleWindow window
   final Object? Function(Object?, List<Object?>)? invoke
+  void after(Object? milliseconds, Object? handler, [Object? options])
   void cleanup(Object? fn)
   void effect(Object? fn, [List<Object?>? deps])
+  void every(Object? milliseconds, Object? handler, [Object? options])
+  void on(Object? event, Object? handler, [Object? options])
   void setFrameScope(Object? scope)
 class UnaryExpression extends Expression
   UnaryExpression(String operator, Expression operand, {SourceSpan? span})

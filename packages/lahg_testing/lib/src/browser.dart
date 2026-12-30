@@ -47,6 +47,8 @@ class Browser {
       switch (reply['method']) {
         case 'Runtime.exceptionThrown':
           errors.add(jsonEncode(params));
+        case 'Input.dragIntercepted':
+          _dragged?.complete((params! as Map)['data']);
         case 'Runtime.consoleAPICalled':
           final call = params! as Map;
           messages.add(
@@ -61,6 +63,9 @@ class Browser {
   final WebSocket _socket;
   final Map<Object?, Completer<Map<String, Object?>>> _pending = {};
   int _lastId = 0;
+
+  /// What the drag that [drag] starts carries.
+  Completer<Object?>? _dragged;
 
   /// Uncaught script errors.
   final List<String> errors = [];
@@ -171,6 +176,65 @@ class Browser {
   /// While one page fades into the next (`@view-transition`), a picture lies
   /// over all of it: this waits until that is gone.
   Future<void> click(String selector) async {
+    final at = await _middleOf(selector);
+    await _mouse('mousePressed', at, isDown: true);
+    await _mouse('mouseReleased', at, isDown: true);
+  }
+
+  /// Moves the mouse onto the middle of the element [selector] finds, as
+  /// [click] does, without pressing.
+  Future<void> hover(String selector) async =>
+      _mouse('mouseMoved', await _middleOf(selector));
+
+  /// Drags the element [from] finds onto the one [to] finds. Both have to be
+  /// in view together. Fails when the browser does not drag it.
+  Future<void> drag(String from, String to) async {
+    await _middleOf(to);
+    final start = await _middleOf(from);
+    final end = await _middleOf(to);
+    final dragged = _dragged = Completer();
+    await _send('Input.setInterceptDrags', {'enabled': true});
+    try {
+      await _mouse('mouseMoved', start);
+      await _mouse('mousePressed', start, isDown: true);
+      for (final share in [0.3, 0.6, 1]) {
+        await _mouse('mouseMoved', (
+          x: start.x + (end.x - start.x) * share,
+          y: start.y + (end.y - start.y) * share,
+        ), isDown: true);
+      }
+      final data = await dragged.future.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => fail('"$from" cannot be dragged'),
+      );
+      for (final type in ['dragEnter', 'dragOver', 'drop']) {
+        await _send('Input.dispatchDragEvent', {
+          'type': type,
+          'x': end.x,
+          'y': end.y,
+          'data': data,
+        });
+      }
+    } finally {
+      _dragged = null;
+      await _mouse('mouseReleased', end, isDown: true);
+      await _send('Input.setInterceptDrags', {'enabled': false});
+    }
+  }
+
+  Future<void> _mouse(
+    String type,
+    ({num x, num y}) at, {
+    bool isDown = false,
+  }) => _send('Input.dispatchMouseEvent', {
+    'type': type,
+    'x': at.x,
+    'y': at.y,
+    if (isDown) ...{'button': 'left', 'buttons': 1, 'clickCount': 1},
+  });
+
+  /// Where the element [selector] finds is, once it is in view.
+  Future<({num x, num y})> _middleOf(String selector) async {
     final at = await eval('''
       (async () => {
         const frame = () => new Promise((done) => {
@@ -194,15 +258,7 @@ class Browser {
         return [x, y];
       })()''');
     if (at is! List) fail('cannot click "$selector": $at');
-    for (final type in ['mousePressed', 'mouseReleased']) {
-      await _send('Input.dispatchMouseEvent', {
-        'type': type,
-        'x': at[0],
-        'y': at[1],
-        'button': 'left',
-        'clickCount': 1,
-      });
-    }
+    return (x: at[0] as num, y: at[1] as num);
   }
 
   /// Presses and releases a key where the focus is: `Enter`, `Escape`, `Tab`,

@@ -63,6 +63,9 @@ void main() {
 }
 ```
 
+`browser` also has `hover`, `drag('#a', '#b')`, `type` and `eval`. All but `eval` do what a
+visitor does, so what is covered cannot be clicked, and what is not draggable not dragged.
+
 A database for one test is `sqlite::memory:`. `examples/library_app/test/app_test.dart`
 tests an application with accounts that way.
 

@@ -7,7 +7,7 @@ What the packages export, and what you can rely on. Doc comments in the source s
 |---|---|
 | the LAH language, in `.lah` files | [language.md](language.md) |
 | compiler | [lahg_compiler](../packages/lahg_compiler/README.md) |
-| rendering, streaming, browser runtime | [lahg_compiler](../packages/lahg_compiler/README.md#structured-and-async-rendering), [lahg_render](../packages/lahg_render/README.md) |
+| rendering, streaming, browser runtime | [lahg_compiler](../packages/lahg_compiler/README.md#structured-and-async-rendering), [lahg_render](../packages/lahg_render/README.md), [lahg_dom](../packages/lahg_dom/README.md) |
 | HTTP server, routing, sessions, RPC | [lahg_server](../packages/lahg_server/README.md) |
 | command | [lahg_cli](../packages/lahg_cli/README.md) |
 
@@ -42,7 +42,7 @@ what was never safe. These are not breaking either, so allow for them:
 | | What | Changes |
 |---|---|---|
 | **Stable** | the language and its attributes; `lahg_server`, `lahg_database`, `lahg_database_postgres`, `lahg_core` and the official packages, except as listed below; from `lahg_compiler` `LahgCompiler`, `CompilerOptions`, `CompilationResult`, `PageCompiler`, `RenderResult`, `Diagnostic`, `LahgErrorCodes`, `Deferred`, `HydrationPayload`, `CompilerPlugin`, `BuildPlugin`; from `lahg_render` `ClientRuntime`; commands, options, exit codes and settings of `lahg`; environment variables | as above, after a deprecation |
-| **Advanced** | the syntax tree, `Lexer`, `Parser`, `Evaluator`, `LahgRuntime`, `RenderContext`, `AstRewriter`, `shakeModules`, `ModuleGraph`, the minifiers and other parts of the compiler; `lahg_language_server`; the island functions of `lahg_render`; `ComponentLifecycle` and `ComponentState` of `lahg_core`, which describe the life of a component to tools and are not used by the framework itself | in any minor version, listed in the changelog. A plugin should not list all kinds of nodes in a `switch` without a default |
+| **Advanced** | the syntax tree, `Lexer`, `Parser`, `Evaluator`, `LahgRuntime`, `RenderContext`, `AstRewriter`, `shakeModules`, `ModuleGraph`, the minifiers and other parts of the compiler; `lahg_language_server`; `lahg_dom` and the island functions of `lahg_render`; `ComponentLifecycle` and `ComponentState` of `lahg_core`, which describe the life of a component to tools and are not used by the framework itself | in any minor version, listed in the changelog. A plugin should not list all kinds of nodes in a `switch` without a default |
 | **Internal** | `lahg_core/language.dart`, `lahg_compiler/plugin_host.dart`, `lahg_server/host.dart`, `lahg_cli/dev_host.dart`, everything under `src/`, `/_lahg/` addresses, the format of `lahg.json` and `assets.json` and of the hydration payload, `sdk.json`, generated class names, comments and `data-lahg-each`, `-block`, `-bind` and other attributes the compiler writes | in any minor version, without notice |
 
 `lahg_server` exports `lahg_core` and `lahg_compiler`, so an application needs one import.
@@ -141,7 +141,7 @@ Components, one per file, each the default export:
 
 | `package:lahg_ui/primitives/` | `package:lahg_ui/composites/` |
 |---|---|
-| `badge`, `button`, `card`, `checkbox`, `dialog`, `input`, `label`, `radio`, `select`, `spinner`, `textarea` | `alert-dialog`, `code-block`, `confirm-dialog`, `dropdown-field`, `form-field`, `login-form`, `pagination`, `password-field`, `search-field` |
+| `badge`, `button`, `card`, `checkbox`, `dialog`, `input`, `label`, `radio`, `select`, `spinner`, `textarea` | `alert-dialog`, `code-block`, `combobox`, `confirm-dialog`, `dropdown-field`, `form-field`, `login-form`, `menu`, `pagination`, `password-field`, `search-field`, `sortable-list`, `tabs`, `toast`, `tooltip` |
 
 Props are in its [README](../packages/lahg_ui/README.md). `choice`, `field-frame`,
 `message-dialog` and `utilities/` are for the package itself and may change.

@@ -306,6 +306,7 @@ const Map<String, String> eventValues = {
   'pointerType': '"mouse", "touch" or "pen"',
   'deltaX': 'how far the wheel turned to the side',
   'deltaY': 'how far the wheel turned down',
+  'data': 'the text that is dropped, pasted or typed',
   'newState': '"open" or "closed", what a popover becomes',
   'oldState': '"open" or "closed", what a popover was',
 };

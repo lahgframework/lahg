@@ -17,13 +17,19 @@ const _primitives = {
 const _composites = {
   'AlertDialog': 'alert-dialog',
   'CodeBlock': 'code-block',
+  'Combobox': 'combobox',
   'ConfirmDialog': 'confirm-dialog',
   'DropdownField': 'dropdown-field',
   'FormField': 'form-field',
   'LoginForm': 'login-form',
+  'Menu': 'menu',
   'Pagination': 'pagination',
   'PasswordField': 'password-field',
   'SearchField': 'search-field',
+  'SortableList': 'sortable-list',
+  'Tabs': 'tabs',
+  'Toast': 'toast',
+  'Tooltip': 'tooltip',
 };
 
 /// A page showing [jsx], with those components imported that it mentions, and

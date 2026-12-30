@@ -4,3 +4,5 @@
 
 - New: what components can do with elements, events, keys and the window, as a
   contract for the compiler and as code for the browser.
+- `aria-expanded` of an element whose `aria-controls` names a popover follows it, and what
+  is placed next to an element knows its width as `--lahg-anchor-width`.

@@ -1,0 +1,54 @@
+library package:lahg_dom/browser.dart
+
+Map<String, Object?> eventDetails(Event event)
+bool isPressOf(Event event, Iterable<KeyCombo> combos)
+bool isShownPopover(Element element)
+Object? readElementValue(Element? element, String name)
+Object? readWindowValue(String name)
+void runElementMethod(Element element, String method, List<Object?> arguments, {required Element? Function(Object?) find})
+void runWindowMethod(String method, List<Object?> arguments)
+void startDrag(Event event, Element element)
+void Function() watchWindow(Set<String> names, void Function() onChange)
+
+library package:lahg_dom/lahg_dom.dart
+
+typedef Box = ({double height, double left, double top, double width})
+class DomMethod
+  DomMethod(String summary, {int needed = 0, int optional = 0, Set<String> options = const {}, String example = ''})
+  String? problemWith(int count)
+  String? problemWithOptions(Iterable<String> names)
+  final Set<String> options
+  final String example
+  final String summary
+  final int needed
+  final int optional
+enum DomReach
+  DomReach()
+  value DomReach bubbles
+  value DomReach captured
+  value DomReach own
+  value DomReach window
+class KeyCombo
+  KeyCombo.parse(String written)
+  bool matches(String key, {bool ctrl = false, bool shift = false, bool alt = false, bool meta = false, bool isMac = false})
+  final String key
+  final bool alt
+  final bool ctrl
+  final bool meta
+  final bool mod
+  final bool shift
+  static const Set<String> namedKeys
+Set<String> commonEvents
+Map<String, DomReach> domEvents
+Map<String, DomMethod> elementMethods
+Map<String, String> elementValues
+String? eventNamed(String written)
+Map<String, String> eventValues
+String findMethod
+bool isMeasured(String value)
+Set<String> passiveEvents
+({double left, String side, double top}) placeBox({required ({double height, double left, double top, double width}) anchor, required ({double height, double width}) size, required ({double height, double width}) window, String side = 'bottom', double gap = 4, double margin = 8})
+Set<String> placementSides
+Map<String, DomMethod> windowMethods
+Map<String, ({Object first, String summary})> windowValues
+
