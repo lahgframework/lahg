@@ -8,461 +8,461 @@
   },
   "metrics": {
     "compiler.small.cold": {
-      "value": 2.949,
+      "value": 3.008,
       "unit": "ms",
-      "noise": 0.0692,
+      "noise": 0.0878,
       "details": {
-        "min": 2.522,
-        "p95": 3.4606,
+        "min": 2.441,
+        "p95": 3.4428,
         "samples": 9
       }
     },
     "compiler.small.unchanged": {
-      "value": 378.5563,
+      "value": 374.7815,
       "unit": "us",
-      "noise": 0.0138,
+      "noise": 0.0263,
       "details": {
-        "min": 365.5813,
-        "p95": 451.3575,
+        "min": 358.4834,
+        "p95": 385.4728,
         "samples": 15
       }
     },
     "compiler.small.edit-leaf": {
-      "value": 1.216,
+      "value": 1.093,
       "unit": "ms",
-      "noise": 0.0526,
+      "noise": 0.0997,
       "details": {
-        "min": 1.088,
-        "p95": 1.8082,
+        "min": 0.79,
+        "p95": 1.4258,
         "samples": 9
       }
     },
     "compiler.small.edit-shared": {
-      "value": 1.387,
+      "value": 1.267,
       "unit": "ms",
-      "noise": 0.0526,
+      "noise": 0.1878,
       "details": {
-        "min": 1.207,
-        "p95": 1.5324,
+        "min": 0.933,
+        "p95": 1.535,
         "samples": 9
       }
     },
     "compiler.medium.cold": {
-      "value": 21.908,
+      "value": 22.259,
       "unit": "ms",
-      "noise": 0.0362,
+      "noise": 0.0462,
       "details": {
-        "min": 20.949,
-        "p95": 27.748,
+        "min": 20.485,
+        "p95": 26.3052,
         "samples": 9
       }
     },
     "compiler.medium.unchanged": {
-      "value": 6206.4,
+      "value": 6252.5,
       "unit": "us",
-      "noise": 0.0246,
+      "noise": 0.0212,
       "details": {
-        "min": 5993.1,
-        "p95": 6758.93,
+        "min": 5936.1,
+        "p95": 6475.59,
         "samples": 15
       }
     },
     "compiler.medium.edit-leaf": {
-      "value": 7.142,
+      "value": 7.111,
       "unit": "ms",
-      "noise": 0.0123,
+      "noise": 0.015,
       "details": {
-        "min": 6.905,
-        "p95": 7.3562,
+        "min": 7.004,
+        "p95": 11.3966,
         "samples": 9
       }
     },
     "compiler.medium.edit-shared": {
-      "value": 9.05,
+      "value": 8.844,
       "unit": "ms",
-      "noise": 0.0218,
+      "noise": 0.0201,
       "details": {
-        "min": 8.742,
-        "p95": 9.9518,
+        "min": 8.491,
+        "p95": 9.4066,
         "samples": 9
       }
     },
     "compiler.large.cold": {
-      "value": 121.296,
+      "value": 106.657,
       "unit": "ms",
-      "noise": 0.1244,
+      "noise": 0.0703,
       "details": {
-        "min": 101.643,
-        "p95": 136.4907,
+        "min": 99.16,
+        "p95": 139.8947,
         "samples": 7
       }
     },
     "compiler.large.unchanged": {
-      "value": 39050.0,
+      "value": 39564.0,
       "unit": "us",
-      "noise": 0.0079,
+      "noise": 0.0155,
       "details": {
-        "min": 38575.0,
-        "p95": 40679.7,
+        "min": 38019.0,
+        "p95": 41070.0,
         "samples": 15
       }
     },
     "compiler.large.edit-leaf": {
-      "value": 40.911,
+      "value": 40.287,
       "unit": "ms",
-      "noise": 0.0111,
+      "noise": 0.0112,
       "details": {
-        "min": 40.063,
-        "p95": 44.291,
+        "min": 39.74,
+        "p95": 41.193,
         "samples": 7
       }
     },
     "compiler.large.edit-shared": {
-      "value": 50.292,
+      "value": 49.429,
       "unit": "ms",
-      "noise": 0.0119,
+      "noise": 0.017,
       "details": {
-        "min": 49.303,
-        "p95": 52.882,
+        "min": 48.589,
+        "p95": 56.3909,
         "samples": 7
       }
     },
     "compiler.peak-memory": {
-      "value": 56.1758,
+      "value": 56.1836,
       "unit": "MiB",
       "noise": 0.05
     },
     "ssr.static": {
-      "value": 316.6111,
+      "value": 315.0618,
       "unit": "us",
-      "noise": 0.015,
+      "noise": 0.0261,
       "details": {
-        "min": 310.9753,
-        "p95": 329.866,
+        "min": 300.9944,
+        "p95": 336.1562,
         "samples": 15
       }
     },
     "ssr.dynamic": {
-      "value": 816.2838,
+      "value": 827.1622,
       "unit": "us",
-      "noise": 0.0078,
+      "noise": 0.0393,
       "details": {
-        "min": 801.9324,
-        "p95": 860.9514,
+        "min": 786.1351,
+        "p95": 911.5,
         "samples": 15
       }
     },
     "ssr.nested": {
-      "value": 304.5303,
+      "value": 296.4518,
       "unit": "us",
-      "noise": 0.0177,
+      "noise": 0.0097,
       "details": {
-        "min": 296.2778,
-        "p95": 401.1798,
+        "min": 287.0904,
+        "p95": 302.6512,
         "samples": 15
       }
     },
     "ssr.large": {
-      "value": 17430.0,
+      "value": 16955.25,
       "unit": "us",
-      "noise": 0.0303,
+      "noise": 0.0205,
       "details": {
-        "min": 16389.0,
-        "p95": 18701.275,
+        "min": 16188.25,
+        "p95": 18179.525,
         "samples": 15
       }
     },
     "ssr.islands": {
-      "value": 2171.7143,
+      "value": 2086.2222,
       "unit": "us",
-      "noise": 0.0096,
+      "noise": 0.0158,
       "details": {
-        "min": 2129.8214,
-        "p95": 2304.8107,
+        "min": 2036.9259,
+        "p95": 2336.2111,
         "samples": 15
       }
     },
     "memory.after-2100-renders": {
-      "value": 53.5625,
+      "value": 53.3047,
       "unit": "MiB",
       "noise": 0.05
     },
     "memory.growth-over-1500-renders": {
-      "value": -0.3164,
+      "value": -1.2109,
       "unit": "MiB",
       "noise": 1.0
     },
     "http.static-page": {
-      "value": 846.4026,
+      "value": 679.8476,
       "unit": "req/s",
-      "noise": 0.0044,
+      "noise": 0.023,
       "higherIsBetter": true,
       "details": {
         "connections": 32,
-        "p50ms": 37.305,
-        "p95ms": 45.6789,
-        "p99ms": 52.7331,
+        "p50ms": 38.039,
+        "p95ms": 66.0068,
+        "p99ms": 72.1383,
         "errors": 0,
         "bytesPerResponse": 13971
       }
     },
     "http.static-page-gzip": {
-      "value": 748.5407,
+      "value": 648.6778,
       "unit": "req/s",
-      "noise": 0.0217,
+      "noise": 0.0322,
       "higherIsBetter": true,
       "details": {
         "connections": 32,
-        "p50ms": 42.472,
-        "p95ms": 55.6225,
-        "p99ms": 61.4263,
+        "p50ms": 48.098,
+        "p95ms": 61.1143,
+        "p99ms": 80.5188,
         "errors": 0,
         "bytesPerResponse": 999
       }
     },
     "http.dynamic-page": {
-      "value": 534.2719,
+      "value": 518.4111,
       "unit": "req/s",
-      "noise": 0.0354,
+      "noise": 0.0182,
       "higherIsBetter": true,
       "details": {
         "connections": 32,
-        "p50ms": 58.36,
-        "p95ms": 66.963,
-        "p99ms": 88.6645,
+        "p50ms": 60.755,
+        "p95ms": 71.1631,
+        "p99ms": 85.2717,
         "errors": 0,
         "bytesPerResponse": 22663
       }
     },
     "http.dynamic-page-gzip": {
-      "value": 519.0356,
+      "value": 501.1175,
       "unit": "req/s",
-      "noise": 0.008,
+      "noise": 0.0327,
       "higherIsBetter": true,
       "details": {
         "connections": 32,
-        "p50ms": 60.784,
-        "p95ms": 68.6236,
-        "p99ms": 87.1566,
+        "p50ms": 63.339,
+        "p95ms": 75.7293,
+        "p99ms": 83.2823,
         "errors": 0,
         "bytesPerResponse": 1911
       }
     },
     "http.asset": {
-      "value": 1082.6228,
+      "value": 1004.6113,
       "unit": "req/s",
-      "noise": 0.01,
+      "noise": 0.0052,
       "higherIsBetter": true,
       "details": {
         "connections": 32,
-        "p50ms": 29.43,
-        "p95ms": 35.298,
-        "p99ms": 39.8323,
+        "p50ms": 32.429,
+        "p95ms": 39.276,
+        "p99ms": 43.4532,
         "errors": 0,
         "bytesPerResponse": 5500
       }
     },
     "http.asset-gzip": {
-      "value": 1131.5905,
+      "value": 1071.7187,
       "unit": "req/s",
-      "noise": 0.003,
+      "noise": 0.0067,
       "higherIsBetter": true,
       "details": {
         "connections": 32,
-        "p50ms": 28.097,
-        "p95ms": 31.5606,
-        "p99ms": 37.4446,
+        "p50ms": 29.288,
+        "p95ms": 34.7506,
+        "p99ms": 38.0105,
         "errors": 0,
         "bytesPerResponse": 406
       }
     },
     "http.server-memory": {
-      "value": 56.4648,
+      "value": 56.543,
       "unit": "MiB",
       "noise": 0.0
     },
     "http.production.static-page-c1": {
-      "value": 1698.1867,
+      "value": 1728.4866,
       "unit": "req/s",
-      "noise": 0.0299,
+      "noise": 0.0127,
       "higherIsBetter": true,
       "details": {
         "connections": 1,
-        "p50ms": 0.547,
-        "p95ms": 0.79,
-        "p99ms": 0.9651,
+        "p50ms": 0.535,
+        "p95ms": 0.784,
+        "p99ms": 0.9642,
         "errors": 0,
         "bytesPerResponse": 13971
       }
     },
     "http.production.static-page-c32": {
-      "value": 2027.0211,
+      "value": 1908.5629,
       "unit": "req/s",
-      "noise": 0.0149,
+      "noise": 0.0161,
       "higherIsBetter": true,
       "details": {
         "connections": 32,
-        "p50ms": 15.547,
-        "p95ms": 17.9693,
-        "p99ms": 20.6779,
+        "p50ms": 16.921,
+        "p95ms": 20.1769,
+        "p99ms": 23.5,
         "errors": 0,
         "bytesPerResponse": 13971
       }
     },
     "http.production.static-page-c128": {
-      "value": 1757.8547,
+      "value": 1687.0304,
       "unit": "req/s",
-      "noise": 0.012,
+      "noise": 0.0313,
       "higherIsBetter": true,
       "details": {
         "connections": 128,
-        "p50ms": 70.005,
-        "p95ms": 84.6076,
-        "p99ms": 88.4606,
+        "p50ms": 76.895,
+        "p95ms": 88.232,
+        "p99ms": 93.0846,
         "errors": 0,
         "bytesPerResponse": 13971
       }
     },
     "http.production.static-page-unchanged": {
-      "value": 2277.11,
+      "value": 2265.4033,
       "unit": "req/s",
-      "noise": 0.012,
+      "noise": 0.0066,
       "higherIsBetter": true,
       "details": {
         "connections": 32,
-        "p50ms": 13.768,
-        "p95ms": 15.8069,
-        "p99ms": 18.2463,
+        "p50ms": 13.714,
+        "p95ms": 15.97,
+        "p99ms": 18.489,
         "errors": 0,
         "bytesPerResponse": 0
       }
     },
     "http.production.dynamic-page-c1": {
-      "value": 772.5479,
+      "value": 769.6417,
       "unit": "req/s",
-      "noise": 0.065,
+      "noise": 0.0324,
       "higherIsBetter": true,
       "details": {
         "connections": 1,
-        "p50ms": 1.207,
-        "p95ms": 1.7672,
-        "p99ms": 2.1382,
+        "p50ms": 1.225,
+        "p95ms": 1.7564,
+        "p99ms": 2.1546,
         "errors": 0,
         "bytesPerResponse": 22663
       }
     },
     "http.production.dynamic-page-c32": {
-      "value": 820.3373,
+      "value": 815.5845,
       "unit": "req/s",
-      "noise": 0.0338,
+      "noise": 0.0229,
       "higherIsBetter": true,
       "details": {
         "connections": 32,
-        "p50ms": 37.726,
-        "p95ms": 45.6016,
-        "p99ms": 53.3851,
+        "p50ms": 40.99,
+        "p95ms": 47.1537,
+        "p99ms": 50.9399,
         "errors": 0,
         "bytesPerResponse": 22663
       }
     },
     "http.production.dynamic-page-c128": {
-      "value": 808.8122,
+      "value": 771.1814,
       "unit": "req/s",
-      "noise": 0.009,
+      "noise": 0.0153,
       "higherIsBetter": true,
       "details": {
         "connections": 128,
-        "p50ms": 158.597,
-        "p95ms": 221.964,
-        "p99ms": 251.5363,
+        "p50ms": 153.4455,
+        "p95ms": 209.6407,
+        "p99ms": 244.0198,
         "errors": 0,
         "bytesPerResponse": 22663
       }
     },
     "http.production.dynamic-page-unchanged": {
-      "value": 793.4946,
+      "value": 942.05,
       "unit": "req/s",
-      "noise": 0.0043,
+      "noise": 0.0264,
       "higherIsBetter": true,
       "details": {
         "connections": 32,
-        "p50ms": 38.191,
-        "p95ms": 49.1728,
-        "p99ms": 51.0075,
+        "p50ms": 33.012,
+        "p95ms": 39.297,
+        "p99ms": 45.3221,
         "errors": 0,
         "bytesPerResponse": 0
       }
     },
     "http.production.asset-c32": {
-      "value": 1923.5056,
+      "value": 2130.4599,
       "unit": "req/s",
-      "noise": 0.0066,
+      "noise": 0.0084,
       "higherIsBetter": true,
       "details": {
         "connections": 32,
-        "p50ms": 14.849,
-        "p95ms": 20.0429,
-        "p99ms": 21.5926,
+        "p50ms": 14.8515,
+        "p95ms": 20.9638,
+        "p99ms": 24.3107,
         "errors": 0,
         "bytesPerResponse": 5500
       }
     },
     "http.production.asset-unchanged": {
-      "value": 2549.3439,
+      "value": 2631.2972,
       "unit": "req/s",
-      "noise": 0.0108,
+      "noise": 0.0171,
       "higherIsBetter": true,
       "details": {
         "connections": 32,
-        "p50ms": 12.432,
-        "p95ms": 14.644,
-        "p99ms": 18.2609,
+        "p50ms": 11.943,
+        "p95ms": 14.3524,
+        "p99ms": 18.7474,
         "errors": 0,
         "bytesPerResponse": 0
       }
     },
     "http.production.server-memory": {
-      "value": 55.6445,
+      "value": 55.2266,
       "unit": "MiB",
       "noise": 0.0
     },
     "streaming.waiting-first-byte": {
-      "value": 46.8795,
+      "value": 46.9475,
       "unit": "ms",
-      "noise": 0.0066,
+      "noise": 0.0129,
       "details": {
-        "min": 45.467,
-        "p95": 47.3275,
+        "min": 44.997,
+        "p95": 48.0547,
         "samples": 20
       }
     },
     "streaming.waiting-complete": {
-      "value": 46.8835,
+      "value": 46.9515,
       "unit": "ms",
-      "noise": 0.0066,
+      "noise": 0.0129,
       "details": {
-        "min": 45.473,
-        "p95": 47.3315,
+        "min": 45.001,
+        "p95": 48.0597,
         "samples": 20
       }
     },
     "streaming.streamed-first-byte": {
-      "value": 0.6475,
+      "value": 0.699,
       "unit": "ms",
-      "noise": 0.0734,
+      "noise": 0.088,
       "details": {
-        "min": 0.54,
-        "p95": 0.8009,
+        "min": 0.555,
+        "p95": 0.816,
         "samples": 20
       }
     },
     "streaming.streamed-complete": {
-      "value": 46.473,
+      "value": 47.146,
       "unit": "ms",
-      "noise": 0.0114,
+      "noise": 0.0109,
       "details": {
-        "min": 43.844,
-        "p95": 47.5934,
+        "min": 45.318,
+        "p95": 47.7147,
         "samples": 20
       }
     },
@@ -477,12 +477,12 @@
       "noise": 0.0
     },
     "hydration.islands-page": {
-      "value": 17.45,
+      "value": 17.85,
       "unit": "ms",
-      "noise": 0.0258,
+      "noise": 0.0476,
       "details": {
-        "min": 15.9,
-        "p95": 18.735,
+        "min": 15.7,
+        "p95": 20.37,
         "samples": 12,
         "islands": 50,
         "listeners": 9,
@@ -490,52 +490,52 @@
       }
     },
     "hydration.heap": {
-      "value": 10.6466,
+      "value": 10.6442,
       "unit": "MiB",
-      "noise": 0.0001,
+      "noise": 0.0002,
       "details": {
-        "min": 4.9238,
-        "p95": 10.6483,
+        "min": 4.9213,
+        "p95": 10.6473,
         "samples": 12
       }
     },
     "build.from-nothing": {
-      "value": 6103.0,
+      "value": 6186.0,
       "unit": "ms",
-      "noise": 0.0146,
+      "noise": 0.0023,
       "details": {
-        "min": 5966.0,
-        "p95": 6183.1,
+        "min": 6109.0,
+        "p95": 6198.6,
         "samples": 3
       }
     },
     "build.unchanged": {
-      "value": 579.0,
+      "value": 600.0,
       "unit": "ms",
-      "noise": 0.0017,
+      "noise": 0.0267,
       "details": {
-        "min": 576.0,
-        "p95": 880.6,
+        "min": 584.0,
+        "p95": 923.2,
         "samples": 5
       }
     },
     "build.edited-page": {
-      "value": 586.0,
+      "value": 611.0,
       "unit": "ms",
-      "noise": 0.0188,
+      "noise": 0.0082,
       "details": {
-        "min": 575.0,
-        "p95": 627.2,
+        "min": 592.0,
+        "p95": 620.8,
         "samples": 5
       }
     },
     "build.edited-server": {
-      "value": 5843.0,
+      "value": 5920.0,
       "unit": "ms",
-      "noise": 0.0038,
+      "noise": 0.0061,
       "details": {
-        "min": 5778.0,
-        "p95": 5862.8,
+        "min": 5842.0,
+        "p95": 5952.4,
         "samples": 3
       }
     },

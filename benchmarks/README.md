@@ -43,8 +43,9 @@ compare two versions properly, run them alternately (old, new, new, old) and
 take the better value of each. If the two runs of one version differ by more than
 what you look for, alternate single suites eight times instead (`benchmark ssr`) and
 compare the medians. A suite whose code did not change, such as `asset`, shows what
-drift alone does. The baselines here were made like that, one right
-after the other.
+drift alone does. Unpack both versions with `git archive` into folders on the same
+drive: from another one the same server answered up to 20 % fewer requests. The
+baselines here were made like that.
 
 `--json` writes all metrics with their noise and percentiles, the environment
 and, with `--baseline`, the comparison. A baseline is such a file; store the one
