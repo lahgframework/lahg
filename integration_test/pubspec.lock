@@ -199,63 +199,63 @@ packages:
       path: "../packages/lahg_auth"
       relative: true
     source: path
-    version: "1.5.0"
+    version: "1.5.1"
   lahg_cache:
     dependency: "direct dev"
     description:
       path: "../packages/lahg_cache"
       relative: true
     source: path
-    version: "1.5.0"
+    version: "1.5.1"
   lahg_cli:
     dependency: "direct main"
     description:
       path: "../packages/lahg_cli"
       relative: true
     source: path
-    version: "1.5.0"
+    version: "1.5.1"
   lahg_compiler:
     dependency: "direct main"
     description:
       path: "../packages/lahg_compiler"
       relative: true
     source: path
-    version: "1.5.0"
+    version: "1.5.1"
   lahg_core:
     dependency: "direct main"
     description:
       path: "../packages/lahg_core"
       relative: true
     source: path
-    version: "1.5.0"
+    version: "1.5.1"
   lahg_database:
     dependency: transitive
     description:
       path: "../packages/lahg_database"
       relative: true
     source: path
-    version: "1.5.0"
+    version: "1.5.1"
   lahg_database_postgres:
     dependency: "direct main"
     description:
       path: "../packages/lahg_database_postgres"
       relative: true
     source: path
-    version: "1.5.0"
+    version: "1.5.1"
   lahg_db:
     dependency: "direct dev"
     description:
       path: "../packages/lahg_db"
       relative: true
     source: path
-    version: "1.5.0"
+    version: "1.5.1"
   lahg_forms:
     dependency: "direct dev"
     description:
       path: "../packages/lahg_forms"
       relative: true
     source: path
-    version: "1.5.0"
+    version: "1.5.1"
   lahg_fullstack_app:
     dependency: "direct main"
     description:
@@ -269,49 +269,49 @@ packages:
       path: "../packages/lahg_language_server"
       relative: true
     source: path
-    version: "1.5.0"
+    version: "1.5.1"
   lahg_render:
     dependency: "direct main"
     description:
       path: "../packages/lahg_render"
       relative: true
     source: path
-    version: "1.5.0"
+    version: "1.5.1"
   lahg_server:
     dependency: "direct main"
     description:
       path: "../packages/lahg_server"
       relative: true
     source: path
-    version: "1.5.0"
+    version: "1.5.1"
   lahg_session:
     dependency: "direct dev"
     description:
       path: "../packages/lahg_session"
       relative: true
     source: path
-    version: "1.5.0"
+    version: "1.5.1"
   lahg_testing:
     dependency: "direct dev"
     description:
       path: "../packages/lahg_testing"
       relative: true
     source: path
-    version: "1.5.0"
+    version: "1.5.1"
   lahg_ui:
     dependency: "direct dev"
     description:
       path: "../packages/lahg_ui"
       relative: true
     source: path
-    version: "1.5.0"
+    version: "1.5.1"
   lahg_validation:
     dependency: "direct dev"
     description:
       path: "../packages/lahg_validation"
       relative: true
     source: path
-    version: "1.5.0"
+    version: "1.5.1"
   logging:
     dependency: transitive
     description:

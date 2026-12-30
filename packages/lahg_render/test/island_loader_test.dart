@@ -129,6 +129,24 @@ void main() {
     expect(loads, 1);
   });
 
+  test('so does one that shares state, to follow the others', () async {
+    const share = "data-lahg-share='{\"n\":\"number\"}'";
+    _start(_island('x', hydrate: 'interaction', extra: share));
+    await _settle();
+    expect(loads, 1);
+    expect(
+      document.getElementById('x')!.getAttribute('data-lahg-hydrate-status'),
+      'hydrated',
+    );
+    host.innerHTML =
+        '${_island('x', hydrate: 'visibility', extra: share)}${_island('y', extra: share)}'
+            .toJS;
+    bindIslands();
+    _click('y-inc');
+    await _settle();
+    expect(_text('x-n'), '1');
+  });
+
   test('a failure is tried again', () async {
     failures = 2;
     _start(_island('f'));

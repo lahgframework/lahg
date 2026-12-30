@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1
+
+- No changes since 1.5.0.
+
 ## 1.5.0
 
 - `cycle.state(false, { share: 'panel' })`: components that use the same name have the state

@@ -25,6 +25,8 @@ String _counter(String id, String island, int n, {String extra = ''}) =>
   <button id="$id-inc" data-lahg-on='{"click":["n"]}' data-lahg-update='{"n":"n + 1"}'>+</button>
 </div>''';
 
+const _share = "data-lahg-share='{\"n\":\"sum\"}'";
+
 /// Clicks a trigger that swaps `#box` with [html] and waits for the result.
 Future<void> _swap(String html) async {
   final page = '<div id="box" data-new="1">$html</div>';
@@ -47,6 +49,7 @@ void main() {
 ${_counter('out', 'island-1', 0)}
 ${_counter('lazy', 'island-3', 0, extra: 'data-lahg-hydrate="interaction"')}
 ${_counter('gone', 'island-4', 0)}
+${_counter('sum', 'island-5', 0, extra: _share)}
 <div id="box">${_counter('in', 'island-2', 5)}</div>
 <button id="go" data-lahg-target="#box">go</button>'''
             .toJS;
@@ -98,5 +101,26 @@ ${_counter('gone', 'island-4', 0)}
     await _click('in-inc');
     expect(_text('in'), '71');
     expect(_text('out'), '3');
+  });
+
+  test('a swapped-in island shares the state there is', () async {
+    await _click('sum-inc');
+    await _swap(_counter('in', 'island-6', 50, extra: _share));
+    expect(_text('in'), '1', reason: 'the page knows better');
+    await _click('in-inc');
+    expect(_text('sum'), '2');
+    await _click('sum-inc');
+    expect(_text('in'), '3');
+
+    // The next one, also after a time without any.
+    await _swap(_counter('in', 'island-6', 50, extra: _share));
+    expect(_text('in'), '3');
+    await _swap('<p>nothing</p>');
+    await _click('sum-inc');
+    await _swap(_counter('in', 'island-6', 50, extra: _share));
+    expect(_text('in'), '4');
+    await _click('in-inc');
+    expect(_text('sum'), '5');
+    expect(_text('out'), '3', reason: 'what is not shared stays');
   });
 }

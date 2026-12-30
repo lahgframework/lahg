@@ -3,8 +3,13 @@
 @TestOn('browser')
 library;
 
+import 'dart:async';
+import 'dart:convert';
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 
+import 'package:lahg_render/src/browser/islands.dart' show bindIslands;
+import 'package:lahg_render/src/browser/kept_values.dart';
 import 'package:test/test.dart';
 import 'package:web/web.dart';
 
@@ -26,6 +31,13 @@ Future<void> _type(String text) async {
   await pumpEventQueue();
 }
 
+/// What another page of the site makes of [name], which it was sent with
+/// [first].
+KeptValues _otherPage(String name, Object? first) =>
+    KeptValues()..start(name, first);
+
+final List<Completer<Response>> _calls = [];
+
 /// The browser shows the page again that it had kept as it was.
 Future<void> _comeBack() async {
   window.dispatchEvent(
@@ -44,7 +56,14 @@ final _page =
 <div data-lahg-island="form" data-lahg-state='{"title":"first"}' data-lahg-share='{"title":"draft"}' data-lahg-keep="draft">
   <input id="field" value="first" data-lahg-value="title" data-lahg-on='{"input":["title"]}' data-lahg-update='{"title":"\$event.target.value"}'>
 </div>
+<div data-lahg-island="tags" data-lahg-state='{"tags":[],"add":{"status":"idle","data":null,"error":null}}' data-lahg-share='{"tags":"tags"}' data-lahg-keep="tags">
+  <p id="tags" data-lahg-bind="tags.length"></p>
+  <button id="tag" data-lahg-on='{"click":["tags"]}' data-lahg-update='{"tags":"[...tags, {id: 1}]"}'>tag</button>
+  <button id="add" data-lahg-rpc='{"click":{"action":"tags.add","args":"{}","into":"add","reset":"tags"}}'>add</button>
+</div>
 ${_shows('echo', '"first"', 'draft', keep: 'draft')}
+${_shows('saved', '"New"', 'saved', keep: 'saved')}
+${_shows('saved-map', '{"a":1,"b":[2]}', 'saved-map', keep: 'saved-map')}
 ${_shows('list', '[]', 'list', keep: 'list')}
 ${_shows('broken', '"ok"', 'broken', keep: 'broken')}
 ${_shows('other-type', '1', 'other-type', keep: 'other-type')}
@@ -53,7 +72,14 @@ ${_shows('not-kept', '"first"', 'not-kept')}''';
 
 void main() {
   setUpAll(() async {
+    globalContext['fetch'] = ((JSAny url, JSAny init) {
+      final answer = Completer<Response>();
+      _calls.add(answer);
+      return answer.future.toJS;
+    }).toJS;
     window.sessionStorage.clear();
+    _store('saved', '"New"');
+    _store('saved-map', '{"b":[2],"a":1}');
     _store('draft', '"Tea"');
     _store('list', '["a","b"]');
     _store('broken', '{"');
@@ -100,6 +126,79 @@ void main() {
     expect(_text('echo'), 'first');
   });
 
+  test('what the page was sent with is no draft any more', () {
+    expect(_text('saved'), 'New');
+    for (final (name, newer) in [
+      ('saved', 'Newer'),
+      ('saved-map', {'a': 2}),
+    ]) {
+      expect(_stored(name), isNull);
+      expect(_otherPage(name, newer).read(name), isNull);
+    }
+    // Another value than that of the page still is one.
+    _store('other', '"Tea"');
+    expect(_otherPage('other', 'New').read('other')?.value, 'Tea');
+    expect(_stored('other'), '"Tea"');
+  });
+
+  test('a page that is shown again has what was saved after it', () async {
+    await _type('Saved');
+    final next = _otherPage('draft', 'Saved');
+    expect(_stored('draft'), isNull);
+    await _comeBack();
+    expect(_text('echo'), 'Saved');
+    expect((_el('field') as HTMLInputElement).value, 'Saved');
+
+    // And what that page changes counts, as before.
+    next.save('draft', 'Milk');
+    await _comeBack();
+    expect(_text('echo'), 'Milk');
+    next.save('draft', 'Saved');
+    await _comeBack();
+    expect(_text('echo'), 'first');
+    expect(window.sessionStorage.getItem('lahg:saved:draft'), isNull);
+  });
+
+  test('and not what was saved before the page was sent', () async {
+    await _type('Older');
+    _otherPage('draft', 'Older');
+    expect(window.sessionStorage.getItem('lahg:saved:draft'), '"Older"');
+    // This one was sent with something newer, and is shown again.
+    final newer = _otherPage('draft', 'Newer');
+    expect(newer.current('draft')?.value, 'Newer');
+    expect(window.sessionStorage.getItem('lahg:saved:draft'), isNull);
+  });
+
+  test('a list is reset, also when the page was left meanwhile', () async {
+    Future<void> succeed() async {
+      _calls
+          .removeAt(0)
+          .complete(Response(jsonEncode({'success': true, 'data': 1}).toJS));
+      await pumpEventQueue();
+    }
+
+    Future<void> click(String id) async {
+      (_el(id) as HTMLElement).click();
+      await pumpEventQueue();
+    }
+
+    await click('tag');
+    expect(_text('tags'), '1');
+    await click('add');
+    await _comeBack();
+    await succeed();
+    expect(_text('tags'), '0');
+    expect(_stored('tags'), isNull);
+
+    // What was added since belongs to the next run.
+    await click('tag');
+    await click('add');
+    await _comeBack();
+    await click('tag');
+    await succeed();
+    expect(_text('tags'), '2');
+  });
+
   test('goes on without storage that is full', () async {
     await _type('small');
     var size = 1 << 20;
@@ -121,5 +220,31 @@ void main() {
     window.sessionStorage.clear();
     await _type('Tea');
     expect(_stored('draft'), '"Tea"');
+  });
+
+  // As with cookies blocked: already asking for the storage fails.
+  test('goes on without storage that is forbidden', () async {
+    globalContext.callMethod<JSAny?>(
+      'eval'.toJS,
+      "window.sessionStorageBefore = Object.getOwnPropertyDescriptor(window, 'sessionStorage');"
+              "Object.defineProperty(window, 'sessionStorage', {configurable: true, "
+              "get() { throw new DOMException('denied', 'SecurityError'); }})"
+          .toJS,
+    );
+    try {
+      expect(() => window.sessionStorage, throwsA(anything));
+      bindIslands();
+      await pumpEventQueue();
+      await _type('Coffee');
+      expect(_text('echo'), 'Coffee');
+      await _comeBack();
+      expect(_text('echo'), 'Coffee', reason: 'this page knows better');
+    } finally {
+      globalContext.callMethod<JSAny?>(
+        'eval'.toJS,
+        "Object.defineProperty(window, 'sessionStorage', window.sessionStorageBefore)"
+            .toJS,
+      );
+    }
   });
 }

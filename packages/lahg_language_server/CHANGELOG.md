@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1
+
+- No changes since 1.5.0.
+
 ## 1.5.0
 
 - LAHG1018 for options that `cycle.state()` does not have, and LAHG2001 for shared state
