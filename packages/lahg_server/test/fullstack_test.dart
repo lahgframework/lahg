@@ -748,11 +748,13 @@ void main() {
 
     test('cleans up in reverse, after failures too', () async {
       final log = <String>[];
+      final cleaned = Completer<void>();
       final server = await serve(
         routes: (lahg) => lahg.get(
           '/x',
           handler: (request, _) {
             request.context
+              ..onDone(cleaned.complete)
               ..onDone(() => log.add('first'))
               ..onDone(() => throw StateError('cleanup'))
               ..onDone(() async => log.add('last'));
@@ -762,7 +764,7 @@ void main() {
       );
       expect((await server.get('/x')).status, 500);
       // The answer is out before the cleanups run.
-      await pumpEventQueue();
+      await cleaned.future.timeout(const Duration(seconds: 10));
       expect(log, ['last', 'first']);
     });
 
