@@ -30,6 +30,7 @@ void main() {
   _opened();
   _sharedState();
   _private();
+  _texts();
   stdout.writeln('');
   stdout.writeln('$_checks checks, $_failures failed');
   if (_failures > 0) exitCode = 1;
@@ -1827,6 +1828,32 @@ void _sharedState() {
       _equal('$call ($error)', error.message.contains(message), true);
       _equal('$call: place', error.span?.start.line, 3);
     }
+  }
+}
+
+/// The new state of a handler is JSON, whatever is in its texts.
+void _texts() {
+  for (final text in [
+    'plain',
+    r'a "b" \\ c',
+    'Grüße – \u2028 😀',
+    r'\n </b>',
+  ]) {
+    final html = _render(
+      "const [t, setT] = useState(''); return <button "
+      "onClick={() => setT('$text')}>{t}</button>;",
+    ).html;
+    String attribute(String name) =>
+        _unescape(RegExp('$name="([^"]*)"').firstMatch(html)!.group(1)!);
+    final updates = jsonDecode(attribute('data-lahg-update')) as Map;
+    _equal('keys for $text', updates.keys.join(), 't');
+    final value = jsonDecode(updates['t'] as String);
+    _equal(
+      'the text $text',
+      value,
+      jsonDecode('"${text.replaceAll('"', r'\"')}"'),
+    );
+    _equal('its event', attribute('data-lahg-on'), '{"click":["t"]}');
   }
 }
 

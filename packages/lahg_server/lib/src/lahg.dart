@@ -2070,7 +2070,9 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     final tags = _runtimeTags(html);
     if (tags.isEmpty) return html;
 
-    final index = html.toLowerCase().indexOf('</head>');
+    // The page of the compiler has it in small letters, and early.
+    var index = html.indexOf('</head>');
+    if (index < 0) index = html.toLowerCase().indexOf('</head>');
     if (index < 0) return '$tags\n$html';
     return '${html.substring(0, index)}$tags\n${html.substring(index)}';
   }

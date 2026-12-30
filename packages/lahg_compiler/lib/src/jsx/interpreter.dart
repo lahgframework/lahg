@@ -3704,7 +3704,7 @@ class Evaluator {
       return _node(child, scope, pass, out);
     }
     if (child.expression case final expression?) {
-      _checkFollows(expression, scope, rc);
+      _checkFollows(expression, scope, rc, isBound: true);
     }
     out.write('<span data-lahg-bind="${escapeHtml(source)}">');
     return _then(_node(child, scope, pass, out), () => out.write('</span>'));
@@ -3797,7 +3797,14 @@ class Evaluator {
   }
 
   /// Reports [expression] when state goes into it that it does not follow.
-  bool _checkFollows(Expression expression, Scope scope, RenderContext rc) {
+  /// [isBound] says that it does, as far as the state is in reach.
+  bool _checkFollows(
+    Expression expression,
+    Scope scope,
+    RenderContext rc, {
+    bool isBound = false,
+  }) {
+    if (isBound && !rc.isNested) return false;
     final resolver = rc.resolver(this)!;
     if (_isMarkup(expression, scope, rc)) return false;
     if (resolver.readsAround(expression, scope)) {
@@ -3809,7 +3816,8 @@ class Evaluator {
         expression.span,
       );
     }
-    if (_decidedBranch(expression, scope, rc) == null &&
+    if (!isBound &&
+        _decidedBranch(expression, scope, rc) == null &&
         !resolver.isFixed(expression, scope) &&
         _bindingSource(expression, scope, rc, requireState: false) == null) {
       _warnStays(expression, rc);
@@ -4703,7 +4711,9 @@ class Evaluator {
         attribute.value?.span,
         nested: true,
       );
-      if (mayRun && _doesMore(steps, rc, event)) {
+      // Changes only the state, one new value for each part: most handlers.
+      final simple = mayRun ? _HandlerAnalysis() : null;
+      if (mayRun && _doesMore(steps, rc, event, simple!)) {
         final program = _HandlerProgram(this, rc, attribute.name, event);
         final nodes = resolver.programOf(attribute.value, attribute.scope);
         switch (nodes == null ? null : program.of(nodes, attribute.value)) {
@@ -4728,11 +4738,13 @@ class Evaluator {
             continue;
           case null: // told below
         }
+        simple.updates.clear();
       }
+      final isSimple = simple != null && simple.updates.isNotEmpty;
 
       // `rpc('action', args)` owns its event outright — one event, one
       // mechanism.
-      if (deriveRpc && steps != null) {
+      if (deriveRpc && steps != null && !isSimple) {
         final call = _rpcCall(steps, rc, attribute.name);
         if (call != null) {
           rpcs[event] = call;
@@ -4762,7 +4774,7 @@ class Evaluator {
         }
       }
       // The page is left, so what else the handler does would not be seen.
-      if (deriveGo && steps != null) {
+      if (deriveGo && steps != null && !isSimple) {
         final step = steps
             .where((step) => _navigationIn(step, resolver) != null)
             .firstOrNull;
@@ -4795,9 +4807,11 @@ class Evaluator {
         }
         continue;
       }
-      final analysis = _HandlerAnalysis();
-      for (final step in steps) {
-        _analyzeUpdate(step.expression, step.scope, rc, analysis);
+      final analysis = isSimple ? simple : _HandlerAnalysis();
+      if (!isSimple) {
+        for (final step in steps) {
+          _analyzeUpdate(step.expression, step.scope, rc, analysis);
+        }
       }
       if (analysis.broken) {
         broken = true;
@@ -4859,13 +4873,50 @@ class Evaluator {
         rpcs: Map<String, Map<String, String>>.unmodifiable(rpcs),
       );
     }
-    out.write(' data-lahg-update="${escapeHtml(jsonEncode(updates))}"');
-    out.write(' data-lahg-on="${escapeHtml(jsonEncode(events))}"');
+    out.write(' data-lahg-update="${escapeHtml(_encode(updates))}"');
+    out.write(' data-lahg-on="${escapeHtml(_encode(events))}"');
     return (
       events: Map<String, List<String>>.unmodifiable(events),
       updates: Map<String, String>.unmodifiable(updates),
       rpcs: Map<String, Map<String, String>>.unmodifiable(rpcs),
     );
+  }
+
+  /// [entries], of texts or lists of texts, as JSON. Every element with a
+  /// handler has some, and `jsonEncode` is slow to start.
+  static String _encode(Map<String, Object> entries) {
+    final out = StringBuffer();
+    void text(String value) {
+      for (var i = 0; i < value.length; i++) {
+        final unit = value.codeUnitAt(i);
+        if (unit < 0x20 || unit > 0x7e || unit == 0x22 || unit == 0x5c) {
+          out.write(jsonEncode(value));
+          return;
+        }
+      }
+      out
+        ..write('"')
+        ..write(value)
+        ..write('"');
+    }
+
+    var separator = '{';
+    entries.forEach((key, value) {
+      out.write(separator);
+      separator = ',';
+      text(key);
+      out.write(':');
+      if (value is String) return text(value);
+      out.write('[');
+      for (final (index, item) in (value as List<String>).indexed) {
+        if (index > 0) out.write(',');
+        text(item);
+      }
+      out.write(']');
+    });
+    if (entries.isEmpty) out.write('{');
+    out.write('}');
+    return out.toString();
   }
 
   /// Whether [step] calls the server or opens a page.
@@ -4885,11 +4936,24 @@ class Evaluator {
 
   /// Whether a handler that [BindingResolver.stepsOf] gave [steps] for needs
   /// `data-lahg-run`: when it does more than one call or a new value for each
-  /// of several parts of the state.
-  bool _doesMore(List<HandlerStep>? steps, RenderContext rc, String event) {
+  /// of several parts of the state. When it does not, and stays on the page,
+  /// [analysis] has the new values.
+  bool _doesMore(
+    List<HandlerStep>? steps,
+    RenderContext rc,
+    String event,
+    _HandlerAnalysis analysis,
+  ) {
     if (steps == null) return true;
     final resolver = rc.resolver(this)!;
-    if (steps.any((step) {
+    // What only sets state is neither of the two below: no need to ask.
+    final others = [
+      for (final step in steps)
+        if (step.expression case CallExpression(:final callee)
+            when resolver.setterCell(callee, step.scope) == null)
+          step,
+    ];
+    if (others.any((step) {
       final (:expression, :scope) = step;
       return expression is CallExpression &&
           (resolver.commands(expression.callee, scope) ||
@@ -4898,7 +4962,7 @@ class Evaluator {
     })) {
       return true;
     }
-    if (steps.any((step) => _leavesIsland(step, resolver))) {
+    if (others.any((step) => _leavesIsland(step, resolver))) {
       return steps
                   .where(
                     (step) =>
@@ -4911,7 +4975,6 @@ class Evaluator {
           );
     }
     final handsStateOver = resolver.handsStateOver;
-    final analysis = _HandlerAnalysis();
     final reads = resolver.reads = [];
     for (final step in steps) {
       _analyzeUpdate(step.expression, step.scope, rc, analysis);
@@ -4958,7 +5021,7 @@ class Evaluator {
         continue;
       }
       final source = _bindingSource(expression, attribute.scope, rc);
-      _checkFollows(expression, attribute.scope, rc);
+      _checkFollows(expression, attribute.scope, rc, isBound: source != null);
       if (source == null) continue;
       if (name == 'value') {
         valueSource ??= source;
@@ -5754,13 +5817,14 @@ class Evaluator {
       }
     }
 
+    final cell = expression is CallExpression
+        ? resolver.setterCell(expression.callee, scope)
+        : null;
     switch (expression) {
       // `setCount(value)`, or `count.set(value)` for UICycle state. Only
       // calls to this island's own setters are state updates; other calls
       // are left to the server-side handler (or dropped silently).
-      case CallExpression(:final callee, :final arguments)
-          when resolver.setterCell(callee, scope) != null:
-        final cell = resolver.setterCell(callee, scope)!;
+      case CallExpression(:final arguments) when cell != null:
         final value = arguments.firstOrNull;
         if (value is SpreadExpression) {
           analysis.broken = true;
