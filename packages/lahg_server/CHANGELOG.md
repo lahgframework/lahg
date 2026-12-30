@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
 
 - **Breaking:** pages are `.lah` files. An `.html` or `.jsx` file in the folder of pages has no
   address and is named when the server starts; `404.html` and `500.html` are not used. Run

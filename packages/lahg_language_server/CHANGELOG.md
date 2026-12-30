@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
 
 - **Breaking:** `.jsx` files, `.html` pages, the import of one, and scripts of the application
   are errors (LAHG2004). They were warnings. A script of another site still is one.

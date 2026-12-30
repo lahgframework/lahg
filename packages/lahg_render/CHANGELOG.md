@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
 
 - **Breaking:** `islandDropsAttribute`, deprecated in 0.9.0, is gone. `attributeText` answers
   `null` for an attribute that is not written.

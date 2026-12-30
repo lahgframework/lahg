@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
 
 - **Breaking:** modules are `.lah` files. Loading another file, or importing one, fails with
   "is no .lah file"; `.jsx` was deprecated since 1.6.0.

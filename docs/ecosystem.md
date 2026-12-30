@@ -8,7 +8,7 @@ What comes with LAHG besides the framework itself, and how to begin with it.
 - [Components](components.md): using `lahg_ui`, composing, styling, accessibility
 - [Services](services.md): repository, service and server functions, other Dart packages
 - [Testing](testing.md)
-- [Migrating from v0.9](migration-v1.0.md), [from v0.8](migration-v0.9.md), [from v0.7](migration-v0.8.md)
+- [Migrating from v1.x](migration-v2.0.md), [from v0.9](migration-v1.0.md), [from v0.8](migration-v0.9.md), [from v0.7](migration-v0.8.md)
 - [API reference](api.md)
 - [Architecture](architecture.md)
 
