@@ -604,7 +604,7 @@ export const route = '/counter/:id';
     expect(reply.body, contains('font-size: 9px'));
     expect(reply.body, contains(clientRuntimeTag));
     expect(reply.body, contains('data-lahg-'));
-    expect(reply.body, contains('application/json'));
+    expect(reply.body, contains('data-lahg-state='));
     expect(reply.body.replaceAll(RegExp('<[^>]*>'), ''), contains('7:hi:41'));
 
     final head = await live.send('HEAD', '/counter/7?q=hi');

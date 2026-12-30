@@ -77,12 +77,22 @@ class Migration {
       if (isPage && _move(file)) converted.add(file);
     }
     _convert(converted, pages, modules);
+    // A page that stays goes on showing its components.
+    for (final MapEntry(key: file, value: text) in pages.entries) {
+      if (moves.containsKey(file)) continue;
+      final changed = _imports(file, text);
+      if (changed != text) texts[file] = changed;
+    }
     _follow(converted.where(moves.containsKey).toList(), modules, code);
     _scripts(modules);
   }
 
   bool _move(String file) {
-    final target = p.setExtension(file, '.lah');
+    var target = p.setExtension(file, '.lah');
+    if (p.extension(file).toLowerCase() == '.jsx' && _project.isPage(target)) {
+      // It had no address, and gets none.
+      target = p.join(p.dirname(file), '_${p.basename(target)}');
+    }
     if (File(target).existsSync() || moves.containsValue(target)) {
       final page = p.extension(file).toLowerCase() == '.html';
       _leave(
@@ -151,13 +161,13 @@ class Migration {
     // Addresses, and names without their folder: only somebody who knows the
     // application can tell what they mean.
     final names = {
-      for (final file in moves.keys)
+      for (final MapEntry(key: file, value: target) in moves.entries)
         if (_project.isPage(file) || p.extension(file) != '.html')
-          p.basename(file),
+          p.basename(file): p.basename(target),
     };
     if (names.isEmpty) return;
     final mention = RegExp(
-      '''['"`/](?:${names.map(RegExp.escape).join('|')})(?=['"`?#])''',
+      '''['"`/](?:${names.keys.map(RegExp.escape).join('|')})(?=['"`?#])''',
     );
     for (final file in {...modules.keys, ...code.keys, ...pages}) {
       final text = texts[moves[file] ?? file] ?? modules[file] ?? code[file]!;
@@ -165,10 +175,10 @@ class Migration {
       for (final content in text.split('\n')) {
         line++;
         if (mention.firstMatch(content) case final match?) {
+          final name = match[0]!.substring(1);
           remaining.add((
             '${_project.display(moves[file] ?? file)}:$line',
-            'it names ${match[0]!.substring(1)}, which is '
-                '${p.setExtension(match[0]!.substring(1), '.lah')} now; '
+            'it names $name, which is ${names[name]} now; '
                 'an address has no ending',
           ));
         }
@@ -185,21 +195,23 @@ class Migration {
 
   String? _renamed(String file, String specifier) {
     if (specifier.startsWith('package:')) return null;
-    final target = p.normalize(p.join(p.dirname(file), specifier));
-    return moves.containsKey(target)
-        ? '${specifier.substring(0, specifier.length - p.extension(specifier).length)}.lah'
-        : null;
+    final target = moves[p.normalize(p.join(p.dirname(file), specifier))];
+    return target == null ? null : _besides(specifier, target);
   }
+
+  /// The path [old] with the file name of [target].
+  static String _besides(String old, String target) =>
+      '${old.substring(0, old.lastIndexOf('/') + 1)}${p.basename(target)}';
 
   /// [text] with the paths of files that move, as routes have them: from the
   /// folder of the application.
   String _paths(String text) => moves.isEmpty
       ? text
-      : text.replaceAllMapped(
-          _literals(moves.keys),
-          (match) =>
-              '${match[1]}${p.posix.withoutExtension(match[2]!)}.lah${match[1]}',
-        );
+      : text.replaceAllMapped(_literals(moves.keys), (match) {
+          final path = match[2]!;
+          final target = moves[p.normalize(p.join(_project.root, path))]!;
+          return '${match[1]}${_besides(path, target)}${match[1]}';
+        });
 
   RegExp _literals(Iterable<String> files) {
     final paths = [

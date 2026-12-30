@@ -26,6 +26,8 @@ void main() {
           '  <a href="/about.html">About</a>\n</body>\n</html>\n',
       'views/about.html': '<p>About</p>',
       'views/404.html': '<h1>Nothing here</h1>',
+      'views/shop.html': '<title>Shop</title><div module="shop.jsx"></div>',
+      'views/shop.jsx': 'export default () => <p>shop</p>;\n',
       'views/card.lah':
           "import { Card } from '../components/card.jsx';\n\n"
           'export default () => <Card />;\n',
@@ -38,6 +40,7 @@ void main() {
       'lib/app.dart':
           "final a = Route('/x', file: 'views/about.html');\n"
           "final b = render('components/app.jsx');\n"
+          "final d = render('views/shop.jsx');\n"
           "final c = 'https://example.com/other.html';\n",
     });
     final before = read('lib/app.dart');
@@ -45,7 +48,7 @@ void main() {
     var (code, output) = await lahg(folder, ['migrate', '--check']);
     expect(code, ExitCode.failure, reason: output);
     expect(output, contains('views/index.html -> views/index.lah'));
-    expect(output, contains('7 files to change, 1 places to look at'));
+    expect(output, contains('9 files to change, 1 places to look at'));
     expect(read('lib/app.dart'), before);
     expect(exists('views/index.lah'), isFalse);
 
@@ -72,12 +75,16 @@ function Index() {
 export default Index;
 ''');
     expect(read('views/404.lah'), contains('function Page404() {'));
+    // Files that had no address have none.
+    expect(output, contains('views/shop.jsx -> views/_shop.lah'));
+    expect(read('views/shop.lah'), contains("import Shop from './_shop.lah'"));
     expect(read('views/card.lah'), contains("'../components/card.lah'"));
     expect(read('components/app.lah'), contains('"./card.lah"'));
     expect(
       read('lib/app.dart'),
       "final a = Route('/x', file: 'views/about.lah');\n"
       "final b = render('components/app.lah');\n"
+      "final d = render('views/_shop.lah');\n"
       "final c = 'https://example.com/other.html';\n",
     );
     for (final gone in [
@@ -110,8 +117,8 @@ export default Index;
       'views/missing.html': '<div module="nowhere.jsx"></div>',
       'views/both.html': '<p>old</p>',
       'views/both.lah': 'export default () => <p>new</p>;\n',
-      'views/old.jsx': 'export default () => <p>old</p>;\n',
-      'views/old.lah':
+      'components/old.jsx': 'export default () => <p>old</p>;\n',
+      'components/old.lah':
           'export default () => <main><script>go()</script>'
           '<script src="https://maps.example/a.js"></script></main>;\n',
       'public/app.js': 'go();',
@@ -125,8 +132,8 @@ export default Index;
       'views/script.html: write it as a .lah page; it has a script of its own',
       'views/missing.html: write it as a .lah page; module not found',
       'views/both.html: both.lah exists as well and is the one that is shown',
-      'views/old.jsx: old.lah exists as well',
-      'views/old.lah:1: an application has no JavaScript of its own',
+      'components/old.jsx: old.lah exists as well',
+      'components/old.lah:1: an application has no JavaScript of its own',
       'public/app.js: an application has no JavaScript of its own',
       'public/a.html: it is never sent',
       '0 files changed, 8 places to look at',
@@ -137,6 +144,21 @@ export default Index;
       expect(read(path), text, reason: path);
     }
     expect(exists('views/index.lah'), isFalse);
+  });
+
+  test('a page that stays has its components', () async {
+    writeFiles(folder, {
+      'pubspec.yaml': _pubspec,
+      'views/index.html': '<div module="index.jsx"></div><script>go()</script>',
+      'views/index.jsx': 'export default () => <p>a</p>;\n',
+    });
+    expect((await lahg(folder, ['migrate'])).$1, ExitCode.failure);
+    expect(
+      read('views/index.html'),
+      '<div module="_index.lah"></div><script>go()</script>',
+    );
+    expect(exists('views/_index.lah'), isTrue);
+    expect((await lahg(folder, ['analyze'])).$1, ExitCode.success);
   });
 
   group('an .html page', () {

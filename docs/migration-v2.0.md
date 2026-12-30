@@ -64,6 +64,9 @@ See [the document](language.md#the-document) in the description of the language.
 
 ## What to look at afterwards
 
+- **Components in the folder of pages.** A `.jsx` file has no address, a `.lah` file in `views/`
+  has one. So `views/card.jsx` becomes `views/_card.lah`: names that start with `_` are not
+  pages. You may move it out of `views/` instead.
 - **Addresses that end with `.html`.** `/about.html` was the page as well as `/about`; now only
   the second is there. `lahg migrate` lists links to it in the application. For links from
   elsewhere, add a route that redirects.
