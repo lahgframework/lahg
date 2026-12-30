@@ -43,9 +43,9 @@ lahg dev
 | `lahg build` | builds it for production |
 | `lahg start` | runs what was built |
 | `lahg test` | runs its tests |
-| `lahg analyze` | checks `.lah`, `.jsx` and `.html` files without running anything |
-| `lahg format` | formats `.lah` and `.jsx` files |
-| `lahg migrate` | turns `.jsx` files and `.html` pages into `.lah` files, for LAHG 2.0 |
+| `lahg analyze` | checks `.lah` files without running anything |
+| `lahg format` | formats `.lah` files |
+| `lahg migrate` | turns `.jsx` files and `.html` pages of LAHG 1.x into `.lah` files |
 | `lahg doctor` | checks the installation and the project |
 | `lahg sdk info`, `verify`, `use` | shows and checks the installed SDK, makes a project use it |
 | `lahg language-server` | serves an editor (LSP over standard input and output) |
@@ -83,7 +83,8 @@ yourself is left alone.
 ### lahg create
 
 ```console
-lahg create <name> [--template minimal|ssr|fullstack|api] [--no-pub] [--lahg-path <folder>]
+lahg create <name> [--template minimal|ssr|fullstack|api] [--entry <page>]
+            [--no-pub] [--lahg-path <folder>]
 ```
 
 | Template | |
@@ -92,6 +93,10 @@ lahg create <name> [--template minimal|ssr|fullstack|api] [--no-pub] [--lahg-pat
 | `ssr` | pages rendered from data, shared components, a dynamic route, a 404 page |
 | `fullstack` | an interactive component, server functions, a SQLite database |
 | `api` | a JSON API without pages |
+
+`--entry` names the page at `/`: with `--entry dashboard` it is `views/dashboard.lah`, without
+it `views/home.lah`. The name is in `lib/app.dart`, as `entry`; to change it later, change it
+there and rename the file.
 
 The name must be a valid Dart package name (`my_app`). It may be a path; the last
 part is the name. An existing folder is only used when it is empty: no file is
@@ -113,7 +118,7 @@ What happens when a file changes:
 
 | Change | Effect |
 |---|---|
-| `.lah`, `.jsx`, `.html` | pages made of it reload |
+| `.lah` | pages made of it reload |
 | `.css` | the styles are replaced, the page stays as it is |
 | static files | all pages reload |
 | Dart code | the application is compiled and restarted, then all pages reload |
@@ -146,9 +151,8 @@ lahg build [--out-dir <folder>] [--strict] [--no-minify] [--source-maps]
            [--no-cache] [--clear-cache] [--report <file>]
 ```
 
-All `.lah`, `.jsx` and `.html` files are checked first; with `--strict`,
-warnings fail the build too. Code that is neither LAH nor Dart is
-[such a warning](../../docs/language.md#only-lah-and-dart). The output:
+All `.lah` files are checked first; with `--strict`, warnings fail the build too. Code that is
+neither LAH nor Dart is [an error](../../docs/language.md#only-lah-and-dart). The output:
 
 ```text
 build/
@@ -244,7 +248,7 @@ formatted.
 lahg migrate [--check]
 ```
 
-LAHG 2.0 accepts LAH and Dart only. This command renames `.jsx` files to `.lah`, writes
+Since 2.0, LAHG accepts LAH and Dart only. This command renames `.jsx` files to `.lah`, writes
 `.html` pages as `.lah` pages, and changes the imports and the paths in Dart that name them. A
 page is changed only if the result is without errors. What it cannot do, such as replacing a
 script, it lists, and ends with 1. With `--check` it changes nothing and ends with 1 when there

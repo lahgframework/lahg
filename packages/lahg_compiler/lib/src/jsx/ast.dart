@@ -32,13 +32,13 @@ class ImportStatement extends Statement {
     super.span,
   });
 
-  /// Module specifier, e.g. `'./styles.css'` or `'./card.jsx'`.
+  /// Module specifier, e.g. `'./styles.css'` or `'./card.lah'`.
   final String source;
 
-  /// `import App from './app.jsx'`
+  /// `import App from './app.lah'`
   final String? defaultName;
 
-  /// `import { Header, Footer as F } from './layout.jsx'`
+  /// `import { Header, Footer as F } from './layout.lah'`
   final Map<String, String> named; // local name -> exported name
 
   /// Where [source] is written, quotes included.

@@ -11,12 +11,12 @@ LAHG memerlukan [Dart SDK](https://dart.dev/get-dart) 3.14 atau yang lebih baru.
 ### Linux x64
 
 ```console
-url=https://github.com/lahgframework/lahg/releases/download/v1.9.0
-file=lahg-sdk-1.9.0-linux-x64.tar.gz
+url=https://github.com/lahgframework/lahg/releases/download/v2.0.0
+file=lahg-sdk-2.0.0-linux-x64.tar.gz
 curl -L -O "$url/$file" -O "$url/$file.sha256"
 sha256sum -c "$file.sha256"
 tar -xzf "$file"
-export PATH="$PATH:$PWD/lahg-sdk-1.9.0/bin"
+export PATH="$PATH:$PWD/lahg-sdk-2.0.0/bin"
 lahg doctor
 ```
 
@@ -27,12 +27,12 @@ Keluaran `sha256sum` harus memuat `OK`. Tambahkan baris `export` ke profil shell
 Jalankan perintah berikut di PowerShell:
 
 ```console
-$url = 'https://github.com/lahgframework/lahg/releases/download/v1.9.0'
-$file = 'lahg-sdk-1.9.0-windows-x64.tar.gz'
+$url = 'https://github.com/lahgframework/lahg/releases/download/v2.0.0'
+$file = 'lahg-sdk-2.0.0-windows-x64.tar.gz'
 curl.exe -L -O "$url/$file" -O "$url/$file.sha256"
 (Get-FileHash $file).Hash -eq (-split (Get-Content "$file.sha256"))[0]
 tar -xzf $file
-$env:PATH += ";$PWD\lahg-sdk-1.9.0\bin"
+$env:PATH += ";$PWD\lahg-sdk-2.0.0\bin"
 lahg doctor
 ```
 
@@ -41,11 +41,11 @@ Baris keempat harus menghasilkan `True`. Tambahkan folder `bin` ke variabel `Pat
 ### macOS dan platform lain
 
 ```console
-dart install 'lahg_cli@{git: {url: https://github.com/lahgframework/lahg.git, ref: v1.9.0, path: packages/lahg_cli}}'
+dart install 'lahg_cli@{git: {url: https://github.com/lahgframework/lahg.git, ref: v2.0.0, path: packages/lahg_cli}}'
 lahg doctor
 ```
 
-Jika `dart install` menampilkan sebuah folder, tambahkan folder tersebut ke `PATH`. Versi 1.9.0 tidak diuji di macOS dan Safari sebelum dirilis.
+Jika `dart install` menampilkan sebuah folder, tambahkan folder tersebut ke `PATH`. Versi 2.0.0 tidak diuji di macOS dan Safari sebelum dirilis.
 
 ## Membuat aplikasi
 
@@ -59,12 +59,14 @@ Buka `http://localhost:8080`. Halaman diperbarui setiap kali berkas disimpan. Ke
 
 | Lokasi | Isi |
 |---|---|
-| `views/` | Halaman. `views/about.lah` tersedia di `/about`. |
+| `views/` | Halaman. `views/about.lah` tersedia di `/about`, dan `views/home.lah` di `/`. |
 | `lib/app.dart` | Susunan aplikasi: data, server function, dan layanan |
 | `styles/` | CSS yang diimpor dari berkas `.lah` |
 | `public/` | Berkas yang dapat diunduh siapa saja |
 | `test/` | Pengujian |
 | `bin/server.dart` | Program yang menjalankan server |
+
+Nama halaman utama dapat ditentukan sendiri. `lahg create tugas --entry dashboard` membuat `views/dashboard.lah`, dan nilai `entry` di `lib/app.dart` menentukan halaman yang tersedia di `/`.
 
 Simpan komponen yang digunakan bersama di folder `components/`.
 
@@ -111,7 +113,7 @@ dependencies:
   lahg_ui:
     git:
       url: https://github.com/lahgframework/lahg.git
-      ref: v1.9.0
+      ref: v2.0.0
       path: packages/lahg_ui
 ```
 

@@ -268,11 +268,11 @@ void _resultFields() {
 
   final fragment = compiler.compile(
     '<p className={css`color: red;`}>hi</p>',
-    filename: 'snippet.jsx',
+    filename: 'snippet.lah',
   );
   _expect('fragment compiles', fragment.success, true);
   _expect('fragment carries css', fragment.css.contains('color: red'), true);
-  _expect('fragment carries filename', fragment.filename, 'snippet.jsx');
+  _expect('fragment carries filename', fragment.filename, 'snippet.lah');
   _expect(
     'fragment carries a hydration payload',
     fragment.hydration != null,
@@ -281,16 +281,16 @@ void _resultFields() {
 
   final noHydration = compiler.compile(
     '<p>hi</p>',
-    filename: 'plain.jsx',
+    filename: 'plain.lah',
     options: const CompilerOptions(emitHydration: false),
   );
   _expect('emitHydration false drops the payload', noHydration.hydration, null);
 
-  final failed = compiler.compile('<div>', filename: 'broken.jsx');
+  final failed = compiler.compile('<div>', filename: 'broken.lah');
   _expect('failed result has empty html', failed.html, '');
   _expect('failed result has empty css', failed.css, '');
   _expect('failed result has null hydration', failed.hydration, null);
-  _expect('failed result keeps the filename', failed.filename, 'broken.jsx');
+  _expect('failed result keeps the filename', failed.filename, 'broken.lah');
 
   // A state value JSON cannot represent produces a warning; with
   // warningsAsErrors the build fails and ships nothing.

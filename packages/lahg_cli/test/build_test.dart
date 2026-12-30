@@ -44,16 +44,12 @@ void main() {
       'dependencies:\n  ui:\n    path: ../ui\n',
     );
     change(
-      'views/index.lah',
+      'views/home.lah',
       'import',
       "import Badge from 'package:ui/badge.lah';\n"
           "import { extra } from 'package:ui/extra.lah';\nimport",
     );
-    change(
-      'views/index.lah',
-      '<h1>Posts</h1>',
-      '<h1><Badge text="New" /></h1>',
-    );
+    change('views/home.lah', '<h1>Posts</h1>', '<h1><Badge text="New" /></h1>');
     writeFiles(project, {
       '.env': 'SECRET=1',
       'public/.hidden': 'SECRET=1',
@@ -85,7 +81,7 @@ void main() {
         'app/public/style/extra.css',
         'app/styles/site.css',
         'app/views/404.lah',
-        'app/views/index.lah',
+        'app/views/home.lah',
         'app/views/post.lah',
         _server,
         'assets.json',
@@ -178,10 +174,10 @@ void main() {
       isEmpty,
     );
     final before = File('${dist.path}/lahg.json').lastModifiedSync();
-    change('views/index.lah', '</ul>', '');
+    change('views/home.lah', '</ul>', '');
     var (failed, why) = await lahg(project, ['build', '-o', 'dist']);
     expect(failed, ExitCode.compilation);
-    expect(why, contains('views/index.lah:'));
+    expect(why, contains('views/home.lah:'));
     expect(File('${dist.path}/lahg.json').lastModifiedSync(), before);
 
     // A folder that is not a build is never replaced.

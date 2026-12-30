@@ -19,10 +19,9 @@ import 'rendering/hydration_serializer.dart';
 ///    output into `<head>`,
 /// 3. inject the CSS collected during rendering (`import './styles.css'` and
 ///    `` css`...` `` templates) as a `<style>` tag,
-/// 4. wrap everything in a generated skeleton.
+/// 4. wrap everything in a document, unless the page returned `<html>`.
 ///
-/// Nothing about the `.lah` syntax differs from `.jsx` — this class only
-/// performs page assembly, never syntax translation.
+/// This class only performs page assembly, never syntax translation.
 class PageCompiler {
   PageCompiler({
     required this.runtime,
@@ -92,7 +91,7 @@ class PageCompiler {
   ///
   /// Throws [LahgException] when the file is missing or has no default
   /// export, and [ParseException]/[LexerException] when it is not valid
-  /// JSX — the same errors a `.jsx` module produces.
+  /// LAH.
   String render(File file, {Map<Object?, Object?> props = const {}}) {
     final path = LahgRuntime.normalizePath(file.absolute.path);
     final body = runtime.renderModule(path, props: props);
@@ -247,7 +246,7 @@ class PageCompiler {
   static final _svg = RegExp(r'<svg\b[\s\S]*?</svg>', caseSensitive: false);
   static final _lateHead = RegExp(r'<(?:title|meta)\b', caseSensitive: false);
 
-  /// Wraps a render's body in the generated skeleton, keeping the render's
+  /// Wraps a render's body in the document, keeping the render's
   /// CSS, state, hydration payload and warnings intact. [path] is the
   /// module's display path — it drives the `<title>` fallback.
   RenderResult _assemblePath(String path, RenderResult result) {

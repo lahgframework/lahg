@@ -52,7 +52,7 @@ class SourceModule {
   final String path;
   final String text;
 
-  /// Its names, or `null` when it does not parse or is not a module (`.html`).
+  /// Its names, or `null` when it does not parse.
   final ModuleNames? names;
 
   /// Why it does not parse.
@@ -62,7 +62,7 @@ class SourceModule {
   final bool hasDefault;
 }
 
-/// Reads and checks the `.lah`, `.jsx` and `.html` files of one application.
+/// Reads and checks the `.lah` files of one application.
 ///
 /// Files are parsed once per content. Text handed to [edit] stands in for
 /// what is on disk, as an editor needs.
@@ -145,9 +145,6 @@ class LahgProject {
     String text, [
     SourceMapping? mapping,
   ]) {
-    if (path.toLowerCase().endsWith('.html')) {
-      return SourceModule._(path, text);
-    }
     final parser = Parser(text, file: path, mapping: mapping);
     try {
       final names = ModuleNames(parser.parseProgram());
@@ -175,10 +172,7 @@ class LahgProject {
     final module = this.module(path);
     if (module == null) return const {};
     final specifiers =
-        module.names?.imports.map((i) => i.source) ??
-        (module.error == null
-            ? HtmlDocument(module.text).modulePaths
-            : const <String>[]);
+        module.names?.imports.map((i) => i.source) ?? const <String>[];
     return {
       for (final specifier in specifiers)
         if (_tryResolve(path, specifier) case final target?) target,
@@ -217,6 +211,7 @@ class LahgProject {
   /// one passes to them, comes last: [Diagnostic.file] tells.
   List<Diagnostic> check(String path, {bool page = false}) {
     final file = LahgRuntime.normalizePath(path);
+    if (foreignFile(file) case final found?) return [found];
     final module = this.module(file);
     if (module == null) {
       return [
@@ -224,17 +219,9 @@ class LahgProject {
       ];
     }
     if (module.error case final error?) return [error];
-    final names = module.names;
-    if (names == null) {
-      // Others may be output of a tool, such as an exported website.
-      final isSource = page || HtmlDocument(module.text).modulePaths.isNotEmpty;
-      return [if (isSource) ?foreignFile(file), ..._checkHtml(module)];
-    }
+    final names = module.names!;
 
-    final found = <Diagnostic>[
-      ?foreignFile(file),
-      ...foreignScripts(file, names),
-    ];
+    final found = <Diagnostic>[...foreignScripts(file, names)];
     var routes = const <DeclaredRoute>[];
     try {
       routes = ModuleMetadata.parse(module.text, file: file).routes;
@@ -317,7 +304,18 @@ class LahgProject {
       }
       return;
     }
+    // One that is gone is "not found", as `lahg migrate` renames them.
     final imported = module(target);
+    if (foreignFile(target) case final found? when imported != null) {
+      yield _error(
+        file,
+        import.sourceSpan,
+        found.code,
+        found.message,
+        suggestion: found.suggestion,
+      );
+      return;
+    }
     if (imported == null) {
       yield _error(
         file,
@@ -348,17 +346,6 @@ class LahgProject {
       );
     }
   }
-
-  List<Diagnostic> _checkHtml(SourceModule module) => [
-    for (final path in HtmlDocument(module.text).modulePaths)
-      if (this.module(resolve(module.path, path)) == null)
-        _error(
-          module.path,
-          null,
-          LahgErrorCodes.importNotFound,
-          'module not found: $path',
-        ),
-  ];
 
   static Diagnostic _error(
     String file,

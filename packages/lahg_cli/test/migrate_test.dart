@@ -158,7 +158,10 @@ export default Index;
       '<div module="_index.lah"></div><script>go()</script>',
     );
     expect(exists('views/_index.lah'), isTrue);
-    expect((await lahg(folder, ['analyze'])).$1, ExitCode.success);
+    // The page is still to be written.
+    final (code, output) = await lahg(folder, ['analyze']);
+    expect(code, ExitCode.compilation);
+    expect(output, contains('pages are .lah files, not .html'));
   });
 
   group('an .html page', () {

@@ -1,4 +1,4 @@
-/// Static analysis of `.lah` and `.jsx` modules, without rendering them:
+/// Static analysis of `.lah` modules, without rendering them:
 /// diagnostics, import graph, name resolution, completion and formatting.
 ///
 /// Everything is derived from the lexer, parser and import resolver of

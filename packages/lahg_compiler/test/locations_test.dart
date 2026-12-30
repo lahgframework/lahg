@@ -134,21 +134,21 @@ Future<void> _asyncErrors() async {
 }
 
 void _imports() {
-  _write('card.jsx', 'export function Card() {\n  return <b>{oops}</b>;\n}');
-  _write('broken.jsx', 'export function Card() {\n  return <b>;\n}');
+  _write('card.lah', 'export function Card() {\n  return <b>{oops}</b>;\n}');
+  _write('broken.lah', 'export function Card() {\n  return <b>;\n}');
   _write(
     'page.lah',
-    "import { Card } from './card.jsx';\nfunction P() {\n  return <Card/>;\n}\nexport default P;",
+    "import { Card } from './card.lah';\nfunction P() {\n  return <Card/>;\n}\nexport default P;",
   );
   _write(
     'page2.lah',
-    "\nimport { Card } from './broken.jsx';\nexport default Card;",
+    "\nimport { Card } from './broken.lah';\nexport default Card;",
   );
   _write(
     'page3.lah',
-    "\nimport { Nope } from './card.jsx';\nexport default Nope;",
+    "\nimport { Nope } from './card.lah';\nexport default Nope;",
   );
-  _write('page4.lah', "\n\nimport X from './gone.jsx';\nexport default X;");
+  _write('page4.lah', "\n\nimport X from './gone.lah';\nexport default X;");
   final compiler = LahgCompiler(root: _dir.path);
   String describe(String page) {
     final d = compiler.compilePage(File('${_dir.path}/$page')).errors.single;
@@ -158,11 +158,11 @@ void _imports() {
   _expect(
     'a render error names the imported module',
     describe('page.lah'),
-    'card.jsx:2:14 LAHG1009',
+    'card.lah:2:14 LAHG1009',
   );
   _expect(
     'a parse error names the imported module',
-    describe('page2.lah').startsWith('broken.jsx:3:'),
+    describe('page2.lah').startsWith('broken.lah:3:'),
     true,
   );
   _expect(
@@ -179,7 +179,7 @@ void _imports() {
 
 void _nameSpans() {
   const source =
-      "import A, { B as C } from './x.jsx';\n"
+      "import A, { B as C } from './x.lah';\n"
       'const { d, e: f = 1 } = A;\n'
       'function g(h, { i }) { return <A.Z/>; }\n'
       'const j = (k) => k;\n';
@@ -187,13 +187,13 @@ void _nameSpans() {
       source.substring(span!.start.offset, span.end.offset);
   final [import, destructured, function, arrow] = Parser(
     source,
-    file: 'm.jsx',
+    file: 'm.lah',
   ).parseProgram();
   import as ImportStatement;
   _expect('import default', text(import.defaultNameSpan), 'A');
   _expect('import named', text(import.namedSpans['C']), 'B as C');
-  _expect('import source', text(import.sourceSpan), "'./x.jsx'");
-  _expect('spans carry the file', import.span!.file, 'm.jsx');
+  _expect('import source', text(import.sourceSpan), "'./x.lah'");
+  _expect('spans carry the file', import.span!.file, 'm.lah');
   _expect(
     'bindings',
     [

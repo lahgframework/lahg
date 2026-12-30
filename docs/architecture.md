@@ -1,6 +1,6 @@
 # LAHG Framework Architecture
 
-> **Milestone:** v1.9.0 (sections below
+> **Milestone:** v2.0.0 (sections below
 > describe the v0.1.0 Foundation unless they say otherwise)
 > **Status legend:** ✅ Implemented · 🟡 Partially implemented · 📋 Planned
 
@@ -15,7 +15,7 @@ instructions; the server routes HTTP traffic to rendered pages; the
 browser runtime executes the instructions to make pages interactive.
 
 ```text
- .lah / .jsx source
+ .lah source
         │
         ▼
  ┌────────────────┐   ┌─────────────────┐   ┌──────────────────┐
@@ -91,7 +91,7 @@ Zero LAHG dependencies (Dart SDK only). Contains:
 | Optimizer | `src/optimizer/` | constant folding, dead code, static markup; `shakeModules` for whole applications |
 | Middle-end | `src/jsx/interpreter.dart` | evaluate module (scope, hooks, islands) |
 | Codegen | same emitter | HTML (escaped) + `data-lahg-*` + CSS |
-| Assembly | `src/page.dart` | document skeleton, head hoisting |
+| Assembly | `src/page.dart` | the document, head hoisting |
 | State behind props | `src/jsx/origin.dart` | which state a value inside a component without state comes from |
 | Plugins | `src/plugins/` | `CompilerPlugin`, `BuildPlugin`, `SourceEditor` |
 | Module graph | `src/module_graph.dart` | who imports whom; what an edited file concerns |
@@ -292,7 +292,7 @@ expression. State cells and rows whose names clash get names of their own (`n_2`
 module with no props, where a missing list has one item, both sides of a condition on
 missing data are rendered, and a component that fails is skipped.
 
-### Islands inside of islands (v1.9.0)
+### Islands inside of islands (v1.8.0)
 
 An island has state of its own, and may use what belongs to those around it: their state,
 and the items of their lists. `RenderContext.linkTo` gives each a name in every island on

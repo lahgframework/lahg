@@ -1,0 +1,14 @@
+function Index() {
+  return (
+    <html>
+      <head>
+        <title>Contact</title>
+      </head>
+      <body>
+        <p>Halaman contact (contact/index.lah).</p>
+      </body>
+    </html>
+  );
+}
+
+export default Index;

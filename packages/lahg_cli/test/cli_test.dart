@@ -171,7 +171,7 @@ void main() {
     });
 
     test(
-      'warn of what is neither LAH nor Dart, and fail for it with --strict',
+      'fail for a component or a page that is no .lah file and for scripts',
       () async {
         writeFiles(folder, {
           'pubspec.yaml': _pubspec,
@@ -181,19 +181,77 @@ void main() {
           'public/site.css': 'p {}',
         });
         final (code, output) = await lahg(folder, ['analyze', '--json']);
-        expect(code, ExitCode.success);
+        expect(code, ExitCode.compilation);
         final problems = (jsonDecode(output) as List).cast<Map>();
         expect(problems.map((p) => p['file']), [
-          'views/old.jsx',
           'public/app.js',
+          'views/old.jsx',
         ]);
         expect(problems.map((p) => p['code']), everyElement('LAHG2004'));
-        expect(
-          (await lahg(folder, ['analyze', '--strict'])).$1,
-          ExitCode.compilation,
-        );
       },
     );
+
+    test('what is no code of the application is left alone', () async {
+      writeFiles(folder, {
+        'pubspec.yaml': _pubspec,
+        'views/index.lah':
+            'export default ({ k }) => (\n  <main>\n'
+            '    <script type="application/ld+json">{\'{}\'}</script>\n'
+            '  </main>\n);\n',
+        // Output of tools, notes, and what has no address.
+        'doc/api/index.html': '<script>go()</script>',
+        'doc/api/search.js': 'go();',
+        'tool/build.js': 'go();',
+        'views/_old.html': '<p>a</p>',
+        'public/site.css': 'p {}',
+        'public/data.json': '{}',
+      });
+      final (code, output) = await lahg(folder, ['analyze', '--strict']);
+      expect(code, ExitCode.success, reason: output);
+      expect(output, contains('no problems in 1 files'));
+    });
+
+    test('a script of another site fails only with --strict', () async {
+      writeFiles(folder, {
+        'pubspec.yaml': _pubspec,
+        'views/index.lah':
+            'export default ({ k }) => '
+            '<script src={`https://maps.example/js?key=\${k}`} />;\n',
+      });
+      final (code, output) = await lahg(folder, ['analyze']);
+      expect(code, ExitCode.success, reason: output);
+      expect(output, contains('0 errors, 1 warnings'));
+      expect(
+        (await lahg(folder, ['analyze', '--strict'])).$1,
+        ExitCode.compilation,
+      );
+    });
+
+    test('every ending counts, however it is written', () async {
+      final files = {
+        'views/A.HTML': '<p>a</p>',
+        'components/B.JSX': 'export default () => <p>a</p>;\n',
+        'public/c.mjs': 'go();',
+        'public/d/e.cjs': 'go();',
+        'public/f.html': '<p>a</p>',
+      };
+      writeFiles(folder, {
+        'pubspec.yaml': _pubspec,
+        'views/index.lah': 'export default () => <p>a</p>;\n',
+        ...files,
+      });
+      final (code, output) = await lahg(folder, ['analyze', '--json']);
+      expect(code, ExitCode.compilation);
+      expect(
+        (jsonDecode(output) as List).map((p) => (p as Map)['file']),
+        unorderedEquals(files.keys),
+      );
+      // It formats modules only.
+      expect((await lahg(folder, ['format'])).$1, ExitCode.success);
+      for (final MapEntry(:key, :value) in files.entries) {
+        expect(File('${folder.path}/$key').readAsStringSync(), value);
+      }
+    });
 
     test('format changes what --check complains about', () async {
       writeFiles(folder, {
@@ -270,9 +328,15 @@ void main() {
       expect(code, 0, reason: output);
       expect(output, contains('cd app\n  dart pub get\n  lahg dev'));
       final project = Directory('${folder.path}/app');
-      expect(File('${project.path}/views/index.lah').existsSync(), isTrue);
+      expect(
+        [
+          for (final file in Directory('${project.path}/views').listSync())
+            file.uri.pathSegments.last,
+        ],
+        ['home.lah'],
+      );
 
-      final views = File('${project.path}/views/index.lah')
+      final views = File('${project.path}/views/home.lah')
         ..writeAsStringSync('mine');
       final (again, reason) = await lahg(folder, [
         'create', 'app', '--no-pub', //
@@ -285,6 +349,49 @@ void main() {
       expect((await lahg(folder, ['create', 'empty', '--no-pub'])).$1, 0);
       File('${folder.path}/file').writeAsStringSync('mine');
       expect((await lahg(folder, ['create', 'file', '--no-pub'])).$1, 1);
+    });
+
+    test('the page at / has the name that --entry gives', () async {
+      for (final (i, (template, name, file)) in [
+        ('minimal', 'dashboard', 'dashboard'),
+        ('ssr', 'sign-in.lah', 'sign-in'),
+        ('fullstack', 'Task_List2', 'Task_List2'),
+        ('minimal', 'index', 'index'),
+      ].indexed) {
+        final (code, output) = await lahg(folder, [
+          'create', 'app$i', '--no-pub', '-t', template, '--entry', name, //
+        ]);
+        expect(code, 0, reason: output);
+        String read(String path) =>
+            File('${folder.path}/app$i/$path').readAsStringSync();
+        expect(read('views/$file.lah'), contains('export default Home;'));
+        expect(read('lib/app.dart'), contains("entry = '$file.lah';"));
+        expect(
+          File('${folder.path}/app$i/views/home.lah').existsSync(),
+          isFalse,
+        );
+      }
+    });
+
+    test('refuses an --entry that cannot be a page', () async {
+      for (final (template, name, reason) in [
+        ('minimal', '', 'cannot name a page'),
+        ('minimal', '_home', 'cannot name a page'),
+        ('minimal', '../home', 'cannot name a page'),
+        ('minimal', 'shop/home', 'cannot name a page'),
+        ('minimal', '404', 'cannot name a page'),
+        ('minimal', 'home.html', 'cannot name a page'),
+        ('minimal', 'my page', 'cannot name a page'),
+        ('ssr', 'Post', 'has another page called "Post"'),
+        ('api', 'home', 'has no pages'),
+      ]) {
+        final (code, output) = await lahg(folder, [
+          'create', 'app', '--no-pub', '-t', template, '--entry', name, //
+        ]);
+        expect(code, ExitCode.usage, reason: name);
+        expect(output, contains(reason), reason: name);
+      }
+      expect(folder.listSync(), isEmpty);
     });
 
     test('refuses names that are not package names', () async {

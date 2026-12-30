@@ -24,7 +24,7 @@ class FormatCommand extends LahgCommand {
 
   @override
   String get description =>
-      'Format .lah and .jsx files: indentation, trailing space, blank lines.';
+      'Format .lah files: indentation, trailing space, blank lines.';
 
   @override
   String get invocation => 'lahg format [files or folders]';
@@ -47,9 +47,7 @@ class FormatCommand extends LahgCommand {
           usageException('there is no "$argument"');
       }
     }
-    files.removeWhere(
-      (file) => !const {'.lah', '.jsx'}.contains(p.extension(file)),
-    );
+    files.removeWhere((file) => p.extension(file) != '.lah');
 
     final check = argResults!.flag('check');
     var changed = 0;

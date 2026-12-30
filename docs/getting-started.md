@@ -10,18 +10,18 @@ this documentation. Take the one for your platform from the
 [releases](https://github.com/lahgframework/lahg/releases), and the `.sha256` next to it:
 
 ```console
-sha256sum -c lahg-sdk-1.9.0-linux-x64.tar.gz.sha256
-tar -xzf lahg-sdk-1.9.0-linux-x64.tar.gz
-export PATH="$PATH:$PWD/lahg-sdk-1.9.0/bin"
+sha256sum -c lahg-sdk-2.0.0-linux-x64.tar.gz.sha256
+tar -xzf lahg-sdk-2.0.0-linux-x64.tar.gz
+export PATH="$PATH:$PWD/lahg-sdk-2.0.0/bin"
 lahg sdk verify
 ```
 
 On macOS `shasum -a 256 -c` does the first step. In PowerShell:
 
 ```powershell
-(Get-FileHash lahg-sdk-1.9.0-windows-x64.tar.gz).Hash   # compare with the .sha256 file
-tar -xzf lahg-sdk-1.9.0-windows-x64.tar.gz
-$env:PATH += ";$PWD\lahg-sdk-1.9.0\bin"
+(Get-FileHash lahg-sdk-2.0.0-windows-x64.tar.gz).Hash   # compare with the .sha256 file
+tar -xzf lahg-sdk-2.0.0-windows-x64.tar.gz
+$env:PATH += ";$PWD\lahg-sdk-2.0.0\bin"
 lahg sdk verify
 ```
 
@@ -65,14 +65,16 @@ terminal and over the page.
 
 | Path | What it is |
 |---|---|
-| `views/` | pages; `views/about.lah` is served at `/about` |
+| `views/` | pages; `views/about.lah` is served at `/about`, `views/home.lah` at `/` |
 | `components/` | what pages are made of |
 | `styles/`, `public/` | stylesheets; files anyone may download |
 | `lib/app.dart` | builds the application: routes, data, functions for the browser |
 | `bin/server.dart` | starts it |
 | `test/` | tests |
 
-The other templates are `minimal`, `ssr` and `api`.
+The other templates are `minimal`, `ssr` and `api`. The page at `/` can have any name:
+`lahg create shop --entry dashboard` begins with `views/dashboard.lah`, and `entry` in
+`lib/app.dart` says which one it is.
 
 ## A page
 

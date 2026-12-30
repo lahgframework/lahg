@@ -144,28 +144,28 @@ Future<void> _routing() async {
 
   // URL resolution -----------------------------------------------------------
   _expect(
-    'route / resolves to index.html',
+    'route / resolves to index.lah',
     lahg.resolvePage('/')?.split('/').last,
-    'index.html',
+    'index.lah',
   );
   _expect(
-    'route /about resolves to about.html (pretty URL)',
+    'route /about resolves to about.lah (pretty URL)',
     lahg.resolvePage('/about')?.split('/').last,
-    'about.html',
+    'about.lah',
   );
   _expect(
-    'route /about.html resolves directly',
-    lahg.resolvePage('/about.html')?.split('/').last,
-    'about.html',
+    'route /about.html is no page',
+    lahg.resolvePage('/about.html'),
+    null,
   );
   _expect(
-    'route /contact resolves to contact/index.html',
-    lahg.resolvePage('/contact')?.endsWith('contact/index.html'),
+    'route /contact resolves to contact/index.lah',
+    lahg.resolvePage('/contact')?.endsWith('contact/index.lah'),
     true,
   );
   _expect(
     'route /contact/ with trailing slash resolves',
-    lahg.resolvePage('/contact/')?.endsWith('contact/index.html'),
+    lahg.resolvePage('/contact/')?.endsWith('contact/index.lah'),
     true,
   );
   _expect('unknown route resolves to null', lahg.resolvePage('/missing'), null);
@@ -174,7 +174,7 @@ Future<void> _routing() async {
     lahg.resolvePage('/../../pubspec.yaml'),
     null,
   );
-  _expect('404.html is not a public route', lahg.resolvePage('/404'), null);
+  _expect('404.lah is not a public route', lahg.resolvePage('/404'), null);
   _expect(
     'route /login resolves to login.lah (page module)',
     lahg.resolvePage('/login')?.split('/').last,
@@ -186,14 +186,32 @@ Future<void> _routing() async {
     'login.lah',
   );
   _expect(
-    'route /dual prefers dual.lah over dual.html',
+    'route /dual resolves to dual.lah',
     lahg.resolvePage('/dual')?.split('/').last,
     'dual.lah',
   );
   _expect(
-    'pages lists every route automatically (html and lah)',
+    'pages lists every route automatically ',
     lahg.pages.join(', '),
     '/, /about, /contact, /dual, /login',
+  );
+
+  final former = _tempDir();
+  File('${former.path}/old.html').writeAsStringSync('<p>old</p>');
+  File('${former.path}/old.jsx').writeAsStringSync('export default 1;');
+  final formerLahg = Lahg(root: former.path);
+  _expect(
+    'a page that is no .lah file has no address',
+    (formerLahg.resolvePage('/old'), formerLahg.pages.length),
+    (null, 0),
+  );
+  _expect(
+    'a page that is no .lah file is named',
+    formerLahg.pageConflicts.join('\n'),
+    'old.html is not served: pages and components are .lah files; '
+        'run "lahg migrate"\n'
+        'old.jsx is not served: pages and components are .lah files; '
+        'run "lahg migrate"',
   );
 
   // Assets --------------------------------------------------------------------
@@ -203,8 +221,8 @@ Future<void> _routing() async {
     true,
   );
   _expect(
-    'html files are pages, not assets',
-    lahg.resolveAsset('/about.html'),
+    'html files are never sent',
+    formerLahg.resolveAsset('/old.html'),
     null,
   );
   _expect(
@@ -214,7 +232,7 @@ Future<void> _routing() async {
   );
   _expect(
     'jsx source is never served as an asset',
-    lahg.resolveAsset('/app.jsx'),
+    formerLahg.resolveAsset('/old.jsx'),
     null,
   );
   _expect(
@@ -322,9 +340,9 @@ Future<void> _routing() async {
 
   // Serving ---------------------------------------------------------------------
   final home = await _fetch(lahg, '/');
-  _expect('GET / renders index.html', home.status, HttpStatus.ok);
+  _expect('GET / renders index.lah', home.status, HttpStatus.ok);
   _expect(
-    'GET / contains the rendered JSX',
+    'GET / contains the rendered component',
     home.body.contains('<h1 class="title">Halo World</h1>'),
     true,
   );
@@ -333,15 +351,15 @@ Future<void> _routing() async {
   _expect('GET /about responds 200', about.status, HttpStatus.ok);
   _expect('GET /about has Content-Type text/html', about.type, 'text/html');
   _expect(
-    'GET /about renders its own JSX module',
+    'GET /about renders its own component',
     about.body.contains('<h1 class="title">Tentang</h1>'),
     true,
   );
 
   final contact = await _fetch(lahg, '/contact');
   _expect(
-    'GET /contact serves contact/index.html',
-    contact.body.contains('contact/index.html'),
+    'GET /contact serves contact/index.lah',
+    contact.body.contains('contact/index.lah'),
     true,
   );
 
@@ -366,11 +384,7 @@ Future<void> _routing() async {
   );
 
   final dual = await _fetch(lahg, '/dual');
-  _expect(
-    'GET /dual serves dual.lah (wins over dual.html)',
-    dual.body.contains('Versi .lah'),
-    true,
-  );
+  _expect('GET /dual serves dual.lah', dual.body.contains('Versi .lah'), true);
 
   final lahSource = await _fetch(lahg, '/login.lah');
   _expect(
@@ -379,22 +393,22 @@ Future<void> _routing() async {
     false,
   );
 
-  final jsxSource = await _fetch(lahg, '/app.jsx');
+  final partSource = await _fetch(lahg, '/_app.lah');
   _expect(
-    'GET /app.jsx responds 404 (source leak closed)',
-    jsxSource.status,
+    'GET /_app.lah responds 404 (source leak closed)',
+    partSource.status,
     HttpStatus.notFound,
   );
   _expect(
-    'GET /app.jsx does not leak jsx source',
-    jsxSource.body.contains('export'),
+    'GET /_app.lah does not leak its source',
+    partSource.body.contains('export'),
     false,
   );
 
   final missing = await _fetch(lahg, '/missing');
   _expect('GET /missing responds 404', missing.status, HttpStatus.notFound);
   _expect(
-    'GET /missing renders the custom 404.html page',
+    'GET /missing renders the custom 404.lah page',
     missing.body.contains('Halaman tidak ditemukan'),
     true,
   );
@@ -424,11 +438,8 @@ Future<void> _routing() async {
 
   // serve() turns render errors into 500 ---------------------------------------
   final broken = _tempDir();
-  File('${broken.path}/bad.jsx')
+  File('${broken.path}/index.lah')
       .writeAsStringSync('function B() { throw "gagal"; }\nexport default B;');
-  File(
-    '${broken.path}/index.html',
-  ).writeAsStringSync('<html><body><div module="bad.jsx"></div></body></html>');
   final brokenResponse = await _fetch(
     Lahg(root: broken.path, exposeErrors: true),
     '/',
@@ -525,8 +536,8 @@ Future<void> _oopRouting() async {
   }
 
   // Layout: pages live in views/, the rest of the tree never becomes a route.
-  write('secret.html', '<html><body><p>ROOT SECRET</p></body></html>');
-  write('views/index.html', '<html><body><p>INDEX VIEWS</p></body></html>');
+  write('secret.lah', 'export default () => <p>ROOT SECRET</p>;');
+  write('views/index.lah', 'export default () => <p>INDEX VIEWS</p>;');
   write('views/tentang.lah', '''
 function Tentang() {
   return <div><p>HALAMAN TENTANG</p></div>;
@@ -605,8 +616,8 @@ export const route = '/cari';
     true,
   );
   _expect(
-    'views: / maps to views/index.html',
-    lahg.resolvePage('/')?.replaceAll('\\', '/').endsWith('views/index.html'),
+    'views: / maps to views/index.lah',
+    lahg.resolvePage('/')?.replaceAll('\\', '/').endsWith('views/index.lah'),
     true,
   );
   _expect(
@@ -633,9 +644,9 @@ export const route = '/cari';
   final draft = await _fetch(lahg, '/_draft');
   _expect('GET /_draft answers 404', draft.status, HttpStatus.notFound);
 
-  final secret = await _fetch(lahg, '/secret.html');
+  final secret = await _fetch(lahg, '/secret.lah');
   _expect(
-    'a root .html outside views/ is never served',
+    'a root .lah outside views/ is never served',
     secret.status,
     HttpStatus.notFound,
   );
@@ -933,7 +944,7 @@ Future<void> _scanCache() async {
     file.writeAsStringSync(content);
   }
 
-  write('views/index.html', '<html><body><p>AWAL</p></body></html>');
+  write('views/index.lah', 'export default () => <p>AWAL</p>;');
   final lahg = Lahg(root: app.path, views: 'views');
 
   final first = await _fetch(lahg, '/');
@@ -1111,13 +1122,6 @@ function Page({ items }) {
 
 export default Page;
 ''');
-  File('${dir.path}/async.html').writeAsStringSync(
-    '<html><head></head><body><div module="static.jsx"></div></body></html>',
-  );
-  File('${dir.path}/static.jsx').writeAsStringSync(
-    "function App() { return <p>statik</p>; }\nexport default App;",
-  );
-
   final lahg = Lahg(
     root: dir.path,
     data: (page, params, query) async {
@@ -1143,13 +1147,6 @@ export default Page;
   _expect(
     'renderPageAsync awaits the data provider',
     html.contains('<li>satu</li>') && html.contains('<li>dua</li>'),
-    true,
-  );
-
-  final skeleton = await lahg.renderPageAsync('async.html', const {}, const {});
-  _expect(
-    'renderPageAsync renders HTML skeletons too',
-    skeleton.contains('<p>statik</p>'),
     true,
   );
 
@@ -1229,17 +1226,17 @@ Future<void> _clientRuntime() async {
     false,
   );
 
-  final skeleton = on.renderPage('marked.html', const {}, const {});
+  final document = on.renderPage('marked.lah', const {}, const {});
   _expect(
-    'an HTML skeleton with markers gets the tag too',
-    skeleton.contains(clientRuntimeTag),
+    'a page that returns <html>, with markers, gets the tag too',
+    document.contains(clientRuntimeTag),
     true,
   );
 
-  final selfContained = on.renderPage('selfcontained.html', const {}, const {});
+  final selfContained = on.renderPage('selfcontained.lah', const {}, const {});
   _expect(
     'a page that already ships the tag keeps exactly one',
-    selfContained.split(clientRuntimeTag).length - 1,
+    selfContained.split(clientRuntimeUrl).length - 1,
     1,
   );
 
@@ -1309,125 +1306,13 @@ Future<void> _clientRuntime() async {
 // ---------------------------------------------------------------------------
 
 void _documentEdgeCases() {
-  // Multiple sibling modules ------------------------------------------------
-  final multi = _tempDir();
-  File('${multi.path}/a.jsx').writeAsStringSync('export default <i>AAA</i>;');
-  File('${multi.path}/b.jsx').writeAsStringSync('export default <b>BBB</b>;');
-  File('${multi.path}/multi.html').writeAsStringSync('''
-<html><body>
-<div module="a.jsx"></div>
-<div module="b.jsx"></div>
-</body></html>
-''');
-  final multiHtml = Lahg(root: multi.path).render('multi.html');
-  _expect(
-    'multiple sibling modules all render',
-    multiHtml.contains('<i>AAA</i>') && multiHtml.contains('<b>BBB</b>'),
-    true,
-  );
-
-  // Nested modules: outer wins ----------------------------------------------
-  final nested = _tempDir();
-  File('${nested.path}/outer.jsx')
-      .writeAsStringSync('export default <section>OUTER</section>;');
-  File('${nested.path}/inner.jsx')
-      .writeAsStringSync('export default <section>INNER</section>;');
-  File('${nested.path}/nested.html').writeAsStringSync('''
-<html><body>
-<div module="outer.jsx"><div module="inner.jsx"></div></div>
-</body></html>
-''');
-  final nestedHtml = Lahg(root: nested.path).render('nested.html');
-  _expect(
-    'nested module placeholders do not corrupt the document',
-    nestedHtml.contains('<section>OUTER</section>') &&
-        nestedHtml.contains('</html>'),
-    true,
-  );
-
-  // Self-closing module placeholder ------------------------------------------
-  final selfClose = _tempDir();
-  File('${selfClose.path}/one.jsx')
-      .writeAsStringSync('export default <b>ONE</b>;');
-  File('${selfClose.path}/sc.html')
-      .writeAsStringSync('<html><body><div module="one.jsx" /></body></html>');
-  _expect(
-    'self-closing module placeholder becomes a full element',
-    Lahg(root: selfClose.path).render('sc.html'),
-    '<html><body><div module="one.jsx"><b>ONE</b></div></body></html>',
-  );
-
-  // Script with `<` inside the skeleton ---------------------------------------
-  final scripty = _tempDir();
-  File('${scripty.path}/m.jsx').writeAsStringSync('export default <b>M</b>;');
-  File('${scripty.path}/s.html').writeAsStringSync('''
-<html><head><script>if (1 < 2) { console.log("a < b"); }</script></head>
-<body><div module="m.jsx"></div></body></html>
-''');
-  final scriptHtml = Lahg(root: scripty.path).render('s.html');
-  _expect(
-    'script content with `<` is left untouched',
-    scriptHtml.contains('if (1 < 2)') && scriptHtml.contains('<b>M</b>'),
-    true,
-  );
-
-  // Comment containing a module attribute -------------------------------------
-  final commented = _tempDir();
-  File('${commented.path}/c.jsx').writeAsStringSync('export default <b>C</b>;');
-  File('${commented.path}/c.html').writeAsStringSync(
-    '<html><body><!-- <div module="c.jsx"></div> --><p>keep</p></body></html>',
-  );
-  _expect(
-    'module attributes inside comments are ignored',
-    Lahg(root: commented.path).render('c.html').contains('<b>C</b>'),
-    false,
-  );
-
-  // No <head>: style goes after <body> ----------------------------------------
-  final noHead = _tempDir();
-  File('${noHead.path}/n.jsx').writeAsStringSync('''
-import './n.css';
-export default <p>n</p>;
-''');
-  File('${noHead.path}/n.css').writeAsStringSync('p { color: red; }');
-  File(
-    '${noHead.path}/n.html',
-  ).writeAsStringSync('<html><body><div module="n.jsx"></div></body></html>');
-  final noHeadHtml = Lahg(root: noHead.path).render('n.html');
-  _expect(
-    'style is injected when there is no <head>',
-    noHeadHtml.contains('<style>') &&
-        noHeadHtml.indexOf('<style>') > noHeadHtml.indexOf('<body>'),
-    true,
-  );
-
-  // Uppercase closing head -----------------------------------------------------
-  final upper = _tempDir();
-  File('${upper.path}/u.css').writeAsStringSync('p { margin: 0; }');
-  File('${upper.path}/u.jsx').writeAsStringSync('''
-import './u.css';
-export default <p>u</p>;
-''');
-  File('${upper.path}/u.html').writeAsStringSync('''
-<HTML><HEAD><TITLE>U</TITLE></HEAD>
-<BODY><DIV module="u.jsx"></DIV></BODY></HTML>
-''');
-  final upperHtml = Lahg(root: upper.path).render('u.html');
-  _expect(
-    'uppercase tags are handled (</HEAD>, <DIV>)',
-    upperHtml.contains('</HEAD>') &&
-        upperHtml.contains('<style>') &&
-        upperHtml.contains('<p>u</p>'),
-    true,
-  );
-
-  // No CSS at all: no <style> ----------------------------------------------------
+  // No CSS at all: no <style> ------------------------------------------------
   final bare = _tempDir();
-  File('${bare.path}/b.html')
-      .writeAsStringSync('<html><body><p>bare</p></body></html>');
+  File('${bare.path}/b.lah')
+      .writeAsStringSync('export default () => <p>bare</p>;');
   _expect(
     'no CSS means no <style> tag',
-    Lahg(root: bare.path).render('b.html').contains('<style>'),
+    Lahg(root: bare.path).render('b.lah').contains('<style>'),
     false,
   );
 
@@ -1440,17 +1325,6 @@ export default <p>u</p>;
     first == second && '<style>'.allMatches(second).length == 1,
     true,
   );
-
-  // Module placeholder left alone when the closing tag is missing ----------------
-  final unclosed = _tempDir();
-  File('${unclosed.path}/x.jsx').writeAsStringSync('export default <b>X</b>;');
-  File('${unclosed.path}/u2.html')
-      .writeAsStringSync('<html><body><div module="x.jsx">');
-  _expect(
-    'unclosed module element is left untouched instead of crashing',
-    Lahg(root: unclosed.path).render('u2.html').contains('<b>X</b>'),
-    false,
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1459,20 +1333,19 @@ export default <p>u</p>;
 
 Future<void> _serverErrors() async {
   _expectThrows(
-    'missing HTML file raises LahgException',
-    () => Lahg(root: Directory.current).render('does-not-exist.html'),
+    'a missing page raises LahgException',
+    () => Lahg(root: Directory.current).render('does-not-exist.lah'),
     (error) => error is LahgException,
   );
 
   _expectThrows(
-    'missing JSX module raises LahgException',
+    'a missing entry raises LahgException',
     () => Lahg(root: Directory.current).render(),
-    // entry index.html does not exist in the package root
+    // entry index.lah does not exist in the package root
     (error) => error is LahgException,
   );
 
   final errorResponse = await _serveAndFetch(
-    'broken.jsx',
     'function A() { throw "kaboom"; }\nexport default A;',
     '/',
     exposeErrors: true,
@@ -1496,8 +1369,8 @@ Future<void> _middleware() async {
     file.writeAsStringSync(content);
   }
 
-  write('views/index.html', '<html><body><p>INDEX</p></body></html>');
-  write('views/404.html', '<html><body><p>HILANG</p></body></html>');
+  write('views/index.lah', 'export default () => <p>INDEX</p>;');
+  write('views/404.lah', 'export default () => <p>HILANG</p>;');
 
   // -- ordering: first registered wraps the rest ----------------------------
   final lahg = Lahg(root: app.path, views: 'views');
@@ -2220,17 +2093,13 @@ Future<void> _hardening() async {
 
 /// Serves a tiny app with a broken module and returns the HTTP result.
 Future<({int status, String body})> _serveAndFetch(
-  String moduleName,
   String source,
   String path, {
   bool exposeErrors = false,
 }) async {
   final dir = _tempDir();
-  File('${dir.path}${Platform.pathSeparator}$moduleName')
+  File('${dir.path}${Platform.pathSeparator}index.lah')
       .writeAsStringSync(source);
-  File('${dir.path}${Platform.pathSeparator}index.html').writeAsStringSync(
-    '<html><body><div module="$moduleName"></div></body></html>',
-  );
   final lahg = Lahg(root: dir.path, exposeErrors: exposeErrors);
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   server.listen(lahg.respond);

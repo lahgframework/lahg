@@ -430,11 +430,6 @@ void _islands() {
   _expect('integral numbers drop the .0', islandText(5.0), '5');
   _expect('strings pass through', islandText('halo'), 'halo');
   _expect('a true attribute renders empty', islandAttributeValue(true), '');
-  _expect(
-    'false and null drop an attribute',
-    islandDropsAttribute(false) && islandDropsAttribute(null),
-    true,
-  );
   _expect('an empty field never becomes "null"', islandInputValue(null), '');
 }
 

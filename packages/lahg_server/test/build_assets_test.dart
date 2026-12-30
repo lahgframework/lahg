@@ -82,7 +82,7 @@ void main() {
         'index.lah':
             'function P() { return <div><img src="/logo.svg" /><a href="/logo.svg">{asset("/logo.svg")}</a></div>; }\n'
             'export default P;',
-        'old.html': '<html><head><link rel="stylesheet" href="/site.css"></head><body></body></html>',
+        'whole.lah': 'export default () => <html><head><link rel="stylesheet" href="/site.css" /></head><body></body></html>;',
       },
       {'/logo.svg': '<svg/>', '/site.css': 'a{}', '/plain name.txt': 'x'},
       plain: {'/plain name.txt'},
@@ -94,7 +94,7 @@ void main() {
     expect(html, contains('<img src="$logo"'));
     expect(html, contains('<a href="/logo.svg">$logo</a>'));
     expect(
-      (await server.get('/old')).body,
+      (await server.get('/whole')).body,
       contains('href="${assets.files['/site.css']!.url}"'),
     );
 

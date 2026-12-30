@@ -1,6 +1,9 @@
 /// The projects `lahg create` can write.
 library;
 
+/// The page at `/` of a project whose developer names none.
+const String defaultEntry = 'home';
+
 /// A project template: files by path, given the package name.
 class ProjectTemplate {
   const ProjectTemplate(
@@ -20,17 +23,27 @@ class ProjectTemplate {
   final bool hasPages;
 
   /// The files of a project called [project]; [dependencies] gives the YAML
-  /// lines that name where a lahg package comes from.
+  /// lines that name where a lahg package comes from. The page at `/` is
+  /// `views/`[entry]`.lah`.
   Map<String, String> files(
     String project,
-    String Function(String package) dependencies,
-  ) => {
-    'pubspec.yaml': _pubspec(project, dependencies),
-    '.gitignore': _gitignore,
-    'README.md': _readme(project),
-    'bin/server.dart': _server,
-    for (final MapEntry(key: path, value: text) in _files.entries) path: text,
-  }.map((path, text) => MapEntry(path, text.replaceAll('{{name}}', project)));
+    String Function(String package) dependencies, {
+    String entry = defaultEntry,
+  }) =>
+      {
+        'pubspec.yaml': _pubspec(project, dependencies),
+        '.gitignore': _gitignore,
+        'README.md': _readme(project),
+        'bin/server.dart': _server,
+        ..._files,
+      }.map((path, text) {
+        String fill(String text) =>
+            text.replaceAll('{{name}}', project).replaceAll('{{entry}}', entry);
+        return MapEntry(fill(path), fill(text));
+      });
+
+  /// Whether the template has a page called [name] besides the one at `/`.
+  bool hasPage(String name) => _files.containsKey('views/$name.lah');
 
   String _pubspec(String project, String Function(String package) dependency) {
     final uses = ['lahg_server', ...packages]..sort();
@@ -89,7 +102,11 @@ application should behave differently.
     ))
       ('lib/', 'the rest of the Dart code'),
     if (hasPages) ...[
-      ('views/', 'pages; `views/about.lah` is served at `/about`'),
+      (
+        'views/',
+        'pages; `views/about.lah` is served at `/about`, and the one that '
+            '`lib/app.dart` names as `entry` at `/`',
+      ),
       if (_files.keys.any((path) => path.startsWith('components/')))
         ('components/', 'what pages are made of'),
       ('public/', 'static files; `public/favicon.svg` is `/favicon.svg`'),
@@ -105,11 +122,19 @@ const List<ProjectTemplate> projectTemplates = [
     'lib/app.dart': '''
 import 'package:lahg_server/lahg_server.dart';
 
+/// The page at `/`: a file in `views/`, with any name you like.
+const String entry = '{{entry}}.lah';
+
 /// Builds the application. Every page in `views/` is a route.
-LahgServer createApp({int port = 8080}) =>
-    LahgServer(root: '.', port: port, views: 'views', publicDir: 'public');
+LahgServer createApp({int port = 8080}) => LahgServer(
+  root: '.',
+  port: port,
+  views: 'views',
+  entry: entry,
+  publicDir: 'public',
+);
 ''',
-    'views/index.lah': '''
+    'views/{{entry}}.lah': '''
 import '../styles/site.css';
 
 function Home() {
@@ -118,7 +143,7 @@ function Home() {
       <title>{{name}}</title>
       <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
       <h1>{{name}}</h1>
-      <p>Edit <code>views/index.lah</code> and save.</p>
+      <p>Edit <code>views/{{entry}}.lah</code> and save.</p>
     </main>
   );
 }
@@ -138,24 +163,28 @@ import 'package:lahg_server/lahg_server.dart';
 
 import 'posts.dart';
 
+/// The page at `/`: a file in `views/`, with any name you like.
+const String entry = '{{entry}}.lah';
+
 /// Builds the application. Pages are in `views/`; what they show comes from
 /// [_dataFor].
 LahgServer createApp({int port = 8080}) => LahgServer(
   root: '.',
   port: port,
   views: 'views',
+  entry: entry,
   publicDir: 'public',
   data: _dataFor,
 );
 
-/// Props of the page at [page], a path like `views/index.lah`. May also be a
+/// Props of the page at [page], a path like `views/post.lah`. May also be a
 /// Future, for data that has to be fetched.
 Map<String, Object?> _dataFor(
   String page,
   Map<String, String> params,
   Map<String, String> query,
 ) => switch (page) {
-  'views/index.lah' => {
+  'views/\$entry' => {
     'posts': [for (final post in posts) post.toJson()],
   },
   'views/post.lah' => {
@@ -183,7 +212,7 @@ const List<Post> posts = [
 Post? findPost(String? slug) =>
     posts.where((post) => post.slug == slug).firstOrNull;
 ''',
-      'views/index.lah': '''
+      'views/{{entry}}.lah': '''
 import Layout from '../components/layout.lah';
 
 function Home({ posts }) {
@@ -310,6 +339,9 @@ import 'package:lahg_server/lahg_server.dart';
 
 import 'tasks.dart';
 
+/// The page at `/`: a file in `views/`, with any name you like.
+const String entry = '{{entry}}.lah';
+
 /// Builds the application; `start()` on the result opens the database, brings
 /// its schema up to date and listens.
 LahgServer createApp({
@@ -321,9 +353,10 @@ LahgServer createApp({
     root: '.',
     port: port,
     views: 'views',
+    entry: entry,
     publicDir: 'public',
     data: (page, params, query) async => {
-      if (page == 'views/index.lah') 'tasks': await _tasks(lahg.read<Tasks>()),
+      if (page == 'views/\$entry') 'tasks': await _tasks(lahg.read<Tasks>()),
     },
     routes: (app) {
       lahg = app
@@ -400,7 +433,7 @@ class Tasks extends Repository<Task> {
       Task(row['id']! as int, row['title']! as String);
 }
 ''',
-      'views/index.lah': '''
+      'views/{{entry}}.lah': '''
 import '../styles/site.css';
 import TaskList from '../components/task_list.lah';
 

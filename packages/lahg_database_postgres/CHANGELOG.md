@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.0
+
+- No changes since 1.9.0.
+
 ## 1.9.0
 
 - No changes since 1.8.0.

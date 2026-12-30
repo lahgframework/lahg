@@ -379,13 +379,12 @@ void main() {
       );
     });
 
-    test('stay when Dart code or HTML may name them', () {
+    test('stay when Dart code or a page may name them', () {
       for (final files in [
         {'lib/x.dart': "final file = 'components/unused.lah';"},
         {'lib/x.dart': r"String file(String n) => 'components/$n.lah';"},
         {'lib/x.dart': "String file(String n) => 'components/' + n + '.lah';"},
         {'lib/x.dart': 'final runtime = LahgRuntime(root: ".");'},
-        {'views/old.html': '<div module="../components/unused.lah"></div>'},
         {
           'views/routes.lah': "export const routes = [{ path: '/u', file: 'components/unused.lah' }];",
         },

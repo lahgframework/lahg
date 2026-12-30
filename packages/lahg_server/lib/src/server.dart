@@ -37,7 +37,7 @@ class LahgServer {
   LahgServer({
     required Object root,
     int? port,
-    String entry = 'index.html',
+    String entry = 'index.lah',
     bool? serveStatic,
     bool? exposeErrors,
     String? views,

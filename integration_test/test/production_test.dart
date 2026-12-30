@@ -134,7 +134,7 @@ void main() {
     final app = File('${project.path}/lib/app.dart');
     final code = app.readAsStringSync();
     app.writeAsStringSync(
-      code.replaceFirst("  'views/index.lah' => {", '''
+      code.replaceFirst("  'views/\$entry' => {", '''
   'views/story.lah' => {
     'comments': Deferred(
       Future.delayed(
@@ -143,7 +143,7 @@ void main() {
       ),
     ),
   },
-  'views/index.lah' => {'''),
+  'views/\$entry' => {'''),
     );
     await run(project, ['build', '--report', 'report.json']);
     report = jsonDecode(

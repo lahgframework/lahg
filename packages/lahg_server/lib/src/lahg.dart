@@ -1,5 +1,5 @@
-/// High-level API: render HTML skeletons with their JSX modules and serve
-/// them over HTTP with automatic routing.
+/// High-level API: render pages and serve them over HTTP with automatic
+/// routing.
 ///
 /// Routing has three layers, resolved in this order:
 ///
@@ -7,7 +7,7 @@
 ///    `..post('/x', handler: ...)`, `..group(...)`),
 /// 2. **declared in the page file** — `export const route = '/x';` inside a
 ///    `.lah` file, so the URL never depends on where the file lives,
-/// 3. **file-based fallback** — every remaining `*.html` / `*.lah` page under
+/// 3. **file-based fallback** — every remaining `*.lah` page under
 ///    [views] (or [root] when [views] is null) becomes a route named after its
 ///    path; segments starting with `_` are private and never become routes.
 ///
@@ -93,18 +93,18 @@ typedef LahgErrorHandler = FutureOr<RouteResult?> Function(
   StackTrace stackTrace,
 );
 
-/// Renders HTML documents whose elements reference JSX modules, and resolves
-/// URL paths to those documents automatically.
+/// Renders pages written in LAH, and resolves URL paths to them
+/// automatically.
 ///
 /// ```dart
 /// final lahg = Lahg(root: Directory('app'));
-/// final html = lahg.render();       // app/index.html
-/// server.listen(lahg.serve);        // every *.html under app/ is a route
+/// final html = lahg.render();       // app/index.lah
+/// server.listen(lahg.serve);        // every *.lah under app/ is a route
 /// ```
 class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   Lahg({
     required Object root,
-    this.entry = 'index.html',
+    this.entry = 'index.lah',
     this.serveStatic = true,
     this.exposeErrors = false,
     this.views,
@@ -159,13 +159,17 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
       ? root
       : Directory(LahgRuntime.normalizePath(root.absolute.path));
 
-  /// Directory the HTML pages, JSX modules and assets live in.
+  /// Directory the pages, components and assets live in.
   final Directory root;
 
-  /// HTML file served by [render] when no path is given.
+  /// The page at `/`, and the one [render] shows when no path is given: a
+  /// file in [views], or a path below [root] when it has a `/`.
+  ///
+  /// It can have any name, such as `home.lah`. `index.lah` is only the name
+  /// that is looked for when you set none.
   final String entry;
 
-  /// Whether [serve] also answers non-HTML files (css, js, images, fonts...)
+  /// Whether [serve] also answers other files (css, js, images, fonts...)
   /// found under [root].
   final bool serveStatic;
 
@@ -294,31 +298,27 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
 
   /// Renders [path] (relative to [root], defaults to [entry]) to a complete
   /// HTML string.
-  ///
-  /// Elements with `module="*.jsx"` are replaced by their rendered JSX and
-  /// collected CSS is injected into `<head>`.
   String render([String? path]) {
     final target = path ?? _entryPath;
     final file = File(_resolve(target));
     if (!file.existsSync()) {
-      throw LahgException('HTML file not found: $target');
+      throw LahgException('page not found: $target');
     }
     return _renderDocument(file);
   }
 
   /// Page file of [render] when no path is given — [entry] inside [views]
-  /// when one is configured, or the `.lah` page of that name.
+  /// when one is configured.
   String get _entryPath {
     final path = _viewsPath;
-    final file = path != null && !entry.contains('/') && !entry.contains('\\')
-        ? '$path/$entry'
-        : entry;
-    if (!file.endsWith('.html') || File(_resolve(file)).existsSync()) {
-      return file;
-    }
-    final page = '${file.substring(0, file.length - 5)}.lah';
-    return File(_resolve(page)).existsSync() ? page : file;
+    final name = entry.replaceAll('\\', '/');
+    return path != null && !name.contains('/') ? '$path/$name' : name;
   }
+
+  /// [entry] as an absolute path, in lower case: file names may ignore it.
+  late final String _entryFile = LahgRuntime.normalizePath(
+    '${root.path}/$_entryPath',
+  ).toLowerCase();
 
   /// [views] as a normalized relative POSIX path (`views`), or `null` when
   /// pages live directly under [root].
@@ -381,6 +381,15 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
 
   Set<String>? _scannedFiles;
   List<String>? _scannedPages;
+
+  /// Pages with an ending like `.LAH`, by their path with `.lah`: a page has
+  /// the same address where file names keep case apart.
+  Map<String, String> _otherEndings = const {};
+
+  /// Files that were pages before LAHG 2.0, or their components.
+  List<String> _formerPages = const [];
+  static final RegExp _wasPage = RegExp(r'\.(html|jsx)$', caseSensitive: false);
+
   DateTime _scannedAt = DateTime(0);
   bool _scanDirty = true;
 
@@ -395,21 +404,30 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     final base = _pageBasePrefix;
     final files = <String>{};
     final pagePaths = <String>{};
+    final former = <String>[];
+    final otherEndings = <String, String>{};
     _walk(root, files, <String>{});
     for (final normalized in files) {
       if (!normalized.startsWith(base)) continue;
 
-      final lower = normalized.toLowerCase();
-      if (!lower.endsWith('.lah') && !lower.endsWith('.html')) continue;
-
       final relative = normalized.substring(base.length);
       if (isPrivatePath(relative, isFile: true)) continue;
+      if (!normalized.toLowerCase().endsWith('.lah')) {
+        if (_wasPage.hasMatch(normalized)) former.add(normalized);
+        continue;
+      }
+      if (!normalized.endsWith('.lah')) {
+        final stem = normalized.substring(0, normalized.length - 4);
+        otherEndings['$stem.lah'] = normalized;
+      }
       if (_isErrorPage(relative)) continue;
 
       pagePaths.add(normalized);
     }
     _scannedFiles = files;
     _scannedPages = pagePaths.toList()..sort();
+    _otherEndings = otherEndings;
+    _formerPages = former..sort();
     _scannedAt = DateTime.now();
     _scanDirty = false;
   }
@@ -449,14 +467,10 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     }
   }
 
-  /// Whether [path] is `404.*` or `500.*` at any level: pages that describe an
-  /// error, never routes of their own.
-  static bool _isErrorPage(String path) => const {
-    '404.html',
-    '404.lah',
-    '500.html',
-    '500.lah',
-  }.contains(path.split('/').last.toLowerCase());
+  /// Whether [path] is `404.lah` or `500.lah` at any level: pages that describe
+  /// an error, never routes of their own.
+  static bool _isErrorPage(String path) =>
+      const {'404.lah', '500.lah'}.contains(path.split('/').last.toLowerCase());
 
   /// Forgets the cached scan of [root]: the next [pageFiles] or file
   /// resolution walks the tree again.
@@ -470,7 +484,6 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     if (watchFiles) return;
     runtime.clearCache();
     _realPaths.clear();
-    _skeletons.clear();
     _declarations.clear();
     _declarationsRead = false;
   }
@@ -478,9 +491,6 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   /// Without [watchFiles]: where scanned files really are, by path and
   /// directory (see [realRelativePath]).
   final Map<(String, String), String?> _realPaths = {};
-
-  /// Without [watchFiles]: the text of the `.html` pages.
-  final Map<String, String> _skeletons = {};
 
   bool _declarationsRead = false;
 
@@ -494,16 +504,6 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
 
   bool _exists(File file) =>
       (!watchFiles && _wasScanned(file)) || file.existsSync();
-
-  String _skeletonOf(File file) {
-    String read() {
-      final html = file.readAsStringSync();
-      final assets = this.assets;
-      return assets == null ? html : rewriteHtmlAssets(html, assets.manifest);
-    }
-
-    return watchFiles ? read() : _skeletons.putIfAbsent(file.path, read);
-  }
 
   /// Every file under [root] from the last scan, as normalized paths.
   Set<String> get _fileSet {
@@ -519,9 +519,9 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   /// Every page file under [views] (or [root]) as a normalized path,
   /// sorted — the raw material of [pages] and of the declared-route scan.
   ///
-  /// * `404.*` and `500.*` are excluded (error pages only),
+  /// * `404.lah` and `500.lah` are excluded (error pages only),
   /// * private files are excluded: a segment starting with `_` or `.`, or a
-  ///   `data` directory (`views/_partials/head.html` never becomes a route).
+  ///   `data` directory (`views/_partials/head.lah` never becomes a route).
   List<String> get pageFiles {
     _rescanIfNeeded();
     return List<String>.of(_scannedPages!);
@@ -529,20 +529,17 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
 
   /// All page routes under [views] (or [root]) as URL routes, sorted.
   ///
-  /// * `index.html` / `index.lah` → `/`
-  /// * `about.html` / `about.lah` → `/about`
-  /// * `blog/index.html` → `/blog`
-  /// * `blog/post.html` → `/blog/post`
-  ///
-  /// When `x.html` and `x.lah` describe the same route, only one entry is
-  /// produced (`.lah` wins at resolution time).
+  /// * [entry] → `/`
+  /// * `about.lah` → `/about`
+  /// * `blog/index.lah` → `/blog`
+  /// * `blog/post.lah` → `/blog/post`
   List<String> get pages =>
       (pageFiles.map(_routeOfFile).toSet().toList()..sort());
 
   /// The address of the page a request for [urlPath] would get, as listed in
   /// [pages]; `null` when there is no such page.
   ///
-  /// A page can be reached under more than one address: `/about.html`,
+  /// A page can be reached under more than one address: `/about.lah`,
   /// `/about/` and `/views/about` all lead to `/about`, and where file names
   /// ignore case so does `/ABOUT`. Whatever decides by the address who may see
   /// a page has to look at this one, in lower case.
@@ -551,19 +548,25 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     return file == null ? null : _routeOfFile(LahgRuntime.normalizePath(file));
   }
 
-  /// Page files that compete for one URL, as messages naming the file that is
-  /// served and the ones that are not; empty when there is no doubt.
+  /// Page files that nobody can reach, and an [entry] that is not there, as
+  /// messages; empty when there are none. `LahgServer.start` prints these.
   ///
-  /// `x.lah` next to `x.html` is not reported: `.lah` winning is a documented
-  /// rule. `about.lah` next to `about/index.lah` is, because one of the two
-  /// can never be reached. `LahgServer.start` prints these.
+  /// Of `about.lah` and `about/index.lah`, which compete for one URL, only one
+  /// is served. An `.html` page or a `.jsx` file is not, since LAHG 2.0.
   List<String> get pageConflicts {
     final byRoute = <String, List<String>>{};
     for (final file in pageFiles) {
       byRoute.putIfAbsent(_routeOfFile(file), () => <String>[]).add(file);
     }
     String stem(String file) => file.substring(0, file.lastIndexOf('.'));
-    final conflicts = <String>[];
+    final conflicts = <String>[
+      for (final file in _formerPages)
+        '${_relativeToRoot(file)} is not served: pages and components are .lah '
+            'files; run "lahg migrate"',
+      // Without pages, as in an API, nobody has set one.
+      if (entry != 'index.lah' && resolvePage('/') == null)
+        'there is no page $_entryPath, which is the entry',
+    ];
     for (final MapEntry(key: route, value: files) in byRoute.entries) {
       if (files.map(stem).toSet().length < 2) continue;
       final winner = resolvePage(route);
@@ -577,25 +580,20 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     return conflicts..sort();
   }
 
-  /// URL route a page file maps to: `index.html` → `/`, `blog/post.lah` →
-  /// `/blog/post`, `blog/index.html` → `/blog`.
+  /// URL route a page file maps to: [entry] → `/`, `blog/post.lah` →
+  /// `/blog/post`, `blog/index.lah` → `/blog`.
   String _routeOfFile(String normalized) {
+    if (normalized.toLowerCase() == _entryFile) return '/';
     var relative = normalized.startsWith(_pageBasePrefix)
         ? normalized.substring(_pageBasePrefix.length)
         : normalized;
-    final lower = relative.toLowerCase();
-    if (lower.endsWith('.lah')) {
+    if (relative.toLowerCase().endsWith('.lah')) {
       relative = relative.substring(0, relative.length - 4);
-    } else if (lower.endsWith('.html')) {
-      relative = relative.substring(0, relative.length - 5);
     }
-    final stem = relative.toLowerCase();
-    if (stem == 'index') {
-      relative = '';
-    } else if (stem.endsWith('/index')) {
+    if (relative.toLowerCase().endsWith('/index')) {
       relative = relative.substring(0, relative.length - '/index'.length);
     }
-    return relative.isEmpty ? '/' : '/$relative';
+    return '/$relative';
   }
 
   /// Directory prefix page files live under (`<root>/views/` or `<root>/`).
@@ -608,12 +606,10 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
 
   /// Resolves a URL path to an absolute page file under [root], or `null`.
   ///
-  /// Resolution order for `/about`:
-  /// `about.lah`, then `about.html`, then `about/index.lah`,
-  /// then `about/index.html`. `/` maps to `index.lah`/`index.html` and
-  /// `/page.html` maps to itself. Paths that escape [root] never resolve.
-  /// `404.*` and `500.*` are not public routes; pass [errorPage] to resolve
-  /// them. Private paths (see [isPrivatePath]) never resolve.
+  /// Resolution order for `/about`: `about.lah`, then `about/index.lah`. `/`
+  /// maps to [entry] and `/page.lah` to itself. Paths that escape [root]
+  /// never resolve. `404.lah` and `500.lah` are not public routes; pass
+  /// [errorPage] to resolve them. Private paths (see [isPrivatePath]) never resolve.
   ///
   /// When [views] is configured the URL is resolved inside it: `/about` →
   /// `views/about.lah`.
@@ -631,16 +627,11 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     }
     final clean = cleanUrlPath(target);
     final lower = clean.toLowerCase();
-    final candidates = clean == '/'
-        ? const <String>['index.lah', 'index.html']
-        : lower.endsWith('.html') || lower.endsWith('.lah')
+    final candidates = lower == (prefix ?? '/').toLowerCase()
+        ? <String>['/$_entryPath']
+        : lower.endsWith('.lah')
         ? <String>[clean]
-        : <String>[
-            '$clean.lah',
-            '$clean.html',
-            '$clean/index.lah',
-            '$clean/index.html',
-          ];
+        : <String>['$clean.lah', '$clean/index.lah'];
 
     for (final candidate in candidates) {
       final file = _fileUnderRoot(candidate);
@@ -667,8 +658,9 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   /// With [publicDir] set, only files inside it resolve. Without it, only
   /// known web asset types (css, js, images, fonts, media, ...) do.
   ///
-  /// Source files (`.html`, `.lah`, `.jsx`) are never served raw — they are
-  /// either rendered as pages or must not leak to clients. Private paths
+  /// Source files (`.lah`) are never served raw — they are either rendered as
+  /// pages or must not leak to clients — and neither are `.html` and `.jsx`
+  /// files, which an application does not have. Private paths
   /// never resolve either: segments starting with `_` or `.` (`.env`, `.git`,
   /// `.dart_tool`) and directories named `data` hold app-internal files
   /// that must never be downloadable even though they live under [root].
@@ -705,7 +697,7 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   ///
   /// 1. **code-first** routes, then routes **declared** in page files —
   ///    `params` and `query` are passed to the page as props,
-  /// 2. **file-based fallback** — any remaining HTML/LAH page under [views],
+  /// 2. **file-based fallback** — any remaining page under [views],
   /// 3. **static assets**.
   ///
   /// When none of them answers:
@@ -713,7 +705,7 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   /// * the path exists for other methods → `405` with `Allow`, or `204` with
   ///   `Allow` for `OPTIONS`,
   /// * a method neither HTTP's common set nor any route knows → `501`,
-  /// * otherwise → the app's `404.html`/`404.lah`, else `Not Found`.
+  /// * otherwise → the app's `404.lah`, else `Not Found`.
   ///
   /// `HEAD` is answered like `GET`, without the body. Failures are mapped as
   /// described at [onError]. The response is always closed here, and this
@@ -854,7 +846,7 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   /// the answer. Without one — or if a handler itself fails — the default
   /// mapping applies: [ApiException] to its status with a JSON envelope,
   /// [NotFoundException] to the app's 404 page, anything else to its
-  /// `500.html`/`500.lah`, or plain `Internal Server Error`.
+  /// `500.lah`, or plain `Internal Server Error`.
   void onError(LahgErrorHandler handler) => _errorHandlers.add(handler);
 
   // -------------------------------------------------------------------------
@@ -1227,8 +1219,7 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   /// the route [params] and request [query] as props of the default export,
   /// plus whatever [data] returns for this page (database rows, config, ...).
   ///
-  /// `.lah` files go through [compiler] (so `function Post({ params })`
-  /// receives the dynamic segments), `.html` files render as skeletons.
+  /// It receives the dynamic segments: `function Post({ params })`.
   @override
   String renderPage(
     String file,
@@ -1238,28 +1229,23 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     final target = File(_resolve(file));
     if (!_exists(target)) {
       if (_wasScanned(target)) invalidate(); // deleted since the scan
-      throw NotFoundException('HTML file not found: $file');
+      throw NotFoundException('page not found: $file');
     }
     LahgHost.current?.rendering(LahgContext.current, file);
-    if (LahgRuntime.normalizePath(target.path).toLowerCase().endsWith('.lah')) {
-      final provided = data?.call(file, params, query);
-      if (provided is Future) {
-        throw LahgException(
-          'the data provider for $file returned a Future: '
-          'use renderPageAsync (or serve, which awaits it)',
-        );
-      }
-      final props = <String, Object?>{
-        ...?provided,
-        // Reserved: request data always wins over provider values.
-        'params': params,
-        'query': query,
-      };
-      return _withClientRuntime(
-        compiler.renderResult(target, props: props).html,
+    final provided = data?.call(file, params, query);
+    if (provided is Future) {
+      throw LahgException(
+        'the data provider for $file returned a Future: '
+        'use renderPageAsync (or serve, which awaits it)',
       );
     }
-    return _renderDocument(target);
+    final props = <String, Object?>{
+      ...?provided,
+      // Reserved: request data always wins over provider values.
+      'params': params,
+      'query': query,
+    };
+    return _withClientRuntime(compiler.renderResult(target, props: props).html);
   }
 
   /// [renderPage] with the data provider and every render-boundary Future
@@ -1273,17 +1259,14 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     final target = File(_resolve(file));
     if (!_exists(target)) {
       if (_wasScanned(target)) invalidate(); // deleted since the scan
-      throw NotFoundException('HTML file not found: $file');
+      throw NotFoundException('page not found: $file');
     }
     LahgHost.current?.rendering(LahgContext.current, file);
-    if (LahgRuntime.normalizePath(target.path).toLowerCase().endsWith('.lah')) {
-      final result = await compiler.renderResultAsync(
-        target,
-        props: await _propsOf(file, params, query),
-      );
-      return _withClientRuntime(result.html);
-    }
-    return _renderDocumentAsync(target);
+    final result = await compiler.renderResultAsync(
+      target,
+      props: await _propsOf(file, params, query),
+    );
+    return _withClientRuntime(result.html);
   }
 
   Future<Map<String, Object?>> _propsOf(
@@ -1312,16 +1295,14 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     Map<String, String> params,
   ) async {
     final query = request.query;
-    if (request.method == 'HEAD' ||
-        !file.toLowerCase().endsWith('.lah') ||
-        data == null) {
+    if (request.method == 'HEAD' || data == null) {
       return HtmlResult(await renderPageAsync(file, params, query))
           .write(request);
     }
     final target = File(_resolve(file));
     if (!_exists(target)) {
       if (_wasScanned(target)) invalidate(); // deleted since the scan
-      throw NotFoundException('HTML file not found: $file');
+      throw NotFoundException('page not found: $file');
     }
     LahgHost.current?.rendering(LahgContext.current, file);
     final props = await _propsOf(file, params, query);
@@ -1745,7 +1726,6 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     // throwing.
     final present = <String>{};
     for (final file in pageFiles) {
-      if (!file.toLowerCase().endsWith('.lah')) continue;
       final stamp = _mtimeOrNull(file);
       if (stamp == null) continue;
       present.add(file);
@@ -1923,7 +1903,7 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     }
   }
 
-  /// The app's own page for [status] (`404.lah`, `500.html`, ...), or `null`
+  /// The app's own page for [status] (`404.lah`, `500.lah`, ...), or `null`
   /// when it has none or the page itself fails — which is logged, and answered
   /// with plain text rather than another error page. The answer has the status
   /// [as] when given.
@@ -2011,54 +1991,13 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   // Helpers
   // -------------------------------------------------------------------------
 
-  /// Renders the page at [file]: a `.lah` module through [compiler], an
-  /// HTML skeleton with its `module="*"` placeholders through [runtime].
-  String _renderDocument(File file) {
-    final normalized = LahgRuntime.normalizePath(file.absolute.path);
-    if (normalized.toLowerCase().endsWith('.lah')) {
-      return _withClientRuntime(compiler.render(file));
-    }
+  /// Renders the page at [file] through [compiler].
+  String _renderDocument(File file) =>
+      _withClientRuntime(compiler.render(file));
 
-    final absolute = file.absolute;
-    final document = HtmlDocument(_skeletonOf(absolute));
-    final htmlDirectory = _parentOf(absolute.path);
-
-    return _withClientRuntime(
-      runtime.finishDocument(
-        document.render(
-          renderModule: (modulePath) =>
-              runtime.renderModule(_resolveFrom(htmlDirectory, modulePath)),
-          css: () => runtime.css.render(),
-        ),
-        normalized,
-      ),
-    );
-  }
-
-  /// [renderModuleAsync] pipeline: every module (and its CSS) may complete
-  /// asynchronously, so pages with async globals render here.
-  Future<String> _renderDocumentAsync(File file) async {
-    final normalized = LahgRuntime.normalizePath(file.absolute.path);
-    if (normalized.toLowerCase().endsWith('.lah')) {
-      return _withClientRuntime(await compiler.renderAsync(file));
-    }
-
-    final absolute = file.absolute;
-    final document = HtmlDocument(_skeletonOf(absolute));
-    final htmlDirectory = _parentOf(absolute.path);
-
-    return _withClientRuntime(
-      runtime.finishDocument(
-        await document.renderAsync(
-          renderModule: (modulePath) => runtime.renderModuleAsync(
-            _resolveFrom(htmlDirectory, modulePath),
-          ),
-          css: () async => runtime.css.render(),
-        ),
-        normalized,
-      ),
-    );
-  }
+  /// [_renderDocument], with every value awaited.
+  Future<String> _renderDocumentAsync(File file) async =>
+      _withClientRuntime(await compiler.renderAsync(file));
 
   /// Adds the tag of the client runtime to [html] when a client runtime is configured
   /// and the document actually uses one.
@@ -2118,6 +2057,7 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     final prefix = rootPath.endsWith('/') ? rootPath : '$rootPath/';
     if (!joined.startsWith(prefix)) return null;
     if (_fileSet.contains(joined)) return joined;
+    if (_otherEndings[joined] case final file?) return file;
     if (File(joined).existsSync()) return joined;
     return null;
   }
@@ -2140,25 +2080,6 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
       return path;
     }
     return '${root.path}${Platform.pathSeparator}${path.replaceAll('/', Platform.pathSeparator)}';
-  }
-
-  String _resolveFrom(String directory, String path) {
-    if (path.startsWith('/') || RegExp(r'^[a-zA-Z]:').hasMatch(path)) {
-      return path;
-    }
-    final separator = Platform.pathSeparator;
-    final base = directory.replaceAll('/', separator);
-    return LahgRuntime.normalizePath(
-      '$base$separator${path.replaceAll('/', separator)}',
-    );
-  }
-
-  String _parentOf(String path) {
-    final normalized = path.replaceAll('\\', '/');
-    final index = normalized.lastIndexOf('/');
-    return index <= 0
-        ? path
-        : path.substring(0, path.length - (normalized.length - index));
   }
 }
 

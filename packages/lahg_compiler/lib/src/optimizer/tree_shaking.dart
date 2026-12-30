@@ -30,7 +30,7 @@ class ShakenModules {
 /// Removes unreachable files, unused imports and unused declarations from
 /// the modules of an application.
 ///
-/// [sources] holds the text of every `.lah`, `.jsx` and `.css` file by path;
+/// [sources] holds the text of every `.lah` and `.css` file by path;
 /// [resolve] turns an import specifier into such a path. [entries] are the
 /// modules something other than an import asks for: pages, and whatever the
 /// application's Dart code or its HTML files name. All their declarations
@@ -126,8 +126,7 @@ class _Shaker {
   });
 
   static bool _isScript(String path) {
-    final lower = path.toLowerCase();
-    return lower.endsWith('.lah') || lower.endsWith('.jsx');
+    return path.toLowerCase().endsWith('.lah');
   }
 
   void reachEntry(String path) {
@@ -162,7 +161,7 @@ class _Shaker {
   }
 
   static final RegExp _specifier = RegExp(
-    r'''(['"])([^'"\n]+\.(?:lah|jsx|css))\1''',
+    r'''(['"])([^'"\n]+\.(?:lah|css))\1''',
     caseSensitive: false,
   );
 

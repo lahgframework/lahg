@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0
+
+- **Breaking:** `.jsx` files, `.html` pages, the import of one, and scripts of the application
+  are errors (LAHG2004). They were warnings. A script of another site still is one.
+- A script whose address begins with that of another site is taken for one of that site, as in
+  ``src={`https://maps.example/js?key=${key}`}``.
+
 ## 1.9.0
 
 - The warnings of `.jsx` and `.html` files name `lahg migrate`.
