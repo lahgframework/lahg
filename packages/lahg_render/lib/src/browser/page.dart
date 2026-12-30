@@ -11,6 +11,7 @@ import 'package:lahg_dom/lahg_dom.dart';
 import 'package:web/web.dart';
 
 import '../service_stub.dart' show rpcError;
+import 'visitor.dart';
 
 /// What the page layer asks of the island layer.
 abstract interface class IslandLayer {
@@ -34,6 +35,7 @@ void startPage(IslandLayer islands) {
   final started = _layer != null;
   _layer = islands;
   if (started) return;
+  checkUser();
   document.addEventListener('click', _onClick.toJS);
   document.addEventListener('submit', _onSubmit.toJS);
   document.addEventListener('change', _onChange.toJS);
@@ -182,7 +184,10 @@ Future<Response> sendRequest(
             as JSObject;
     if (body != null) init.body = body.toJS;
     final response = await window.fetch(url.toJS, init).toDart;
-    if (local) _csrfToken = response.headers.get(_csrfHeader) ?? _csrfToken;
+    if (local) {
+      _csrfToken = response.headers.get(_csrfHeader) ?? _csrfToken;
+      if (response.headers.get(userHeader) case final user?) changeUser(user);
+    }
     return response;
   }
 

@@ -48,5 +48,5 @@ export 'src/server.dart';
 export 'src/server_function.dart';
 export 'src/server_plugin.dart';
 export 'src/service.dart';
-export 'src/session.dart';
+export 'src/session.dart' hide sessionUserTag;
 export 'src/static_files.dart' show contentTypeFor, isWebAsset;

@@ -552,6 +552,10 @@ await context.session.set('theme', 'dark');                   // context.session
 - The cookie holds a random identifier only: `__Host-lahg`, `HttpOnly`, `Secure`,
   `SameSite=Lax`. The store keeps its SHA-256, so a leaked table contains no
   usable session. Signing in or out changes the identifier.
+- An interactive page for a signed-in user has `<meta name="lahg-user">`, a tag made of the
+  id's hash. The browser deletes [kept state](../../docs/language.md#state-that-is-kept) when
+  the next page has another one or none. So a page from a shared cache counts as one for
+  nobody.
 - Sessions end after 7 days, or 24 hours without a request (`lifetime`,
   `idleTimeout`).
 - `MemorySessionStore` is for development: it is lost on restart and not shared

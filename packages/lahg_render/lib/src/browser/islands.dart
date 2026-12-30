@@ -20,6 +20,7 @@ import '../reconcile.dart';
 import '../service_stub.dart';
 import 'kept_values.dart';
 import 'page.dart';
+import 'visitor.dart';
 
 /// Prefix of the RPC doors on the server: `POST /_lahg/rpc/<action>`.
 const String rpcPrefix = '/_lahg/rpc/';
@@ -38,6 +39,12 @@ void bindIslands([Set<Element> wanted = const {}]) {
   if (_isListening) return;
   _isListening = true;
   window.addEventListener('pageshow', _onPageShow.toJS);
+  onUserChange = () {
+    if (_keptValues.names.isEmpty) return;
+    claimKept();
+    _keptValues.forgetUnsaved();
+    _takeKept();
+  };
 }
 
 bool _isListening = false;
@@ -47,12 +54,9 @@ bool _isListening = false;
 void _onPageShow(PageTransitionEvent event) {
   if (event.persisted) {
     _leaving = null;
+    if (hasUserLeft()) _keptValues.forgetUnsaved();
     // Another page may have changed it since.
-    for (final name in _keptValues.names) {
-      if (_keptValues.current(name) case (:final value)?) {
-        _sharedValues.put(name, value);
-      }
-    }
+    _takeKept();
     _islandRoots.forEach(_showLeft);
     // What the queries answered may be long ago.
     _reloadQueries();
@@ -64,6 +68,15 @@ void _onPageShow(PageTransitionEvent event) {
     if (state == null || !_islandParts.containsKey(id)) return;
     _passOn(root, state, _changedFields(root));
   });
+}
+
+/// Gives the page what the browser keeps now.
+void _takeKept() {
+  for (final name in _keptValues.names) {
+    if (_keptValues.current(name) case (:final value)?) {
+      _sharedValues.put(name, value);
+    }
+  }
 }
 
 /// Makes the fields of island [root] that opened the other page show the state

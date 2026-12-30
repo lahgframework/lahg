@@ -7,6 +7,7 @@ import 'dart:js_interop';
 import 'package:web/web.dart';
 
 import '../json_equality.dart';
+import 'visitor.dart';
 
 /// Values that the pages of a site have in common, each under a name, for as
 /// long as the tab is open.
@@ -16,13 +17,9 @@ import '../json_equality.dart';
 /// that was just saved.
 ///
 /// Storage can be full or forbidden. Then a value lives as long as its page.
+///
+/// What somebody wrote who was signed in goes when they sign out.
 class KeptValues {
-  static const String _prefix = 'lahg:keep:';
-
-  /// Where a value goes that a page was sent with: it is no draft any more,
-  /// but newer than what an earlier page has when the visitor goes back to it.
-  static const String _savedPrefix = 'lahg:saved:';
-
   final Map<String, _Kept> _kept = {};
 
   /// The names that this page keeps.
@@ -36,17 +33,18 @@ class KeptValues {
   /// the server says later, so it is not stored any longer.
   void start(String name, Object? first) {
     _kept[name] = _Kept(first);
+    claimKept();
     final stored = read(name);
     try {
       final storage = window.sessionStorage;
       if (stored != null && jsonEquals(stored.value, first)) {
-        final source = storage.getItem('$_prefix$name')!;
-        storage.removeItem('$_prefix$name');
-        storage.setItem('$_savedPrefix$name', source);
-      } else if (_read(_savedPrefix, name) case (:final value)?
+        final source = storage.getItem('$keptPrefix$name')!;
+        storage.removeItem('$keptPrefix$name');
+        storage.setItem('$savedPrefix$name', source);
+      } else if (_read(savedPrefix, name) case (:final value)?
           when !jsonEquals(value, first)) {
         // This page is newer.
-        storage.removeItem('$_savedPrefix$name');
+        storage.removeItem('$savedPrefix$name');
       }
     } catch (_) {
       // Then nothing is stored that could be in the way.
@@ -54,7 +52,7 @@ class KeptValues {
   }
 
   /// What is stored for [name], or `null` when there is nothing that fits.
-  ({Object? value})? read(String name) => _read(_prefix, name);
+  ({Object? value})? read(String name) => _read(keptPrefix, name);
 
   ({Object? value})? _read(String prefix, String name) {
     final kept = _kept[name];
@@ -74,17 +72,17 @@ class KeptValues {
   ({Object? value})? current(String name) {
     final kept = _kept[name];
     if (kept == null || kept.isUnsaved) return null;
-    return read(name) ?? _read(_savedPrefix, name) ?? (value: kept.first);
+    return read(name) ?? _read(savedPrefix, name) ?? (value: kept.first);
   }
 
   /// Stores [value], if [name] is kept.
   void save(String name, Object? value) {
     final kept = _kept[name];
     if (kept == null) return;
-    final key = '$_prefix$name';
+    final key = '$keptPrefix$name';
     try {
       final source = jsonEncode(value);
-      window.sessionStorage.removeItem('$_savedPrefix$name');
+      window.sessionStorage.removeItem('$savedPrefix$name');
       if (source == jsonEncode(kept.first)) {
         window.sessionStorage.removeItem(key);
       } else {
@@ -100,6 +98,13 @@ class KeptValues {
         // Rather nothing than something old.
         window.sessionStorage.removeItem(key);
       } catch (_) {}
+    }
+  }
+
+  /// Lets go of what only this page knows: it was somebody else's.
+  void forgetUnsaved() {
+    for (final kept in _kept.values) {
+      kept.isUnsaved = false;
     }
   }
 

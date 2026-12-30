@@ -10,6 +10,7 @@ import 'dart:js_interop_unsafe';
 
 import 'package:lahg_render/src/browser/islands.dart' show bindIslands;
 import 'package:lahg_render/src/browser/kept_values.dart';
+import 'package:lahg_render/src/browser/visitor.dart';
 import 'package:test/test.dart';
 import 'package:web/web.dart';
 
@@ -220,6 +221,94 @@ void main() {
     window.sessionStorage.clear();
     await _type('Tea');
     expect(_stored('draft'), '"Tea"');
+  });
+
+  group('of a signed-in user', () {
+    String? stored(String key) => window.sessionStorage.getItem(key);
+
+    /// Has the server answer that [user] is signed in now.
+    Future<void> answer(String? user) async {
+      (_el('add') as HTMLElement).click();
+      await pumpEventQueue();
+      final headers = {userHeader: ?user}.jsify()! as JSObject;
+      _calls
+          .removeAt(0)
+          .complete(
+            Response(
+              jsonEncode({'success': true, 'data': 1}).toJS,
+              ResponseInit(headers: headers),
+            ),
+          );
+      await pumpEventQueue();
+    }
+
+    void shows(String text) {
+      expect((_el('field') as HTMLInputElement).value, text);
+      expect(_text('echo'), text);
+    }
+
+    setUp(() async {
+      await answer('-');
+      window.sessionStorage.clear();
+      await _type('first');
+    });
+
+    test('nothing is noted for nobody', () async {
+      await _type('Tea');
+      await answer(null);
+      await answer('-');
+      shows('Tea');
+      expect(stored('lahg:user'), isNull);
+    });
+
+    test('what was written before signing in stays', () async {
+      await _type('Milk');
+      await answer('ada');
+      shows('Milk');
+      expect(_stored('draft'), '"Milk"');
+      expect(stored('lahg:user'), 'ada');
+      await answer('ada');
+      await answer(null);
+      shows('Milk');
+    });
+
+    test('it goes when they sign out or another one signs in', () async {
+      for (final next in ['-', 'bob']) {
+        await answer('ada');
+        await _type('Tea');
+        await answer(next);
+        shows('first');
+        expect(_stored('draft'), isNull);
+        expect(stored('lahg:user'), next == '-' ? null : next);
+      }
+    });
+
+    test('the next page deletes it, and nothing else', () async {
+      await answer('ada');
+      window.sessionStorage
+        ..setItem('lahg:user', 'bob')
+        ..setItem('lahg:keep:elsewhere', '"Of Bob"')
+        ..setItem('lahg:saved:elsewhere', '"Of Bob"')
+        ..setItem('own', 'of the application');
+      checkUser();
+      expect(stored('lahg:keep:elsewhere'), isNull);
+      expect(stored('lahg:saved:elsewhere'), isNull);
+      expect(stored('lahg:user'), isNull);
+      expect(stored('own'), 'of the application');
+    });
+
+    test('a page that is shown again does not have it either', () async {
+      await answer('ada');
+      await _type('Bread');
+      await _comeBack();
+      shows('Bread');
+      // What the page after signing out did.
+      window.sessionStorage
+        ..removeItem('lahg:user')
+        ..removeItem('lahg:keep:draft');
+      await _comeBack();
+      shows('first');
+    });
   });
 
   // As with cookies blocked: already asking for the storage fails.

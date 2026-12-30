@@ -2078,11 +2078,14 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   /// What [html] needs in its head to be interactive.
   String _runtimeTags(String html) {
     // base64url and "~", "." only, so nothing to escape.
-    final csrf = LahgContext.current?.sessionOrNull?.csrfToken;
+    final session = LahgContext.current?.sessionOrNull;
+    final csrf = session?.csrfToken;
+    final user = session == null ? null : sessionUserTag(session);
     final runtime = asset(clientRuntimeUrl);
     final islands = asset(_islandsUrl);
     return [
       if (csrf != null) '<meta name="lahg-csrf" content="$csrf">',
+      if (user != null) '<meta name="lahg-user" content="$user">',
       // The runtime would only ask for it once it runs. With a page that
       // waits for some of its islands, that may be never.
       if ((assets?.files.containsKey(_islandsUrl) ?? false) &&

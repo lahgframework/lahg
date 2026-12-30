@@ -103,4 +103,70 @@ void main() {
     expect(await browser.eval('sessionStorage.length'), 0);
     expect(browser.errors, isEmpty);
   }, skip: findBrowser() == null ? 'needs Chrome' : null);
+
+  test('but not after signing out', () async {
+    final server = await serveFiles(
+      {'views/form.lah': _form, 'views/other.lah': _other},
+      clientRuntime: await buildClientRuntime(),
+      routes: (app) => app
+        ..useSessions(SessionManager(store: MemorySessionStore()))
+        ..serverFunction(
+          'enter',
+          access: Access.public,
+          input: Field.object({'id': Field.string()}),
+          handler: (context, input) =>
+              context.session.signIn(Principal(input['id']! as String)),
+        )
+        ..serverFunction(
+          'leave',
+          access: Access.public,
+          input: Field.nothing(),
+          handler: (context, _) => context.session.signOut(),
+        ),
+    );
+    final browser = await openBrowser();
+    Future<void> shows(String title, String text) => browser.until(
+      'document.querySelector("h1")?.innerText === "$title" && '
+      'document.querySelector("#title").innerText === "$text" && '
+      '(document.querySelector("input")?.value ?? "$text") === "$text"',
+    );
+    // Not through the runtime: the next page has to notice it.
+    Future<void> call(String action, String input) async {
+      final status = await browser.eval(
+        'fetch("/_lahg/rpc/$action", {method: "POST", body: JSON.stringify({args: $input}), '
+        'headers: {"Content-Type": "application/json", "X-Lahg": "1", "X-Lahg-CSRF": '
+        'document.querySelector("meta[name=lahg-csrf]")?.content ?? ""}})'
+        '.then((answer) => answer.status)',
+      );
+      expect(status, 200, reason: action);
+    }
+
+    // A draft from before signing in stays.
+    await browser.open('${server.uri('/form')}');
+    await browser.type('input', 'Tea');
+    await call('enter', '{id: "ada"}');
+    await browser.navigates(() => browser.click('a'));
+    await shows('Other', 'Tea');
+    await browser.navigates(() => browser.click('a'));
+    await shows('Form', 'Tea');
+    await browser.type('input', 'Milk');
+
+    await call('leave', '{}');
+    await browser.navigates(() => browser.click('a'));
+    await shows('Other', '');
+    expect(await browser.eval('sessionStorage.length'), 0);
+    // Nor on the page that the browser kept as it was.
+    await browser.eval('history.back()');
+    await shows('Form', '');
+
+    // Another user in the same tab, without a page for nobody in between.
+    await browser.open('${server.uri('/other')}');
+    await call('enter', '{id: "ada"}');
+    await browser.open('${server.uri('/form')}');
+    await browser.type('input', 'Bread');
+    await call('enter', '{id: "bob"}');
+    await browser.navigates(() => browser.click('a'));
+    await shows('Other', '');
+    expect(browser.errors, isEmpty);
+  }, skip: findBrowser() == null ? 'needs Chrome' : null);
 }

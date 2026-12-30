@@ -217,6 +217,6 @@ Tambahkan `keep: true` agar nilai tetap ada di halaman lain dan setelah halaman 
 const title = cycle.state('', { share: 'new-task', keep: true });
 ```
 
-Browser menyimpan nilai tersebut selama tab terbuka, juga setelah pengguna keluar dari akunnya. Jangan menggunakannya untuk data pribadi.
+Browser menyimpan nilai tersebut selama tab terbuka. Nilai yang ditulis pengguna yang sudah masuk dihapus setelah pengguna keluar dari akunnya. Jangan menyimpan kata sandi atau data rahasia.
 
 Tanpa `share`, komponen anak yang memiliki state sendiri tidak dapat mengubah state induknya. Komponen yang membaca data yang sama dari server tidak perlu berbagi state; gunakan [`cycle.query`](/docs/server-functions).

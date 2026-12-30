@@ -245,8 +245,12 @@ export default NewTask;
   other as soon as the script runs.
 - When the browser stores nothing, or what is stored is of another type than the first value,
   the state starts with the first value.
-- **Signing out does not delete it.** Whoever uses the tab next can see it, so keep nothing
-  that only one person may read.
+- What a user wrote who was [signed in](../packages/lahg_server/README.md#sessions-authentication-and-authorization) is
+  deleted when the next page is for nobody or for somebody else: after signing out, and when
+  the session has ended. What was written before signing in stays.
+- It is deleted by the next page that has the browser runtime, or at once when a server
+  function of the page signs the user out. Until then it is in the tab, so keep no
+  passwords or card numbers.
 - It is for drafts and steps. A filter or a page number belongs into the
   [address](#navigation), and data on the server.
 

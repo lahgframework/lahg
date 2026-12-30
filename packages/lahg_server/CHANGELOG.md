@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Pages for a signed-in user have `<meta name="lahg-user">`, and answers that sign somebody
+  in or out the header `X-Lahg-User`: a tag that tells users apart, not the id. The browser
+  runtime deletes kept state with it.
+
 ## 1.6.0
 
 - No changes since 1.5.1.
