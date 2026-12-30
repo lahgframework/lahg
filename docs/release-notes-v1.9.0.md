@@ -22,7 +22,8 @@ no changes to update.
 - The script of the browser has 76.1 KB instead of 80.0 KB, compressed.
 - A page has the state of its components once. It had it twice, so pages that show much data
   are up to half as large.
-- Pages are rendered SPEED.
+- Compared with v1.8.0, on one computer with Windows and Chrome: components come to life in the
+  browser about 17 % faster. Pages are rendered as fast.
 
 ## Deprecated
 
