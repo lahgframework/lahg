@@ -62,6 +62,9 @@ class StateCell {
   /// The name under which components share this, or `null`.
   String? share;
 
+  /// Whether the browser keeps this for the other pages of the site.
+  bool isKept = false;
+
   /// With `cycle.action()`, what it calls; this holds how that went.
   ActionBinding? action;
 
@@ -86,6 +89,9 @@ class SharedState {
   /// Whether [value] stands in the source as it is, and does not depend on the
   /// data of the page.
   bool isWritten = false;
+
+  /// Whether the browser keeps it for the other pages of the site.
+  bool isKept = false;
 }
 
 /// A state cell created by `UICycle.state()` — exposes `.value` and `.set()`.
@@ -284,8 +290,14 @@ class UICycle {
   /// deterministic slot key (`h0`, `h1`, ...) is used instead.
   ///
   /// With the name [share], all components of the page that use it have the
-  /// same value, which starts as what the first of them says.
-  CycleState state(Object? initial, {String? key, String? share}) {
+  /// same value, which starts as what the first of them says. With [keep], the
+  /// other pages of the site have it as well.
+  CycleState state(
+    Object? initial, {
+    String? key,
+    String? share,
+    bool keep = false,
+  }) {
     final slot = _frame.nextSlot();
     if (share != null) {
       if (_rc.shared[share] case final known?) {
@@ -296,7 +308,8 @@ class UICycle {
     }
     final cell = StateCell(slot: slot, initial: initial)
       ..isCycle = true
-      ..share = share;
+      ..share = share
+      ..isKept = keep && share != null;
     if (key != null) cell.name = key;
     _frame.cells.add(cell);
     _frame.lastCell = cell;
@@ -319,9 +332,9 @@ class UICycle {
       );
     }
     for (final key in options.keys) {
-      if (!const {'key', 'share'}.contains(key)) {
+      if (!const {'keep', 'key', 'share'}.contains(key)) {
         throw CycleUseException(
-          'cycle.state() has no option "$key": it takes share',
+          'cycle.state() has no option "$key": it takes share and keep',
         );
       }
     }
@@ -335,10 +348,24 @@ class UICycle {
         "\"-\", such as { share: 'panel' }",
       );
     }
+    final keep = options['keep'];
+    if (keep is! bool && options.containsKey('keep') && !_rc.isExample) {
+      throw CycleUseException(
+        'cycle.state(): keep is true or false, such as '
+        "{ share: 'draft', keep: true }",
+      );
+    }
+    if (keep == true && !options.containsKey('share')) {
+      throw CycleUseException(
+        'cycle.state(): keep needs share, the name the value is kept under, '
+        "such as { share: 'draft', keep: true }",
+      );
+    }
     return state(
       initial,
       key: options['key'] as String?,
       share: isMissing ? null : share as String?,
+      keep: keep == true,
     );
   }
 
@@ -1132,6 +1159,12 @@ class Island {
   /// The keys of the state that is shared, with the names it is shared by.
   Map<String, String> get shares => {
     for (final cell in frame.cells) cell.key: ?cell.share,
+  };
+
+  /// The names of the shared state that the browser keeps.
+  Set<String> get keeps => {
+    for (final cell in frame.cells)
+      if (cell.isKept) cell.share!,
   };
 
   /// State keys whose value could not be represented in JSON with its type

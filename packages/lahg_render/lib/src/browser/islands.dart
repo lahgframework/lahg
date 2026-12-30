@@ -14,6 +14,7 @@ import '../island.dart';
 import '../reactive.dart';
 import '../reconcile.dart';
 import '../service_stub.dart';
+import 'kept_values.dart';
 import 'page.dart';
 
 /// Prefix of the RPC doors on the server: `POST /_lahg/rpc/<action>`.
@@ -42,6 +43,12 @@ bool _isListening = false;
 void _onPageShow(PageTransitionEvent event) {
   if (event.persisted) {
     _leaving = null;
+    // Another page may have changed it since.
+    for (final name in _keptValues.names) {
+      if (_keptValues.current(name) case (:final value)?) {
+        _sharedValues.put(name, value);
+      }
+    }
     // What the queries answered may be long ago.
     _reloadQueries();
     return;
@@ -118,7 +125,46 @@ ReactiveState _newState(Map<String, Object?> values) {
 
 /// What islands share with `cycle.state(first, { share: 'name' })`. A value
 /// stays as long as the page, also while no island on it shows it.
-final SharedValues _sharedValues = SharedValues();
+final SharedValues _sharedValues = SharedValues(onChange: _keptValues.save);
+
+/// Those that other pages of the site have as well: `{ keep: true }`.
+final KeptValues _keptValues = KeptValues();
+
+/// The names of what island [root] shares and the browser keeps.
+Set<String> _keptNames(Element root) => {
+  ...?root
+      .getAttribute('${_prefix}keep')
+      ?.split(' ')
+      .where((name) => name.isNotEmpty),
+};
+
+/// Gives the page what was kept of island [root], as far as it is not there
+/// already.
+void _restoreKept(Element root, ReactiveState state) {
+  final names = _keptNames(root);
+  if (names.isEmpty) return;
+  _sharedKeys(root).forEach((key, name) {
+    if (!names.contains(name) || _keptValues.knows(name)) return;
+    _keptValues.start(name, _firstValues[state]?[key]);
+    if (_sharedValues.has(name)) return;
+    if (_keptValues.read(name) case (:final value)?) {
+      _sharedValues.put(name, value);
+    }
+  });
+}
+
+/// Whether the visitor came back to this page or loaded it again, so that the
+/// browser may have filled in what was in the fields before.
+final bool _isComingBack = () {
+  try {
+    final entries = window.performance.getEntriesByType('navigation').toDart;
+    final entry = entries.firstOrNull as PerformanceNavigationTiming?;
+    return entry != null &&
+        const {'back_forward', 'reload'}.contains(entry.type);
+  } catch (_) {
+    return false;
+  }
+}();
 
 /// The keys that island [root] shares, with the names they are shared by.
 Map<String, String> _sharedKeys(Element root) {
@@ -662,6 +708,7 @@ void disposeIsland(String islandId) {
 void disposeAllIslands() {
   _disposeIslands();
   _sharedValues.clear();
+  _keptValues.clear();
 }
 
 /// Ends every island before the page is bound again, so that those which were
@@ -707,6 +754,7 @@ void _bindIslandNow(Element root, String id, ReactiveState state) {
     }
   });
   // Only now: binding took it that the page shows the state it was sent with.
+  _restoreKept(root, state);
   _sharedValues.join(state, _sharedKeys(root));
   _passOn(root, state, changed);
 }
@@ -800,6 +848,11 @@ void _passOn(Element root, ReactiveState state, List<_Filled> filled) {
         when shown == (_isCheckable(field) ? '$checked' : value)) {
       continue;
     }
+    // What was kept is newer than what the browser remembers of the field.
+    if (_isComingBack && _isKeptIn(field, root)) {
+      _show(field, scope);
+      continue;
+    }
     if (_isCheckable(field)) {
       (field as HTMLInputElement).checked = checked;
     } else {
@@ -823,13 +876,37 @@ void _passOn(Element root, ReactiveState state, List<_Filled> filled) {
     if (!isTold) continue;
     _told[field] = '$checked $value';
     // The handler may have made something else of it.
-    if (_shownBy(field, scope) case final shown?) {
-      if (_isCheckable(field)) {
-        (field as HTMLInputElement).checked = shown == 'true';
-      } else {
-        _setInputValue(field, shown);
-      }
+    _show(field, scope);
+  }
+}
+
+/// Puts into [field] what the state [scope] wants there.
+void _show(Element field, Map<String, Object?> scope) {
+  if (_shownBy(field, scope) case final shown?) {
+    if (_isCheckable(field)) {
+      (field as HTMLInputElement).checked = shown == 'true';
+    } else {
+      _setInputValue(field, shown);
     }
+  }
+}
+
+/// Whether what somebody enters in [field] of island [root] goes to state that
+/// the browser keeps.
+bool _isKeptIn(Element field, Element root) {
+  final names = _keptNames(root);
+  if (names.isEmpty) return false;
+  final owner = _islandElementOf(field);
+  if (owner == null) return false;
+  final shares = _sharedKeys(root);
+  try {
+    final on = islandEvents(owner.getAttribute('${_prefix}on') ?? '');
+    return [
+      ...?on['input'],
+      ...?on['change'],
+    ].any((key) => names.contains(shares[key]));
+  } catch (_) {
+    return false; // reported when the event comes
   }
 }
 

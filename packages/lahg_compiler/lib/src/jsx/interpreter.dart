@@ -2228,7 +2228,8 @@ class Evaluator {
       rc!.lastCall = null;
       final made = callTarget(method, args, scope, rc);
       if (frame.lastCell?.share case final share?) {
-        _checkShared(share, expression, args.firstOrNull, rc);
+        final isKept = frame.lastCell!.isKept;
+        _checkShared(share, expression, args.firstOrNull, isKept, rc);
       }
       frame.lastCell?.action?.cellNamed = (name) =>
           rc.resolver(this)?.cellOf(IdentifierExpression(name), scope) ??
@@ -3248,9 +3249,11 @@ class Evaluator {
   static String _rootMarker(Island island) {
     final state = RenderContext.encodeState(island.state);
     final shares = island.shares;
+    final keeps = island.keeps;
     final marker =
         ' data-lahg-island="${island.id}" data-lahg-state="${escapeHtml(state)}"'
-        '${shares.isEmpty ? '' : ' data-lahg-share="${escapeHtml(jsonEncode(shares))}"'}';
+        '${shares.isEmpty ? '' : ' data-lahg-share="${escapeHtml(jsonEncode(shares))}"'}'
+        '${keeps.isEmpty ? '' : ' data-lahg-keep="${escapeHtml(keeps.join(' '))}"'}';
     if (island.pendingQueries.isEmpty) return marker;
     final queries = jsonEncode([
       for (final query in island.pendingQueries) query.toJson(),
@@ -5222,6 +5225,7 @@ class Evaluator {
     String share,
     CallExpression call,
     Object? first,
+    bool isKept,
     RenderContext rc,
   ) {
     final known = rc.shared[share];
@@ -5231,8 +5235,19 @@ class Evaluator {
     final isFirst = known.places.isEmpty;
     known.places.add(call.span);
     if (isFirst) {
-      known.isWritten = isWritten;
+      known
+        ..isWritten = isWritten
+        ..isKept = isKept;
       return;
+    }
+    if (isKept != known.isKept) {
+      final place = _placeOf(known.places.first);
+      _warnShared(
+        'cycle.state() with share "$share" has keep: true in one place and not '
+        'in another${place == null ? '' : ' ($place)'}. Write the same in both',
+        call.span,
+        rc,
+      );
     }
     // Without the data of the page, only what stands there can be compared.
     if (rc.samples != null && !(isWritten && known.isWritten)) return;
@@ -5278,7 +5293,8 @@ class Evaluator {
     String letters(String name) => name.replaceAll(RegExp('[0-9]'), '');
     final reported = <String>{};
     for (final MapEntry(key: name, value: state) in rc.shared.entries) {
-      if (state.places.length != 1) continue;
+      // What is kept may have its other place on another page.
+      if (state.places.length != 1 || state.isKept) continue;
       final close = closestName(name, [
         for (final other in rc.shared.keys)
           // `tab-1` and `tab-2` are meant.

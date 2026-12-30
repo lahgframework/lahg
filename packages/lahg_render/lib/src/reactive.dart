@@ -348,11 +348,27 @@ class ReactiveState extends MapBase<String, Object?> {
 /// Every state keeps the value under a key of its own, so what reads it does
 /// not have to know. A write to one of them is a write to all.
 class SharedValues {
+  /// [onChange] is told what a state writes.
+  SharedValues({this.onChange});
+
+  final void Function(String name, Object? value)? onChange;
+
   final Map<String, Object?> _values = {};
   final Map<String, Set<({ReactiveState state, String key})>> _members = {};
 
   /// How many keys of states follow the value [name].
   int memberCount(String name) => _members[name]?.length ?? 0;
+
+  /// Whether there is a value [name].
+  bool has(String name) => _values.containsKey(name);
+
+  /// Gives all states the [value] for [name], without telling [onChange].
+  void put(String name, Object? value) {
+    _values[name] = value;
+    for (final member in _members[name] ?? const {}) {
+      member.state._store(member.key, value);
+    }
+  }
 
   /// Lets [state] share its [keys], from a key to the name it is shared by.
   ///
@@ -399,11 +415,9 @@ class SharedValues {
   }
 
   void _changed(String name, Object? value) {
-    if (!_values.containsKey(name)) return; // cleared since
-    _values[name] = value;
-    for (final member in _members[name]!) {
-      member.state._store(member.key, value);
-    }
+    if (!has(name)) return; // cleared since
+    put(name, value);
+    onChange?.call(name, value);
   }
 }
 

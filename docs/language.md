@@ -155,12 +155,47 @@ export default Page;
 - Write the same first value everywhere. Where they differ, the one of the component that
   is rendered first counts, and that is reported.
 - The value stays as long as the page: a component that appears later has it as it is now.
-  Another page, or a reload, starts with the first value again.
+  Another page, or a reload, starts with the first value again, unless it is
+  [kept](#state-that-is-kept).
 - A name has letters, digits, `.`, `_` and `-`. It may be worked out, as in
   `` { share: `note-${id}` } ``, but not from state: that is reported. A name that only one place uses and that is nearly another one
   is reported, since it is probably misspelled.
 - A component that shares state is brought to life as soon as the page is there, also with
   `data-lahg-hydrate`.
+
+### State that is kept
+
+Every page starts with the first values of its state. With `keep`, shared state is there
+again on the next page that uses the name, and after a reload:
+
+```jsx
+function NewTask(props, cycle) {
+  const title = cycle.state('', { share: 'new-task', keep: true });
+  const add = cycle.action('tasks.add', { reset: ['title'] });
+  return (
+    <form onSubmit={() => add.run({ title: title.value })}>
+      <input aria-label="Title" value={title.value} onInput={(e) => title.value = e.target.value} />
+      <button type="submit" disabled={add.isBusy}>Add</button>
+    </form>
+  );
+}
+
+export default NewTask;
+```
+
+- The browser keeps one value for each name, as JSON in the `sessionStorage` of the tab. It
+  is gone when the tab is closed, and other tabs do not have it.
+- The last change counts, also on a page that the visitor comes back to.
+- `reset` of an [action](#actions) takes out what is kept. A form that is posted without an
+  action does not: its draft is there again on the next page.
+- The server does not know the value. The page is sent with the first one, and shows the
+  other as soon as the script runs.
+- When the browser stores nothing, or what is stored is of another type than the first value,
+  the state starts with the first value.
+- **Signing out does not delete it.** Whoever uses the tab next can see it, so keep nothing
+  that only one person may read.
+- It is for drafts and steps. A filter or a page number belongs into the
+  [address](#navigation), and data on the server.
 
 ### Queries
 

@@ -169,4 +169,12 @@ export default Filter;
 
 Tuliskan nilai awal yang sama di setiap komponen. Nilai tersebut berlaku selama halaman terbuka dan kembali ke nilai awal setelah halaman dimuat ulang.
 
+Tambahkan `keep: true` agar nilai tetap ada di halaman lain dan setelah halaman dimuat ulang, misalnya untuk draf isian:
+
+```lah
+const title = cycle.state('', { share: 'new-task', keep: true });
+```
+
+Browser menyimpan nilai tersebut selama tab terbuka, juga setelah pengguna keluar dari akunnya. Jangan menggunakannya untuk data pribadi.
+
 Tanpa `share`, komponen anak yang memiliki state sendiri tidak dapat mengubah state induknya. Komponen yang membaca data yang sama dari server tidak perlu berbagi state; gunakan [`cycle.query`](/docs/server-functions).

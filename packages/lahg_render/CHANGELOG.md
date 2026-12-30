@@ -4,6 +4,7 @@
 
 - `data-lahg-share` names state that islands have together; `SharedValues` keeps it. An
   island with it is bound at once.
+- `data-lahg-keep` names shared state that is kept in the `sessionStorage` of the tab.
 
 ## 1.4.0
 

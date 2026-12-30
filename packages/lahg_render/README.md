@@ -105,6 +105,7 @@ bundle, no virtual DOM.
 | `data-lahg-island="id"` | island root; its id keys the live state |
 | `data-lahg-state='{"count":0}'` | serialised initial state |
 | `data-lahg-share='{"open":"panel"}'` | state key → the name under which islands share it: a change in one is a change in all |
+| `data-lahg-keep="draft step"` | names of shared state that is kept in `sessionStorage` for the other pages |
 | `data-lahg-on='{"click":["count"]}'` | DOM event → the state keys that event updates |
 | `data-lahg-update='{"count":"count + 1"}'` | state key → expression evaluated on update; `"blur form"` as key is for `form` on `blur` only, where two events update one key |
 | `data-lahg-rpc='{"click":{"action":"todos.toggle","args":"{id: 1}"}}'` | event → RPC: POST `/_lahg/rpc/<action>` with the evaluated args, apply the returned state. `data`, `error` and `busy` name state keys for the outcome; `into` the one of a `cycle.action()`, with `key` for one of its rows and `open` for the page after a success |

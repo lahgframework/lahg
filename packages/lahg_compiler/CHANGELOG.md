@@ -5,6 +5,8 @@
 - `cycle.state(false, { share: 'panel' })`: components that use the same name have the state
   together. A first value that differs from that of another component, and a name that is
   probably misspelled, are reported.
+- `cycle.state('', { share: 'draft', keep: true })` keeps shared state for the other pages of
+  the site and for a reload, as long as the tab is open.
 - `cycle.state()` refuses options it does not have, with the error LAHG1018. They did
   nothing before.
 

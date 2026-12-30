@@ -201,11 +201,14 @@ class ServiceStubException extends FrameworkException
   final Map<String, Object?>? error
   final int status
 class SharedValues
-  SharedValues()
+  SharedValues({void Function(String, Object?)? onChange})
+  bool has(String name)
+  final void Function(String, Object?)? onChange
   int memberCount(String name)
   void clear()
   void join(ReactiveState state, Map<String, String> keys)
   void leave(ReactiveState state)
+  void put(String name, Object? value)
   void refresh(ReactiveState state)
 Set<String> applyIslandUpdates(Map<String, String> updates, Map<String, Object?> state, {Object? event})
 void clearStubs()

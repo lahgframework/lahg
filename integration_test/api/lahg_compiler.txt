@@ -368,6 +368,7 @@ class Island
   Map<String, String> get shares
   Map<String, String> updates
   Set<String> get degradedStateKeys
+  Set<String> get keeps
   String nextBlockId()
   bool rootConsumed
   final InstanceFrame frame
@@ -704,6 +705,7 @@ class ShakenModules
   final Map<String, String> sources
 class SharedState
   SharedState(Object? value)
+  bool isKept
   bool isWritten
   final Object? value
   final Set<SourceSpan?> places
@@ -755,6 +757,7 @@ class StateCell
   String? share
   bool get hasStatus
   bool isCycle
+  bool isKept
   bool isQuery
   final Object? initial
   final String slot
@@ -817,7 +820,7 @@ class UICycle
   CycleQuery query(Object? fn, [Object? deps])
   CycleRef ref(Object? initial)
   CycleServiceStub service(String name)
-  CycleState state(Object? initial, {String? key, String? share})
+  CycleState state(Object? initial, {String? key, String? share, bool keep = false})
   CycleState stateWith(Object? initial, Object? options)
   Object? memo(Object? fn, [List<Object?>? deps])
   String id()

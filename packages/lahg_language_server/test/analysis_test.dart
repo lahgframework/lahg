@@ -264,7 +264,12 @@ export default Page;
       expect(finds("1, { share: 'panelOpen' }", "1, { share: 'panelOpne' }"), [
         contains('did you mean "'),
       ]);
+      expect(finds('1, { keep: true }', '1'), [
+        contains('LAHG1018 cycle.state(): keep needs share'),
+      ]);
+      expect(finds("1, { share: 'a', keep: true }", '1'), isEmpty);
       // Known only with the data of the page.
+      expect(finds('1, { share: start, keep: true }', '1'), isEmpty);
       expect(finds("start, { share: 'a' }", "1, { share: 'a' }"), isEmpty);
       expect(finds('1, { share: start }', "1, { share: 'a' }"), isEmpty);
       expect(finds('1, { share: `a-\${start}` }', '1'), isEmpty);

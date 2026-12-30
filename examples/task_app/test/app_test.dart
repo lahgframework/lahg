@@ -73,6 +73,24 @@ void main() {
     expect((await client.call('tasks.add', {'title': 'More'})).status, 200);
   });
 
+  test('has a title there again that was not added yet', () async {
+    final server = await _start(clientRuntime: await buildClientRuntime());
+    await server.client().call('tasks.add', {'title': 'Tea'});
+    final browser = await openBrowser();
+    Future<void> has(String title) =>
+        browser.until("document.querySelector('#title')?.value === '$title'");
+    await browser.open('${server.uri('/')}');
+    await browser.type('#title', 'Bread');
+    await browser.open('${server.uri('/tasks/1')}');
+    await browser.open('${server.uri('/')}');
+    await has('Bread');
+    await browser.click('#add');
+    await has('');
+    await browser.open('${server.uri('/')}');
+    await browser.until("document.querySelectorAll('.tasks li').length === 2");
+    await has('');
+  }, skip: findBrowser() == null ? 'needs Chrome' : null);
+
   test('shows what is busy', () async {
     final server = await _start(
       clientRuntime: await buildClientRuntime(),

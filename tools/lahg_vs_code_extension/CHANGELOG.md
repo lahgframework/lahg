@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Snippet `share` for state that components share.
+- Snippets `share` for state that components share, and `keep` for state that other pages
+  have, too.
 
 ## 0.9.0
 

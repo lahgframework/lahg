@@ -16,7 +16,7 @@ are no accounts: everybody who opens the page has the same list. For accounts, s
 
 | `cycle` | Used for |
 | --- | --- |
-| `cycle.state` | the text in the form, the task that is about to be removed |
+| `cycle.state` | the text in the form, which `keep` has there again after a look at another page, and the task that is about to be removed |
 | `cycle.query` | the list and the count, asked when the page opens |
 | `cycle.action` | adding, finishing and removing |
 | `isBusy`, `isSuccess`, `error` | what the buttons say, the message after adding, and errors at their place |

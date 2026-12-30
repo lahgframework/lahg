@@ -1211,6 +1211,26 @@ void _sharedState() {
   _equal('other names', names('panel', 'draft'), []);
   _equal('numbered names', names('tab-1', 'tab-2'), []);
 
+  // Kept for the other pages.
+  final kept = _render(
+    "const a = cycle.state('', { share: 'draft-a', keep: true }); "
+    "const b = cycle.state('', { share: 'other', keep: false }); "
+    "const c = cycle.state('', { share: 'draft-c', keep: true }); "
+    'return <p>{a.value}{b.value}{c.value}</p>;',
+  );
+  _equal('the names that are kept', _all(kept.html, 'keep'), [
+    'draft-a draft-c',
+  ]);
+  // The other place may be on another page.
+  _equal('similar names that are kept', kept.warnings, []);
+  final partly = _render(
+    "const a = cycle.state('', { share: 'draft', keep: true }); return <p>{a.value}<Other /></p>;",
+    "function Other(props, cycle) { const b = cycle.state('', { share: 'draft' }); "
+        'return <i>{b.value}</i>; }',
+  ).warnings;
+  _equal('kept in one place only: $partly', partly.length, 1);
+  _equal('says so', '$partly'.contains('keep: true in one place'), true);
+
   // New rows are copies of one template, with one name.
   List<String> rows(String list) => _render(
     'const all = $list; return <ul>{all.map((id) => <Row key={id} id={id} />)}</ul>;',
@@ -1231,6 +1251,8 @@ void _sharedState() {
   _equal('which shares, too', _all(hidden.html, 'share').length, 2);
 
   for (final (call, message) in const [
+    ('cycle.state(1, { keep: true })', 'keep needs share'),
+    ("cycle.state(1, { share: 'a', keep: 'yes' })", 'keep is true or false'),
     ("cycle.state(1, { shared: 'a' })", 'has no option "shared"'),
     ("cycle.state(1, 'a')", 'takes an object as its options'),
     ('cycle.state(1, { share: true })', 'share takes a name'),

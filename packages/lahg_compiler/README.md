@@ -283,9 +283,10 @@ function TodoList(props, cycle) {
 }
 ```
 
-- `cycle.state(initial, {share})` → `{value, set(v), update(fn), key}`. Components that
+- `cycle.state(initial, {share, keep})` → `{value, set(v), update(fn), key}`. Components that
   give the same name as `share` have the
-  [state together](../../docs/language.md#shared-state). It may be
+  [state together](../../docs/language.md#shared-state), and `keep: true` has it on the
+  other pages, too. It may be
   called inside conditionals — unlike `useState`, which needs a fixed call
   order. What it holds is its `value`: `{title}` in place of `{title.value}`
   is reported. It may be passed on whole, `<Field state={title} />`, to a
