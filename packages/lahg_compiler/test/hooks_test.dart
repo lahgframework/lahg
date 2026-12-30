@@ -15,6 +15,7 @@ void main() {
   stdout.writeln('== state behind constants and hooks');
   _shown();
   _updates();
+  _programs();
   _cells();
   _actions();
   _markers();
@@ -180,6 +181,159 @@ void _shown() {
   );
 }
 
+/// Handlers that do more than set each part of the state once, or than one call.
+void _programs() {
+  /// Checks the steps of a click on a button with [handler]; [others] are what
+  /// the button has in place of them.
+  void does(String handler, Object? expected, {String others = ''}) {
+    final result = _render(
+      "const n = cycle.state(1); const t = cycle.state('a'); "
+      "const add = cycle.action('a.b'); const task = { id: 7, secret: 'x' };"
+      "function commit(v) { t.value = ''; n.value = v; }"
+      'const early = () => { if (n.value) return; n.value = 7; };'
+      'const double = (v) => { v = v * 2; n.value = v; };'
+      'return <button onClick={(e) => $handler}>{n.value}{t.value}</button>;',
+    );
+    final steps = [
+      for (final run in _all(result.html, 'run'))
+        (jsonDecode(run) as Map)['click'],
+    ];
+    _equal(handler, steps, [?expected]);
+    _equal('$handler: warnings', result.warnings, const <String>[]);
+    if (others.isNotEmpty) {
+      _equal('$handler: $others', _all(result.html, others).length, 1);
+    }
+  }
+
+  Map<String, Object?> set(String key, String to) => {'set': key, 'to': to};
+  Map<String, Object?> hold(int n, String to) => {'let': '\$$n', 'to': to};
+  Map<String, Object?> run([String args = '{}']) => {
+    'call': {'action': 'a.b', 'args': args, 'into': 'add'},
+  };
+  Map<String, Object?> go(String to) => {
+    'go': {'method': 'to', 'address': '"$to"'},
+  };
+  const stop = {'stop': true};
+
+  // Conditions.
+  does('{ if (n.value > 9) { n.value = 0; } else { n.value++; } }', [
+    {
+      'if': 'n > 9',
+      'then': [set('n', '0')],
+      'else': [set('n', 'n + 1')],
+    },
+  ]);
+  does('{ if (!t.value) return; add.run({ title: t.value }); }', [
+    {
+      'if': '!t',
+      'then': [stop],
+    },
+    run('{title: t}'),
+  ]);
+  does("n.value > 3 ? add.run() : cycle.navigator.to('/a')", [
+    {
+      'if': 'n > 3',
+      'then': [run()],
+      'else': [go('/a')],
+    },
+  ]);
+  does('n.value && n.value--', [
+    {
+      'if': 'n',
+      'then': [set('n', 'n - 1')],
+    },
+  ]);
+  does('n.value || (n.value = 3)', [
+    {
+      'if': 'n',
+      'then': <Object?>[],
+      'else': [set('n', '3')],
+    },
+  ]);
+  does('{ if (task.id === 7) { n.value++; n.value++; } }', [
+    set('n', 'n + 1'),
+    set('n', 'n + 1'),
+  ]);
+  // One after the other.
+  does("{ add.run({ title: t.value }); t.value = ''; }", [
+    run('{title: t}'),
+    set('t', '""'),
+  ]);
+  does("{ t.value = 'x'; cycle.navigator.to('/a'); }", [
+    set('t', '"x"'),
+    go('/a'),
+  ]);
+  does("{ rpc('a.b', {}); rpc('c.d', { n: n.value }); }", [
+    {
+      'call': {'action': 'a.b', 'args': '{}'},
+    },
+    {
+      'call': {'action': 'c.d', 'args': '{n: n}'},
+    },
+  ]);
+  // Constants and variables.
+  does("{ const v = t.value.trim(); t.value = ''; n.value = v; }", [
+    hold(0, 't.trim()'),
+    set('t', '""'),
+    set('n', r'$0'),
+  ]);
+  does('{ let k = 1; if (t.value) k += 2; n.value = k; }', [
+    hold(0, '1'),
+    {
+      'if': 't',
+      'then': [hold(0, r'$0 + 2')],
+    },
+    set('n', r'$0'),
+  ]);
+  does('{ const { value, name = "b" } = e.target; t.value = value + name; }', [
+    hold(0, r'$event.target.value'),
+    hold(1, r'$event.target.name ?? "b"'),
+    set('t', r'$0 + $1'),
+  ]);
+  does('{ const { id } = task; n.value = id; }', [set('n', '7')]);
+  does('{ const unused = t.value; n.value++; n.value++; }', [
+    set('n', 'n + 1'),
+    set('n', 'n + 1'),
+  ]);
+  does("{ const nav = cycle.navigator; t.value = 'x'; nav.to('/a'); }", [
+    set('t', '"x"'),
+    go('/a'),
+  ]);
+  // Functions: what they are given is read before they change something.
+  does('commit(t.value)', [hold(0, 't'), set('t', '""'), set('n', r'$0')]);
+  does("{ early(); t.value = 'b'; }", [
+    {
+      'do': [
+        {
+          'if': 'n',
+          'then': [stop],
+        },
+        set('n', '7'),
+      ],
+    },
+    set('t', '"b"'),
+  ]);
+  does('{ function f() { n.value = z; } const z = t.value; f(); }', [
+    hold(0, 't'),
+    set('n', r'$0'),
+  ]);
+  // What one attribute can say stays as it was.
+  does('{ if (true) { add.run(); } }', null, others: 'rpc');
+  does("{ if (true) { cycle.navigator.to('/a'); } }", null, others: 'go');
+  does("{ n.value = 3; t.value = 'b'; }", null, others: 'update');
+  does('{ e.preventDefault(); if (n.value) console.log(1); }', null);
+
+  _equal(
+    'only what a handler reads of an object is in the page',
+    _render(
+      "const n = cycle.state(1); const task = { id: 7, secret: 'x' };"
+      'return <button onClick={() => { const it = task; n.value++; '
+      'n.value = it.id; }}>{n.value}</button>;',
+    ).html.contains('secret'),
+    false,
+  );
+}
+
 void _updates() {
   void does(
     String what,
@@ -215,12 +369,6 @@ void _updates() {
     {'n': '2'},
   );
   does('a swap', button('() => { setN(m); setM(n); }'), {'n': 'm', 'm': 'n'});
-  // The browser would do it once.
-  does(
-    'the same change twice',
-    button('() => { setN((x) => x + 1); setN((x) => x + 1); }'),
-    null,
-  );
   does('inside another call', button('() => [1].map(() => setN(2))'), null);
   does(
     'update of a cycle',
@@ -385,11 +533,6 @@ void _reported() {
     'use a part of it',
   );
   reports(
-    'an action and a setter',
-    '$n $add return <button onClick={() => { setN(1); add.run({ n }); }}>{n}</button>;',
-    'nothing else it does happens',
-  );
-  reports(
     'an action with two inputs',
     '$n $add return <button onClick={() => add.run(n, 2)}>{n}</button>;',
     'takes one object',
@@ -417,8 +560,11 @@ void _reported() {
     );
   }
   for (final (handler, message) in const [
-    ("{ setN(2); rpc('a', { n }); }", 'nothing else it does happens'),
-    ("{ rpc('a', { n }); rpc('b', { n }); }", 'nothing else it does happens'),
+    ('{ for (const i of [1, 2]) setN(i); }', 'not in loops'),
+    ('{ try { setN(2); } catch (e) {} }', 'not in loops or try'),
+    ('{ const at = Date.now(); setN(at); }', 'only the server can work out'),
+    ('{ if (window.innerWidth > 9) setN(2); }', 'cannot evaluate'),
+    ('{ const { a, ...rest } = props; setN(rest); }', 'cannot evaluate'),
     ("{ setN(2); rpc('a', { at: Date.now() }); }", 'rpc() args may only read'),
   ]) {
     reports(
@@ -1108,41 +1254,29 @@ void _navigator() {
     'no page /taks (page.lah:3:',
   );
   warns(
-    'the state changes as well',
-    'const n = cycle.state(1); return <button onClick={() => '
-        "{ n.value = 2; cycle.navigator.to('/tasks'); }}>{n.value}</button>;",
-    'nothing else it does happens',
-  );
-  warns(
-    'the state changes next to an action',
-    "const add = cycle.action('a.b'); const n = cycle.state(1); return "
-        '<button onClick={() => { add.run(); n.value++; }}>{n.value}</button>;',
-    'nothing else it does happens',
-  );
-  warns(
-    'the state changes under a condition',
-    'const n = cycle.state(1); return <button onClick={() => '
-        '{ if (n.value > 1) { n.value = 1; } }}>{n.value}</button>;',
-    'cannot evaluate',
-  );
-  warns(
     'an action runs as well',
     "const add = cycle.action('a.b'); return <button onClick={() => "
         "{ add.run(); cycle.navigator.to('/tasks'); }}>a</button>;",
     'only the call happens',
   );
-  warns(
-    'a condition',
+  final condition = render(
     'const n = cycle.state(1); return <button onClick={() => '
-        "n.value && cycle.navigator.to('/tasks')}>a</button>;",
-    'without a condition around it',
+    "n.value && cycle.navigator.to('/tasks')}>a</button>;",
   );
-  warns(
-    'an if',
+  _equal('a condition', _all(condition.html, 'run'), [
+    r'{"click":[{"if":"n","then":[{"go":{"method":"to","address":"\"/tasks\""}}]}]}',
+  ]);
+  _equal('a condition: warnings', condition.warnings, const <String>[]);
+  final never = render(
     'return <button onClick={() => { if (props.a) cycle.navigator.back(); }}>'
-        'a</button>;',
-    'cannot evaluate',
+    'a</button>;',
   );
+  _equal(
+    'one the server can decide',
+    never.html.contains('data-lahg-go'),
+    false,
+  );
+  _equal('one the server can decide: warnings', never.warnings, const []);
   warns(
     'the method itself as the handler',
     'return <button onClick={cycle.navigator.back}>a</button>;',

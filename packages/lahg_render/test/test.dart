@@ -3,6 +3,7 @@
 // The build suite compiles the runtime for real: `dart compile js` runs two
 // or three times, so this file takes a few seconds longer than the others.
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:lahg_render/lahg_render.dart';
@@ -169,6 +170,7 @@ void _islands() {
         'blur: (address: next, method: replace, values: null), '
         'input: (address: , method: back, values: null)}',
   );
+  _steps();
   for (final wrong in ['[]', '{"click":{"method":"push","address":"a"}}']) {
     _expectThrows(
       'a navigation like $wrong is an IslandException',
@@ -627,4 +629,107 @@ void _expectThrows(
 void _section(String name) {
   stdout.writeln('');
   stdout.writeln('== $name');
+}
+
+/// The steps of a handler, as `data-lahg-run` has them.
+void _steps() {
+  /// The state after [steps], and what they called and opened.
+  String run(String steps, [Map<String, Object?> state = const {'n': 1}]) {
+    final now = {...state};
+    final done = <String>[];
+    runIslandSteps(
+      islandPrograms('{"click":$steps}')['click']!,
+      now,
+      event: {
+        'type': 'click',
+        'target': {'value': 'v'},
+      },
+      call: (call, scope) =>
+          done.add('${call.action}${evaluateIsland(call.args, state: scope)}'),
+      go: (page, scope) =>
+          done.add('${evaluateIsland(page.address, state: scope)}'),
+    );
+    return [now, ...done].join(' ');
+  }
+
+  const early =
+      '{"if":"n > 1","then":[{"stop":true}]},{"set":"n","to":"n + 5"}';
+  const call = r'{"call":{"action":"a.b","args":"{n: n, k: $0}"}}';
+  for (final (what, steps, expected) in [
+    (
+      'each step sees what those before it changed',
+      '[{"set":"n","to":"n + 1"},{"set":"n","to":"n * 10"}]',
+      '{n: 20}',
+    ),
+    (
+      'what is kept stays as it was, and is no state',
+      r'[{"let":"$0","to":"n"},{"set":"n","to":"9"},{"set":"m","to":"$0"}]',
+      '{n: 9, m: 1}',
+    ),
+    (
+      'a value of the event',
+      r'[{"let":"$0","to":"$event.target.value"},{"set":"n","to":"$0"}]',
+      '{n: v}',
+    ),
+    (
+      'a condition that holds',
+      '[{"if":"n === 1","then":[{"set":"n","to":"2"}],"else":[{"set":"n","to":"3"}]}]',
+      '{n: 2}',
+    ),
+    (
+      'one that does not, without an else',
+      '[{"if":"n > 1","then":[{"set":"n","to":"2"}]},{"set":"m","to":"4"}]',
+      '{n: 1, m: 4}',
+    ),
+    (
+      'stop ends the handler, from inside of a condition too',
+      '[{"set":"n","to":"2"},$early]',
+      '{n: 2}',
+    ),
+    (
+      'and in a function that one alone',
+      '[{"set":"n","to":"2"},{"do":[$early]},{"set":"m","to":"n"}]',
+      '{n: 2, m: 2}',
+    ),
+    (
+      'a call reads the state of its turn',
+      '[{"let":"\$0","to":"n + 1"},$call,{"set":"n","to":"0"},$call]',
+      '{n: 0} a.b{n: 1, k: 2} a.b{n: 0, k: 2}',
+    ),
+    (
+      'a page is opened',
+      r'[{"go":{"method":"to","address":"`/a/${n}`"}},{"set":"n","to":"2"}]',
+      '{n: 2} /a/1',
+    ),
+  ]) {
+    _expect('steps: $what', run(steps), expected);
+  }
+  for (final wrong in ['[{"jump":1}]', '[1]', '[{"set":"n","to":"gone"}]']) {
+    _expectThrows(
+      'steps like $wrong are an IslandException',
+      () => run(wrong),
+      (error) => error is IslandException,
+    );
+  }
+  _expectThrows(
+    'and so is what has no steps',
+    () => islandPrograms('{"click":{}}'),
+    (error) => error is IslandException,
+  );
+  _expect(
+    'the state that steps may set',
+    '${stateSetBy(islandPrograms('{"input":[{"let":"a","to":"1"},{"if":"n","then":[{"set":"n","to":"1"}],"else":[{"do":[{"set":"m","to":"1"}]}]}]}')['input']!)}',
+    '{n, m}',
+  );
+  for (final (steps, expected) in [
+    ('[{"set":"n","to":"1"},{"let":"a","to":"1"}]', true),
+    ('[{"if":"n","then":[{"set":"n","to":"1"}],"else":[$call]}]', false),
+    ('[{"do":[{"go":{"method":"back"}}]}]', false),
+  ]) {
+    _expect(
+      'steps that change the state only: $steps',
+      changesStateOnly(jsonDecode(steps) as List<Object?>),
+      expected,
+    );
+  }
 }

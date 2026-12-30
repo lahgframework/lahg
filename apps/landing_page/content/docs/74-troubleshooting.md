@@ -22,7 +22,7 @@ Jalankan `lahg doctor` untuk memeriksa pemasangan dan `lahg analyze` untuk memer
 | Gejala | Penyelesaian |
 |---|---|
 | Tampilan tidak berubah meskipun state berubah | Periksa peringatan `does not follow the state in the browser`, kemudian gunakan [penulisan pengganti](/docs/state-and-islands#bagian-yang-mengikuti-state). |
-| Tombol tidak bereaksi | Hapus perulangan, `if`, dan variabel dari [handler](/docs/state-and-islands#event). |
+| Tombol tidak bereaksi | Hapus perulangan dan `try` dari [handler](/docs/state-and-islands#event). |
 | `there is no server function "…"` | Samakan nama di komponen dengan nama di `serverFunction`. |
 | `cannot call "map" of null` | Halaman tidak menerima props yang digunakan. Periksa fungsi `data`, atau tuliskan `(items ?? []).map(…)`. |
 | `"switch" is not supported` atau `unexpected …` | Periksa [fitur yang tidak tersedia](/docs/syntax#fitur-yang-tidak-tersedia). |

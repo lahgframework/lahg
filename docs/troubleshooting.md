@@ -11,8 +11,8 @@ terminal of `lahg dev` or the server's log: `… does not follow the state in th
 [the language](language.md#in-the-browser) shows what to write instead. Also check that it
 is state at all: a `let` in a component is evaluated once, on the server.
 
-**A button does nothing.** A handler with a loop, a condition around a setter or a variable
-is reported and left out. If there is no warning, open the console of the browser: the
+**A button does nothing.** A [handler](language.md#handlers) with a loop, `try` or a value that
+only the server can work out is reported and left out. If there is no warning, open the console of the browser: the
 runtime reports what it could not evaluate.
 
 **Nothing on the page is interactive.** `/_lahg/runtime.js` has to load. When you start the

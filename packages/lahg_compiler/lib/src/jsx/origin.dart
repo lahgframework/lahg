@@ -87,6 +87,14 @@ class EventOrigin extends Origin {
   const EventOrigin();
 }
 
+/// A value that is only there while a handler runs: a constant or variable
+/// declared in it. The browser keeps it under [name].
+class HeldOrigin extends Origin {
+  const HeldOrigin(this.name);
+
+  final String name;
+}
+
 /// A value that no state goes into: it stays what it was during the render.
 class FixedOrigin extends Origin {
   const FixedOrigin();
@@ -244,6 +252,49 @@ typedef ResolvedAction = ({StateCell cell, Expression? key, Scope scope});
 /// One statement of an event handler, with the scope it runs in.
 typedef HandlerStep = ({Expression expression, Scope scope});
 
+/// A part of a handler that does more than one thing after the other.
+sealed class HandlerNode {
+  const HandlerNode();
+}
+
+/// An expression that is evaluated for what it does.
+class DoNode extends HandlerNode {
+  const DoNode(this.step);
+
+  final HandlerStep step;
+}
+
+/// Keeps [value], read in [scope], under [name] until the handler ends.
+class HoldNode extends HandlerNode {
+  const HoldNode(this.name, this.value, this.scope);
+
+  final String name;
+  final Expression value;
+  final Scope scope;
+}
+
+/// [then] when [test], read in [scope], holds, and [otherwise] when not.
+class ChoiceNode extends HandlerNode {
+  const ChoiceNode(this.test, this.scope, this.then, this.otherwise);
+
+  final Expression test;
+  final Scope scope;
+  final List<HandlerNode> then;
+  final List<HandlerNode> otherwise;
+}
+
+/// What a function does that the handler calls, and that may return early.
+class CalledNode extends HandlerNode {
+  const CalledNode(this.nodes);
+
+  final List<HandlerNode> nodes;
+}
+
+/// `return`
+class StopNode extends HandlerNode {
+  const StopNode();
+}
+
 class _Handler {
   const _Handler(this.params, this.body, this.scope);
 
@@ -257,6 +308,17 @@ class _Handler {
 /// Thrown inside the resolver for what the browser cannot evaluate.
 class _Unresolvable implements Exception {
   const _Unresolvable();
+}
+
+/// What `target operator value` assigns: `count *= a + b` gives
+/// `count * (a + b)`.
+Expression valueAssigned(String operator, Expression target, Expression value) {
+  final binary = operator.substring(0, operator.length - 1);
+  return switch (operator) {
+    '=' => value,
+    '&&=' || '||=' || '??=' => LogicalExpression(binary, target, value),
+    _ => BinaryExpression(binary, target, value),
+  };
 }
 
 /// Rewrites expressions of components in terms of the state of [island].
@@ -583,6 +645,8 @@ class BindingResolver {
     switch (origin) {
       case EventOrigin():
         return const IdentifierExpression(r'$event');
+      case HeldOrigin(:final name):
+        return IdentifierExpression(name);
       case FixedOrigin():
         return _freeze(node, scope);
       case StateOrigin(:final cell):
@@ -666,6 +730,7 @@ class BindingResolver {
       PropsOrigin() ||
       TupleOrigin() ||
       EventOrigin() ||
+      HeldOrigin() ||
       UnknownOrigin() ||
       null => false,
     },
@@ -703,7 +768,7 @@ class BindingResolver {
   bool _reads(Origin origin) => switch (origin) {
     FixedOrigin() => false,
     StateOrigin(:final cell) => _isOwn(cell) != _around,
-    EventOrigin() || UnknownOrigin() => !_around,
+    EventOrigin() || HeldOrigin() || UnknownOrigin() => !_around,
     PropsOrigin(:final props) => props.values.any(_reads),
     TupleOrigin(items: final parts) ||
     MixedOrigin(:final parts) => parts.any(_reads),
@@ -830,12 +895,315 @@ class BindingResolver {
   /// `null` when it is no function written in a module, or does more than
   /// evaluate expressions one after the other.
   List<HandlerStep>? stepsOf(Expression? handler, Scope scope) {
+    handsStateOver = false;
     if (handler == null) return null;
     final found = _handler(handler, scope);
     if (found == null) return null;
     final local = _enter(found, [const EventOrigin()], fixed: false);
     return _steps(found, local, 0);
   }
+
+  /// Whether a function that [stepsOf] looked into last was given something
+  /// that depends on state: it has to be read before the function changes that.
+  bool handsStateOver = false;
+
+  /// What [handler] does, with conditions, constants, variables and the early
+  /// `return` in it and in the functions it calls.
+  ///
+  /// `null` when it is no function written in a module, or has loops, `try` or
+  /// a value that only the server can work out.
+  List<HandlerNode>? programOf(Expression? handler, Scope scope) {
+    final found = handler == null ? null : _handler(handler, scope);
+    if (found == null) return null;
+    _held = 0;
+    final local = _enter(found, [const EventOrigin()], fixed: false);
+    try {
+      return _bodyOf(found, local, 0);
+    } on _Unresolvable {
+      return null;
+    }
+  }
+
+  /// How many values the handler keeps.
+  int _held = 0;
+
+  List<HandlerNode> _bodyOf(_Handler handler, Scope scope, int depth) {
+    final body = handler.body;
+    if (body is Expression) return _perform(body, scope, depth);
+    final nodes = _performAll(body as List<Statement>, scope, depth, {
+      for (final statement in body) ..._assignedIn(statement),
+    });
+    // There it ends anyway.
+    if (nodes.lastOrNull is StopNode) nodes.removeLast();
+    return nodes;
+  }
+
+  /// The names that something in [node] assigns to.
+  static Iterable<String> _assignedIn(Object node) sync* {
+    if (node
+        case AssignmentExpression(target: IdentifierExpression(:final name)) ||
+            UpdateExpression(target: IdentifierExpression(:final name))) {
+      yield name;
+    }
+    for (final child in childrenOf(node)) {
+      yield* _assignedIn(child);
+    }
+  }
+
+  /// What [statements] do. Of the names they declare, those in [assigned] are
+  /// variables.
+  List<HandlerNode> _performAll(
+    List<Statement> statements,
+    Scope scope,
+    int depth,
+    Set<String> assigned,
+  ) {
+    // Known before they are declared.
+    for (final statement in statements) {
+      if (statement case FunctionDeclaration(
+        :final name,
+        :final params,
+        :final body,
+      )) {
+        _nameAs(name, ArrowFunctionExpression(params, body), scope);
+      }
+    }
+    List<HandlerNode> inner(List<Statement> body) =>
+        _performAll(body, Scope(scope), depth, assigned);
+
+    final nodes = <HandlerNode>[];
+    for (final statement in statements) {
+      switch (statement) {
+        case FunctionDeclaration():
+          break;
+        case ExpressionStatement(:final expression):
+          nodes.addAll(_perform(expression, scope, depth));
+        case VariableDeclaration(:final name?, :final initializer):
+          nodes.addAll(_declareIn(scope, name, initializer, assigned));
+        case VariableDeclaration(:final pattern?, :final initializer):
+          for (final binding in pattern) {
+            if (binding.rest != null) throw const _Unresolvable();
+            final part = MemberExpression(
+              initializer,
+              LiteralExpression(binding.key ?? binding.index),
+              computed: binding.key == null,
+            );
+            final value = switch (binding.defaultValue) {
+              null => part,
+              final value => LogicalExpression('??', part, value),
+            };
+            nodes.addAll(_declareIn(scope, binding.name, value, assigned));
+          }
+        case IfStatement(
+          :final condition,
+          :final thenBranch,
+          :final elseBranch,
+        ):
+          nodes.add(
+            ChoiceNode(
+              condition,
+              scope,
+              inner(thenBranch),
+              inner(elseBranch ?? const []),
+            ),
+          );
+        case BlockStatement(statements: final body):
+          nodes.addAll(inner(body));
+        case ReturnStatement(:final expression):
+          if (expression != null) {
+            nodes.addAll(_perform(expression, scope, depth));
+          }
+          return nodes..add(const StopNode());
+        default:
+          throw const _Unresolvable();
+      }
+    }
+    return nodes;
+  }
+
+  /// Makes [name] another name of [value].
+  void _nameAs(String name, Expression value, Scope scope) {
+    // A function sees what is declared after it, anything else what was
+    // before: `const add = add` must not lead to itself.
+    final from = value is ArrowFunctionExpression ? scope : _until(scope);
+    (scope.origins ??= {})[name] = ExpressionOrigin(value, from);
+    scope.define(name, _try(value, from));
+  }
+
+  /// [scope] with the names it has now, whatever is declared later.
+  static Scope _until(Scope scope) => Scope(scope.parent)
+    ..values.addAll(scope.values)
+    ..origins = {...?scope.origins};
+
+  /// Declares [name] in the handler: as another name of what [value] is, or
+  /// as something to keep, since state may change before it is used.
+  List<HandlerNode> _declareIn(
+    Scope scope,
+    String name,
+    Expression value,
+    Set<String> assigned,
+  ) {
+    if (!assigned.contains(name) && _isName(value, scope)) {
+      _nameAs(name, value, scope);
+      return const [];
+    }
+    final node = _hold(value, scope);
+    (scope.origins ??= {})[name] = HeldOrigin(node.name);
+    scope.define(name, null);
+    return [node];
+  }
+
+  HoldNode _hold(Expression value, Scope scope) =>
+      HoldNode('\$${_held++}', value, _until(scope));
+
+  /// Whether [value] names something that stays what it is while a handler
+  /// runs, or that the browser has no value for: a function, a setter, props.
+  bool _isName(Expression value, Scope scope) {
+    if (value is ArrowFunctionExpression || _actionOf(value, scope) != null) {
+      return true;
+    }
+    if (value is! IdentifierExpression && value is! MemberExpression) {
+      return false;
+    }
+    if (_isFixed(value, scope) ||
+        _handler(value, scope) != null ||
+        cellSetBy(value, scope) != null ||
+        actionRunBy(value, scope) != null ||
+        navigationBy(value, scope) != null) {
+      return true;
+    }
+    return switch (settle(_follow(value, scope) ?? const UnknownOrigin())) {
+      CycleStateOrigin() ||
+      PropsOrigin() ||
+      TupleOrigin() ||
+      EventOrigin() => true,
+      StateOrigin(:final cell) => cell.hasStatus,
+      _ => false,
+    };
+  }
+
+  /// What evaluating [node] does.
+  List<HandlerNode> _perform(Expression node, Scope scope, int depth) {
+    List<HandlerNode> inner(Expression node) => _perform(node, scope, depth);
+    switch (node) {
+      case LogicalExpression(:final operator, :final left, :final right):
+        final after = inner(right);
+        if (after.isEmpty) break;
+        if (_isKnown(left, scope)) {
+          final value = _try(left, scope);
+          final goesOn = switch (operator) {
+            '&&' => isTruthy(value),
+            '||' => !isTruthy(value),
+            _ => value == null,
+          };
+          return goesOn ? after : const [];
+        }
+        return [
+          switch (operator) {
+            '&&' => ChoiceNode(left, scope, after, const []),
+            '||' => ChoiceNode(left, scope, const [], after),
+            _ => ChoiceNode(
+              BinaryExpression('===', left, const LiteralExpression(null)),
+              scope,
+              after,
+              const [],
+            ),
+          },
+        ];
+      case ConditionalExpression(
+        :final condition,
+        :final consequent,
+        :final alternate,
+      ):
+        final then = inner(consequent);
+        final otherwise = inner(alternate);
+        if (then.isEmpty && otherwise.isEmpty) break;
+        return [ChoiceNode(condition, scope, then, otherwise)];
+      case AssignmentExpression(
+            target: IdentifierExpression(:final name) && final target,
+            :final operator,
+            :final value,
+          )
+          when _originOf(name, scope) is HeldOrigin:
+        return [
+          _holdAgain(name, valueAssigned(operator, target, value), scope),
+        ];
+      case UpdateExpression(
+            target: IdentifierExpression(:final name) && final target,
+            :final operator,
+          )
+          when _originOf(name, scope) is HeldOrigin:
+        return [
+          _holdAgain(
+            name,
+            BinaryExpression(
+              operator == '++' ? '+' : '-',
+              target,
+              const LiteralExpression(1),
+            ),
+            scope,
+          ),
+        ];
+      // A parameter with a value known on the server, or a variable around the
+      // component: the browser has neither.
+      case AssignmentExpression(target: final IdentifierExpression target) ||
+              UpdateExpression(target: final IdentifierExpression target)
+          when stateKey(target, scope) == null:
+        throw const _Unresolvable();
+      case CallExpression(:final callee, :final arguments):
+        if (setterCell(callee, scope) != null || depth >= _maxDepth) break;
+        if (node.optional &&
+            _isKnown(callee, scope) &&
+            _try(callee, scope) == null) {
+          return const [];
+        }
+        final called = _handler(callee, scope);
+        if (called == null) break;
+        // What it is given is read before it does something.
+        final kept = <HoldNode>[];
+        final local = _enter(called, [
+          for (final argument in arguments) _argument(argument, scope, kept),
+        ], fixed: scope.isTracked);
+        final List<HandlerNode> nodes;
+        try {
+          nodes = _bodyOf(called, local, depth + 1);
+        } on _Unresolvable {
+          if (effectWithin(node, scope)) rethrow;
+          return const [];
+        }
+        return [...kept, if (_stops(nodes)) CalledNode(nodes) else ...nodes];
+      default:
+    }
+    return [DoNode((expression: node, scope: scope))];
+  }
+
+  HoldNode _holdAgain(String name, Expression value, Scope scope) =>
+      HoldNode((_originOf(name, scope)! as HeldOrigin).name, value, scope);
+
+  Origin _argument(Expression argument, Scope scope, List<HoldNode> kept) {
+    if (argument is SpreadExpression || _callsFunction(argument, scope)) {
+      return const UnknownOrigin();
+    }
+    final origin = ExpressionOrigin(argument, scope);
+    if (_isName(argument, scope) ||
+        !_reads(origin) ||
+        resolve(argument, scope, requireState: false, isNewState: true) ==
+            null) {
+      return origin;
+    }
+    final node = _hold(argument, scope);
+    kept.add(node);
+    return HeldOrigin(node.name);
+  }
+
+  static bool _stops(List<HandlerNode> nodes) => nodes.any(
+    (node) => switch (node) {
+      StopNode() => true,
+      ChoiceNode(:final then, :final otherwise) =>
+        _stops(then) || _stops(otherwise),
+      _ => false,
+    },
+  );
 
   /// Whether [handler] changes state of an island around this one, which
   /// cannot be reached from here.
@@ -857,6 +1225,11 @@ class BindingResolver {
   /// through a function it calls.
   bool hasEffect(Expression? handler, Scope scope) =>
       handler != null && _mentions(handler, scope, _isEffect);
+
+  /// Whether [handler] is not a function that does something, but what such a
+  /// function would call.
+  bool isEffect(Expression? handler, Scope scope) =>
+      handler != null && _isEffect(handler, scope);
 
   /// Whether calling [callee] changes state of this island or the server, or
   /// opens a page.
@@ -956,6 +1329,9 @@ class BindingResolver {
         }
         final called = _handler(callee, scope);
         if (called == null) break;
+        handsStateOver =
+            handsStateOver ||
+            arguments.any((argument) => _dependsOnState(argument, scope));
         final local = _enter(called, [
           for (final argument in arguments)
             argument is SpreadExpression || _callsFunction(argument, scope)
@@ -967,6 +1343,18 @@ class BindingResolver {
       default:
     }
     return [(expression: node, scope: scope)];
+  }
+
+  /// Whether [argument] is a value that is another one after a change.
+  bool _dependsOnState(Expression argument, Scope scope) {
+    if (argument is SpreadExpression || _isName(argument, scope)) return false;
+    final value = resolve(
+      argument,
+      scope,
+      requireState: false,
+      isNewState: true,
+    );
+    return value != null && _collected(value).any(island.stateKeys.contains);
   }
 
   /// Whether [node] names a function, or a value no state goes into.
@@ -990,7 +1378,11 @@ class BindingResolver {
         final given = _handler(expression, origin);
         if (given != null || fallback == null) return given;
         return _handler(fallback, fallbackScope!);
-      case EventOrigin() || PropsOrigin() || TupleOrigin() || StateOrigin():
+      case EventOrigin() ||
+          HeldOrigin() ||
+          PropsOrigin() ||
+          TupleOrigin() ||
+          StateOrigin():
         return null;
       case FixedOrigin() || MixedOrigin() || UnknownOrigin() || null:
         if (node is MemberExpression && !_isFixed(node, scope)) return null;

@@ -114,14 +114,60 @@ with the finished list, or keep a second piece of state.
 `--strict`. They try each page without its data, so what only shows up with data is left to
 `lahg dev` and to [tests](testing.md) with `renderComponent`, which fail for it as well.
 
-**Handlers** change state, one after the other: `count.value++` or `name.value = ''` for
-`cycle.state`, `setCount(count + 1)` or `setCount((count) => count + 1)` for `useState`, or an
-action for the reducer. A reducer may have constants and `if`, but no loop. Or they run an [action](#actions), call `rpc()` or [open a page](#navigation), once.
-`rpc()` changes the state through `{data: setNote, error: setError, busy: setBusy}`.
-Nothing else in such a handler happens. Of the event they can read
-`type` and, of `target`, `name`, `value`, `checked`, `type`, `href` and
-`validationMessage`. Loops, conditions around a change and variables are reported, since
-the handler would do nothing.
+### Handlers
+
+A handler does one thing after the other:
+
+- it changes state: `count.value++` or `name.value = ''` for `cycle.state`,
+  `setCount(count + 1)` or `setCount((count) => count + 1)` for `useState`, or an action for
+  the reducer;
+- it runs an [action](#actions) or calls `rpc()`, which changes the state through
+  `{data: setNote, error: setError, busy: setBusy}`;
+- it [opens a page](#navigation).
+
+`if`, `else`, an early `return`, `&&`, `||`, `? :`, constants, variables and functions of your
+own work in it as well:
+
+```jsx
+function NewTask(props, cycle) {
+  const title = cycle.state('');
+  const problem = cycle.state('');
+  const add = cycle.action('tasks.add');
+  const submit = () => {
+    const text = title.value.trim();
+    if (!text) {
+      problem.value = 'Write what there is to do';
+      return;
+    }
+    problem.value = '';
+    add.run({ title: text });
+  };
+  return (
+    <form onSubmit={submit}>
+      <input aria-label="Title" value={title.value} onInput={(e) => title.value = e.target.value} />
+      <button type="submit">Add</button>
+      <p role="alert">{problem.value}</p>
+    </form>
+  );
+}
+
+export default NewTask;
+```
+
+- Each step sees what those before it changed. A constant keeps the value from when it was
+  declared, and a function what it was called with.
+- A handler does not wait for the server: the steps after `add.run()` happen at once. What
+  belongs to a success goes into the [options](#actions) of the action. Emptying a field in
+  the handler loses the text when the server refuses it, `reset` does not.
+- One that calls the server and then opens a page only does the call, since the page would
+  be gone before the answer is there. That is reported; the option `open` is for it.
+- Of the event it can read `type` and, of `target`, `name`, `value`, `checked`, `type`, `href`
+  and `validationMessage`.
+- Loops, `try`, functions of Dart and of JavaScript, such as `Date.now()`, and
+  `{ a, ...rest }` cannot run in the browser. They are reported and the handler is left out,
+  since half of it would be worse than nothing.
+
+A reducer may have constants and `if`, but no loop.
 
 ### Shared state
 
@@ -429,8 +475,8 @@ export default Tools;
   encoded. One that is missing or empty is an error in the console, and no page is opened.
 - An address starts with `/`. One from data can lead to this site only; for others, use a
   link.
-- Nothing else in such a handler happens, and there can be no condition around the call. The
-  address may have one: `to(all.value ? '/tasks' : '/tasks/open')`.
+- A handler may change state before, and open a page under a condition only. When it also
+  calls the server, only the call happens.
 - `cycle.navigator` does not wait for actions that are still busy. To go on after one has
   succeeded, and to stay when it has failed, give the action the option
   [`open`](#actions).

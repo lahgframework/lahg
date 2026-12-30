@@ -165,6 +165,7 @@ class IslandLoader implements IslandLayer {
           'data-lahg-on',
           'data-lahg-rpc',
           'data-lahg-go',
+          'data-lahg-run',
         ])
           if (node.getAttribute(name)?.trimLeft() case final value?
               when value.startsWith('{'))

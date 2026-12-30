@@ -161,11 +161,14 @@ final Expando<bool> _isUsed = Expando();
 /// One that follows the state is left to the state.
 void _onPageShow(PageTransitionEvent event) {
   final fields = document.querySelectorAll(
-    'select[data-lahg-go],input[data-lahg-go]',
+    'select[data-lahg-go],input[data-lahg-go],'
+    'select[data-lahg-run*=\'"go":\'],input[data-lahg-run*=\'"go":\']',
   );
   for (var i = 0; i < fields.length; i++) {
     final field = fields.item(i)! as Element;
-    final events = field.getAttribute('${_prefix}go')!;
+    final events =
+        '${field.getAttribute('${_prefix}go')}'
+        '${field.getAttribute('${_prefix}run')}';
     if (!events.contains('"change":') && !events.contains('"input":')) continue;
     if (field.hasAttribute('${_prefix}value') ||
         (field.getAttribute('${_prefix}attrs')?.contains('"checked"') ??

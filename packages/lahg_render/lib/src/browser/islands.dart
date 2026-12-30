@@ -50,6 +50,7 @@ void _onPageShow(PageTransitionEvent event) {
         _sharedValues.put(name, value);
       }
     }
+    _islandRoots.forEach(_showLeft);
     // What the queries answered may be long ago.
     _reloadQueries();
     return;
@@ -60,6 +61,25 @@ void _onPageShow(PageTransitionEvent event) {
     if (state == null || !_islandParts.containsKey(id)) return;
     _passOn(root, state, _changedFields(root));
   });
+}
+
+/// Makes the fields of island [root] that opened the other page show the state
+/// again: it did not change, and they still have what was chosen to leave. The
+/// page layer does so for fields that follow no state.
+void _showLeft(String id, Element root) {
+  final state = _islandStates[id];
+  if (state == null) return;
+  final fields = root.querySelectorAll(
+    '[data-lahg-go],[data-lahg-run*=\'"go":\']',
+  );
+  for (var i = 0; i < fields.length; i++) {
+    final field = fields.item(i)! as Element;
+    if (!field.matches('input,select,textarea') ||
+        field.closest('[data-lahg-island]') != root) {
+      continue;
+    }
+    _show(field, _scopeOf(field, root, state));
+  }
 }
 
 /// The islands as the page layer sees them.
@@ -867,8 +887,15 @@ void _passOn(Element root, ReactiveState state, List<_Filled> filled) {
     if (owner == null || owner.closest('[data-lahg-island]') != root) continue;
     var isTold = false;
     for (final type in const ['input', 'change']) {
-      if (_rpcOf(owner, type) != null) continue;
-      if (_runUpdates(owner, type, scope, {
+      if (_callOf(owner, type) != null) continue;
+      if (_stepsOf(owner, type) case final steps?) {
+        if (!changesStateOnly(steps)) continue;
+        _runSteps(owner, root, steps, scope, {
+          'type': type,
+          'target': _elementState(field),
+        });
+        isTold = true;
+      } else if (_runUpdates(owner, type, scope, {
         'type': type,
         'target': _elementState(field),
       })) {
@@ -904,8 +931,10 @@ bool _isKeptIn(Element field, Element root) {
   try {
     final on = islandEvents(owner.getAttribute('${_prefix}on') ?? '');
     return [
-      ...?on['input'],
-      ...?on['change'],
+      for (final type in const ['input', 'change']) ...[
+        ...?on[type],
+        ...stateSetBy(_stepsOf(owner, type) ?? const []),
+      ],
     ].any((key) => names.contains(shares[key]));
   } catch (_) {
     return false; // reported when the event comes
@@ -1466,8 +1495,8 @@ Future<void> _resolveQuery(
 }
 
 /// Nearest ancestor-or-self of [target] carrying an island event binding —
-/// a `data-lahg-on` whose value is a JSON object, a `data-lahg-rpc` action or
-/// a `data-lahg-go`. A plain-string `data-lahg-on` is the hypermedia trigger of the
+/// a `data-lahg-on` whose value is a JSON object, a `data-lahg-rpc` action, a
+/// `data-lahg-go` or the steps of a `data-lahg-run`. A plain-string `data-lahg-on` is the hypermedia trigger of the
 /// same name and is skipped here.
 Element? _islandElementOf(Element target) {
   Element? node = target;
@@ -1477,6 +1506,7 @@ Element? _islandElementOf(Element target) {
     final rpc = node.getAttribute('${_prefix}rpc');
     if (rpc != null && rpc.trimLeft().startsWith('{')) return node;
     if (node.hasAttribute('${_prefix}go')) return node;
+    if (node.hasAttribute('${_prefix}run')) return node;
     node = node.parentElement;
   }
   return null;
@@ -1484,10 +1514,10 @@ Element? _islandElementOf(Element target) {
 
 /// Handles one event for the island [target] belongs to.
 ///
-/// Two mechanisms, in precedence order: an `rpc()` binding of this event
-/// posts to the server and applies the state it sends back; otherwise the
-/// update expressions the server derived from the handler run locally and
-/// re-bind immediately.
+/// In precedence order: the steps of a handler that does several things; an
+/// `rpc()` binding of this event, which posts to the server and applies the
+/// state it sends back; otherwise the update expressions the server derived
+/// from the handler, which run locally and re-bind immediately.
 void _islandEvent(Element target, String type, Event event) {
   // Not news to the state that closed it.
   if (type == 'close' && _wasClosedByState(target)) return;
@@ -1509,38 +1539,12 @@ void _islandEvent(Element target, String type, Event event) {
   final followsDefault = type == 'submit' || element.closest('a[href]') != null;
 
   // Layer 3: `rpc('action', args)` — the server answers with the island's
-  // full new state. Args are evaluated now, against the state this event
-  // actually saw; the round trip rides the same serial queue as any
-  // hypermedia swap, so the two can never interleave.
-  final rpc = _rpcOf(element, type);
-  if (rpc != null) {
+  // full new state.
+  final steps = _stepsOf(element, type);
+  final call = steps == null ? _callOf(element, type) : null;
+  if (call != null) {
     if (followsDefault) event.preventDefault();
-    Object? args;
-    try {
-      args = evaluateIsland(rpc.args, state: scope, event: _eventOf(event));
-    } catch (error) {
-      console.warn('lahg: rpc args failed: $error'.toJS);
-      return;
-    }
-    final source = element.getAttribute('${_prefix}rpc') ?? '';
-    final targets = islandRpcTargets(source)[type];
-    if (islandActions(source)[type] case final action?) {
-      final String? key;
-      try {
-        key = switch (action.key) {
-          null => null,
-          final key => islandText(evaluateIsland(key, state: scope)),
-        };
-      } catch (error) {
-        console.warn('lahg: key of an action failed: $error'.toJS);
-        return;
-      }
-      _runAction(root, rpc.action, args, action, key, targets?['data']);
-      return;
-    }
-    enqueue(
-      () => _callRpc(element, root, rpc.action, args, targets ?? const {}),
-    );
+    _call(element, root, call, scope, _eventOf(event));
     return;
   }
 
@@ -1549,11 +1553,82 @@ void _islandEvent(Element target, String type, Event event) {
       type == 'input' &&
       target.matches('input,textarea') &&
       !_isCheckable(target);
-  if (_navigate(element, type, scope, _eventOf(event)) ||
+  if (steps != null) {
+    if (followsDefault) event.preventDefault();
+    _runSteps(element, root, steps, scope, _eventOf(event));
+  } else if (_navigate(element, type, scope, _eventOf(event)) ||
       _runUpdates(element, type, scope, _eventOf(event)) && followsDefault) {
     event.preventDefault();
   }
   scheduleMicrotask(() => _isTyping = false);
+}
+
+/// Calls the server as [call] says. Args are evaluated now, against the state
+/// this event actually saw; the round trip rides the same serial queue as any
+/// hypermedia swap, so the two can never interleave.
+void _call(
+  Element element,
+  Element root,
+  IslandCall call,
+  Map<String, Object?> scope,
+  Map<String, Object?> event,
+) {
+  final (:action, :args, :targets, :options) = call;
+  final Object? input;
+  try {
+    input = evaluateIsland(args, state: scope, event: event);
+  } catch (error) {
+    console.warn('lahg: rpc args failed: $error'.toJS);
+    return;
+  }
+  if (options == null) {
+    enqueue(() => _callRpc(element, root, action, input, targets));
+    return;
+  }
+  final String? key;
+  try {
+    key = switch (options.key) {
+      null => null,
+      final key => islandText(evaluateIsland(key, state: scope, event: event)),
+    };
+  } catch (error) {
+    console.warn('lahg: key of an action failed: $error'.toJS);
+    return;
+  }
+  _runAction(root, action, input, options, key, targets['data']);
+}
+
+/// Runs the [steps] of the handler [element].
+void _runSteps(
+  Element element,
+  Element root,
+  List<Object?> steps,
+  Map<String, Object?> scope,
+  Map<String, Object?> event,
+) {
+  try {
+    runIslandSteps(
+      steps,
+      scope,
+      event: event,
+      call: (call, scope) => _call(element, root, call, scope, event),
+      go: (page, scope) => _open(page, scope, event),
+    );
+  } catch (error) {
+    console.warn('lahg: island handler failed: $error'.toJS);
+  }
+}
+
+/// The steps [element] has for events of [type], or `null`.
+List<Object?>? _stepsOf(Element element, String type) {
+  final source = element.getAttribute('${_prefix}run');
+  if (source == null) return null;
+  try {
+    return islandPrograms(source)[type];
+  } catch (error) {
+    console.warn('lahg: $error'.toJS);
+    return null;
+  }
 }
 
 /// [written] as an address of this site; an [IslandException] for others.
@@ -1592,10 +1667,6 @@ bool _openAfter(String address, Object? data) {
 
 /// Opens the page that the handler [element] has for events of [type], and
 /// says whether it has one.
-///
-/// The browser loads it as if a link was followed, so nothing waits for calls
-/// of the server that are on their way. Only addresses of this site are opened:
-/// one may come from data, and must lead neither elsewhere nor run a script.
 bool _navigate(
   Element element,
   String type,
@@ -1607,10 +1678,28 @@ bool _navigate(
   try {
     final navigation = islandNavigations(source)[type];
     if (navigation == null) return false;
+    _open(navigation, scope, event);
+  } catch (error) {
+    console.error('lahg: cycle.navigator: $error'.toJS);
+  }
+  return true;
+}
+
+/// Does what [navigation] says with `cycle.navigator`.
+///
+/// The browser loads the page as if a link was followed, so nothing waits for calls
+/// of the server that are on their way. Only addresses of this site are opened:
+/// one may come from data, and must lead neither elsewhere nor run a script.
+void _open(
+  IslandNavigation navigation,
+  Map<String, Object?> scope,
+  Map<String, Object?> event,
+) {
+  try {
     final (:method, :address, :values) = navigation;
     if (method == 'back') {
       window.history.back();
-      return true;
+      return;
     }
     if (method == 'setQuery') {
       final next = URL(window.location.href)..hash = '';
@@ -1623,7 +1712,7 @@ bool _navigate(
             }
           });
       window.location.assign(next.href);
-      return true;
+      return;
     }
     final written = navigationAddress(
       evaluateIsland(address, state: scope, event: event),
@@ -1641,7 +1730,6 @@ bool _navigate(
   } catch (error) {
     console.error('lahg: cycle.navigator: $error'.toJS);
   }
-  return true;
 }
 
 /// Runs what the handler [element] has for events of [type] changes in the
@@ -1680,9 +1768,15 @@ bool _runUpdates(
 
 /// The `rpc()` binding of [element] for event [type], or `null` when it has
 /// none (or carries malformed JSON — warned, never thrown at the page).
-({String action, String args})? _rpcOf(Element element, String type) {
+IslandCall? _callOf(Element element, String type) {
+  final source = element.getAttribute('${_prefix}rpc');
+  if (source == null || source.trim().isEmpty) return null;
   try {
-    return islandRpc(element.getAttribute('${_prefix}rpc') ?? '')[type];
+    final binding = switch (jsonDecode(source)) {
+      final Map<Object?, Object?> events => events[type],
+      _ => throw IslandException('rpc is not an object: $source'),
+    };
+    return binding == null ? null : islandCall(binding);
   } catch (error) {
     console.warn('lahg: $error'.toJS);
     return null;

@@ -4623,6 +4623,9 @@ class Evaluator {
     final events = <String, List<String>>{};
     final rpcs = <String, Map<String, String>>{};
     final navigations = <String, Map<String, String>>{};
+    final programs = <String, List<_Step>>{};
+    // What was written by hand has the say.
+    final mayRun = deriveUpdates && deriveRpc && deriveGo;
     var broken = false;
 
     for (final attribute in attributes) {
@@ -4640,10 +4643,49 @@ class Evaluator {
         continue;
       }
       final steps = resolver.stepsOf(attribute.value, attribute.scope);
+      void warnUnknown() => rc.warnWithoutEffect(
+        resolver.isEffect(attribute.value, attribute.scope)
+            ? 'event handler ${attribute.name} is a setter, run() of an '
+                  'action or a method of cycle.navigator itself, which the '
+                  'browser runtime cannot evaluate: call it in a function, '
+                  'as in {() => add.run()}'
+            : 'event handler ${attribute.name} does something the browser '
+                  'runtime cannot evaluate: it may change state, call the '
+                  'server and open a page, also under conditions and with '
+                  'constants, but not in loops or try, nor with values that '
+                  'only the server can work out',
+        attribute.value?.span,
+        nested: true,
+      );
+      if (mayRun && _doesMore(steps, rc)) {
+        final program = _HandlerProgram(this, rc, attribute.name);
+        final nodes = resolver.programOf(attribute.value, attribute.scope);
+        switch (nodes == null ? null : program.of(nodes, attribute.value)) {
+          case []:
+            continue;
+          // As it would have been written without the rest.
+          case [{'call': final Map<String, String> call}]:
+            rpcs[event] = call;
+            continue;
+          case [{'go': final Map<String, String> page}]:
+            navigations[event] = page;
+            continue;
+          case final done?:
+            programs[event] = done;
+            continue;
+          case null when program.isReported:
+            continue;
+          case null
+              when steps != null &&
+                  steps.any((step) => _leavesIsland(step, resolver)):
+            warnUnknown();
+            continue;
+          case null: // told below
+        }
+      }
 
       // `rpc('action', args)` owns its event outright — one event, one
-      // mechanism — so a local update in the same handler is dropped and
-      // the server decides the resulting state. That is said, too.
+      // mechanism.
       if (deriveRpc && steps != null) {
         final call = _rpcCall(steps, rc, attribute.name);
         if (call != null) {
@@ -4703,14 +4745,7 @@ class Evaluator {
       if (steps == null) {
         if (resolver.hasEffect(attribute.value, attribute.scope)) {
           broken = true;
-          rc.warnWithoutEffect(
-            'event handler ${attribute.name} does something the browser '
-            'runtime cannot evaluate: call setters one after the other, or '
-            'rpc(), run() of an action or a method of cycle.navigator, '
-            'without loops, conditions or variables',
-            attribute.value?.span,
-            nested: true,
-          );
+          warnUnknown();
         }
         continue;
       }
@@ -4755,6 +4790,9 @@ class Evaluator {
     if (navigations.isNotEmpty) {
       out.write(' data-lahg-go="${escapeHtml(jsonEncode(navigations))}"');
     }
+    if (programs.isNotEmpty) {
+      out.write(' data-lahg-run="${escapeHtml(jsonEncode(programs))}"');
+    }
     // A broken update analysis means the browser cannot evaluate the
     // handler: the warning was already recorded, and the payload must not
     // invent a binding the runtime could not honour.
@@ -4772,6 +4810,43 @@ class Evaluator {
       updates: Map<String, String>.unmodifiable(updates),
       rpcs: Map<String, Map<String, String>>.unmodifiable(rpcs),
     );
+  }
+
+  /// Whether [step] calls the server or opens a page.
+  bool _leavesIsland(HandlerStep step, BindingResolver resolver) =>
+      _callsServer(step, resolver) || _navigationIn(step, resolver) != null;
+
+  bool _callsServer(HandlerStep step, BindingResolver resolver) {
+    final (:expression, :scope) = step;
+    if (expression is! CallExpression) return false;
+    return switch (expression.callee) {
+          IdentifierExpression(name: 'rpc') => scope.lookup('rpc') == null,
+          _ => false,
+        } ||
+        _serviceCallOf(expression, scope) != null ||
+        resolver.actionRunBy(expression.callee, scope) != null;
+  }
+
+  /// Whether a handler that [BindingResolver.stepsOf] gave [steps] for needs
+  /// `data-lahg-run`: when it does more than one call or a new value for each
+  /// of several parts of the state.
+  bool _doesMore(List<HandlerStep>? steps, RenderContext rc) {
+    if (steps == null) return true;
+    final resolver = rc.resolver(this)!;
+    if (steps.any((step) => _leavesIsland(step, resolver))) {
+      return steps
+              .where(
+                (step) => resolver.effectWithin(step.expression, step.scope),
+              )
+              .length >
+          1;
+    }
+    final handsStateOver = resolver.handsStateOver;
+    final analysis = _HandlerAnalysis();
+    for (final step in steps) {
+      _analyzeUpdate(step.expression, step.scope, rc, analysis);
+    }
+    return analysis.broken || handsStateOver && analysis.updates.length > 1;
   }
 
   void _writeIslandBindings(
@@ -5532,13 +5607,7 @@ class Evaluator {
       case AssignmentExpression(:final target, :final operator, :final value):
         final key = resolver.stateKey(target, scope);
         if (key == null) return;
-        // `count *= a + b` updates to `count * (a + b)`.
-        final binary = operator.substring(0, operator.length - 1);
-        update(key, switch (operator) {
-          '=' => value,
-          '&&=' || '||=' || '??=' => LogicalExpression(binary, target, value),
-          _ => BinaryExpression(binary, target, value),
-        });
+        update(key, valueAssigned(operator, target, value));
       case UpdateExpression(:final target, :final operator):
         final key = resolver.stateKey(target, scope);
         if (key == null) return;
@@ -5691,6 +5760,175 @@ class _RowNames {
 
   /// The names taken out of an item, for `({ id, name }) => …`.
   final List<Param> pattern;
+}
+
+/// One step of `data-lahg-run`, as the browser runtime reads it.
+typedef _Step = Map<String, Object>;
+
+/// Writes the steps of one handler for the browser.
+class _HandlerProgram {
+  _HandlerProgram(this._evaluator, this._rc, this._attribute);
+
+  final Evaluator _evaluator;
+  final RenderContext _rc;
+
+  /// The attribute with the handler, for messages.
+  final String _attribute;
+
+  late final BindingResolver _resolver = _rc.resolver(_evaluator)!;
+
+  /// Whether what the browser cannot evaluate was warned about.
+  bool isReported = false;
+
+  bool _opensPages = true;
+
+  /// The steps for [nodes], which [handler] does; `null` when the browser
+  /// cannot evaluate something in it.
+  List<_Step>? of(List<HandlerNode> nodes, Expression? handler) {
+    var steps = _all(nodes);
+    if (steps != null && _callsAndOpens(steps)) {
+      _rc.warnWithoutEffect(
+        'event handler $_attribute calls the server and opens a page, and '
+        'only the call happens: the page would be gone before the answer is '
+        'there. The option open of cycle.action() opens one after a success',
+        handler?.span,
+        nested: true,
+      );
+      _opensPages = false;
+      steps = _all(nodes);
+    }
+    if (steps != null) _dropUnused(steps);
+    return steps;
+  }
+
+  List<_Step>? _all(List<HandlerNode> nodes) {
+    final steps = <_Step>[];
+    for (final node in nodes) {
+      switch (node) {
+        case DoNode(:final step):
+          if (_evaluator._callsServer(step, _resolver)) {
+            final call = _evaluator._rpcCall([step], _rc, _attribute);
+            if (call == null) return _reported();
+            steps.add({'call': call});
+          } else if (_evaluator._navigationIn(step, _resolver) != null) {
+            final page = _evaluator._navigationCall(step, _rc, _attribute);
+            if (page == null) return _reported();
+            if (_opensPages) steps.add({'go': page});
+          } else {
+            final analysis = _HandlerAnalysis();
+            _evaluator._analyzeUpdate(
+              step.expression,
+              step.scope,
+              _rc,
+              analysis,
+            );
+            if (analysis.broken) return null;
+            analysis.updates.forEach(
+              (key, source) => steps.add({'set': key, 'to': source}),
+            );
+          }
+        case HoldNode(:final name, :final value, :final scope):
+          final kept = _resolver.resolve(
+            value,
+            scope,
+            requireState: false,
+            isNewState: true,
+          );
+          final source = kept == null ? null : printExpression(kept);
+          if (source == null) return null;
+          steps.add({'let': name, 'to': source});
+        case ChoiceNode(:final test, :final scope):
+          final then = _all(node.then);
+          final otherwise = _all(node.otherwise);
+          if (then == null || otherwise == null) return null;
+          if (then.isEmpty && otherwise.isEmpty) continue;
+          final chosen = _resolver.resolve(test, scope, requireState: false);
+          if (chosen case LiteralExpression(:final value)) {
+            steps.addAll(isTruthy(value) ? then : otherwise);
+            continue;
+          }
+          final source = chosen == null ? null : printExpression(chosen);
+          if (source == null) return null;
+          steps.add({
+            'if': source,
+            'then': then,
+            if (otherwise.isNotEmpty) 'else': otherwise,
+          });
+        case CalledNode(:final nodes):
+          final called = _all(nodes);
+          if (called == null) return null;
+          steps.add({'do': called});
+        case StopNode():
+          steps.add({'stop': true});
+      }
+    }
+    return steps;
+  }
+
+  Null _reported() {
+    isReported = true;
+  }
+
+  static List<_Step> _part(_Step step, String name) =>
+      step[name] as List<_Step>? ?? const [];
+
+  /// Whether [steps] may both call the server and open a page, one after the
+  /// other.
+  static bool _callsAndOpens(List<_Step> steps) {
+    const calls = 1, opens = 2;
+    var both = false;
+
+    /// What may have been done at the end of [steps], and where they stop.
+    ({Set<int> end, Set<int> stops}) walk(List<_Step> steps, Set<int> before) {
+      var now = before;
+      final stops = <int>{};
+      for (final step in steps) {
+        if (step.containsKey('call')) now = {for (final it in now) it | calls};
+        if (step.containsKey('go')) now = {for (final it in now) it | opens};
+        if (step.containsKey('if')) {
+          final then = walk(_part(step, 'then'), now);
+          final otherwise = walk(_part(step, 'else'), now);
+          now = {...then.end, ...otherwise.end};
+          stops.addAll({...then.stops, ...otherwise.stops});
+        }
+        if (step.containsKey('do')) {
+          final called = walk(_part(step, 'do'), now);
+          now = {...called.end, ...called.stops};
+        }
+        both = both || now.contains(calls | opens);
+        if (step.containsKey('stop')) {
+          return (end: const {}, stops: {...stops, ...now});
+        }
+      }
+      return (end: now, stops: stops);
+    }
+
+    walk(steps, {0});
+    return both;
+  }
+
+  /// Takes out what is kept and never read.
+  static void _dropUnused(List<_Step> steps) {
+    bool drop(List<_Step> part, String all) {
+      final before = part.length;
+      part.removeWhere((step) {
+        final name = step['let'];
+        return name is String &&
+            !RegExp('(?<!"let":")\\$name(?!\\d)').hasMatch(all);
+      });
+      var isChanged = part.length != before;
+      for (final step in part) {
+        for (final name in const ['then', 'else', 'do']) {
+          if (step[name] case final List<_Step> inner) {
+            isChanged = drop(inner, all) || isChanged;
+          }
+        }
+      }
+      return isChanged;
+    }
+
+    while (drop(steps, jsonEncode(steps))) {}
+  }
 }
 
 /// The derivable updates of one event handler.

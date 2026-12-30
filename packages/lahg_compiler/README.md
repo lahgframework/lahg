@@ -239,10 +239,10 @@ function Counter() {
   `data-lahg-query` (render-time service queries, see below) — plus
   automatic `data-lahg-bind`, `-value`, `-class` and `-attrs` bindings for
   state-driven attributes. Manual `data-lahg-*` attributes always win.
-- Handlers call setters one after the other, or `rpc()`, directly or through
-  functions. Functional updates and reducers become expressions as well. What the
-  browser cannot run — a loop, a variable, a condition around them — is reported as a
-  warning, since the handler would do nothing.
+- Handlers change state, call the server and open pages, directly or through functions.
+  Functional updates and reducers become expressions as well. One that does several of
+  these, or some under a condition, becomes a list of steps in `data-lahg-run`. What the
+  browser cannot run, such as a loop, is reported as a warning, and the handler left out.
 - Constants, `useMemo`, contexts and what hooks of your own return are followed back to
   the state they are made of.
 - Conditions (`&&`, `||`, `??`, `? :`) and `list.map((item, i) => …)` become blocks the

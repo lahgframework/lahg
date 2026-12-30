@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `data-lahg-run` has the steps of a handler that does several things, or some under a
+  condition. `runIslandSteps` runs them.
+- A field that follows state and opened another page shows the state again when the visitor
+  comes back, not what was chosen to leave.
+
 ## 1.5.1
 
 - Kept state that a page is sent with as its first value is no draft any more. It hid what

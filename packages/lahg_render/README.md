@@ -110,6 +110,7 @@ bundle, no virtual DOM.
 | `data-lahg-update='{"count":"count + 1"}'` | state key → expression evaluated on update; `"blur form"` as key is for `form` on `blur` only, where two events update one key |
 | `data-lahg-rpc='{"click":{"action":"todos.toggle","args":"{id: 1}"}}'` | event → RPC: POST `/_lahg/rpc/<action>` with the evaluated args, apply the returned state. `data`, `error` and `busy` name state keys for the outcome; `into` the one of a `cycle.action()`, with `key` for one of its rows and `open` for the page after a success |
 | `data-lahg-go='{"click":{"method":"to","address":"\"/tasks/:id\"","values":"{id: 1}"}}'` | event → another page of the site: `method` is `to`, `replace`, `back` or `setQuery`; `address` and `values` are expressions, evaluated when the event happens |
+| `data-lahg-run='{"click":[{"if":"!title","then":[{"stop":true}]},{"set":"title","to":"\"\""}]}'` | event → the steps of a handler that does several things, or some under a condition: `set` state, `let` keep a value, `if` with `then` and `else`, `call` as in `data-lahg-rpc`, `go` as in `data-lahg-go`, `do` for a function, `stop` |
 | `data-lahg-bind="count"` | expression rendered as the element's text |
 | `data-lahg-value="query"` | expression rendered as the field's value |
 | `data-lahg-class="..."` | expression rendered as the element's class |

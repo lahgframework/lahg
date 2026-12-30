@@ -29,22 +29,22 @@ export default Counter;
 
 ## Event
 
-Fungsi pada atribut seperti `onClick`, `onInput`, `onChange`, dan `onSubmit` disebut *handler*. Handler berisi salah satu dari tiga hal berikut:
+Fungsi pada atribut seperti `onClick`, `onInput`, `onChange`, dan `onSubmit` disebut *handler*. Handler menjalankan langkah-langkah berikut secara berurutan:
 
-- satu atau beberapa perubahan state;
-- satu pemanggilan [action](/docs/server-functions);
-- satu [perpindahan halaman](/docs/routing#berpindah-halaman).
+- perubahan state;
+- pemanggilan [action](/docs/server-functions);
+- [perpindahan halaman](/docs/routing#berpindah-halaman).
 
-Perulangan, `if`, dan variabel tidak didukung di dalam handler. Tuliskan kondisi di dalam nilainya:
+Handler dapat menggunakan `if`, `return`, konstanta, dan variabel. Perulangan dan `try` tidak didukung:
 
 ```lah
 function Stepper(props, cycle) {
   const count = cycle.state(1);
-  return (
-    <button type="button" onClick={() => count.value = count.value < 10 ? count.value + 1 : 10}>
-      {count.value}
-    </button>
-  );
+  const next = () => {
+    if (count.value === 10) return;
+    count.value++;
+  };
+  return <button type="button" onClick={next}>{count.value}</button>;
 }
 
 export default Stepper;
