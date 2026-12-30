@@ -104,6 +104,8 @@ async function testSnippets(folder) {
     'Address of a page': frame.top,
     Stylesheet: frame.top,
     State: frame.state,
+    'Shared state': frame.state,
+    'Kept state': frame.state,
     'State with a setter': frame.state,
     'Text field with state': frame.field,
     Query: frame.state,
