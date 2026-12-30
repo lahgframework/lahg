@@ -20,6 +20,10 @@ command, and it does not need Node.js.
 
 What each version brought. Its number leads to the release notes.
 
+### [1.5.1](docs/release-notes-v1.5.1.md) (2026-12-30)
+
+- State with `keep: true` no longer hides newer data of the server after it was saved.
+
 ### [1.5.0](docs/release-notes-v1.5.0.md) (2026-12-30)
 
 - Components share state with `cycle.state(false, { share: 'panel' })`. With `keep: true` it is

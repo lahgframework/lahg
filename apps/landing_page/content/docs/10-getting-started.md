@@ -11,12 +11,12 @@ LAHG memerlukan [Dart SDK](https://dart.dev/get-dart) 3.14 atau yang lebih baru.
 ### Linux x64
 
 ```console
-url=https://github.com/lahgframework/lahg/releases/download/v1.5.0
-file=lahg-sdk-1.5.0-linux-x64.tar.gz
+url=https://github.com/lahgframework/lahg/releases/download/v1.5.1
+file=lahg-sdk-1.5.1-linux-x64.tar.gz
 curl -L -O "$url/$file" -O "$url/$file.sha256"
 sha256sum -c "$file.sha256"
 tar -xzf "$file"
-export PATH="$PATH:$PWD/lahg-sdk-1.5.0/bin"
+export PATH="$PATH:$PWD/lahg-sdk-1.5.1/bin"
 lahg doctor
 ```
 
@@ -27,12 +27,12 @@ Keluaran `sha256sum` harus memuat `OK`. Tambahkan baris `export` ke profil shell
 Jalankan perintah berikut di PowerShell:
 
 ```console
-$url = 'https://github.com/lahgframework/lahg/releases/download/v1.5.0'
-$file = 'lahg-sdk-1.5.0-windows-x64.tar.gz'
+$url = 'https://github.com/lahgframework/lahg/releases/download/v1.5.1'
+$file = 'lahg-sdk-1.5.1-windows-x64.tar.gz'
 curl.exe -L -O "$url/$file" -O "$url/$file.sha256"
 (Get-FileHash $file).Hash -eq (-split (Get-Content "$file.sha256"))[0]
 tar -xzf $file
-$env:PATH += ";$PWD\lahg-sdk-1.5.0\bin"
+$env:PATH += ";$PWD\lahg-sdk-1.5.1\bin"
 lahg doctor
 ```
 
@@ -41,11 +41,11 @@ Baris keempat harus menghasilkan `True`. Tambahkan folder `bin` ke variabel `Pat
 ### macOS dan platform lain
 
 ```console
-dart install 'lahg_cli@{git: {url: https://github.com/lahgframework/lahg.git, ref: v1.5.0, path: packages/lahg_cli}}'
+dart install 'lahg_cli@{git: {url: https://github.com/lahgframework/lahg.git, ref: v1.5.1, path: packages/lahg_cli}}'
 lahg doctor
 ```
 
-Jika `dart install` menampilkan sebuah folder, tambahkan folder tersebut ke `PATH`. Versi 1.5.0 tidak diuji di macOS dan Safari sebelum dirilis.
+Jika `dart install` menampilkan sebuah folder, tambahkan folder tersebut ke `PATH`. Versi 1.5.1 tidak diuji di macOS dan Safari sebelum dirilis.
 
 ## Membuat aplikasi
 
@@ -111,7 +111,7 @@ dependencies:
   lahg_ui:
     git:
       url: https://github.com/lahgframework/lahg.git
-      ref: v1.5.0
+      ref: v1.5.1
       path: packages/lahg_ui
 ```
 

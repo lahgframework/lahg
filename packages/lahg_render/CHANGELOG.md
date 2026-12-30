@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.1
 
 - Kept state that a page is sent with as its first value is no draft any more. It hid what
   the server said on later pages, after a save without `reset`.
