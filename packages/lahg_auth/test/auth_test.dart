@@ -138,7 +138,7 @@ void main() {
       '/ACCOUNT/KEYS',
       '/views/account',
       '/VIEWS/account/keys',
-      '/account.lah', '/account/keys.lah', '/account/keys.html',
+      '/account.lah', '/account/keys.lah', '/account/index.lah',
     ]) {
       final answer = await client.get(path, headers: html);
       expect(answer.status, isNot(200), reason: path);

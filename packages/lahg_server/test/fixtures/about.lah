@@ -1,0 +1,16 @@
+import About from './_about.lah';
+
+function Page() {
+  return (
+    <html>
+      <head>
+        <title>About</title>
+      </head>
+      <body>
+        <div><About /></div>
+      </body>
+    </html>
+  );
+}
+
+export default Page;

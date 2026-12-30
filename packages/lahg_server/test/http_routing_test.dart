@@ -144,7 +144,10 @@ void main() {
       expect(lahg.pageConflicts, [
         'several page files answer /about: serving views/about.lah, '
             'ignoring views/about/index.lah',
+        'views/both.html is not served: pages and components are .lah files; '
+            'run "lahg migrate"',
       ]);
+      expect(lahg.pages, ['/about', '/both']);
     });
   });
 

@@ -1,12 +1,9 @@
 /// lahg_server - renders lahg pages and serves them over HTTP with
 /// automatic file-based routing.
 ///
-/// A `.lah` file is a plain JSX module that acts as the page entry point:
-/// it contains no HTML skeleton, and `lahg_compiler` wraps its default
-/// export in a generated document. Existing `*.html` skeletons with
-/// `module="*.jsx"` placeholders keep working exactly as before. Every page
-/// file under the root becomes a route automatically — no manual
-/// registration in your server code:
+/// A page is a `.lah` file: `lahg_compiler` puts what its default export
+/// returns into a document, unless that is `<html>` itself. Every page file under the root becomes a
+/// route automatically — no manual registration in your server code:
 ///
 /// ```dart
 /// import 'package:lahg_server/lahg_server.dart';
@@ -16,13 +13,12 @@
 /// }
 /// ```
 ///
-/// When `x.html` and `x.lah` describe the same route, `.lah` wins. Source
-/// files (`.html`, `.lah`, `.jsx`) are never served as static assets.
+/// Source files (`.lah`) are never served as static assets.
 ///
 /// This library re-exports [lahg_compiler] (the `.lah` translator: JSX
 /// engine, CSS-in-JS and the [PageCompiler] assembler), so a single import
 /// gives you the whole server-side API: `Lahg`, `LahgServer`,
-/// `PageCompiler`, `LahgRuntime`, `HtmlDocument`, `CssRegistry`, ...
+/// `PageCompiler`, `LahgRuntime`, `CssRegistry`, ...
 library;
 
 export 'package:lahg_compiler/lahg_compiler.dart';

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking:** `lahg analyze`, `lahg dev` and `lahg build` fail for `.jsx` files, `.html` pages
+  and scripts of the application (LAHG2004). `lahg migrate` turns the first two into `.lah`.
+- `lahg format` formats `.lah` files only.
+
 ## 1.9.0
 
 - `lahg migrate` turns `.jsx` files and `.html` pages into `.lah` files, with the imports and

@@ -12,7 +12,7 @@ import '../rendering/hydration_serializer.dart';
 /// CSS registry and discard warnings. The `*Result` APIs isolate everything:
 ///
 /// ```dart
-/// final result = runtime.renderModuleResult('app.jsx');
+/// final result = runtime.renderModuleResult('app.lah');
 /// result.html;        // markup with islands
 /// result.css;         // only the CSS this render collected
 /// result.state;       // island id → initial state (JSON-ready)

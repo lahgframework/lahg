@@ -31,13 +31,13 @@ void main() {
     test('accepts a page that uses everything a page may use', () {
       write('views/style.css', 'p {}');
       write(
-        'components/card.jsx',
+        'components/card.lah',
         'export function Card({ title }) { return <b>{title}</b>; }',
       );
       expect(
         check('''
 import './style.css';
-import { Card as C } from '../components/card.jsx';
+import { Card as C } from '../components/card.lah';
 
 const Theme = createContext('x');
 const box = css`color: red;`;
@@ -67,11 +67,11 @@ export default Page;
     });
 
     test('names the place of each problem, in order', () {
-      write('views/style.jsx', 'export function A() { return null; }');
+      write('views/style.lah', 'export function A() { return null; }');
       expect(
         check('''
-import X from './gone.jsx';
-import Y, { A, B } from './style.jsx';
+import X from './gone.lah';
+import Y, { A, B } from './style.lah';
 import './gone.css';
 import Z from 'package:nope/z.lah';
 function P() {
@@ -80,9 +80,9 @@ function P() {
 export default P;
 '''),
         [
-          '1:15 LAHG1014 module not found: ./gone.jsx',
-          '2:8 LAHG1011 ./style.jsx has no default export',
-          '2:16 LAHG1015 ./style.jsx has no export "B"',
+          '1:15 LAHG1014 module not found: ./gone.lah',
+          '2:8 LAHG1011 ./style.lah has no default export',
+          '2:16 LAHG1015 ./style.lah has no export "B"',
           '3:8 LAHG1014 stylesheet not found: ./gone.css',
           '4:8 LAHG2003 unused import "Z"',
           startsWith('4:15 LAHG1014 cannot resolve "package:nope/z.lah"'),
@@ -182,33 +182,33 @@ export default P;
       );
     });
 
-    test('.jsx and .html files are reported, once for each file', () {
+    test('a component or a page that is no .lah file is an error', () {
       final jsx = write('a.jsx', 'export default () => 1;');
       final html = write('b.html', '<p>b</p>');
       for (final file in [jsx, html]) {
         final found = project.check(file, page: true).single;
         expect(found.code, LahgErrorCodes.foreignCode);
-        expect(found.isError, isFalse);
+        expect(found.isError, isTrue);
         expect(found.file, file);
         expect(found.suggestion, contains('.lah'));
       }
-      // Neither a page nor made of modules: a tool may have written it.
-      expect(project.check(html), isEmpty);
       expect(foreignFile('styles/site.css'), isNull);
       expect(foreignFile('views/index.lah'), isNull);
     });
 
-    test('a skeleton names its modules', () {
+    test('and so is an import of one, where it is written', () {
       write('views/card.jsx', 'export default () => 1;');
-      final page = write(
-        'views/old.html',
-        '<div module="card.jsx"></div><p module="gone.jsx"></p>',
+      expect(
+        check("""
+import Card from './card.jsx';
+import Gone from './gone.jsx';
+export default () => <Card><Gone/></Card>;
+"""),
+        [
+          '1:18 LAHG2004 components are .lah files, not .jsx',
+          '2:18 LAHG1014 module not found: ./gone.jsx',
+        ],
       );
-      expect(project.check(page).map((d) => d.message), [
-        'HTML files are deprecated',
-        'module not found: gone.jsx',
-      ]);
-      expect(project.importsOf(page), hasLength(2));
     });
   });
 
@@ -462,8 +462,8 @@ export default Tree;
 
   test('knows what a page is made of', () {
     final css = write('a.css', '');
-    final c = write('c.jsx', "import './a.css';\nimport P from './p.lah';");
-    final page = write('p.lah', "import { c } from './c.jsx';");
+    final c = write('c.lah', "import './a.css';\nimport P from './p.lah';");
+    final page = write('p.lah', "import { c } from './c.lah';");
     expect(project.closureOf(page), {page, c, css});
     expect(project.closureOf(css), {css});
   });
@@ -484,16 +484,16 @@ export default Tree;
   group('definition', () {
     test('goes through imports to where a name is declared', () {
       final card = write(
-        'card.jsx',
+        'card.lah',
         'const Card = () => 1;\nexport default Card;',
       );
       write(
-        'all.jsx',
-        "import Card from './card.jsx';\nexport const other = Card;",
+        'all.lah',
+        "import Card from './card.lah';\nexport const other = Card;",
       );
       final page = write(
         'p.lah',
-        "import { Card as C } from './all.jsx';\nexport default C;",
+        "import { Card as C } from './all.lah';\nexport default C;",
       );
       final names = project.module(page)!.names!;
       final reference = names.referenceAt(
@@ -514,7 +514,7 @@ export default Tree;
       final names = project
           .module(
             write('views/q.lah', '''
-import Card from './card.jsx';
+import Card from './card.lah';
 const total = 1;
 function Page({ user }) {
   return <p>{user}{total}<Card/></p>;
@@ -537,7 +537,7 @@ export default Page;
 
     setUp(
       () => write(
-        'views/card.jsx',
+        'views/card.lah',
         'export default Card;\nfunction Card({ title, size, children }) { return 1; }',
       ),
     );
@@ -586,10 +586,10 @@ export default Page;
     });
 
     test('files to import', () {
-      write('components/a.jsx', '');
+      write('components/a.lah', '');
       write('components/a.dart', '');
-      expect(at("import A from './|"), ['card.jsx', 'q.lah']);
-      expect(at("import A from '../components/|"), ['a.jsx']);
+      expect(at("import A from './|"), ['card.lah', 'q.lah']);
+      expect(at("import A from '../components/|"), ['a.lah']);
       expect(at("import A from '|"), ['./', '../']);
     });
   });

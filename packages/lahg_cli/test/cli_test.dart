@@ -171,7 +171,7 @@ void main() {
     });
 
     test(
-      'warn of what is neither LAH nor Dart, and fail for it with --strict',
+      'fail for a component or a page that is no .lah file and for scripts',
       () async {
         writeFiles(folder, {
           'pubspec.yaml': _pubspec,
@@ -181,17 +181,13 @@ void main() {
           'public/site.css': 'p {}',
         });
         final (code, output) = await lahg(folder, ['analyze', '--json']);
-        expect(code, ExitCode.success);
+        expect(code, ExitCode.compilation);
         final problems = (jsonDecode(output) as List).cast<Map>();
         expect(problems.map((p) => p['file']), [
-          'views/old.jsx',
           'public/app.js',
+          'views/old.jsx',
         ]);
         expect(problems.map((p) => p['code']), everyElement('LAHG2004'));
-        expect(
-          (await lahg(folder, ['analyze', '--strict'])).$1,
-          ExitCode.compilation,
-        );
       },
     );
 

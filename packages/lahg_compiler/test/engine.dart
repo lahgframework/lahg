@@ -229,7 +229,7 @@ Future<void> _negative() async {
 
   _expectThrows(
     'throw statement propagates as LahgException',
-    () => _withTempModule('throw.jsx', '''
+    () => _withTempModule('throw.lah', '''
 function Bad() {
   throw 'boom';
 }
@@ -240,7 +240,7 @@ export default Bad;
 
   _expectThrows(
     'missing imported stylesheet raises LahgException',
-    () => _withTempModule('missing_css.jsx', '''
+    () => _withTempModule('missing_css.lah', '''
 import './nope.css';
 export default <p>x</p>;
 ''', (runtime, path) => runtime.renderModule(path)),
@@ -249,7 +249,7 @@ export default <p>x</p>;
 
   _expectThrows(
     'module without default export raises LahgException',
-    () => _withTempModule('no_default.jsx', '''
+    () => _withTempModule('no_default.lah', '''
 function App() {
   return <p>x</p>;
 }
@@ -267,7 +267,7 @@ void _languageExtensions() {
 
   _expect(
     'for / while / do-while with break and continue',
-    _withTempModule('loops.jsx', '''
+    _withTempModule('loops.lah', '''
 function App() {
   let out = '';
   for (let i = 0; i < 5; i++) {
@@ -288,7 +288,7 @@ export default App;
 
   _expect(
     'for...of and for...in',
-    _withTempModule('iterate.jsx', '''
+    _withTempModule('iterate.lah', '''
 function App() {
   const items = ['a', 'b', 'c'];
   let out = '';
@@ -305,7 +305,7 @@ export default App;
 
   _expect(
     'destructuring declarations with defaults and renaming',
-    _withTempModule('destructuring.jsx', '''
+    _withTempModule('destructuring.lah', '''
 function App() {
   const [a, b = 9] = [1];
   const { x, y: z } = { x: 5, y: 6 };
@@ -318,7 +318,7 @@ export default App;
 
   _expect(
     'object shorthand, rest parameters and spread arguments',
-    _withTempModule('rest.jsx', '''
+    _withTempModule('rest.lah', '''
 function App() {
   const name = 'dunia';
   const greeting = { name };
@@ -337,7 +337,7 @@ export default App;
 
   _expect(
     'try / catch / finally',
-    _withTempModule('trycatch.jsx', '''
+    _withTempModule('trycatch.lah', '''
 function App() {
   let msg = '';
   try {
@@ -356,7 +356,7 @@ export default App;
 
   _expect(
     'assignment, update and logical assignment operators',
-    _withTempModule('assign.jsx', '''
+    _withTempModule('assign.lah', '''
 function App() {
   let a = null;
   a ??= 'default';
@@ -389,7 +389,7 @@ export default App;
 
   _expect(
     'a block statement scopes its declarations',
-    _withTempModule('block.jsx', '''
+    _withTempModule('block.lah', '''
 function App() {
   let value = 'luar';
   {
@@ -422,7 +422,7 @@ export default App;
 // ---------------------------------------------------------------------------
 
 void _islands() {
-  final counter = _withTempModule('counter.jsx', '''
+  final counter = _withTempModule('counter.lah', '''
 function Counter() {
   const [count, setCount] = useState(0);
   return <button onClick={() => setCount(count + 1)}>{count}</button>;
@@ -463,7 +463,7 @@ export default Counter;
     true,
   );
 
-  final mixed = _withTempModule('mixed.jsx', '''
+  final mixed = _withTempModule('mixed.lah', '''
 function Mixed() {
   const [q, setQ] = useState(0);
   return (
@@ -506,7 +506,7 @@ export default Mixed;
     true,
   );
 
-  final remote = _withTempModule('remote.jsx', '''
+  final remote = _withTempModule('remote.lah', '''
 function Remote() {
   const [count, setCount] = useState(0);
   return (
@@ -538,7 +538,7 @@ export default Remote;
   );
 
   // service('name').method(args) compiles to the same data-lahg-rpc shape.
-  final svc = _withTempModule('service.jsx', '''
+  final svc = _withTempModule('service.lah', '''
 function Svc() {
   const [count, setCount] = useState(0);
   return (
@@ -571,7 +571,7 @@ export default Svc;
   );
 
   // A last argument names the setters for the outcome.
-  final outcome = _withTempModule('outcome.jsx', '''
+  final outcome = _withTempModule('outcome.lah', '''
 function Notes() {
   const [note, setNote] = useState(null);
   const [problem, setProblem] = useState(null);
@@ -635,7 +635,7 @@ export default Rows;
     (2, 2, false),
   );
 
-  final plain = _withTempModule('plain.jsx', '''
+  final plain = _withTempModule('plain.lah', '''
 function App() {
   return <p>halo</p>;
 }
@@ -647,7 +647,7 @@ export default App;
     false,
   );
 
-  final fragment = _withTempModule('fragment_island.jsx', '''
+  final fragment = _withTempModule('fragment_island.lah', '''
 function Frag() {
   const [open] = useState(true);
   return <><span>a</span><span>b</span></>;
@@ -661,7 +661,7 @@ export default Frag;
     true,
   );
 
-  final search = _withTempModule('search.jsx', '''
+  final search = _withTempModule('search.lah', '''
 function Search() {
   const [query, setQuery] = useState('');
   return <input value={query} onChange={(event) => setQuery(event.target.value)} />;
@@ -679,7 +679,7 @@ export default Search;
     true,
   );
 
-  final themed = _withTempModule('theme.jsx', '''
+  final themed = _withTempModule('theme.lah', '''
 const Theme = createContext('terang');
 function Inner() {
   const value = useContext(Theme);
@@ -696,7 +696,7 @@ export default App;
     '<b>gelap</b>',
   );
 
-  final themeDefault = _withTempModule('theme_default.jsx', '''
+  final themeDefault = _withTempModule('theme_default.lah', '''
 const Theme = createContext('terang');
 function Inner() {
   return <b>{useContext(Theme)}</b>;
@@ -709,7 +709,7 @@ export default Inner;
     '<b>terang</b>',
   );
 
-  final hooks = _withTempModule('hooks.jsx', '''
+  final hooks = _withTempModule('hooks.lah', '''
 function Form() {
   const id = useId();
   const label = useMemo(() => 'Label', []);
@@ -726,7 +726,7 @@ export default Form;
 
   final effects = <String>[];
   _withTempModule(
-    'effect.jsx',
+    'effect.lah',
     '''
 function App() {
   const [n] = useState(0);
@@ -749,7 +749,7 @@ export default App;
   );
   _expect('useEffect runs after the render', effects, <String>['run']);
 
-  final warned = _withTempModule('warned.jsx', '''
+  final warned = _withTempModule('warned.lah', '''
 function reversed(text) {
   let out = '';
   for (const char of text.split('')) out = char + out;
@@ -772,7 +772,7 @@ export default Bad;
     true,
   );
 
-  final manual = _withTempModule('manual.jsx', '''
+  final manual = _withTempModule('manual.lah', '''
 function Manual() {
   const [count, setCount] = useState(0);
   return <button onClick={() => setCount(count + 1)} data-lahg-update="custom">{count}</button>;
@@ -785,7 +785,7 @@ export default Manual;
     false,
   );
 
-  final isolated = _withTempModule('island_result.jsx', '''
+  final isolated = _withTempModule('island_result.lah', '''
 function Counter() {
   const [count, setCount] = useState(0);
   return <button onClick={() => setCount(count + 1)}>{count}</button>;
@@ -805,7 +805,7 @@ export default Counter;
     <String>[],
   );
 
-  final callbackHook = _withTempModule('use_callback.jsx', '''
+  final callbackHook = _withTempModule('use_callback.lah', '''
 function App() {
   const fn = useCallback(() => 42, []);
   return <p>{fn()}</p>;
@@ -814,7 +814,7 @@ export default App;
 ''', (runtime, path) => runtime.renderModule(path));
   _expect('useCallback returns stable callable', callbackHook, '<p>42</p>');
 
-  final reducerHook = _withTempModule('use_reducer.jsx', r'''
+  final reducerHook = _withTempModule('use_reducer.lah', r'''
 function App() {
   function reducer(state, action) { return state + action; }
   const [count, dispatch] = useReducer(reducer, 1);
@@ -837,7 +837,7 @@ export default App;
 
   final layoutEffect = <String>[];
   _withTempModule(
-    'layout_effect.jsx',
+    'layout_effect.lah',
     '''
 function App() {
   useLayoutEffect(() => { record('layout'); }, []);
@@ -861,7 +861,7 @@ export default App;
     'layout',
   ]);
 
-  final extraHooks = _withTempModule('extra_hooks.jsx', '''
+  final extraHooks = _withTempModule('extra_hooks.lah', '''
 function App() {
   const v = useDeferredValue('hello');
   useDebugValue(v);
@@ -915,7 +915,7 @@ Future<void> _asyncRender() async {
 
   final dir = _tempDir();
   try {
-    File('${dir.path}${Platform.pathSeparator}async.jsx').writeAsStringSync('''
+    File('${dir.path}${Platform.pathSeparator}async.lah').writeAsStringSync('''
 function App() {
   return loadName();
 }
@@ -925,7 +925,7 @@ export default App;
     _expect(
       'a component may return a Future',
       await asyncRuntime.renderModuleAsync(
-        'async.jsx',
+        'async.lah',
         globals: {'loadName': (List<Object?> args) => Future.value('Budi')},
       ),
       'Budi',
@@ -934,13 +934,13 @@ export default App;
     _expect(
       'renderModuleResultAsync isolates its CSS',
       (await asyncRuntime.renderModuleResultAsync(
-        'async.jsx',
+        'async.lah',
         globals: {'loadName': (List<Object?> args) => Future.value('Budi')},
       )).css,
       '',
     );
 
-    File('${dir.path}${Platform.pathSeparator}async_mixed.jsx')
+    File('${dir.path}${Platform.pathSeparator}async_mixed.lah')
         .writeAsStringSync('''
 function Counter() {
   const [count, setCount] = useState(0);
@@ -950,7 +950,7 @@ export default Counter;
 ''');
     _expect(
       'the async renderer wraps reactive children too',
-      (await asyncRuntime.renderModuleAsync('async_mixed.jsx'))
+      (await asyncRuntime.renderModuleAsync('async_mixed.lah'))
           .contains('total: <span data-lahg-bind="count">0</span> left'),
       true,
     );
@@ -968,7 +968,7 @@ export default Counter;
 // ---------------------------------------------------------------------------
 
 Future<void> _conditionalBlocks() async {
-  final showFalse = _withTempModule('show_false.jsx', r'''
+  final showFalse = _withTempModule('show_false.lah', r'''
 function App() {
   const [on, setOn] = useState(false);
   return <div>{on && <p className="yes">YES</p>}</div>;
@@ -987,7 +987,7 @@ export default App;
     true,
   );
 
-  final showTrue = _withTempModule('show_true.jsx', r'''
+  final showTrue = _withTempModule('show_true.lah', r'''
 function App() {
   const [on, setOn] = useState(true);
   return <div>{on && <p className="yes">YES</p>}</div>;
@@ -1003,7 +1003,7 @@ export default App;
     true,
   );
 
-  final ternary = _withTempModule('ternary.jsx', r'''
+  final ternary = _withTempModule('ternary.lah', r'''
 function App() {
   const [on, setOn] = useState(true);
   return <div>{on ? <span className="a">A</span> : <span className="b">B</span>}</div>;
@@ -1022,7 +1022,7 @@ export default App;
     true,
   );
 
-  final fallback = _withTempModule('cond_fallback.jsx', r'''
+  final fallback = _withTempModule('cond_fallback.lah', r'''
 function App() {
   const [on, setOn] = useState(false);
   return <div>{[on].reduce((a, x) => a || x, false) && <p className="yes">YES</p>}</div>;
@@ -1036,7 +1036,7 @@ export default App;
     true,
   );
 
-  final unsafe = _withTempModule('unsafe.jsx', r'''
+  final unsafe = _withTempModule('unsafe.lah', r'''
 function App() {
   const [user, setUser] = useState(null);
   return <div>{user && <b>{user.name}</b>}</div>;
@@ -1051,7 +1051,7 @@ export default App;
     true,
   );
 
-  final crashy = _withTempModule('crashy.jsx', r'''
+  final crashy = _withTempModule('crashy.lah', r'''
 function App() {
   const [on, setOn] = useState(false);
   return <div>{on && <b>{missing.value}</b>}</div>;
@@ -1067,7 +1067,7 @@ export default App;
 }
 
 void _eachBlocks() {
-  final list = _withTempModule('list.jsx', r'''
+  final list = _withTempModule('list.lah', r'''
 function App() {
   const [items, setItems] = useState([{id: 1, name: 'A'}, {id: 2, name: 'B'}]);
   return <ul>{items.map((item) => <li key={item.id}>{item.name}</li>)}</ul>;
@@ -1100,7 +1100,7 @@ export default App;
     true,
   );
 
-  final noKey = _withTempModule('list_nokey.jsx', r'''
+  final noKey = _withTempModule('list_nokey.lah', r'''
 function App() {
   const [items, setItems] = useState(['x', 'y']);
   return <ul>{items.map((item) => <li>{item}</li>)}</ul>;
@@ -1124,7 +1124,7 @@ export default App;
     true,
   );
 
-  final badSource = _withTempModule('list_bad.jsx', r'''
+  final badSource = _withTempModule('list_bad.lah', r'''
 function App() {
   const items = [1, 2];
   return <ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>;
@@ -1140,7 +1140,7 @@ export default App;
 
 void _uiCycle() {
   // --- cycle.state() ---
-  final stateful = _withTempModule('cycle_state.jsx', '''
+  final stateful = _withTempModule('cycle_state.lah', '''
 function Counter(props, cycle) {
   const count = cycle.state(0);
   return <button onClick={() => count.set(count.value + 1)}>{count.value}</button>;
@@ -1165,7 +1165,7 @@ export default Counter;
   );
 
   // --- cycle.state() with explicit key ---
-  final keyed = _withTempModule('cycle_keyed.jsx', '''
+  final keyed = _withTempModule('cycle_keyed.lah', '''
 function Counter(props, cycle) {
   const count = cycle.state(42, {key: 'count'});
   return <span>{count.value}</span>;
@@ -1180,7 +1180,7 @@ export default Counter;
   );
 
   // --- cycle.state().set() in handler ---
-  final setter = _withTempModule('cycle_set.jsx', '''
+  final setter = _withTempModule('cycle_set.lah', '''
 function Counter(props, cycle) {
   const count = cycle.state(0);
   return <button onClick={() => count.set(99)}>{count.value}</button>;
@@ -1195,7 +1195,7 @@ export default Counter;
   );
 
   // --- cycle.state().update() ---
-  final updater = _withTempModule('cycle_update.jsx', '''
+  final updater = _withTempModule('cycle_update.lah', '''
 function Counter(props, cycle) {
   const count = cycle.state(10);
   return <button onClick={() => count.update((prev) => prev + 5)}>{count.value}</button>;
@@ -1210,7 +1210,7 @@ export default Counter;
   );
 
   // --- cycle.memo() ---
-  final memoized = _withTempModule('cycle_memo.jsx', '''
+  final memoized = _withTempModule('cycle_memo.lah', '''
 function Double(props, cycle) {
   const value = props.value || 0;
   const doubled = cycle.memo(() => value * 2, [value]);
@@ -1226,7 +1226,7 @@ export default Double;
   );
 
   // --- cycle.ref() ---
-  final refComp = _withTempModule('cycle_ref.jsx', '''
+  final refComp = _withTempModule('cycle_ref.lah', '''
 function Input(props, cycle) {
   const inputRef = cycle.ref(null);
   return <input ref={inputRef} />;
@@ -1241,7 +1241,7 @@ export default Input;
   );
 
   // --- cycle.id() ---
-  final idComp = _withTempModule('cycle_id.jsx', '''
+  final idComp = _withTempModule('cycle_id.lah', '''
 function Labeled(props, cycle) {
   const id = cycle.id();
   return <label htmlFor={id}>Name</label>;
@@ -1256,7 +1256,7 @@ export default Labeled;
   );
 
   // --- cycle.query() with sync result ---
-  final querySync = _withTempModule('cycle_query_sync.jsx', '''
+  final querySync = _withTempModule('cycle_query_sync.lah', '''
 function Data(props, cycle) {
   const result = cycle.query(() => ({items: [1, 2, 3]}), []);
   if (result.isBusy) return <p>loading...</p>;
@@ -1276,7 +1276,7 @@ export default Data;
   );
 
   // --- cycle.query() with error ---
-  final queryError = _withTempModule('cycle_query_error.jsx', '''
+  final queryError = _withTempModule('cycle_query_error.lah', '''
 function Data(props, cycle) {
   const result = cycle.query(() => { throw 'boom'; }, []);
   if (result.isError) return <p>failed: {result.error}</p>;
@@ -1290,7 +1290,7 @@ export default Data;
   // --- cycle.effect() runs after render ---
   final effectLogs = <String>[];
   final withEffect = _withTempModule(
-    'cycle_effect.jsx',
+    'cycle_effect.lah',
     '''
 function Tracked(props, cycle) {
   const count = cycle.state(0);
@@ -1324,7 +1324,7 @@ export default Tracked;
   );
 
   // --- backward compatibility: useState still works ---
-  final legacy = _withTempModule('legacy_hooks.jsx', '''
+  final legacy = _withTempModule('legacy_hooks.lah', '''
 function Legacy() {
   const [count, setCount] = useState(0);
   return <button onClick={() => setCount(count + 1)}>{count}</button>;
@@ -1339,7 +1339,7 @@ export default Legacy;
   );
 
   // --- component without cycle parameter still works ---
-  final noCycle = _withTempModule('no_cycle.jsx', '''
+  final noCycle = _withTempModule('no_cycle.lah', '''
 function Simple() {
   return <p>halo</p>;
 }
@@ -1353,7 +1353,7 @@ export default Simple;
   );
 
   // --- cycle.service() ---
-  final serviceComp = _withTempModule('cycle_service.jsx', '''
+  final serviceComp = _withTempModule('cycle_service.lah', '''
 function Todos(props, cycle) {
   const stub = cycle.service('todos');
   return <p>service: {stub.name}</p>;
@@ -1368,7 +1368,7 @@ export default Todos;
   );
 
   // --- cycle.service().call() with cycle.query() handles the Future ---
-  final serviceCall = _withTempModule('cycle_service_call.jsx', '''
+  final serviceCall = _withTempModule('cycle_service_call.lah', '''
 function Todos(props, cycle) {
   const stub = cycle.service('todos');
   const result = cycle.query(() => stub.call('list', {page: 1}), []);
@@ -1428,7 +1428,7 @@ void _renderResults() {
 
   _expect(
     'globals are visible inside component bodies',
-    _withTempModule('globals.jsx', '''
+    _withTempModule('globals.lah', '''
 function Greeting() {
   return <p>{who}</p>;
 }
@@ -1465,7 +1465,7 @@ void _edgeCases() {
 
   _expect(
     'component returning null renders nothing',
-    _withTempModule('null_component.jsx', '''
+    _withTempModule('null_component.lah', '''
 function Empty() {
   return null;
 }
@@ -1479,7 +1479,7 @@ export default App;
 
   _expect(
     'component returning a plain string renders escaped text',
-    _withTempModule('string_component.jsx', '''
+    _withTempModule('string_component.lah', '''
 function Text() {
   return 'a & b';
 }
@@ -1542,7 +1542,7 @@ void _regression() {
   //    `function Card({ title, children })` reads both from props[0].
   _expect(
     'destructured params share the argument index (children prop)',
-    _withTempModule('destructure.jsx', '''
+    _withTempModule('destructure.lah', '''
 function Wrap({ title, children }) {
   return <div className="wrap"><h2>{title}</h2>{children}</div>;
 }
@@ -1575,26 +1575,26 @@ export default App;
   //    imports must resolve cross-module components.
   _expect('relative module paths resolve exactly once', () {
     final dir = _tempDir();
-    File('${dir.path}/leaf.jsx')
+    File('${dir.path}/leaf.lah')
         .writeAsStringSync('function Leaf() {\n  return <b>leaf</b>;\n}\n');
-    File('${dir.path}/root.jsx').writeAsStringSync('''
-import { Leaf } from './leaf.jsx';
+    File('${dir.path}/root.lah').writeAsStringSync('''
+import { Leaf } from './leaf.lah';
 export default <div><Leaf /></div>;
 ''');
     final runtime = LahgRuntime(root: dir.path);
-    return runtime.renderModule('root.jsx');
+    return runtime.renderModule('root.lah');
   }(), '<div><b>leaf</b></div>');
 
   _expectThrows(
     'importing a non-existent named export raises LahgException',
     () {
       final dir = _tempDir();
-      File('${dir.path}/m.jsx').writeAsStringSync('export default <p>x</p>;');
-      File('${dir.path}/n.jsx').writeAsStringSync('''
-import { Missing } from './m.jsx';
+      File('${dir.path}/m.lah').writeAsStringSync('export default <p>x</p>;');
+      File('${dir.path}/n.lah').writeAsStringSync('''
+import { Missing } from './m.lah';
 export default <div>{Missing}</div>;
 ''');
-      return LahgRuntime(root: dir.path).renderModule('${dir.path}/n.jsx');
+      return LahgRuntime(root: dir.path).renderModule('${dir.path}/n.lah');
     },
     (error) => error is LahgException && error.message.contains('Missing'),
   );
@@ -1603,7 +1603,7 @@ export default <div>{Missing}</div>;
   _expect(
     'default export can be a JSX expression',
     _withTempModule(
-      'expr_default.jsx',
+      'expr_default.lah',
       'export default <b>langsung</b>;',
       (runtime, path) => runtime.renderModule(path),
     ),
@@ -1622,8 +1622,8 @@ export default <div>{Missing}</div>;
   //    was serving the half-evaluated module forever, reporting "has no
   //    default export" long after the real error).
   _withTempModule(
-    'retry.jsx',
-    "import './gone.jsx';\nexport default <b>x</b>;",
+    'retry.lah',
+    "import './gone.lah';\nexport default <b>x</b>;",
     (runtime, path) {
       var firstError = '';
       try {
@@ -1654,14 +1654,14 @@ export default <div>{Missing}</div>;
 void _cacheInvalidation() {
   final dir = _tempDir();
   try {
-    final child = '${dir.path}${Platform.pathSeparator}child.jsx';
-    final page = '${dir.path}${Platform.pathSeparator}page.jsx';
+    final child = '${dir.path}${Platform.pathSeparator}child.lah';
+    final page = '${dir.path}${Platform.pathSeparator}page.lah';
     final sheet = '${dir.path}${Platform.pathSeparator}s.css';
 
     File(child).writeAsStringSync('export default () => <b>awal</b>;');
     File(sheet).writeAsStringSync('.warna { color: red; }');
     File(page).writeAsStringSync(
-      "import Child from './child.jsx';\nimport './s.css';\nexport default <div><Child /></div>;",
+      "import Child from './child.lah';\nimport './s.css';\nexport default <div><Child /></div>;",
     );
 
     final runtime = LahgRuntime(root: dir.path);
@@ -1684,7 +1684,7 @@ void _cacheInvalidation() {
     // 1. The module itself changes.
     _rewrite(
       page,
-      "import Child from './child.jsx';\nimport './s.css';\nexport default <div id=\"v2\"><Child /></div>;",
+      "import Child from './child.lah';\nimport './s.css';\nexport default <div id=\"v2\"><Child /></div>;",
     );
     _expect(
       'editing the module is picked up without a restart',

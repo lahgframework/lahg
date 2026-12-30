@@ -1,5 +1,5 @@
 name: lahg_server
-description: Serve lahg pages — .lah page modules and .html skeletons — over HTTP with automatic file-based routing.
+description: Serve lahg pages, written as .lah modules, over HTTP with automatic file-based routing.
 version: 1.9.0
 publish_to: none
 environment:

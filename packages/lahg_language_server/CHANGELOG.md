@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking:** `.jsx` files, `.html` pages, the import of one, and scripts of the application
+  are errors (LAHG2004). They were warnings. A script of another site still is one.
+
 ## 1.9.0
 
 - The warnings of `.jsx` and `.html` files name `lahg migrate`.

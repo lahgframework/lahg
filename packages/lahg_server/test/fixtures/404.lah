@@ -1,0 +1,14 @@
+function Page404() {
+  return (
+    <html>
+      <head>
+        <title>404</title>
+      </head>
+      <body>
+        <h1>Halaman tidak ditemukan</h1>
+      </body>
+    </html>
+  );
+}
+
+export default Page404;

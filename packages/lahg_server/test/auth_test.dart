@@ -256,8 +256,8 @@ Future<void> _middlewareTests() async {
   // Create a temp directory for Lahg root.
   final tmp = Directory.systemTemp.createTempSync('lahg_auth_test');
   try {
-    File('${tmp.path}/index.html')
-        .writeAsStringSync('<html><body>hi</body></html>');
+    File('${tmp.path}/index.lah')
+        .writeAsStringSync('export default () => <p>hi</p>;');
 
     // Server 1: auth RPC + optionalAuth (for register/login and optional tests)
     final lahg = Lahg(root: tmp.path, exposeErrors: true);
@@ -484,8 +484,10 @@ Future<void> _hardeningTests() async {
 
   // Globally registered requireAuth.
   final tmp = Directory.systemTemp.createTempSync('lahg_auth_test');
-  File('${tmp.path}/login.html').writeAsStringSync('<p>login</p>');
-  File('${tmp.path}/secret.html').writeAsStringSync('<p>secret</p>');
+  File('${tmp.path}/login.lah')
+      .writeAsStringSync('export default () => <p>login</p>;');
+  File('${tmp.path}/secret.lah')
+      .writeAsStringSync('export default () => <p>secret</p>;');
   final lahg = Lahg(root: tmp.path)
     ..use(requireAuth(auth, public: ['/login', '/open/*']))
     ..service('auth', auth.build)

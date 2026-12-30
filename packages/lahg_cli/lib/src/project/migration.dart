@@ -3,7 +3,7 @@ library;
 
 import 'dart:io';
 
-import 'package:lahg_compiler/lahg_compiler.dart';
+import 'package:html/parser.dart' as html;
 import 'package:lahg_language_server/analysis.dart';
 import 'package:path/path.dart' as p;
 
@@ -71,8 +71,8 @@ class Migration {
     for (final MapEntry(key: file, value: text) in pages.entries) {
       // Others may be output of a tool, such as an exported website.
       final isPage =
-          _project.isPage(file) ||
-          HtmlDocument(text).modulePaths.isNotEmpty ||
+          _project.isPagePlace(file) ||
+          html.parse(text).querySelector('[module], [data-module]') != null ||
           code.values.any(_literals([file]).hasMatch);
       if (isPage && _move(file)) converted.add(file);
     }
@@ -162,7 +162,7 @@ class Migration {
     // application can tell what they mean.
     final names = {
       for (final MapEntry(key: file, value: target) in moves.entries)
-        if (_project.isPage(file) || p.extension(file) != '.html')
+        if (_project.isPagePlace(file) || p.extension(file) != '.html')
           p.basename(file): p.basename(target),
     };
     if (names.isEmpty) return;

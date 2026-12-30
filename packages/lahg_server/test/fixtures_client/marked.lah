@@ -1,0 +1,16 @@
+function Marked() {
+  return (
+    <html>
+      <head>
+        <title>Berpenanda</title>
+      </head>
+      <body>
+        <div id="daftar" data-lahg-target="#daftar">
+          <p>Isi daftar</p>
+        </div>
+      </body>
+    </html>
+  );
+}
+
+export default Marked;

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking:** `islandDropsAttribute`, deprecated in 0.9.0, is gone. `attributeText` answers
+  `null` for an attribute that is not written.
+
 ## 1.9.0
 
 - The script of the browser is smaller: 76.1 KB instead of 80.0 KB, compressed. Its limit is

@@ -490,8 +490,8 @@ void main() {
     Future<TestServer> start({bool exposeErrors = false}) => serve(
       exposeErrors: exposeErrors,
       files: {
-        'views/404.html': '<h1>lost</h1>',
-        'views/500.html': '<h1>broken</h1>',
+        'views/404.lah': 'export default () => <h1>lost</h1>;',
+        'views/500.lah': 'export default () => <h1>broken</h1>;',
       },
       routes: (lahg) => lahg
         ..use(_testUser)

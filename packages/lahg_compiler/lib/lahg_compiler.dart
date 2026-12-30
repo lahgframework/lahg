@@ -10,12 +10,12 @@
 ///    with escaping, the declarative `data-lahg-*` instructions the browser
 ///    runtime executes, collected CSS and serialised island state;
 /// 4. **assembly** — `src/page.dart` wraps the result in a complete
-///    document (generated skeleton, `<title>/<meta>/<link>` hoisting,
+///    document (`<html>` with `<title>/<meta>/<link>` hoisting,
 ///    `<style>` injection).
 ///
-/// A `.lah` file is a plain JSX module — **identical syntax to `.jsx`** —
-/// that additionally acts as a route entry point. It contains no HTML
-/// skeleton:
+/// A `.lah` file is a module whose markup is written as in JSX —
+/// that additionally acts as a route entry point. It need not name
+/// `<html>`:
 ///
 /// ```lahg
 /// function Login() {
@@ -41,8 +41,6 @@ export 'src/css/css_minifier.dart' show minifyCss, rewriteCssUrls;
 export 'src/css/css_rules.dart' hide styleElement;
 export 'src/diagnostics/diagnose.dart';
 export 'src/diagnostics/diagnostic.dart';
-export 'src/html/html_assets.dart' show rewriteHtmlAssets;
-export 'src/html/html_document.dart';
 export 'src/jsx/ast.dart';
 export 'src/jsx/interpreter.dart'
     show

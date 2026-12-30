@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking:** pages are `.lah` files. An `.html` or `.jsx` file in the folder of pages has no
+  address and is named when the server starts; `404.html` and `500.html` are not used. Run
+  `lahg migrate`.
+- **Breaking:** `entry` of `Lahg` and `LahgServer` is `index.lah` unless you set it.
+
 ## 1.9.0
 
 - `Lahg.render()` without a path shows `index.lah` when there is no `index.html`. The default of

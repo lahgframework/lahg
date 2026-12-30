@@ -105,11 +105,7 @@ void main() {
     test('LahgCompiler compiles what Lahg serves', () async {
       final dir = Directory.systemTemp.createTempSync('lahg_integ');
       try {
-        File('${dir.path}/index.html').writeAsStringSync('''
-<!DOCTYPE html>
-<html><body><div module="app.jsx"></div></body></html>
-''');
-        File('${dir.path}/app.jsx').writeAsStringSync('''
+        File('${dir.path}/index.lah').writeAsStringSync('''
 function App() { return <h1>Integration</h1>; }
 export default App;
 ''');

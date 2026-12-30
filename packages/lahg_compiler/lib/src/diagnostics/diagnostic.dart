@@ -207,8 +207,8 @@ abstract final class LahgErrorCodes {
   /// A warning: an import nothing uses.
   static const String unusedImport = 'LAHG2003';
 
-  /// A warning: code of an application that is neither LAH nor Dart, such as a
-  /// script, a `.jsx` or an `.html` file.
+  /// Code of an application that is neither LAH nor Dart, such as a script, a
+  /// `.jsx` or an `.html` file. A warning for the script of another site.
   static const String foreignCode = 'LAHG2004';
 
   /// A warning: handler cannot be derived for the browser.

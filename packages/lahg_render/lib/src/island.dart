@@ -697,21 +697,12 @@ String islandText(Object? value) {
 }
 
 /// Value for a `data-lahg-attrs` expression: `true` renders as `''`
-/// (a bare attribute), `false`/`null` drop it (see [islandDropsAttribute]).
+/// (a bare attribute), `false`/`null` drop it.
 String islandAttributeValue(Object? value) {
   if (value == null || value is bool) return '';
   if (value is List) return value.map(stringify).join(' ');
   return stringify(value);
 }
-
-/// Whether an attribute expression's value means "do not render this
-/// attribute" — mirroring the server's `value == null || value == false`.
-@Deprecated(
-  'Not true for attributes like aria-expanded, where false is a value. '
-  'Use attributeText of package:lahg_core/language.dart. '
-  'Will be removed in 2.0.0.',
-)
-bool islandDropsAttribute(Object? value) => value == null || value == false;
 
 /// `data-lahg-value` target value; `null` becomes `''` (an empty field,
 /// never the string "null").

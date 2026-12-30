@@ -1,7 +1,8 @@
 # From v1.x to v2.0
 
 LAHG 2.0 accepts applications written in LAH and Dart, and nothing else. It takes away what
-1.x warns of. An application without warnings from `lahg analyze` needs no changes.
+1.x warned of. An application for which `lahg analyze` of v1.9 has no warnings needs no
+changes.
 
 Prepare with v1.9, which has the tool for it and still runs everything old:
 
@@ -10,7 +11,10 @@ Prepare with v1.9, which has the tool for it and still runs everything old:
 3. Run `lahg migrate --check` to see what would change, then `lahg migrate`.
 4. Do by hand what it lists, until `lahg migrate --check` says there is nothing to do.
 5. Run `lahg analyze` and your tests, and open the pages.
-6. Update to v2.0.0.
+6. Update to v2.0.0: install its SDK, write `ref: v2.0.0` for all lahg packages in
+   `pubspec.yaml` and run `lahg sdk use`.
+
+`lahg migrate` is in v2.0 as well, but there you cannot compare with how the old pages looked.
 
 ## What goes, and what to do
 
@@ -20,8 +24,8 @@ Prepare with v1.9, which has the tool for it and still runs everything old:
 | pages in `.html`, with or without `module="…"` | a `.lah` page | writes them anew, and changes paths in Dart |
 | `404.html`, `500.html` | `404.lah`, `500.lah` | the same |
 | `<script>` with code of your own, `onclick="…"`, `href="javascript:…"`, `.js` among the static files | [state](language.md#in-the-browser), [queries](language.md#queries), [actions](language.md#actions), [elements, keys and the window](language.md#elements-keys-and-the-window) | lists them |
-| `HtmlDocument` of `lahg_compiler` | a `.lah` page | |
-| `Lahg.render()` without a path showing `index.html` | it shows `index.lah`; 1.9 does so when there is no `index.html` | |
+| `HtmlDocument` and `rewriteHtmlAssets` of `lahg_compiler` | a `.lah` page | |
+| `Lahg.render()` without a path showing `index.html` | it shows `index.lah`, the default of `entry` | |
 | `islandDropsAttribute` of `lahg_render` | `attributeText` answers `null` | |
 
 A `<script>` of another site, and one that holds data, are [still
@@ -61,6 +65,16 @@ export default Index;
 ```
 
 See [the document](language.md#the-document) in the description of the language.
+
+## What v2.0 does with what is left
+
+It never fails silently:
+
+- `lahg analyze`, `lahg dev` and `lahg build` report it as an error, LAHG2004, at the file or at
+  the line that imports it.
+- An `.html` page or a `.jsx` file in the folder of pages has no address. The server names it
+  when it starts.
+- Neither is ever sent as a file, as before.
 
 ## What to look at afterwards
 

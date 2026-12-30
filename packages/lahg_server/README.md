@@ -10,7 +10,7 @@ Routing is resolved in this order:
    `..redirect`, `..group`) — highest precedence,
 2. **declared in the page file** — `export const route = '/x';` inside a
    `.lah` file, so the URL never depends on where the file lives,
-3. **file-based fallback** — every remaining `*.lah` / `*.html` page under
+3. **file-based fallback** — every remaining `*.lah` page under
    `views/` becomes a route named after its path. No manual registration
    needed for ordinary pages.
 
@@ -36,27 +36,27 @@ Future<void> main() async {
 Page files resolve to URLs like this:
 
 ```dart
-//   app/views/login.lah        -> /login      (JSX page module, no HTML needed)
-//   app/views/index.html       -> /
-//   app/views/about.html       -> /about
-//   app/views/blog/index.html  -> /blog
+//   app/views/login.lah        -> /login
+//   app/views/index.lah        -> /
+//   app/views/about.lah        -> /about
+//   app/views/blog/index.lah   -> /blog
 //   app/views/_draft.lah       -> never a route (`_` segments are private)
 ```
 
 Static assets (`*.css`, images, fonts, ...) under `root` are served too —
 except private paths (segments starting with `_`, directories named `data`,
-where databases and app-internal files live) — and a `404.html` (rendered
-through its JSX modules) is used for not-found responses.
+where databases and app-internal files live) — and a `404.lah` is
+used for not-found responses.
 
 This library re-exports `lahg_compiler` **and** the route model, so one
 import gives you the whole server-side API: `Lahg`, `LahgServer`,
 `RouteTable`, `Route`, `JsonResult`, `PageCompiler`, `LahgRuntime`,
-`HtmlDocument`, `CssRegistry`, ...
+`CssRegistry`, ...
 
 ## The `.lah` file format
 
-A `.lah` file is a plain JSX module — **identical syntax to `.jsx`** — that
-also acts as the page entry point. It contains no HTML skeleton:
+A `.lah` file is a module of components, and in the folder of pages also a page.
+It need not name `<html>`:
 
 ```lahg
 const styles = {
@@ -83,7 +83,7 @@ attributes, those of `<body>` and the content of `<head>`; see
 [the document](../../docs/language.md#the-document).
 
 Because a `.lah` file is just a module, it stays **composable** — the same
-file imported elsewhere is a plain component with no skeleton:
+file imported elsewhere is a plain component:
 
 ```lahg
 import Login from './login.lah';
@@ -105,14 +105,13 @@ Rules:
 - With `views: 'views'`, only that folder becomes routes — the rest of the
   tree (`components/`, `partials/`, ...) is free to be organized by meaning.
 - Any path segment starting with `_` is **private** and never becomes a route.
-- When `x.html` and `x.lah` exist for the same route, **`.lah` wins**.
-- Source files (`.html`, `.lah`, `.jsx`) are **never** served as raw assets.
+- Only `.lah` files are pages. An `.html` or `.jsx` file has no address, is never
+  sent and is named when the server starts; `lahg migrate` turns it into `.lah`.
 - `package:<name>/x.lah` imports resolve through the app's
   `.dart_tool/package_config.json` (the file `pub get` writes), so `.lah`
   files shipped in a package are importable by name — every other specifier
   stays a relative path (see
   [lahg_compiler](../lahg_compiler#packages)).
-- `.html` skeletons with `module="*.jsx"` keep working exactly as before.
 
 ## Routing (OOP, code-first)
 
@@ -298,8 +297,8 @@ lahg.use((request, next) async {
 An exception thrown anywhere — middleware or handler — that no middleware
 catches is offered to `lahg.onError((request, error, stackTrace) => result)`
 handlers, then mapped: `ApiException` to its status with a JSON envelope,
-`NotFoundException` to `404.html`/`404.lah`, anything else to
-`500.html`/`500.lah` or plain text. An error page that fails itself is replaced
+`NotFoundException` to `404.lah`, anything else to
+`500.lah` or plain text. An error page that fails itself is replaced
 by plain text. A failure after part of a chunked body was sent drops the
 connection, so it never looks like a complete answer.
 
@@ -348,8 +347,7 @@ Rules:
 
 * `params` and `query` are **reserved** — they always win, a provider can
   never shadow request data.
-* The provider runs on every `.lah` page render; `.html` skeletons are
-  unaffected.
+* The provider runs on every render of a page.
 * Mutations use **Post/Redirect/Get** (`303` back to a GET page) so a refresh
   never repeats the submit.
 * The provider returns `FutureOr<Map<String, Object?>>`: a plain map works
@@ -753,7 +751,7 @@ final lahg = Lahg(root: 'app', views: 'views');
 server.listen(lahg.serve);             // routes -> pages -> assets -> 404
 
 // Manual rendering (mostly for tests / custom servers):
-final html = lahg.render();             // app/views/index.html
+final html = lahg.render();             // app/views/index.lah
 lahg.render('login.lah');               // any page under root
 lahg.compiler.render(File('x.lah'));    // .lah -> full document, directly
 await lahg.renderPageAsync('index.lah', params, query);  // async data provider
@@ -771,7 +769,7 @@ lahg.post('/tambah', handler: (request, params) async {
 lahg.declaredRoutes;                    // export const route, rescanned by mtime
 lahg.pages;                             // ['/', '/about', '/login']
 lahg.invalidate();                      // drop the file scan (see below)
-lahg.resolvePage('/login');             // -> <root>/views/login.lah, then .html
+lahg.resolvePage('/login');             // -> <root>/views/login.lah
 lahg.resolveAsset('/styles.css');       // -> <root>/styles.css, null for pages/source
 
 // RPC (island -> Dart -> full state back, see the RPC section above):
@@ -795,7 +793,7 @@ request.isRuntimeRequest;                // X-Lahg header from the runtime
 
 // Typed errors (mapped to a status instead of a blanket 500):
 throw ApiException(status: 409, code: 'conflict', message: '...');  // + JSON envelope
-throw NotFoundException('gone');         // -> the app's 404.html
+throw NotFoundException('gone');         // -> the app's 404.lah
 
 // Data (Dart state -> page props, see the next section):
 LahgServer(root: 'app', data: (page, params, query) => {'todos': allTodos()});
@@ -816,7 +814,7 @@ await server.stop(timeout: Duration(seconds: 30)); // or force: true
 LahgServer(root: 'app', shutdownTimeout: ..., onStop: () => database.close());
 
 // Low-level (from lahg_compiler):
-lahg.runtime.renderModule('app.jsx');   // just the JSX output
+lahg.runtime.renderModule('app.lah');   // just the markup
 lahg.runtime.renderJsx('<b>hi</b>');    // a raw JSX snippet
 lahg.css.render();                      // collected CSS body
 lahgCompilerVersion;                    // '1.9.0' — framework version
@@ -834,14 +832,13 @@ result.html; result.css; result.warnings; result.state;   // island states
 | --- | --- |
 | any registered pattern | code-first routes (`lahg.get`, `group`, ...) |
 | `export const route = '/x'` | declared route in the page file |
-| `/` | `views/index.lah`, fallback `views/index.html` |
-| `/about` | `views/about.lah`, `about.html`, `about/index.lah`, `about/index.html` |
-| `/about.html` | `about.html` (direct file) |
-| `/blog/` | `views/blog/index.lah`, fallback `blog/index.html` |
+| `/` | `views/index.lah` |
+| `/about` | `views/about.lah`, `about/index.lah` |
+| `/blog/` | `views/blog/index.lah` |
 | `/_draft` | never — `_` segments are private (404) |
 | `/data/todos.db`, `/data/x` | never — `data/` directories are private, for pages too (404) |
 | `/styles.css` | static asset: `public/styles.css` with `publicDir: 'public'`, else a known web asset type under root |
-| anything else | rendered `404.html` (or plain `Not Found`) |
+| anything else | rendered `404.lah` (or plain `Not Found`) |
 
 Paths are percent-decoded and normalized so `../` can never escape `root`,
 and render failures answer `500`. `404.*` and `500.*` are excluded from public
@@ -869,8 +866,8 @@ routes — they are only used for error responses.
   `register`, and the client runtime. Logins are limited per email and client
   address (`maxLoginAttempts`, `loginWindow`); the count lives in memory, per
   process, and behind a proxy every client shares the proxy's address.
-- **Source files are never served raw** — `.html`, `.lah` and `.jsx` resolve as
-  pages (rendered) or not at all; `GET /app.jsx` answers `404`.
+- **Source files are never served raw** — `.lah` files resolve as pages (rendered)
+  or not at all, and `.html` and `.jsx` files answer `404`.
 - **Private paths are never served** — any segment starting with `_` and any
   directory named `data` are invisible to `GET`, even though they live under
   `root`. That is where databases and other app-internal files belong
@@ -890,7 +887,7 @@ routes — they are only used for error responses.
 
 - **Any render failure answers 500** (parse errors included) instead of
   dropping the connection.
-- **mtime-based cache invalidation**: editing a `.lah`/`.jsx`/`.css` file is
+- **mtime-based cache invalidation**: editing a `.lah` or `.css` file is
   picked up by the next request — the module, its importers and its
   stylesheets are re-evaluated automatically. No restart needed.
 - **CSS registry is server-wide**: rules from `css` tags and file imports
