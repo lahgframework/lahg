@@ -1,0 +1,181 @@
+@TestOn('browser')
+library;
+
+import 'dart:js_interop';
+
+import 'package:lahg_dom/browser.dart';
+import 'package:lahg_dom/lahg_dom.dart';
+import 'package:test/test.dart';
+import 'package:web/web.dart';
+
+Element _el(String id) => document.getElementById(id)!;
+
+void _run(String id, String method, [List<Object?> arguments = const []]) =>
+    runElementMethod(
+      _el(id),
+      method,
+      arguments,
+      find: (argument) =>
+          argument is String ? document.getElementById(argument) : null,
+    );
+
+String? get _focused => document.activeElement?.id;
+
+Future<void> _frame() async {
+  await Future<void>.delayed(const Duration(milliseconds: 60));
+}
+
+void main() {
+  final host = document.createElement('div');
+
+  setUp(() {
+    host.innerHTML =
+        '''
+<div id="list">
+  <button id="a" role="menuitem">A</button>
+  <button id="gone" role="menuitem" hidden>-</button>
+  <button id="off" role="menuitem" disabled>-</button>
+  <button id="b" role="menuitem">B</button>
+  <a id="c" href="#c">C</a>
+</div>
+<input id="field" value="some text">
+<form id="form"><input id="named" name="n" value="first"></form>
+<div id="box" style="width:100px;height:50px;overflow:auto">
+  <div style="width:300px;height:400px">long</div>
+</div>
+<div id="tip" popover="manual" style="width:80px;height:20px;padding:0;border:0">tip</div>
+<button id="anchor" style="position:absolute;left:200px;top:100px;width:100px;height:30px;padding:0">x</button>
+'''
+            .toJS;
+    document.body!.append(host);
+  });
+
+  tearDown(() => host.remove());
+
+  test('every method and value of the contract is there', () {
+    for (final name in elementValues.keys) {
+      expect(() => readElementValue(_el('box'), name), returnsNormally);
+    }
+    for (final name in windowValues.keys) {
+      expect(
+        readWindowValue(name).runtimeType,
+        windowValues[name]!.first.runtimeType,
+        reason: name,
+      );
+    }
+    expect(() => _run('a', 'jump'), throwsArgumentError);
+  });
+
+  test('the focus moves through what can have it, and around', () {
+    _run('list', 'focusFirst');
+    expect(_focused, 'a');
+    _run('list', 'focusNext');
+    expect(_focused, 'b');
+    _run('list', 'focusNext');
+    expect(_focused, 'c');
+    _run('list', 'focusNext');
+    expect(_focused, 'a');
+    _run('list', 'focusPrevious');
+    expect(_focused, 'c');
+
+    _run('list', 'focusLast', ['[role=menuitem]']);
+    expect(_focused, 'b');
+    _run('list', 'focusNext', ['[role=menuitem]']);
+    expect(_focused, 'a');
+
+    _run('a', 'blur');
+    _run('list', 'focusPrevious');
+    expect(_focused, 'c', reason: 'from outside to the last');
+    _run('list', 'focusNext', ['.none']);
+    expect(_focused, 'c');
+  });
+
+  test('text is selected, forms are reset', () {
+    _run('field', 'select');
+    expect((_el('field') as HTMLInputElement).selectionEnd, 9);
+
+    (_el('named') as HTMLInputElement).value = 'second';
+    expect(readElementValue(_el('named'), 'value'), 'second');
+    _run('form', 'reset');
+    expect(readElementValue(_el('named'), 'value'), 'first');
+  });
+
+  test('scrolling and measuring', () {
+    _run('box', 'scrollTo', [
+      {'top': 40, 'left': 10},
+    ]);
+    _run('box', 'scrollBy', [
+      {'top': 5},
+    ]);
+    expect(readElementValue(_el('box'), 'scrollTop'), 45);
+    expect(readElementValue(_el('box'), 'scrollLeft'), 10);
+    expect(readElementValue(_el('box'), 'width'), 100);
+    expect(readElementValue(_el('box'), 'scrollHeight'), 400);
+    expect(() => _run('box', 'scrollTo', [5]), throwsArgumentError);
+    expect(readElementValue(null, 'exists'), false);
+    expect(readElementValue(null, 'width'), isNull);
+  });
+
+  test('a popover is shown next to its anchor and follows it', () async {
+    // Before it opens, too.
+    _run('tip', 'placeBy', ['anchor', 'bottom-start']);
+    _run('tip', 'showPopover');
+    _run('tip', 'showPopover'); // is no error
+    expect(readElementValue(_el('tip'), 'isOpen'), true);
+    expect(readElementValue(_el('tip'), 'left'), 200);
+    expect(readElementValue(_el('tip'), 'top'), 134);
+    expect(_el('tip').getAttribute('data-lahg-side'), 'bottom-start');
+
+    (_el('anchor') as HTMLElement).style.top = '200px';
+    window.dispatchEvent(Event('resize'));
+    expect(readElementValue(_el('tip'), 'top'), 234);
+
+    _run('tip', 'hidePopover');
+    _run('tip', 'hidePopover');
+    expect(readElementValue(_el('tip'), 'isOpen'), false);
+
+    expect(() => _run('tip', 'placeBy', ['none']), throwsArgumentError);
+    expect(
+      () => _run('tip', 'placeBy', ['anchor', 'below']),
+      throwsArgumentError,
+    );
+  });
+
+  test('the window is followed until that ends', () async {
+    var changes = 0;
+    final stop = watchWindow({'width', 'scrollY'}, () => changes++);
+    window.dispatchEvent(Event('resize'));
+    window.dispatchEvent(Event('resize'));
+    await _frame();
+    expect(changes, 1, reason: 'once per frame');
+    window.dispatchEvent(Event('offline'));
+    await _frame();
+    expect(changes, 1, reason: 'not asked for');
+    stop();
+    window.dispatchEvent(Event('resize'));
+    await _frame();
+    expect(changes, 1);
+
+    runWindowMethod('setTitle', ['New']);
+    expect(document.title, 'New');
+    expect(() => runWindowMethod('close', []), throwsArgumentError);
+  });
+
+  test('events say what was pressed', () {
+    final press = KeyboardEvent(
+      'keydown',
+      KeyboardEventInit(key: 'k', ctrlKey: true),
+    );
+    final details = eventDetails(press);
+    expect(details['key'], 'k');
+    expect(details['ctrlKey'], true);
+    expect(details.containsKey('clientX'), isFalse);
+    expect(isPressOf(press, [KeyCombo.parse('Ctrl+K')]), isTrue);
+    expect(isPressOf(press, [KeyCombo.parse('Escape')]), isFalse);
+    expect(isPressOf(Event('keydown'), [KeyCombo.parse('Escape')]), isFalse);
+    expect(
+      eventDetails(MouseEvent('click', MouseEventInit(clientX: 5)))['clientX'],
+      5,
+    );
+  });
+}

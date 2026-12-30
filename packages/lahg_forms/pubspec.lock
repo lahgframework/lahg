@@ -198,6 +198,13 @@ packages:
       relative: true
     source: path
     version: "1.5.1"
+  lahg_dom:
+    dependency: transitive
+    description:
+      path: "../lahg_dom"
+      relative: true
+    source: path
+    version: "1.5.1"
   lahg_render:
     dependency: "direct dev"
     description:

@@ -12,8 +12,10 @@ library;
 
 import 'dart:convert';
 
+import 'package:lahg_dom/lahg_dom.dart';
+
 import '../css/css_rules.dart';
-import '../jsx/ast.dart' show Expression;
+import '../jsx/ast.dart' show CallExpression, Expression;
 import '../jsx/interpreter.dart'
     show Evaluator, FunctionClosure, LahgException, Scope;
 import '../jsx/origin.dart' show BindingResolver, FixedOrigin, Origin;
@@ -226,6 +228,110 @@ class CycleNavigator {
       _ => "'/tasks'",
     }})}',
   );
+}
+
+/// An element of the page, as `cycle.element()` gives it: the one that has it
+/// as its `ref`.
+///
+/// During a render there is no element yet. What can be done with one, and
+/// read of it, is known in handlers only; see [elementMethods] and
+/// [elementValues].
+class CycleElement {
+  const CycleElement(this.id);
+
+  /// What `data-lahg-ref` of the element says, unique in a render.
+  final String id;
+
+  /// The method [name], such as `focus`.
+  ///
+  /// Throws a [CycleUseException] for a value and for what does not exist.
+  static Object? Function(List<Object?> args) method(String name) {
+    if (name == findMethod || elementMethods.containsKey(name)) {
+      return (_) => throw CycleUseException(
+        '$name() of an element is for event handlers, such as onClick={() => '
+        'menu.$name(${name == findMethod ? "'[role=menuitem]'" : elementMethods[name]!.example})}',
+      );
+    }
+    throw CycleUseException(
+      elementValues.containsKey(name)
+          ? '"$name" of an element is only known in the browser: read it in '
+                'an event handler'
+          : 'an element has no "$name": it has $findMethod, '
+                '${elementMethods.keys.join(', ')} and the values '
+                '${elementValues.keys.join(', ')}',
+    );
+  }
+}
+
+/// `cycle.window`: what the window of the browser is like, which is followed
+/// like state, and what a handler can do with it. See [windowValues] and
+/// [windowMethods].
+class CycleWindow {
+  CycleWindow(this._frame);
+
+  final InstanceFrame _frame;
+
+  /// The values the component uses, each a piece of its state.
+  final Map<String, StateCell> cells = {};
+
+  /// The state that has the value [name], such as `width`.
+  StateCell cell(String name) => cells[name] ??= () {
+    if (_frame.isDone) {
+      throw CycleUseException(
+        'cycle.window.$name is read where it cannot be followed any more: '
+        'take it out in the body of the component, as in '
+        'const { $name } = cycle.window',
+      );
+    }
+    final cell = StateCell(
+      slot: 'window_$name',
+      initial: windowValues[name]!.first,
+    );
+    _frame.cells.add(cell);
+    return cell;
+  }();
+
+  /// The value or method [name].
+  Object? member(String name) {
+    if (windowValues.containsKey(name)) return cell(name).value;
+    final method = windowMethods[name];
+    if (method == null) {
+      throw CycleUseException(
+        'cycle.window has no "$name": it has '
+        '${[...windowValues.keys, ...windowMethods.keys].join(', ')}',
+      );
+    }
+    return (List<Object?> _) => throw CycleUseException(
+      'cycle.window.$name() is for event handlers, such as onClick={() => '
+      'cycle.window.$name(${method.example})}',
+    );
+  }
+}
+
+/// Something that a component does on its own while it is on the page:
+/// `cycle.on`, `cycle.after` or `cycle.every`.
+class CycleReaction {
+  CycleReaction(
+    this.method, {
+    this.event = '',
+    this.keys = const [],
+    this.inside = const [],
+    this.outside = const [],
+  });
+
+  /// `on`, `after` or `every`.
+  final String method;
+
+  /// With `on`, what is heard, and only with one of [keys], [inside] one of
+  /// these elements or [outside] all of these.
+  final String event;
+  final List<String> keys;
+  final List<String> inside;
+  final List<String> outside;
+
+  /// The call in the source, and the scope it is in.
+  late final CallExpression call;
+  late final Scope scope;
 }
 
 /// The lifecycle object every component function receives as `cycle`.
@@ -744,8 +850,197 @@ class UICycle {
   /// <button onClick={() => cycle.navigator.to('/tasks/:id', { id: task.id })}>
   /// ```
   CycleNavigator get navigator {
-    _frame.navigates = true;
+    _frame.needsBrowser = true;
     return const CycleNavigator();
+  }
+
+  // -------------------------------------------------------------------------
+  // The page in the browser
+  // -------------------------------------------------------------------------
+
+  /// An element of the page, for handlers to work with:
+  ///
+  /// ```jsx
+  /// const field = cycle.element();
+  /// return <>
+  ///   <input ref={field} />
+  ///   <button onClick={() => field.focus()}>Write</button>
+  /// </>;
+  /// ```
+  CycleElement element() {
+    _frame.needsBrowser = true;
+    return CycleElement(_rc.nextElementId());
+  }
+
+  /// The window of the browser.
+  late final CycleWindow window = () {
+    _frame.needsBrowser = true;
+    return CycleWindow(_frame);
+  }();
+
+  /// Calls [handler] whenever [event] happens anywhere on the page, as long as
+  /// the component is there:
+  ///
+  /// ```jsx
+  /// cycle.on('keydown', () => isOpen.set(false), { key: 'Escape' });
+  /// cycle.on('click', () => isOpen.set(false), { outside: menu });
+  /// ```
+  void on(Object? event, Object? handler, [Object? options]) {
+    _checkPlace('on');
+    if (event is! String || !domEvents.containsKey(event)) {
+      final meant = event is String
+          ? eventNamed(event) ??
+                (event.length > 2 ? eventNamed(event.substring(2)) : null)
+          : null;
+      throw CycleUseException(
+        'cycle.on() knows no event "$event"'
+        '${meant == null ? ': the first argument is a name such as \'keydown\'' : ', but "$meant"'}',
+      );
+    }
+    final given = _optionsOf('on', options, const {
+      'key',
+      'inside',
+      'outside',
+      'when',
+    });
+    final keys = [
+      for (final key in _listOf(given['key']))
+        key is String
+            ? key
+            : throw CycleUseException(
+                'cycle.on() takes a key as a text, such as '
+                "{ key: 'Escape' } or { key: ['ArrowUp', 'ArrowDown'] }",
+              ),
+    ];
+    for (final key in keys) {
+      try {
+        KeyCombo.parse(key);
+      } on FormatException catch (error) {
+        throw CycleUseException('cycle.on(): ${error.message}');
+      }
+    }
+    if (keys.isNotEmpty && !event.startsWith('key')) {
+      throw CycleUseException(
+        'cycle.on(): only keydown and keyup have a key, not $event',
+      );
+    }
+    List<String> elements(String name) => [
+      for (final element in _listOf(given[name]))
+        element is CycleElement
+            ? element.id
+            : throw CycleUseException(
+                'cycle.on() takes elements for $name, as cycle.element() '
+                'gives them, or a list of them',
+              ),
+    ];
+    final inside = elements('inside');
+    final outside = elements('outside');
+    if (inside.length + outside.length > 0 &&
+        domEvents[event] == DomReach.window) {
+      throw CycleUseException(
+        'cycle.on(): $event happens to the window, not inside or outside of '
+        'an element',
+      );
+    }
+    _react(
+      handler,
+      CycleReaction(
+        'on',
+        event: event,
+        keys: keys,
+        inside: inside,
+        outside: outside,
+      ),
+    );
+  }
+
+  /// Calls [handler] once, [milliseconds] after the component is on the page
+  /// or, with `{ when }`, after that became true or another value:
+  ///
+  /// ```jsx
+  /// cycle.after(5000, () => note.set(null), { when: note.value });
+  /// ```
+  void after(Object? milliseconds, Object? handler, [Object? options]) =>
+      _time('after', milliseconds, handler, options);
+
+  /// Calls [handler] every [milliseconds] as long as the component is on the
+  /// page and, with `{ when }`, as long as that is true:
+  ///
+  /// ```jsx
+  /// cycle.every(1000, () => seconds.value++, { when: isRunning.value });
+  /// ```
+  void every(Object? milliseconds, Object? handler, [Object? options]) =>
+      _time('every', milliseconds, handler, options);
+
+  void _time(
+    String method,
+    Object? milliseconds,
+    Object? handler,
+    Object? options,
+  ) {
+    _checkPlace(method);
+    final least = method == 'every' ? 10 : 0;
+    if (milliseconds is! num || !(milliseconds >= least)) {
+      // Without data, it may be the page's.
+      if (milliseconds != null || !_rc.isExample) {
+        throw CycleUseException(
+          'cycle.$method() takes a number of milliseconds first'
+          '${least > 0 ? ', at least $least' : ''}, not "$milliseconds"',
+        );
+      }
+    }
+    _optionsOf(method, options, const {'when'});
+    _react(handler, CycleReaction(method));
+  }
+
+  void _checkPlace(String method) {
+    if (!_frame.isDone) return;
+    throw CycleUseException(
+      'cycle.$method() belongs in the body of the component, before it '
+      'returns its markup',
+    );
+  }
+
+  Map<Object?, Object?> _optionsOf(
+    String method,
+    Object? options,
+    Set<String> known,
+  ) {
+    if (options == null) return const {};
+    if (options is! Map) {
+      throw CycleUseException(
+        'cycle.$method() takes an object as its options, such as '
+        '{ when: isOpen.value }',
+      );
+    }
+    for (final key in options.keys) {
+      if (known.contains(key)) continue;
+      throw CycleUseException(
+        'cycle.$method() has no option "$key": it takes ${known.join(', ')}',
+      );
+    }
+    return options;
+  }
+
+  static List<Object?> _listOf(Object? value) => switch (value) {
+    null => const [],
+    final List<Object?> list => list,
+    final one => [one],
+  };
+
+  /// Without a [handler], as with a prop that was not given, nothing happens.
+  void _react(Object? handler, CycleReaction reaction) {
+    if (handler == null) return;
+    if (handler is! FunctionClosure) {
+      throw CycleUseException(
+        'cycle.${reaction.method}() takes a function second, such as () => '
+        'isOpen.set(false)',
+      );
+    }
+    _frame
+      ..needsBrowser = true
+      ..reactions.add(reaction)
+      ..lastReaction = reaction;
   }
 
   // -------------------------------------------------------------------------
@@ -1055,8 +1350,18 @@ class InstanceFrame {
   /// The `share` of each `cycle.state(first, {…})`.
   final List<(Expression, Scope)> shareNames = [];
 
-  /// Whether the component asked for `cycle.navigator` while it ran.
-  bool navigates = false;
+  /// Whether the component asked for something of `cycle` that only the
+  /// browser has, such as `cycle.navigator`, while it ran.
+  bool needsBrowser = false;
+
+  /// Each `cycle.on`, `cycle.after` and `cycle.every`.
+  final List<CycleReaction> reactions = [];
+
+  /// The most recent of [reactions].
+  CycleReaction? lastReaction;
+
+  /// Whether the component returned. What it gave is rendered after that.
+  bool isDone = false;
 
   /// The `open` of each `cycle.action('tasks.add', {…})`.
   final List<(Expression, Scope)> openings = [];
@@ -1129,6 +1434,16 @@ class Island {
   /// Pending service queries for this island, transferred from the frame
   /// when the island opens. Serialized as `data-lahg-query`.
   final List<PendingQuery> pendingQueries = [];
+
+  /// What components of this island do on their own, until there is an element
+  /// to write it on.
+  final List<CycleReaction> reactions = [];
+
+  /// The values of the window in the state, with their keys.
+  Map<String, String> get windowKeys => {
+    for (final cell in frame.cells)
+      if (cell.slot.startsWith('window_')) cell.key: cell.slot.substring(7),
+  };
 
   int _blockSeq = 0;
 
@@ -1340,8 +1655,16 @@ class RenderContext {
   }
 
   void exitInstance() {
-    if (_frames.isNotEmpty) _frames.removeLast();
+    if (_frames.isNotEmpty) _frames.removeLast().isDone = true;
   }
+
+  int _elementSeq = 0;
+
+  /// The name of the next `cycle.element()`.
+  String nextElementId() => 'e${++_elementSeq}';
+
+  /// Whether a component used `cycle.element()`.
+  bool get hasElements => _elementSeq > 0;
 
   // -------------------------------------------------------------------------
   // Islands (stateful components)

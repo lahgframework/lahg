@@ -289,6 +289,10 @@ IslandNavigation islandNavigation(Object? value) => switch (value) {
 /// | `{"go": {…}}` | opens a page, see [islandNavigation] |
 /// | `{"do": […]}` | a function the handler calls: `stop` ends it alone |
 /// | `{"stop": true}` | `return` |
+/// | `{"dom": "focus", "at": "e1", …}` | does something with an element, see [IslandElement] |
+/// | `{"read": "$0", "of": "width", "at": "e1", …}` | remembers a value of an element |
+/// | `{"window": "scrollTo", "with": "[{top: 0}]"}` | does something with the window |
+/// | `{"prevent": true}` | the browser does not do what it would |
 Map<String, List<Object?>> islandPrograms(String source) {
   if (source.trim().isEmpty) return const {};
   final decoded = _json(source, 'run');
@@ -305,8 +309,7 @@ Map<String, List<Object?>> islandPrograms(String source) {
 bool changesStateOnly(List<Object?> steps) => steps.every(
   (step) =>
       step is Map &&
-      !step.containsKey('call') &&
-      !step.containsKey('go') &&
+      !const ['call', 'go', 'dom', 'window'].any(step.containsKey) &&
       const ['then', 'else', 'do'].every(
         (part) => switch (step[part]) {
           final List<Object?> steps => changesStateOnly(steps),
@@ -325,11 +328,44 @@ Set<String> stateSetBy(List<Object?> steps) => {
     },
 };
 
+/// How a step names the element it is about: [at] is its `data-lahg-ref`, or
+/// `$target` or `$current` for those of the event, and [find] the selector of
+/// one inside of it.
+typedef IslandElement = ({String at, String? find});
+
+/// The element that an argument of a method stands for, or `null`.
+IslandElement? islandElement(Object? argument) => switch (argument) {
+  {'at': final String at} => (
+    at: at,
+    find: switch (argument['find']) {
+      null => null,
+      final find => '$find',
+    },
+  ),
+  _ => null,
+};
+
+/// What handlers do with the page itself. Nothing in this library knows how.
+abstract interface class IslandPage {
+  /// Calls [method] of [element].
+  void onElement(IslandElement element, String method, List<Object?> arguments);
+
+  /// The value [name] of [element].
+  Object? valueOf(IslandElement element, String name);
+
+  /// Calls [method] of the window.
+  void onWindow(String method, List<Object?> arguments);
+
+  /// Keeps the browser from doing what it does by itself after the event.
+  void preventDefault();
+}
+
 /// Runs the [steps] of a handler against [state], one after the other: each
 /// sees what those before it changed.
 ///
 /// A call of the server is handed to [call] and a page to open to [go], with
-/// the names their expressions may read. Neither is waited for.
+/// the names their expressions may read. Neither is waited for. What is about
+/// elements and the window goes to [page].
 ///
 /// Throws an [IslandException] for what cannot be evaluated; what was done
 /// until then stays.
@@ -339,10 +375,23 @@ void runIslandSteps(
   Object? event,
   required void Function(IslandCall call, Map<String, Object?> scope) call,
   required void Function(IslandNavigation page, Map<String, Object?> scope) go,
+  IslandPage? page,
 }) {
   final scope = _RunScope(state);
   Object? value(Object? source) =>
       evaluateIsland('$source', state: scope, event: event);
+  IslandElement elementOf(Map<Object?, Object?> step) => (
+    at: '${step['at']}',
+    find: switch (step['find']) {
+      null => null,
+      final source => '${value(source)}',
+    },
+  );
+  List<Object?> argumentsOf(Map<Object?, Object?> step) =>
+      switch (step['with']) {
+        null => const [],
+        final source => value(source)! as List<Object?>,
+      };
 
   /// Whether [steps] ran to their end.
   bool run(List<Object?> steps) {
@@ -363,6 +412,14 @@ void runIslandSteps(
           go(islandNavigation(binding), scope);
         case {'stop': _}:
           return false;
+        case {'dom': final String method, 'at': _}:
+          page?.onElement(elementOf(step), method, argumentsOf(step));
+        case {'read': final String name, 'of': final String wanted, 'at': _}:
+          scope.held[name] = page?.valueOf(elementOf(step), wanted);
+        case {'window': final String method}:
+          page?.onWindow(method, argumentsOf(step));
+        case {'prevent': _}:
+          page?.preventDefault();
         default:
           throw IslandException('unknown step of a handler: $step');
       }
@@ -371,6 +428,76 @@ void runIslandSteps(
   }
 
   run(steps);
+}
+
+/// What a component does on its own when something happens on the page:
+/// [event], with one of [keys], from an element [inside] of one of these and
+/// [outside] of all of those, while [when] is true.
+typedef IslandListener = ({
+  String event,
+  List<String> keys,
+  List<String> inside,
+  List<String> outside,
+  String? when,
+  List<Object?> steps,
+});
+
+/// `data-lahg-listen` → what `cycle.on` was given.
+List<IslandListener> islandListeners(String source) => [
+  for (final entry in _reactions(source, 'listen'))
+    (
+      event: '${entry['on']}',
+      keys: _names(entry['keys']),
+      inside: _names(entry['inside']),
+      outside: _names(entry['outside']),
+      when: entry['when'] as String?,
+      steps: entry['steps']! as List<Object?>,
+    ),
+];
+
+/// What a component does after some time, or again and again: [time] is the
+/// source of the milliseconds, and it goes on while [when] is true.
+typedef IslandTimer = ({
+  String time,
+  bool isRepeated,
+  String? when,
+  List<Object?> steps,
+});
+
+/// `data-lahg-timers` → what `cycle.after` and `cycle.every` were given.
+List<IslandTimer> islandTimers(String source) => [
+  for (final entry in _reactions(source, 'timers'))
+    (
+      time: '${entry['every'] ?? entry['after']}',
+      isRepeated: entry.containsKey('every'),
+      when: entry['when'] as String?,
+      steps: entry['steps']! as List<Object?>,
+    ),
+];
+
+List<Map<Object?, Object?>> _reactions(String source, String what) {
+  final decoded = _json(source, what);
+  if (decoded is! List ||
+      decoded.any((entry) => entry is! Map || entry['steps'] is! List)) {
+    throw IslandException('$what is not a list with steps: $source');
+  }
+  return decoded.cast();
+}
+
+List<String> _names(Object? value) => switch (value) {
+  final List<Object?> names => [for (final name in names) '$name'],
+  _ => const [],
+};
+
+/// `data-lahg-window` → state key → the value of the window it has.
+Map<String, String> islandWindow(String source) {
+  final decoded = _json(source, 'window');
+  if (decoded is! Map) {
+    throw IslandException('window is not an object: $source');
+  }
+  return {
+    for (final MapEntry(:key, :value) in decoded.entries) '$key': '$value',
+  };
 }
 
 /// The state, and what one run of a handler remembers.

@@ -20,6 +20,8 @@
 /// becomes `count > 9` — which is what the browser runtime can evaluate.
 library;
 
+import 'package:lahg_dom/lahg_dom.dart';
+
 import '../optimizer/constant_folding.dart';
 import '../optimizer/rewriter.dart';
 import '../render/render_context.dart';
@@ -94,6 +96,32 @@ class HeldOrigin extends Origin {
 
   final String name;
 }
+
+/// The `cycle` of a component.
+class CycleOrigin extends Origin {
+  const CycleOrigin(this.cycle);
+
+  final UICycle cycle;
+}
+
+/// `cycle.window`, whose values are state.
+class WindowOrigin extends Origin {
+  const WindowOrigin(this.window);
+
+  final CycleWindow window;
+}
+
+/// The origin of property [key] of something with [origin], when that is
+/// `cycle` or its window.
+Origin? _memberOfCycle(Origin origin, Object? key) => switch (origin) {
+  CycleOrigin(:final cycle) =>
+    key == 'window' ? WindowOrigin(cycle.window) : const FixedOrigin(),
+  WindowOrigin(:final window) =>
+    windowValues.containsKey(key)
+        ? StateOrigin(window.cell('$key'))
+        : const FixedOrigin(),
+  _ => null,
+};
 
 /// A value that no state goes into: it stays what it was during the render.
 class FixedOrigin extends Origin {
@@ -175,7 +203,7 @@ Origin _memberOf(Expression object, Scope scope, Object key) {
         ) =>
           _memberOf(expression, from, key),
         FixedOrigin() => const FixedOrigin(),
-        _ => const UnknownOrigin(),
+        final origin => _memberOfCycle(origin, key) ?? const UnknownOrigin(),
       };
     default:
       return const UnknownOrigin();
@@ -238,6 +266,9 @@ Origin originOfBinding(Binding binding, Origin origin, Scope scope) {
       );
     case FixedOrigin():
       return origin;
+    case CycleOrigin() || WindowOrigin()
+        when binding.rest == null && fallback == null:
+      return _memberOfCycle(origin, key)!;
     default:
       return MixedOrigin([origin]);
   }
@@ -248,6 +279,11 @@ typedef ResolvedAttribute = ({String name, Expression? value, Scope scope});
 
 /// A `cycle.action()` and, of `action.of(key)`, the key, read in [scope].
 typedef ResolvedAction = ({StateCell cell, Expression? key, Scope scope});
+
+/// An element that [BindingResolver.elementBy] found: [at] is what its `ref`
+/// is called, or `$target` or `$current` for those of an event, and [selector],
+/// read in [scope], finds one inside of it.
+typedef ResolvedElement = ({String at, Expression? selector, Scope scope});
 
 /// One statement of an event handler, with the scope it runs in.
 typedef HandlerStep = ({Expression expression, Scope scope});
@@ -464,6 +500,13 @@ class BindingResolver {
         }
         return origin == null ? node : _value(origin, node, scope);
       case MemberExpression(:final object, :final property):
+        if (_elementValue(node, scope) case final element?) {
+          return _read(
+            element,
+            (property as LiteralExpression).value! as String,
+            node,
+          );
+        }
         final origin = _follow(node, scope);
         if (origin is! UnknownOrigin) return _value(origin!, node, scope);
         if (_isFixed(node, scope)) return _freeze(node, scope);
@@ -674,6 +717,8 @@ class BindingResolver {
               );
       case PropsOrigin():
       case TupleOrigin():
+      case CycleOrigin():
+      case WindowOrigin():
       case UnknownOrigin():
         throw const _Unresolvable();
     }
@@ -709,6 +754,277 @@ class BindingResolver {
   };
 
   // -------------------------------------------------------------------------
+  // Elements and the window
+  // -------------------------------------------------------------------------
+
+  /// The steps that read values of elements for what is resolved now, each into
+  /// a name of its own; `null` outside of handlers, where nothing can be read.
+  List<Map<String, Object>>? reads;
+
+  /// Reads the value [name] of [element] before the step that uses it.
+  Expression _read(ResolvedElement element, String name, Expression node) {
+    final reads = this.reads;
+    if (reads == null) {
+      throw CycleUseException(
+        '"$name" of an element is only known in the browser: read it in an '
+        'event handler',
+        span: node.span,
+      );
+    }
+    _replaced = true;
+    final (:at, :selector, :scope) = element;
+    final find = selector == null
+        ? null
+        : printExpression(_partly(selector, scope));
+    if (selector != null && find == null) throw const _Unresolvable();
+    final wanted = {'of': name, 'at': at, 'find': ?find};
+    for (final read in reads) {
+      if (read['of'] == name &&
+          read['at'] == wanted['at'] &&
+          read['find'] == wanted['find']) {
+        return IdentifierExpression(read['read']! as String);
+      }
+    }
+    final held = '\$${_held++}';
+    reads.add({'read': held, ...wanted});
+    return IdentifierExpression(held);
+  }
+
+  /// The element that [node] stands for, whatever it is called here: what
+  /// `cycle.element()` gave, `e.target`, `e.currentTarget`, or what `find()`
+  /// finds in one of these.
+  ResolvedElement? elementBy(Expression node, Scope scope) {
+    switch (node) {
+      case CallExpression(
+        callee: MemberExpression(
+          :final object,
+          property: LiteralExpression(value: findMethod),
+          computed: false,
+        ),
+        :final arguments,
+      ):
+        final around = elementBy(object, scope);
+        if (around == null) return null;
+        final selector = arguments.length == 1 ? arguments.single : null;
+        if (selector == null || selector is SpreadExpression) {
+          throw CycleUseException(
+            'find() takes one selector, such as '
+            "menu.find('[role=menuitem]')",
+            span: node.span,
+          );
+        }
+        if (around.selector != null) {
+          throw CycleUseException(
+            'find() of what find() gave: write one selector for both, such '
+            "as list.find('li:first-child button')",
+            span: node.span,
+          );
+        }
+        return (at: around.at, selector: selector, scope: scope);
+      case MemberExpression(
+            :final object,
+            property: LiteralExpression(
+              value: final String part && ('target' || 'currentTarget'),
+            ),
+            computed: false,
+          )
+          when _isEvent(object, scope):
+        return (
+          at: part == 'target' ? r'$target' : r'$current',
+          selector: null,
+          scope: scope,
+        );
+      case IdentifierExpression() || MemberExpression():
+        if (_rc.hasElements &&
+            _isDeclared(node, scope) &&
+            _try(node, scope) is CycleElement) {
+          final element = _try(node, scope)! as CycleElement;
+          return (at: element.id, selector: null, scope: scope);
+        }
+        return switch (_named(node, scope)) {
+          (final expression, final from) => elementBy(expression, from),
+          null => null,
+        };
+      default:
+        return null;
+    }
+  }
+
+  bool _isEvent(Expression node, Scope scope) =>
+      (node is IdentifierExpression || node is MemberExpression) &&
+      settle(_follow(node, scope) ?? const UnknownOrigin()) is EventOrigin;
+
+  /// The element whose value [node] is, such as `menu.width`.
+  ResolvedElement? _elementValue(Expression node, Scope scope) {
+    if (node
+        case MemberExpression(
+          :final object,
+          property: LiteralExpression(value: final String name),
+          computed: false,
+        )
+        when elementValues.containsKey(name) &&
+            (_rc.hasElements || isMeasured(name) && _mayBeOfEvent(object))) {
+      final element = elementBy(object, scope);
+      if (element == null) return null;
+      // The event has these already.
+      if (element.at.startsWith(r'$') &&
+          element.selector == null &&
+          !isMeasured(name)) {
+        return null;
+      }
+      return element;
+    }
+    return null;
+  }
+
+  /// Whether [node] may be the `target` of an event: spares looking for it.
+  static bool _mayBeOfEvent(Expression node) => switch (node) {
+    IdentifierExpression() => true,
+    MemberExpression(property: LiteralExpression(:final value)) =>
+      value == 'target' || value == 'currentTarget',
+    CallExpression(callee: MemberExpression(:final object)) => _mayBeOfEvent(
+      object,
+    ),
+    _ => false,
+  };
+
+  bool _isElementValue(Expression node, Scope scope) =>
+      _elementValue(node, scope) != null;
+
+  /// Whether a value of an element is read somewhere in [node].
+  bool readsElement(Object node, Scope scope) =>
+      node is! ArrowFunctionExpression &&
+      node is! JsxExpression &&
+      (node is Expression && _isElementValue(node, scope) ||
+          childrenOf(node).any((child) => readsElement(child, scope)));
+
+  /// What calling [callee] does with an element, such as `menu.focus`.
+  ///
+  /// Throws a [CycleUseException] for a method that no element has.
+  ({String method, ResolvedElement element})? elementMethodBy(
+    Expression callee,
+    Scope scope,
+  ) {
+    if (callee
+        case MemberExpression(
+          :final object,
+          property: LiteralExpression(value: final String name),
+          computed: false,
+        )
+        when _rc.hasElements || elementMethods.containsKey(name)) {
+      final element = elementBy(object, scope);
+      if (element != null) {
+        if (elementMethods.containsKey(name)) {
+          return (method: name, element: element);
+        }
+        // An event has more than is known here.
+        if (name == findMethod ||
+            elementValues.containsKey(name) ||
+            element.at.startsWith(r'$') && element.selector == null) {
+          return null;
+        }
+        try {
+          CycleElement.method(name);
+        } on CycleUseException catch (error) {
+          throw CycleUseException(error.message, span: callee.span);
+        }
+      }
+    }
+    return switch (_named(callee, scope)) {
+      (final MemberExpression expression, final from) => elementMethodBy(
+        expression,
+        from,
+      ),
+      _ => null,
+    };
+  }
+
+  /// The method of `cycle.window` that [callee] is, whatever it is called here.
+  ///
+  /// Throws a [CycleUseException] for one that does not exist.
+  String? windowMethodBy(Expression callee, Scope scope) {
+    if (callee
+        case MemberExpression(
+          :final object,
+          property: LiteralExpression(value: final String name),
+          computed: false,
+        )
+        when _isNamed(object) &&
+            settle(_follow(object, scope) ?? const UnknownOrigin())
+                is WindowOrigin) {
+      if (windowMethods.containsKey(name)) return name;
+      if (windowValues.containsKey(name)) return null;
+      throw CycleUseException(
+        'cycle.window has no "$name": it has '
+        '${[...windowValues.keys, ...windowMethods.keys].join(', ')}',
+        span: callee.span,
+      );
+    }
+    return switch (_named(callee, scope)) {
+      (final MemberExpression expression, final from) => windowMethodBy(
+        expression,
+        from,
+      ),
+      _ => null,
+    };
+  }
+
+  static bool _isNamed(Expression node) =>
+      node is IdentifierExpression || node is MemberExpression;
+
+  /// Whether [node] is `e.preventDefault()`.
+  bool isPrevention(Expression node, Scope scope) => switch (node) {
+    CallExpression(
+      callee: MemberExpression(
+        :final object,
+        property: LiteralExpression(value: 'preventDefault'),
+      ),
+    ) =>
+      _isEvent(object, scope),
+    _ => false,
+  };
+
+  /// The [arguments] of a method of an element or of the window, as one list
+  /// for the browser; `null` when it cannot evaluate them. Elements among them
+  /// become `{at: 'e1'}`.
+  String? argumentsOf(List<Expression> arguments, Scope scope) {
+    final resolved = <Expression>[];
+    for (final argument in arguments) {
+      if (elementBy(argument, scope) case final element?) {
+        final (:at, :selector, scope: from) = element;
+        final found = selector == null
+            ? null
+            : resolve(selector, from, requireState: false);
+        if (selector != null && found == null) return null;
+        resolved.add(
+          ObjectExpression({'at': LiteralExpression(at), 'find': ?found}),
+        );
+        continue;
+      }
+      final value = resolve(
+        argument,
+        scope,
+        requireState: false,
+        isNewState: true,
+      );
+      if (value == null) return null;
+      resolved.add(value);
+    }
+    return printExpression(ArrayExpression(resolved));
+  }
+
+  /// How the browser finds [element]: `at` is what its `ref` is called, or
+  /// `$target` or `$current` for those of the event, and `find` the source of
+  /// the selector of one inside of it. `null` when it cannot evaluate that.
+  Map<String, Object>? sourceOf(ResolvedElement element) {
+    final (:at, :selector, :scope) = element;
+    if (selector == null) return {'at': at};
+    final found = resolve(selector, scope, requireState: false);
+    final source = found == null ? null : printExpression(found);
+    return source == null ? null : {'at': at, 'find': source};
+  }
+
+  // -------------------------------------------------------------------------
   // What depends on state
   // -------------------------------------------------------------------------
 
@@ -723,17 +1039,19 @@ class BindingResolver {
   /// Whether [node] is a name, or a property of one, that no state goes into.
   bool _isFixed(Expression node, Scope scope) => switch (node) {
     IdentifierExpression(:final name) => switch (_originOf(name, scope)) {
-      FixedOrigin() => true,
+      FixedOrigin() || CycleOrigin() => true,
       StateOrigin() ||
       ExpressionOrigin() ||
       MixedOrigin() => !_reads(_originOf(name, scope)!),
       PropsOrigin() ||
       TupleOrigin() ||
+      WindowOrigin() ||
       EventOrigin() ||
       HeldOrigin() ||
       UnknownOrigin() ||
       null => false,
     },
+    MemberExpression() when _isElementValue(node, scope) => false,
     MemberExpression(:final object, :final property, :final computed) =>
       (_isFixed(object, scope) ||
               switch (_follow(node, scope)) {
@@ -766,7 +1084,10 @@ class BindingResolver {
 
   /// Whether state, or an item of a list, goes into [origin].
   bool _reads(Origin origin) => switch (origin) {
-    FixedOrigin() => false,
+    FixedOrigin() || CycleOrigin() => false,
+    WindowOrigin(:final window) => window.cells.values.any(
+      (cell) => _isOwn(cell) != _around,
+    ),
     StateOrigin(:final cell) => _isOwn(cell) != _around,
     EventOrigin() || HeldOrigin() || UnknownOrigin() => !_around,
     PropsOrigin(:final props) => props.values.any(_reads),
@@ -779,6 +1100,8 @@ class BindingResolver {
   };
 
   bool _expressionReads(Expression expression, Scope scope) {
+    // What an element is like is known when it is read.
+    if (_rc.hasElements && readsElement(expression, scope)) return !_around;
     if (expression is MemberExpression) {
       final origin = _follow(expression, scope);
       if (origin != null && origin is! UnknownOrigin) return _reads(origin);
@@ -1059,7 +1382,9 @@ class BindingResolver {
   /// Whether [value] names something that stays what it is while a handler
   /// runs, or that the browser has no value for: a function, a setter, props.
   bool _isName(Expression value, Scope scope) {
-    if (value is ArrowFunctionExpression || _actionOf(value, scope) != null) {
+    if (value is ArrowFunctionExpression ||
+        _actionOf(value, scope) != null ||
+        value is CallExpression && elementBy(value, scope) != null) {
       return true;
     }
     if (value is! IdentifierExpression && value is! MemberExpression) {
@@ -1069,13 +1394,16 @@ class BindingResolver {
         _handler(value, scope) != null ||
         cellSetBy(value, scope) != null ||
         actionRunBy(value, scope) != null ||
-        navigationBy(value, scope) != null) {
+        navigationBy(value, scope) != null ||
+        elementBy(value, scope) != null ||
+        commands(value, scope)) {
       return true;
     }
     return switch (settle(_follow(value, scope) ?? const UnknownOrigin())) {
       CycleStateOrigin() ||
       PropsOrigin() ||
       TupleOrigin() ||
+      WindowOrigin() ||
       EventOrigin() => true,
       StateOrigin(:final cell) => cell.hasStatus,
       _ => false,
@@ -1237,9 +1565,37 @@ class BindingResolver {
       setterCell(callee, scope) != null ||
       actionRunBy(callee, scope) != null ||
       navigationBy(callee, scope) != null ||
+      commands(callee, scope) ||
       callee is IdentifierExpression &&
           const {'rpc', 'service'}.contains(callee.name) &&
           !scope.contains(callee.name);
+
+  /// Whether calling [callee] does something with an element or the window.
+  ///
+  /// Throws a [CycleUseException] for what belongs in the body of a component.
+  bool commands(Expression callee, Scope scope) {
+    if (callee
+        case MemberExpression(
+          :final object,
+          property: LiteralExpression(
+            value: final String name &&
+                ('on' || 'after' || 'every' || 'element'),
+          ),
+          computed: false,
+        )
+        when _isNamed(object) &&
+            settle(_follow(object, scope) ?? const UnknownOrigin())
+                is CycleOrigin) {
+      throw CycleUseException(
+        'cycle.$name() belongs in the body of the component, not in a '
+        'function that runs later'
+        '${name == 'element' ? '' : ': { when: isOpen.value } says when it is to happen'}',
+        span: callee.span,
+      );
+    }
+    return elementMethodBy(callee, scope) != null ||
+        windowMethodBy(callee, scope) != null;
+  }
 
   /// Whether [found] holds for [handler], or for a name that it, or a function
   /// it calls, uses.
@@ -1382,6 +1738,8 @@ class BindingResolver {
           HeldOrigin() ||
           PropsOrigin() ||
           TupleOrigin() ||
+          CycleOrigin() ||
+          WindowOrigin() ||
           StateOrigin():
         return null;
       case FixedOrigin() || MixedOrigin() || UnknownOrigin() || null:
@@ -1621,7 +1979,9 @@ class BindingResolver {
   /// Throws a [CycleUseException] for one that does not exist: the handler is
   /// not run on the server, and would do nothing in the browser.
   String? navigationBy(Expression callee, Scope scope) {
-    if (!_isDeclared(callee, scope)) return null;
+    if (!_isDeclared(callee, scope) || _isElementValue(callee, scope)) {
+      return null;
+    }
     try {
       return CycleNavigator.nameOf(_evaluator.evalExpr(callee, scope, _rc));
     } on CycleUseException catch (error) {

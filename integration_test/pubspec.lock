@@ -249,6 +249,13 @@ packages:
       relative: true
     source: path
     version: "1.5.1"
+  lahg_dom:
+    dependency: "direct dev"
+    description:
+      path: "../packages/lahg_dom"
+      relative: true
+    source: path
+    version: "1.5.1"
   lahg_forms:
     dependency: "direct dev"
     description:

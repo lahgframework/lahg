@@ -11,6 +11,9 @@ dependencies:
   lahg_core:
     path: ../lahg_core
     version: ^1.5.1
+  lahg_dom:
+    path: ../lahg_dom
+    version: ^1.5.1
   web: ^1.1.0
 
 dev_dependencies:

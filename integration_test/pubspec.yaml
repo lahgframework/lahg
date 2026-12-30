@@ -30,6 +30,8 @@ dev_dependencies:
     path: ../packages/lahg_cache
   lahg_db:
     path: ../packages/lahg_db
+  lahg_dom:
+    path: ../packages/lahg_dom
   lahg_forms:
     path: ../packages/lahg_forms
   lahg_session:

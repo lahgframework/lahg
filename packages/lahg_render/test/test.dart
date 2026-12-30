@@ -171,6 +171,7 @@ void _islands() {
         'input: (address: , method: back, values: null)}',
   );
   _steps();
+  _reactions();
   for (final wrong in ['[]', '{"click":{"method":"push","address":"a"}}']) {
     _expectThrows(
       'a navigation like $wrong is an IslandException',
@@ -632,6 +633,78 @@ void _section(String name) {
 }
 
 /// The steps of a handler, as `data-lahg-run` has them.
+class _Page implements IslandPage {
+  _Page(this.done);
+
+  final List<String> done;
+
+  @override
+  void onElement(IslandElement element, String method, List<Object?> args) =>
+      done.add('${element.at} ${element.find} $method$args');
+
+  @override
+  Object? valueOf(IslandElement element, String name) {
+    done.add('${element.at} ${element.find} $name');
+    return 42;
+  }
+
+  @override
+  void onWindow(String method, List<Object?> args) =>
+      done.add('window $method$args');
+
+  @override
+  void preventDefault() => done.add('prevented');
+}
+
+void _reactions() {
+  _expect(
+    'what a component listens to',
+    '${islandListeners('[{"on":"keydown","keys":["Escape"],"outside":["e1"],'
+    '"when":"n","steps":[]},{"on":"click","steps":[{"stop":true}]}]')}',
+    '[(event: keydown, inside: [], keys: [Escape], outside: [e1], steps: [], '
+        'when: n), (event: click, inside: [], keys: [], outside: [], '
+        'steps: [{stop: true}], when: null)]',
+  );
+  _expect(
+    'its timers',
+    '${islandTimers('[{"after":"500","when":"n","steps":[]},'
+    '{"every":"n * 2","steps":[]}]')}',
+    '[(isRepeated: false, steps: [], time: 500, when: n), '
+        '(isRepeated: true, steps: [], time: n * 2, when: null)]',
+  );
+  _expect(
+    'the values of the window it follows',
+    '${islandWindow('{"window_width":"width"}')}',
+    '{window_width: width}',
+  );
+  for (final read in [
+    () => islandListeners('{}'),
+    () => islandTimers('[{"after":"5"}]'),
+    () => islandWindow('[]'),
+  ]) {
+    _expectThrows(
+      'a reaction that is none is an IslandException',
+      read,
+      (error) => error is IslandException,
+    );
+  }
+  _expect(
+    'steps with elements do more than change state',
+    '${[
+      changesStateOnly([
+        {'dom': 'focus', 'at': 'e1'},
+      ]),
+      changesStateOnly([
+        {'window': 'print'},
+      ]),
+      changesStateOnly([
+        {'read': r'$0', 'of': 'width', 'at': 'e1'},
+      ]),
+    ]}',
+    '[false, false, true]',
+  );
+}
+
 void _steps() {
   /// The state after [steps], and what they called and opened.
   String run(String steps, [Map<String, Object?> state = const {'n': 1}]) {
@@ -648,6 +721,7 @@ void _steps() {
           done.add('${call.action}${evaluateIsland(call.args, state: scope)}'),
       go: (page, scope) =>
           done.add('${evaluateIsland(page.address, state: scope)}'),
+      page: _Page(done),
     );
     return [now, ...done].join(' ');
   }
@@ -656,6 +730,22 @@ void _steps() {
       '{"if":"n > 1","then":[{"stop":true}]},{"set":"n","to":"n + 5"}';
   const call = r'{"call":{"action":"a.b","args":"{n: n, k: $0}"}}';
   for (final (what, steps, expected) in [
+    (
+      'an element is found and told what to do, with the state as it is then',
+      '[{"set":"n","to":"5"},{"dom":"scrollTo","at":"e1","find":"`#a\${n}`",'
+          '"with":"[{top: n}]"},{"dom":"focus","at":"e1"}]',
+      '{n: 5} e1 #a5 scrollTo[{top: 5}] e1 null focus[]',
+    ),
+    (
+      'what is read of an element is kept',
+      r'[{"read":"$0","of":"width","at":"e1"},{"set":"n","to":"$0 + 1"}]',
+      '{n: 43} e1 null width',
+    ),
+    (
+      'the window, and what the browser would do',
+      '[{"window":"copy","with":"[n]"},{"window":"print"},{"prevent":true}]',
+      '{n: 1} window copy[1] window print[] prevented',
+    ),
     (
       'each step sees what those before it changed',
       '[{"set":"n","to":"n + 1"},{"set":"n","to":"n * 10"}]',

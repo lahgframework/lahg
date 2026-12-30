@@ -3,8 +3,10 @@
 library;
 
 import 'dart:async';
+import 'dart:convert' show jsonDecode;
 import 'dart:js_interop';
 
+import 'package:lahg_dom/lahg_dom.dart';
 import 'package:web/web.dart';
 
 import '../service_stub.dart' show rpcError;
@@ -39,7 +41,69 @@ void startPage(IslandLayer islands) {
   document.addEventListener('blur', _onBlur.toJS, true.toJS);
   document.addEventListener('close', _onClose.toJS, true.toJS);
   window.addEventListener('pageshow', _onPageShow.toJS);
+  listenToHandlers();
   _scrollToItems();
+}
+
+/// The events that are listened to besides those every page needs.
+final Set<String> _heard = {...commonEvents};
+
+/// Listens to the events that elements of the page say they handle with
+/// `data-lahg-events`.
+void listenToHandlers() {
+  final elements = document.querySelectorAll('[${_prefix}events]');
+  for (var i = 0; i < elements.length; i++) {
+    listenTo(elements.item(i)! as Element);
+  }
+}
+
+/// Listens to the events that [element] says it handles.
+void listenTo(Element element) {
+  final names = element.getAttribute('${_prefix}events');
+  if (names == null) return;
+  for (final type in names.split(' ')) {
+    if (!domEvents.containsKey(type) || !_heard.add(type)) continue;
+    document.addEventListener(
+      type,
+      ((Event event) => _route(event, type)).toJS,
+      AddEventListenerOptions(
+        // Passes the document on its way down, whether or not it comes back.
+        capture: domEvents[type] != DomReach.bubbles,
+        passive: passiveEvents.contains(type),
+      ),
+    );
+  }
+}
+
+/// Whether an island binding of [element] is about events of [type]. In a
+/// plain text, `data-lahg-on` is the trigger of a request instead.
+bool handlesEvent(Element element, String type) {
+  for (final name in const ['on', 'rpc', 'go', 'run']) {
+    final source = element.getAttribute('$_prefix$name');
+    if (source == null || !source.contains('"$type":')) continue;
+    try {
+      // What a call is given may have the name of an event, too.
+      if (jsonDecode(source) case final Map<Object?, Object?> events
+          when events.containsKey(type)) {
+        return true;
+      }
+    } on FormatException {
+      return true; // reported when it is read
+    }
+  }
+  return false;
+}
+
+/// The element that handles an event of [type] at [target]: the nearest one
+/// from there outwards, or [target] itself for events of one element.
+Element? handlerOf(Element target, String type) {
+  if (domEvents[type] == DomReach.own) {
+    return handlesEvent(target, type) ? target : null;
+  }
+  for (Element? node = target; node != null; node = node.parentElement) {
+    if (handlesEvent(node, type)) return node;
+  }
+  return null;
 }
 
 /// Header carried by every request issued from here, so the server can tell
@@ -547,6 +611,7 @@ void _swap(Element element, String html) {
 
   // The response carries its own islands: parse their state and apply their
   // bindings so the swapped-in markup is live immediately.
+  listenToHandlers();
   _islands.rebind();
   _scrollToItems();
 }
