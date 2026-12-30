@@ -11,6 +11,7 @@ import 'package:web/web.dart';
 
 import '../hydration.dart';
 import '../island.dart';
+import '../json_equality.dart';
 import '../reactive.dart';
 import '../reconcile.dart';
 import '../service_stub.dart';
@@ -1766,7 +1767,9 @@ void _runAction(
     _sharedValues.refresh(state);
     sent.forEach((name, value) {
       // What was typed or opened since belongs to the next run.
-      if (state[name] == value) state[name] = _firstValues[state]?[name];
+      if (jsonEquals(state[name], value)) {
+        state[name] = _firstValues[state]?[name];
+      }
     });
     if (options.open case final address?
         when _openAfter(address, answer.data)) {

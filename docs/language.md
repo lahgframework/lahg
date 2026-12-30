@@ -187,7 +187,8 @@ export default NewTask;
   is gone when the tab is closed, and other tabs do not have it.
 - The last change counts, also on a page that the visitor comes back to.
 - `reset` of an [action](#actions) takes out what is kept. A form that is posted without an
-  action does not: its draft is there again on the next page.
+  action does not: its draft is there again on the next page, unless that page has the same
+  as its first value. Then it is saved, and what the server says later counts.
 - The server does not know the value. The page is sent with the first one, and shows the
   other as soon as the script runs.
 - When the browser stores nothing, or what is stored is of another type than the first value,

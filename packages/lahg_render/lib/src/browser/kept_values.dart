@@ -6,6 +6,8 @@ import 'dart:js_interop';
 
 import 'package:web/web.dart';
 
+import '../json_equality.dart';
+
 /// Values that the pages of a site have in common, each under a name, for as
 /// long as the tab is open.
 ///
@@ -17,6 +19,10 @@ import 'package:web/web.dart';
 class KeptValues {
   static const String _prefix = 'lahg:keep:';
 
+  /// Where a value goes that a page was sent with: it is no draft any more,
+  /// but newer than what an earlier page has when the visitor goes back to it.
+  static const String _savedPrefix = 'lahg:saved:';
+
   final Map<String, _Kept> _kept = {};
 
   /// The names that this page keeps.
@@ -25,14 +31,36 @@ class KeptValues {
   bool knows(String name) => _kept.containsKey(name);
 
   /// Keeps [name] from now on; [first] is what it is without anything stored.
-  void start(String name, Object? first) => _kept[name] = _Kept(first);
+  ///
+  /// When that is what is stored, the server has it by now. It would hide what
+  /// the server says later, so it is not stored any longer.
+  void start(String name, Object? first) {
+    _kept[name] = _Kept(first);
+    final stored = read(name);
+    try {
+      final storage = window.sessionStorage;
+      if (stored != null && jsonEquals(stored.value, first)) {
+        final source = storage.getItem('$_prefix$name')!;
+        storage.removeItem('$_prefix$name');
+        storage.setItem('$_savedPrefix$name', source);
+      } else if (_read(_savedPrefix, name) case (:final value)?
+          when !jsonEquals(value, first)) {
+        // This page is newer.
+        storage.removeItem('$_savedPrefix$name');
+      }
+    } catch (_) {
+      // Then nothing is stored that could be in the way.
+    }
+  }
 
   /// What is stored for [name], or `null` when there is nothing that fits.
-  ({Object? value})? read(String name) {
+  ({Object? value})? read(String name) => _read(_prefix, name);
+
+  ({Object? value})? _read(String prefix, String name) {
     final kept = _kept[name];
     if (kept == null) return null;
     try {
-      final source = window.sessionStorage.getItem('$_prefix$name');
+      final source = window.sessionStorage.getItem('$prefix$name');
       if (source == null) return null;
       final value = jsonDecode(source);
       // An earlier version of the site may have stored something else.
@@ -46,7 +74,7 @@ class KeptValues {
   ({Object? value})? current(String name) {
     final kept = _kept[name];
     if (kept == null || kept.isUnsaved) return null;
-    return read(name) ?? (value: kept.first);
+    return read(name) ?? _read(_savedPrefix, name) ?? (value: kept.first);
   }
 
   /// Stores [value], if [name] is kept.
@@ -56,6 +84,7 @@ class KeptValues {
     final key = '$_prefix$name';
     try {
       final source = jsonEncode(value);
+      window.sessionStorage.removeItem('$_savedPrefix$name');
       if (source == jsonEncode(kept.first)) {
         window.sessionStorage.removeItem(key);
       } else {

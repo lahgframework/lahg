@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Kept state that a page is sent with as its first value is no draft any more. It hid what
+  the server said on later pages, after a save without `reset`.
+- `reset` of an action takes back a kept list or object also when the visitor left the page
+  and came back while the action was running.
+
 ## 1.5.0
 
 - `data-lahg-share` names state that islands have together; `SharedValues` keeps it. An
