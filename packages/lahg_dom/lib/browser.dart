@@ -135,8 +135,9 @@ bool isShownPopover(Element element) {
   }
 }
 
-/// Does [method], one of [windowMethods], with the window.
-void runWindowMethod(String method, List<Object?> arguments) {
+/// Does [method], one of [windowMethods], with the window. The result is what
+/// the visitor answers to a [windowQuestion], and `null` for the others.
+Object? runWindowMethod(String method, List<Object?> arguments) {
   final first = arguments.firstOrNull;
   switch (method) {
     case 'scrollTo':
@@ -149,9 +150,12 @@ void runWindowMethod(String method, List<Object?> arguments) {
       _copy('${first ?? ''}');
     case 'print':
       window.print();
+    case windowQuestion:
+      return window.confirm('${first ?? ''}');
     default:
       throw ArgumentError('cycle.window has no "$method"');
   }
+  return null;
 }
 
 /// The value that [windowValues] calls [name], as it is now.

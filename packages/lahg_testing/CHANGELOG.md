@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.0
+
+- No changes since 1.7.0.
+
 ## 1.7.0
 
 - With `LAHG_REQUIRE_BROWSER=1`, tests that need Chrome fail where there is none instead of

@@ -65,6 +65,7 @@ A `Button` is `type="button"` unless you say `type="submit"`.
 | `dropdown-field` | Label, Select | `label`, `name`, `hint`, `error`, `options` |
 | `password-field` | Label, Input, Button | the same, `shown`, `onToggle`, `showText`, `showLabel` |
 | `search-field` | Input, Button | `label`, `buttonLabel`, `action`, `onSearch`, `busy` |
+| `confirm-button` | Button, ConfirmDialog | `title`, `details`, `onConfirm`, `confirmLabel`, `cancelLabel`, `destructive`; the others go to the button |
 | `confirm-dialog` | Dialog, Card, Button | `open`, `title`, `onConfirm`, `onCancel`, `confirmLabel`, `cancelLabel`, `destructive`, `busy` |
 | `alert-dialog` | Dialog, Card, Button | `open`, `title`, `onClose`, `closeLabel` |
 | `pagination` | Button | `page`, `pages`, `href` or `onPage`, `label`, `previousLabel`, `nextLabel`, `pageLabel` |
@@ -125,10 +126,14 @@ export default Plan;
 - `SortableList` can be dragged, and has buttons for the keyboard. With a `name`, a form
   sends the ids in their order.
 
-They keep no state: what changes comes from the page, as `open` and `shown` do. The one
-exception is `LoginForm`, which remembers whether the password is shown. LAHG keeps the
-state of nested components apart, so a component with state of its own could not call
-the setters of the page around it.
+They keep no state: what changes comes from the page, as `open` and `shown` do, so the page
+can also change it. The exceptions are `LoginForm`, which remembers whether the password is
+shown, and `ConfirmButton`, which knows whether it is asking.
+
+```jsx
+<ConfirmButton title="Remove this task?" details={task.title} confirmLabel="Remove" destructive={true}
+  onConfirm={() => remove.run({ id: task.id })}>Remove</ConfirmButton>
+```
 
 With `lahg_forms`, fields go into `Control`:
 

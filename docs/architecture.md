@@ -1,6 +1,6 @@
 # LAHG Framework Architecture
 
-> **Milestone:** v1.7.0 (sections below
+> **Milestone:** v1.8.0 (sections below
 > describe the v0.1.0 Foundation unless they say otherwise)
 > **Status legend:** ✅ Implemented · 🟡 Partially implemented · 📋 Planned
 
@@ -291,6 +291,21 @@ expression. State cells and rows whose names clash get names of their own (`n_2`
 `LahgProject.check` finds the warnings without running the application: `tryPage` renders a
 module with no props, where a missing list has one item, both sides of a condition on
 missing data are rendered, and a component that fails is skipped.
+
+### Islands inside of islands (v1.8.0)
+
+An island has state of its own, and may use what belongs to those around it: their state,
+and the items of their lists. `RenderContext.linkTo` gives each a name in every island on
+the way (`n$`, `task$`), and `data-lahg-props` says what it stands for one island further
+out. So expressions and handlers are written in terms of one island, as everywhere else.
+
+The values are not in the page a second time. The browser fills them in when it binds the
+outer island, which binds the inner ones (`_bindInner`). State is one value under two keys
+then, as with `share`, so a change in either is one in both. An item is set again when its
+row gets another one, and the inner island stays as it is.
+
+The links are known only when all of an island is rendered, and its marker comes first. So
+the markup of an inner island is collected before it is written; the outermost one is not.
 
 ### One language, two evaluators (v0.9.0)
 

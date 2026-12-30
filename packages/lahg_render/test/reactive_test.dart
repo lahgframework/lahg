@@ -38,6 +38,9 @@ Future<void> main() async {
   _section('Shared values');
   await _shared();
 
+  _section('Expected values');
+  await _expected();
+
   _section('Scope overlay');
   await _scoped();
 
@@ -51,6 +54,75 @@ Future<void> main() async {
 // ---------------------------------------------------------------------------
 // Shared values
 // ---------------------------------------------------------------------------
+
+Future<void> _expected() async {
+  final ctx = ReactiveContext(onError: _capture());
+  final shared = SharedValues();
+  final expected = ExpectedValues(shared);
+  final state = ReactiveState(ctx, {
+    'n': [1],
+    'list': {'status': 'success', 'data': 'a', 'error': null},
+    'none': {'status': 'busy', 'data': null, 'error': null},
+  });
+  ExpectedChange add(int n) =>
+      (list) => [...list! as List<Object?>, n];
+
+  final two = expected.add(state, 'n', add(2));
+  final three = expected.add(state, 'n', add(3));
+  final four = expected.add(state, 'n', add(4));
+  _expect('changes are shown at once', state['n'], [1, 2, 3, 4]);
+  two(true);
+  _expect('one that has happened stays', state['n'], [1, 2, 3, 4]);
+  three(false);
+  _expect('one that has not is taken back', state['n'], [1, 2, 4]);
+  three(true);
+  _expect('it ends once', state['n'], [1, 2, 4]);
+  _expect(
+    'news of the server do not have the last one yet',
+    expected.withChanges(state, 'n', [7]),
+    [7, 4],
+  );
+  state['n'] = expected.withChanges(state, 'n', [8]);
+  four(false);
+  _expect('nor when that is taken back', state['n'], [8]);
+  _expect('nothing is left', expected.withChanges(state, 'n', [9]), [9]);
+
+  final five = expected.add(state, 'n', add(5));
+  state['n'] = [0];
+  final six = expected.add(state, 'n', add(6));
+  five(false);
+  _expect('what somebody else wrote stays', state['n'], [0, 6]);
+  six(false);
+  _expect('and is what the next one goes back to', state['n'], [0]);
+
+  final b = expected.add(state, 'list.data', (text) => '${text}b');
+  _expect('the data of a query', state['list'], {
+    'status': 'success',
+    'data': 'ab',
+    'error': null,
+  });
+  b(false);
+  _expect('and back', (state['list']! as Map)['data'], 'a');
+  final early = expected.add(state, 'none.data', add(1));
+  _expect('data that is not there', (state['none']! as Map)['data'], null);
+  _expect(
+    'gets the change when it comes',
+    expected.withChanges(state, 'none', [0]),
+    [0, 1],
+  );
+  early(true);
+
+  // A row that shows a value of the component around, and goes with it.
+  final row = ReactiveState(ctx, {'list\$': null});
+  shared.join(row, {'list\$': shared.nameOf(state, 'n')});
+  final all = expected.add(state, 'n', add(1));
+  final none = expected.add(row, 'list\$', (_) => <Object?>[]);
+  _expect('from another component', state['n'], <Object?>[]);
+  shared.leave(row);
+  all(true);
+  none(false);
+  _expect('after that has ended', state['n'], [0, 1]);
+}
 
 Future<void> _shared() async {
   final ctx = ReactiveContext(onError: _capture());
@@ -100,6 +172,39 @@ Future<void> _shared() async {
   final next = ReactiveState(ctx, {'open': false});
   shared.join(next, {'open': 'panel'});
   _expect('the value is', next['open'], 4);
+
+  final outer = ReactiveState(ctx, {'n': 1, 'open': 0});
+  final inner = ReactiveState(ctx, {'text': ''});
+  shared.join(outer, {'open': 'panel'});
+  _expect('a name it has', shared.nameOf(outer, 'open'), 'panel');
+  final own = shared.nameOf(outer, 'n');
+  _expect('or one of its own, always the same', shared.nameOf(outer, 'n'), own);
+  shared
+    ..join(inner, {'text': 'text'})
+    ..join(inner, {r'n$': own, r'open$': 'panel'});
+  _expect('what it has', inner.toPlain(), {'text': '', r'n$': 1, r'open$': 4});
+  inner[r'n$'] = 2;
+  outer['open'] = 6;
+  _expect('goes both ways', [outer['n'], inner[r'open$']], [2, 6]);
+  shared.leave(inner);
+  inner['text'] = 'late';
+  inner[r'n$'] = 3;
+  final reader = ReactiveState(ctx, {'text': ''});
+  shared.join(reader, {'text': 'text'});
+  _expect('also later', [outer['n'], reader['text']], [3, 'late']);
+  shared.leave(outer);
+  _expect('without any state its own name is gone', shared.has(own), false);
+  _expect('those of the page are not', shared.has('panel'), true);
+  outer['n'] = 7;
+  _expect(
+    'and comes back with the state',
+    [
+      shared.nameOf(outer, 'n'),
+      (shared..join(inner, {r'n$': own})).memberCount(own),
+      inner[r'n$'],
+    ],
+    [own, 2, 7],
+  );
 
   shared.clear();
   next['open'] = 5;

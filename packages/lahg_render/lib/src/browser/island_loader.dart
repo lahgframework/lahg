@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:web/web.dart';
@@ -10,6 +11,27 @@ import 'page.dart';
 
 const String _island = 'data-lahg-island';
 const String _hydrate = 'data-lahg-hydrate';
+
+/// Gives islands that the server sent before all of them was rendered their
+/// `data-lahg-props`, which came with the end of the page.
+void takeLateProps() {
+  final script = document.getElementById('__lahg_hydration__');
+  final source = script?.getAttribute('data-lahg-late');
+  if (source == null) return;
+  script!.removeAttribute('data-lahg-late');
+  try {
+    final islands = jsonDecode(source) as Map<String, Object?>;
+    final roots = document.querySelectorAll('[$_island]');
+    for (var i = 0; i < roots.length; i++) {
+      final root = roots.item(i)! as Element;
+      if (islands[root.getAttribute(_island)] case final props?) {
+        root.setAttribute('data-lahg-props', jsonEncode(props));
+      }
+    }
+  } catch (error) {
+    console.warn('lahg: $error'.toJS);
+  }
+}
 
 /// Stands in for the island layer until that is loaded.
 ///
@@ -52,6 +74,7 @@ class IslandLoader implements IslandLayer {
 
   /// Starts the runtime.
   void start() {
+    takeLateProps();
     startPage(this);
     _look();
   }
@@ -68,6 +91,8 @@ class IslandLoader implements IslandLayer {
           (root.getAttribute('data-lahg-query')?.isNotEmpty ?? false) ||
           root.hasAttribute('data-lahg-share') ||
           root.hasAttribute('data-lahg-window');
+      // Comes to life with the one around it.
+      if (root.hasAttribute('data-lahg-props') && !asks) continue;
       switch (root.getAttribute(_hydrate)?.trim().toLowerCase()) {
         case 'idle' when !asks:
           _watchIdle(root);

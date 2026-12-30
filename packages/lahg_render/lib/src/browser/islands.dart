@@ -20,6 +20,7 @@ import '../json_equality.dart';
 import '../reactive.dart';
 import '../reconcile.dart';
 import '../service_stub.dart';
+import 'island_loader.dart' show takeLateProps;
 import 'kept_values.dart';
 import 'page.dart';
 import 'visitor.dart';
@@ -34,7 +35,8 @@ const String _prefix = 'data-lahg-';
 /// The islands in [wanted] are bound at once, whatever their
 /// `data-lahg-hydrate` says.
 void bindIslands([Set<Element> wanted = const {}]) {
-  _wanted = wanted;
+  takeLateProps();
+  _wanted = {for (final root in wanted) _outermost(root)};
   // For imperative calls through ServiceStub.
   setFetchImpl(_browserFetch);
   _bindIslands();
@@ -166,6 +168,9 @@ ReactiveState _newState(Map<String, Object?> values) {
 /// stays as long as the page, also while no island on it shows it.
 final SharedValues _sharedValues = SharedValues(onChange: _keptValues.save);
 
+/// What actions on their way are going to change.
+final ExpectedValues _expectedValues = ExpectedValues(_sharedValues);
+
 /// Those that other pages of the site have as well: `{ keep: true }`.
 final KeptValues _keptValues = KeptValues();
 
@@ -217,6 +222,36 @@ Map<String, String> _sharedKeys(Element root) {
   }
 }
 
+/// What island [root] uses of the one around it, see [islandProps].
+Map<String, String> _propsOf(Element root) => _named(root, 'props');
+
+Map<String, String> _named(Element root, String attribute) {
+  final source = root.getAttribute('$_prefix$attribute');
+  if (source == null) return const {};
+  try {
+    return attribute == 'props'
+        ? islandProps(source)
+        : islandFirstValues(source);
+  } catch (error) {
+    console.warn('lahg: $error'.toJS);
+    return const {};
+  }
+}
+
+/// Whether island [root] is brought to life by the one around it.
+bool _isInner(Element root) => root.hasAttribute('${_prefix}props');
+
+/// Island [root] or, when it is brought to life by one around it, that one.
+Element _outermost(Element root) {
+  var at = root;
+  while (_isInner(at)) {
+    final around = at.parentElement?.closest('[data-lahg-island]');
+    if (around == null) break;
+    at = around;
+  }
+  return at;
+}
+
 /// Root element each live island was bound to — how a rebind after a swap
 /// tells an island that stayed in the page from one the response brought.
 final Map<String, Element> _islandRoots = <String, Element>{};
@@ -226,6 +261,16 @@ String _hydrateStrategy(Element root) {
   if (_wanted.contains(root)) return 'immediate';
   // What it shows can change at any time, through another island.
   if (root.hasAttribute('${_prefix}share')) return 'immediate';
+  // The same goes for one inside that waits for this one, or it has to ask.
+  if (root.querySelector(
+        [
+          for (final name in const ['share', 'window', 'query'])
+            '[data-lahg-props][data-lahg-$name]',
+        ].join(','),
+      ) !=
+      null) {
+    return 'immediate';
+  }
   final raw = root.getAttribute('${_prefix}hydrate')?.trim().toLowerCase();
   switch (raw) {
     case 'idle':
@@ -250,12 +295,18 @@ void _addIslandCancel(String islandId, void Function() cancel) {
   (_islandCancels[islandId] ??= <void Function()>[]).add(cancel);
 }
 
-void _scheduleIslandBind(Element root, String id, ReactiveState state) {
+void _scheduleIslandBind(
+  Element root,
+  String id,
+  ReactiveState state, {
+  bool rendered = true,
+}) {
+  if (_isInner(root)) return; // see [_bindInner]
   final strategy = _hydrateStrategy(root);
   void bindNow() {
     // If a rebind/dispose happened, skip stale scheduled work.
     if (_islandStates[id] != state) return;
-    _bindIslandNow(root, id, state);
+    _bindIslandNow(root, id, state, rendered: rendered);
   }
 
   if (strategy == 'immediate') {
@@ -389,7 +440,11 @@ void _rebindAfterSwap() {
     fresh[id] = node;
   }
 
+  // Before any is bound: that binds those inside of it as well.
+  _startFromMarkers(fresh);
+
   kept.forEach((id, island) {
+    if (_isInner(island.root)) return;
     final status = island.root.getAttribute('${_prefix}hydrate-status');
     if (status == 'hydrated') {
       _bindIslandNow(island.root, id, island.state);
@@ -397,9 +452,9 @@ void _rebindAfterSwap() {
       _scheduleIslandBind(island.root, id, island.state);
     }
   });
-  _bindFromMarkers(fresh);
+  _scheduleAll(fresh);
   // Kept islands already resolved theirs, or still have it in flight.
-  _resolveQueries(fresh.values);
+  _askQueries(fresh.values);
 }
 
 /// Binds every island on the page: state in, effects out.
@@ -437,13 +492,22 @@ void _bindIslands() {
   if (payload != null) {
     _hydrateFromPayload(payload, rootsById);
   } else {
-    _bindFromMarkers(rootsById);
+    _startFromMarkers(rootsById);
   }
+  // Only now that all have their state: one binds those inside of it as well.
+  _scheduleAll(rootsById);
 
   // Resolve pending service queries via ServiceStub — their writes go
   // through ReactiveState and wake only the effects that read the key.
-  _resolveQueries(rootsById.values);
+  _askQueries(rootsById.values);
 }
+
+/// Binds the islands [roots] that have a state, each when it wants to be.
+void _scheduleAll(Map<String, Element> roots) => roots.forEach((id, root) {
+  if (_islandStates[id] case final state? when _islandRoots[id] == root) {
+    _scheduleIslandBind(root, id, state);
+  }
+});
 
 /// The page's hydration payload, or `null` when there is none (a page
 /// without hydration metadata) or it was rejected.
@@ -470,9 +534,9 @@ ClientPayload? _readHydrationPayload() {
   }
 }
 
-/// Hydrates the page from [payload]: the plan decides every island's
-/// effective state, each disagreement is reported, and only islands the
-/// plan accepts get effects.
+/// Starts the islands of the page from [payload]: the plan decides every
+/// island's effective state, each disagreement is reported, and only islands
+/// the plan accepts get one.
 ///
 /// Islands the plan refuses (a document island with no usable marker)
 /// keep their markup untouched — reported, never guessed at.
@@ -504,28 +568,23 @@ void _hydrateFromPayload(
     if (root == null) continue; // reported as missingIsland above
     // ReactiveState copies the plan's map, so later writes never mutate
     // the payload record.
-    final state = _newState(island.state);
-    _islandStates[island.id] = state;
+    _islandStates[island.id] = _newState(island.state);
     _islandRoots[island.id] = root;
-    _scheduleIslandBind(root, island.id, state);
   }
 }
 
 /// The no-payload path: every island's `data-lahg-state` marker is the
 /// whole truth, exactly as before hydration metadata existed.
-void _bindFromMarkers(Map<String, Element> rootsById) {
+void _startFromMarkers(Map<String, Element> rootsById) {
   rootsById.forEach((id, root) {
     try {
-      final state = _newState(
+      _islandStates[id] = _newState(
         islandState(root.getAttribute('${_prefix}state') ?? '{}'),
       );
-      _islandStates[id] = state;
       _islandRoots[id] = root;
     } catch (error) {
       console.warn('lahg: $error'.toJS);
-      return;
     }
-    _scheduleIslandBind(root, id, _islandStates[id]!);
   });
 }
 
@@ -669,7 +728,30 @@ Object? _evalEachKey(
 /// a conditional shows, or a row of a list. Parts nest like the blocks they
 /// stand for, and ending one ends everything inside it.
 class _Part {
-  _Part(this.islandId, this.state, this.scope);
+  _Part(this.islandId, this.state, this.scope, [this._whole]);
+
+  /// The part that is the island itself, or `null` when this one is it.
+  final _Part? _whole;
+
+  /// What waits until the state of the island is what the page has in common,
+  /// `null` once it is.
+  List<void Function()>? _untilJoined = [];
+
+  /// Runs [action] once the island shares its state with the others.
+  void whenJoined(void Function() action) {
+    final whole = _whole ?? this;
+    if (whole._untilJoined case final waiting?) {
+      waiting.add(action);
+    } else {
+      action();
+    }
+  }
+
+  void joined() {
+    final waiting = _untilJoined;
+    _untilJoined = null;
+    waiting?.forEach((action) => action());
+  }
 
   final String islandId;
   final ReactiveState state;
@@ -696,6 +778,7 @@ class _Part {
               if (outer is ScopedState) ...outer.locals,
               ...locals,
             }, state),
+      _whole ?? this,
     );
     _inner.add(part);
     return part;
@@ -781,23 +864,34 @@ void _disposeIslands() {
 /// and each block, and one that keeps `data-lahg-state` in step.
 ///
 /// An effect runs once now, when the page shows the same already, and then
-/// only when state its expressions read changes.
-void _bindIslandNow(Element root, String id, ReactiveState state) {
+/// only when state its expressions read changes. Without [rendered], the page
+/// may show something else, see [_bindNodes].
+void _bindIslandNow(
+  Element root,
+  String id,
+  ReactiveState state, {
+  bool rendered = true,
+}) {
   root.setAttribute('${_prefix}hydrate-status', 'hydrated');
   // Binding writes the state into them.
   final changed = _changedFields(root);
   _islandParts.remove(id)?.end();
   final part = _islandParts[id] = _Part(id, state, state);
-  _bindNodes(root.firstChild, null, part, rendered: true);
+  _bindNodes(root.firstChild, null, part, rendered: rendered);
   if (_hasBindings(root)) {
     part.follow('root', () => _applyBindings(root, state));
   }
   listenTo(root);
   _bindReactions(root, part);
   // What a later swap or a fallback reads.
+  final props = _propsOf(root);
   part.follow('state', () {
     try {
-      root.setAttribute('${_prefix}state', jsonEncode(state));
+      final own = {
+        for (final key in state.keys)
+          if (!props.containsKey(key)) key: state[key],
+      };
+      root.setAttribute('${_prefix}state', jsonEncode(own));
     } catch (error) {
       console.warn('lahg: island state is not serialisable: $error'.toJS);
     }
@@ -808,6 +902,66 @@ void _bindIslandNow(Element root, String id, ReactiveState state) {
   _followWindow(root, part);
   _followQueries(root, part);
   _passOn(root, state, changed);
+  // Otherwise it has to be in step with the island around it first.
+  if (!_isInner(root)) part.joined();
+}
+
+/// Binds island [root], which lies in [part] of the island around it, as far as
+/// that is up to the other one: when it uses something of that one, or came
+/// with a copy of a template. The server's others are bound with the page.
+///
+/// What it uses is in the state of both. State is the same at any time, and
+/// may change in either. An item of a list has a [part] of its own, which is
+/// bound anew when the item is another one; the island stays and gets it.
+void _bindInner(Element root, _Part part, {required bool rendered}) {
+  final isCopy = !rendered && _adoptIsland(root);
+  final props = _propsOf(root);
+  if (props.isEmpty && !isCopy) return;
+  final state = _stateOf(root);
+  final id = root.getAttribute('${_prefix}island');
+  if (state == null || id == null) return;
+
+  final around = part.state;
+  final locals = switch (part.scope) {
+    final ScopedState scope => scope.locals,
+    _ => const <String, Object?>{},
+  };
+  final first = _firstValues[state] ??= {};
+  final shared = <String, String>{};
+  props.forEach((key, source) {
+    if (locals.containsKey(source)) {
+      state[key] = first[key] = locals[source];
+    } else {
+      state[key] = around.peek(source);
+      first[key] = _firstValues[around]?[source];
+      shared[key] = source;
+    }
+  });
+  if (isCopy) {
+    _named(root, 'first').forEach((key, source) {
+      try {
+        // Read once, and not followed by what copies the template.
+        final value = evaluateIsland(source, state: state.toPlain());
+        state[key] = first[key] = value;
+      } catch (error) {
+        console.warn('lahg: first value of $key failed: $error'.toJS);
+      }
+    });
+  }
+  if (props.isEmpty) {
+    _scheduleIslandBind(root, id, state, rendered: false);
+  } else if (!_islandParts.containsKey(id)) {
+    _bindIslandNow(root, id, state, rendered: !isCopy);
+  }
+  part.whenJoined(() {
+    if (_islandStates[id] != state) return; // ended meanwhile
+    _sharedValues.join(state, {
+      for (final MapEntry(:key, value: source) in shared.entries)
+        key: _sharedValues.nameOf(around, source),
+    });
+    if (props.isNotEmpty) _islandParts[id]?.joined();
+  });
+  if (_askedWith[state] == null) _askSoon(root);
 }
 
 // ---------------------------------------------------------------------------
@@ -1023,8 +1177,8 @@ void _bindNodes(Node? first, Node? end, _Part part, {required bool rendered}) {
 
 void _bindElement(Element element, _Part part, {required bool rendered}) {
   if (element.hasAttribute('${_prefix}island')) {
-    // It has a state of its own; the server's are bound with the page.
-    if (!rendered) _adoptIsland(element);
+    // It has a state of its own.
+    _bindInner(element, part, rendered: rendered);
     return;
   }
   if (_isTemplate(element)) return;
@@ -1283,26 +1437,29 @@ class _Page implements IslandPage {
       readElementValue(_find(element), name);
 
   @override
-  void onWindow(String method, List<Object?> args) {
+  Object? onWindow(String method, List<Object?> args) {
     _ctx.flushNow();
-    runWindowMethod(method, args);
+    return runWindowMethod(method, args);
   }
 
   @override
   void preventDefault() => _event?.preventDefault();
 }
 
-/// Brings an island to life that came with a copy of a template.
-void _adoptIsland(Element root) {
+/// Gives an island a state that came with a copy of a template, and says
+/// whether [root] is one.
+bool _adoptIsland(Element root) {
   final wanted = root.getAttribute('${_prefix}island');
-  if (wanted == null || wanted.isEmpty || _islandRoots[wanted] == root) return;
+  if (wanted == null || wanted.isEmpty || _islandRoots[wanted] == root) {
+    return false;
+  }
   var id = wanted;
   for (var n = 2; _islandRoots.containsKey(id); n++) {
     id = '$wanted~$n';
   }
   if (id != wanted) root.setAttribute('${_prefix}island', id);
-  _bindFromMarkers({id: root});
-  _resolveQueries([root]);
+  _startFromMarkers({id: root});
+  return _islandRoots[id] == root;
 }
 
 /// The islands in [node], which leaves the page.
@@ -1532,7 +1689,7 @@ void _bindList(
       ],
       wanted,
       (key, _) {
-        final content = template.content.cloneNode(true);
+        final content = _copyForRow(template);
         Node? row = content.firstChild;
         while (row != null && !_isRow(row)) {
           row = row.nextSibling;
@@ -1562,6 +1719,41 @@ void _bindList(
   });
 }
 
+int _copies = 0;
+
+/// What [template] holds, for one more row. The ids that `useId` gave its
+/// example (`data-lahg-ids`) are other ones in every copy.
+Node _copyForRow(HTMLTemplateElement template) {
+  final content = template.content.cloneNode(true) as DocumentFragment;
+  if (template.getAttribute('data-lahg-ids') case final ids?) {
+    final copy = '-${++_copies}:';
+    _renameIds(content, {
+      for (final id in ids.split(' '))
+        id: '${id.substring(0, id.length - 1)}$copy',
+    });
+  }
+  return content;
+}
+
+void _renameIds(DocumentFragment content, Map<String, String> names) {
+  final elements = content.querySelectorAll('*');
+  for (var at = 0; at < elements.length; at++) {
+    final element = elements.item(at)! as Element;
+    final attributes = element.attributes;
+    for (var i = 0; i < attributes.length; i++) {
+      final attribute = attributes.item(i)!;
+      final before = attribute.value;
+      if (!before.contains(':r')) continue;
+      var value = before;
+      names.forEach((id, name) => value = value.replaceAll(id, name));
+      if (value != before) attribute.value = value;
+    }
+    if (element.isA<HTMLTemplateElement>()) {
+      _renameIds((element as HTMLTemplateElement).content, names);
+    }
+  }
+}
+
 final RegExp _isName = RegExp(r'^[A-Za-z_$][A-Za-z0-9_$]*$');
 
 List<({Object? key, Node node})> _readEachItems(Comment start, Comment end) {
@@ -1586,6 +1778,33 @@ void _setRowKey(Node row, String key) {
   } else {
     (row as Element).setAttribute('data-lahg-k', key);
   }
+}
+
+/// Islands whose queries are still to be asked, since they were not bound with
+/// the page.
+final Set<Element> _unasked = {};
+
+/// Asks the queries of island [root] together with those of others that are
+/// bound now.
+void _askSoon(Element root) {
+  if (!root.hasAttribute('${_prefix}query')) return;
+  _unasked.add(root);
+  scheduleMicrotask(() => _askQueries(const []));
+}
+
+/// Asks the queries of the islands [roots], and of all that wait for it.
+void _askQueries(Iterable<Element> roots) {
+  final late = [
+    for (final root in _unasked)
+      if (!root.hasAttribute('${_prefix}disposed')) root,
+  ];
+  _unasked.clear();
+  // Those inside of another one ask when they have what is in the input.
+  _resolveQueries([
+    for (final root in roots)
+      if (!_isInner(root)) root,
+    ...late,
+  ]);
 }
 
 /// Reads `data-lahg-query` from the island [roots] and resolves each query
@@ -1775,8 +1994,13 @@ Future<void> _resolveQuery(
       'fields': <String, Object?>{},
     });
   }
-  if (answer.failure case final failure?) return put('error', data, failure);
-  put('success', answer.data);
+  if (answer.failure case final failure?) {
+    // What it has now: an action may have taken something back meanwhile.
+    final now = state[query.key];
+    return put('error', now is Map ? now['data'] : data, failure);
+  }
+  if (asked[query.key] != turn) return;
+  put('success', _expectedValues.withChanges(state, query.key, answer.data));
 }
 
 /// Handles one event for the island [target] belongs to.
@@ -1796,6 +2020,7 @@ void _islandEvent(Element target, String type, Event event) {
 
   final state = _stateOf(root);
   if (state == null) return;
+  if (_isInner(root)) _bindAround(root);
   final scope = _scopeOf(element, root, state);
   if (type == 'input' || type == 'change') {
     _told[target] = '${_isChecked(target)} ${_valueOf(target)}';
@@ -1830,6 +2055,14 @@ void _islandEvent(Element target, String type, Event event) {
     event.preventDefault();
   }
   scheduleMicrotask(() => _isTyping = false);
+}
+
+/// Binds the island that brings [root] to life, if that still waits.
+void _bindAround(Element root) {
+  final outer = _outermost(root);
+  final id = outer.getAttribute('${_prefix}island');
+  if (id == null || _islandParts.containsKey(id)) return;
+  if (_stateOf(outer) case final state?) _bindIslandNow(outer, id, state);
 }
 
 /// Calls the server as [call] says. Args are evaluated now, against the state
@@ -2122,15 +2355,20 @@ void _runAction(
 
   final sent = {for (final name in options.reset) name: state[name]};
   put('busy', before['data']);
+  final expected = _expect(state, options.expect, args);
   enqueue(() async {
     final answer = await _post(action, args);
-    if (answer.failure case final failure?) {
-      return put('error', before['data'], failure);
-    }
-    put('success', answer.data);
-    if (data != null) state[data] = answer.data;
     // The island may have ended meanwhile, and others go on.
     _sharedValues.refresh(state);
+    final failure = answer.failure;
+    for (final end in expected) {
+      end(failure == null);
+    }
+    if (failure != null) return put('error', before['data'], failure);
+    put('success', answer.data);
+    if (data != null) {
+      state[data] = _expectedValues.withChanges(state, data, answer.data);
+    }
     sent.forEach((name, value) {
       // What was typed or opened since belongs to the next run.
       if (jsonEquals(state[name], value)) {
@@ -2144,6 +2382,25 @@ void _runAction(
     }
     _reloadQueries(options.reload);
   });
+}
+
+/// Shows what the changes [sources] make of [state], for a call with [input].
+/// They see the rest of the state as it is now.
+List<void Function(bool hasHappened)> _expect(
+  ReactiveState state,
+  Map<String, String> sources,
+  Object? input,
+) {
+  if (sources.isEmpty) return const [];
+  final scope = {...state, r'$input': input};
+  return [
+    for (final MapEntry(:key, value: source) in sources.entries)
+      _expectedValues.add(
+        state,
+        key,
+        (was) => evaluateIsland(source, state: {...scope, r'$was': was}),
+      ),
+  ];
 }
 
 /// The answer to a call of the server: what it returned, in `data` or, from

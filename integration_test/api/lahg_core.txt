@@ -248,6 +248,7 @@ library package:lahg_core/language.dart
 Set<String> addressParameters(String address)
 String? attributeText(String name, Object? value)
 Object? binaryOperation(String operator, Object? left, Object? right)
+Object? callListMethod(List<Object?> list, String name, Object? Function(Object?, int) function)
 Object? callMethod(Object? target, String name, List<Object?> args)
 String decodePart(String part)
 String encodePart(String text)
@@ -259,6 +260,7 @@ bool isScriptAttribute(String name)
 bool isScriptUrl(String url)
 bool isTruthy(Object? value)
 int? listIndex(Object? key)
+Set<String> listMethods
 int maxTextLength
 Object noSuchMethodResult
 String safeAttribute(String name, String value)

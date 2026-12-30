@@ -142,6 +142,30 @@ export default Home;
 | `reload: ['tasks.list']` | Setiap query dengan nama tersebut di halaman dimuat ulang, termasuk di komponen lain. |
 | `open: '/tasks/:id'` | Halaman tersebut dibuka, dengan `:id` dari jawaban. |
 
+Opsi `expect` menampilkan hasil sejak tombol ditekan, dan membatalkannya jika server menolak. Fungsinya menerima nilai saat ini dan masukan dari `run`:
+
+```lah
+function Tasks(props, cycle) {
+  const tasks = cycle.query('tasks.list');
+  const remove = cycle.action('tasks.remove', {
+    reload: ['tasks.list'],
+    expect: { tasks: (list, { id }) => list.filter((task) => task.id !== id) },
+  });
+  return (
+    <ul>
+      {tasks.data?.map((task) => (
+        <li key={task.id}>
+          {task.title}
+          <button type="button" onClick={() => remove.of(task.id).run({ id: task.id })}>Hapus</button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default Tasks;
+```
+
 ## Status pemanggilan
 
 | Properti | Isi |

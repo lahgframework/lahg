@@ -24,6 +24,7 @@ void main() {
   _markers();
   _queries();
   _reported();
+  _linked();
   _notReported();
   _unknownFunctions();
   _navigator();
@@ -326,6 +327,87 @@ void _elements() {
     events: 'keydown',
   );
 
+  // A question, asked only when the answer matters.
+  Map<String, Object?> ask(int held, String text) => {
+    'read': '\$$held',
+    'window': 'confirm',
+    'with': '[$text]',
+  };
+  does('onClick', "{ if (cycle.window.confirm('Sure?')) n.value = 2; }", [
+    ask(0, '"Sure?"'),
+    {
+      'if': r'$0',
+      'then': [set('n', '2')],
+    },
+  ]);
+  does('onClick', "cycle.window.confirm('Sure?') && rpc('a.b', {})", [
+    ask(0, '"Sure?"'),
+    {
+      'if': r'$0',
+      'then': [
+        {
+          'call': {'action': 'a.b', 'args': '{}'},
+        },
+      ],
+    },
+  ]);
+  does(
+    'onClick',
+    r'{ if (!cycle.window.confirm(`Take ${s.value}?`)) return; n.value++; }',
+    [
+      ask(0, r'`Take ${s}?`'),
+      {
+        'if': r'!$0',
+        'then': [
+          {'stop': true},
+        ],
+      },
+      set('n', 'n + 1'),
+    ],
+  );
+  does(
+    'onClick',
+    "{ if (n.value > 1 && !cycle.window.confirm('Sure?')) return; "
+        "s.value = ''; }",
+    [
+      {'let': r'$0', 'to': 'n > 1'},
+      {
+        'if': r'$0',
+        'then': [
+          ask(1, '"Sure?"'),
+          {'let': r'$0', 'to': r'!$1'},
+        ],
+      },
+      {
+        'if': r'$0',
+        'then': [
+          {'stop': true},
+        ],
+      },
+      set('s', '""'),
+    ],
+  );
+  does(
+    'onClick',
+    "{ const isSure = n.value < 2 || cycle.window.confirm('Sure?'); "
+        'if (isSure) n.value++; }',
+    [
+      {'let': r'$0', 'to': 'n < 2'},
+      {
+        'if': r'!$0',
+        'then': [
+          ask(2, '"Sure?"'),
+          {'let': r'$0', 'to': r'$2'},
+        ],
+      },
+      {'let': r'$1', 'to': r'$0'},
+      {
+        'if': r'$1',
+        'then': [set('n', 'n + 1')],
+      },
+    ],
+  );
+
   // A component without state has a handler in the browser, too.
   final alone = _render(
     'const a = cycle.element();'
@@ -380,6 +462,11 @@ void _elements() {
   _refuses(click("box.find('a').find('b').focus()"), 'one selector for both');
   _refuses(click('{ cycle.element(); }'), 'belongs in the body');
   _refuses('$box return <p ref={box}>{box.width}</p>;', 'only known in the');
+  _refuses(click('cycle.window.confirm() && n.set(2)'), 'confirm()');
+  _refuses(
+    "$box return <p ref={box}>{cycle.window.confirm('a')}</p>;",
+    'for event handlers',
+  );
   _refuses(
     '$box box.focus(); return <p ref={box}>x</p>;',
     'for event handlers',
@@ -895,16 +982,9 @@ void _reported() {
   );
   reports(
     'state in the input of a query, in what the browser cannot do',
-    "$n const t = cycle.query('a.b', { n: [n].filter((x) => x > 1) }); "
+    "$n const t = cycle.query('a.b', { n: [n].reduce((a, x) => a + x, 1) }); "
         'return <button onClick={() => setN(2)}>{n}{t.status}</button>;',
     'is asked with the first value',
-  );
-  reports(
-    'state around the component in the input of a query',
-    '$n return <main>{n}$button<Inner n={n} /></main>;',
-    'does not follow the state of a component around',
-    "function Inner({ n }, cycle) { const t = cycle.query('a.b', { n }); "
-        'return <p>{t.status}</p>; }',
   );
   const add = "const add = cycle.action('a.b');";
   reports(
@@ -960,11 +1040,131 @@ void _reported() {
     );
   }
   reports(
-    'state of an island around',
+    'an early return because of the state around',
+    '$n return <main>$button<Inner n={n} /></main>;',
+    once,
+    'function Inner({ n }) { const [own, setOwn] = useState(1); '
+        'if (n > 2) return <b />; '
+        'return <p onClick={() => setOwn(own + 1)}>{own}</p>; }',
+  );
+  reports(
+    'the first value of a state in a row that is added later',
+    'const [l, setL] = useState([1]); '
+        'return <main><button onClick={() => setL([...l, 2])}>+</button>'
+        '{l.map((i) => <Inner key={i} n={i} />)}</main>;',
+    'is worked out on the server',
+    'const twice = (n) => { for (const x of [1]) return n * 2; }; '
+        'function Inner({ n }) { const [own, setOwn] = useState(twice(n)); '
+        'return <p onClick={() => setOwn(own + 1)}>{own}</p>; }',
+  );
+}
+
+/// What a component with state has of the one around it.
+void _linked() {
+  void links(
+    String what,
+    String body,
+    String parts, {
+    List<Map<String, String>> props = const [],
+    List<Map<String, String>> first = const [],
+    List<String>? shown,
+  }) {
+    final result = _render(body, parts);
+    List<Object?> all(String name) => [
+      for (final value in _all(result.html, name)) jsonDecode(value),
+    ];
+    _equal(what, all('props'), props);
+    _equal('$what: first values', all('first'), first);
+    if (shown != null) _equal('$what: shown', _all(result.html, 'bind'), shown);
+    _equal('$what: warnings', result.warnings, const <String>[]);
+    _equal('$what: no mark is left', result.html.contains('\u0000'), false);
+  }
+
+  const n = 'const [n, setN] = useState(1);';
+  const button = '<button onClick={() => setN(n + 1)}>+</button>';
+  const inner =
+      'function Inner({ n }) { const [on, setOn] = useState(true); '
+      'return <p onClick={() => setOn(!on)}>{n}</p>; }';
+  links(
+    'a prop',
     '$n return <div>$button<Inner n={n} /></div>;',
-    'belongs to the state of a component around',
+    inner,
+    props: [
+      {r'n$': 'n'},
+    ],
+    shown: [r'n$'],
+  );
+  links(
+    'a prop without state',
+    '$n return <div>$button<Inner n={5} /></div>;',
+    inner,
+  );
+  links(
+    'a component that is no single element',
+    '$n return <div>$button<Inner n={n} /></div>;',
     'function Inner({ n }) { const [on, setOn] = useState(true); '
-        'return <p onClick={() => setOn(!on)}>{n}{on ? 1 : 2}</p>; }',
+        'return <><i>{n}</i><b onClick={() => setOn(!on)}>{on ? 1 : 2}</b></>; }',
+    props: [
+      {r'n$': 'n'},
+    ],
+    shown: [r'n$', 'on ? 1 : 2'],
+  );
+  links(
+    'state with the same name in both',
+    '$n return <div>$button<Inner m={n} /></div>;',
+    'function Inner({ m }) { const [n, setN] = useState(true); '
+        'return <p onClick={() => setN(!n)}>{m && n}</p>; }',
+    props: [
+      {r'n$': 'n'},
+    ],
+    shown: [r'n$ && n'],
+  );
+  links(
+    'through a component that does not use it',
+    '$n return <div>$button<Middle n={n} /></div>;',
+    '$inner function Middle({ n }) { const [on, setOn] = useState(true); '
+        'return <div onClick={() => setOn(!on)}><Inner n={n + 1} /></div>; }',
+    props: [
+      {r'n$': 'n'},
+      {r'n$': r'n$'},
+    ],
+    shown: [r'n$ + 1'],
+  );
+  links(
+    'the input of a query',
+    '$n return <main>$button<Inner n={n} /></main>;',
+    "function Inner({ n }, cycle) { const t = cycle.query('a.b', { n }); "
+        'return <p>{t.status}</p>; }',
+    props: [
+      {r'n$': 'n'},
+    ],
+  );
+  links(
+    'what is between its tags',
+    '$n return <main><Box>{n}{\' \'}</Box></main>;',
+    'function Box({ children }) { const [on, setOn] = useState(true); '
+        'return <p onClick={() => setOn(!on)}>{children}</p>; }',
+    props: [
+      {r'n$': 'n'},
+    ],
+    shown: [r'n$'],
+  );
+  const row = {r'item$': 'item', r'i$': 'i'};
+  links(
+    'a row, whose name is that of a state in it',
+    'const [l, setL] = useState([{ name: 1 }]); '
+        'return <ul onClick={() => setL([...l, { name: 2 }])}>'
+        '{l.map((item, i) => <Row key={i} row={item} at={i} />)}</ul>;',
+    'function Row({ row, at }) { const [item, setItem] = useState(row.name); '
+        'return <li onClick={() => setItem(at)}>{item}{row.name}</li>; }',
+    props: [
+      {r'i$': 'i', r'item$': 'item'},
+      row,
+    ],
+    first: [
+      {'item': r'item$.name'},
+    ],
+    shown: ['item', r'item$.name', 'item', r'item$.name'],
   );
 }
 
@@ -1074,6 +1274,37 @@ void _actions() {
         'const [title, setTitle] = useState(""); '
         'return <button onClick={() => add.run({ title })}>Add</button>;',
     {...addTitle, 'reset': 'title', 'reload': 'tasks.list'},
+  );
+  runs(
+    'what it is going to change',
+    "const tasks = cycle.query('tasks.list'); const [title, setTitle] = useState(''); "
+        "const count = cycle.state(0); const me = 'Ann'; "
+        "const add = cycle.action('tasks.add', { expect: { "
+        'tasks: (list, { title }) => [...list, { id: 0, title, by: me }], '
+        'count: (n) => { if (n > 9) return n; return n + 1; } } }); '
+        'return <button onClick={() => add.run({ title })}>Add</button>;',
+    {
+      ...addTitle,
+      'expect:tasks.data':
+          r'[...$was, {id: 0, title: $input.title, by: "Ann"}]',
+      'expect:count': r'$was > 9 ? $was : $was + 1',
+    },
+  );
+  runs(
+    'what a function of a list makes of it',
+    "const [title, setTitle] = useState('');"
+        "const add = cycle.action('tasks.add', { expect: { tasks: rename } }); "
+        "const tasks = cycle.state([{ name: 'a' }]); "
+        'return <button onClick={() => add.run({ title })}>Add</button>;',
+    {
+      ...addTitle,
+      'expect:tasks':
+          r'$was.map(($item1, $index1) => $item1.name === "a" ? '
+          r'{...$item1, title: $input.title} : $index1)',
+    },
+    parts:
+        'const rename = (list, input) => list.map((task, i) => '
+        "task.name === 'a' ? { ...task, title: input.title } : i);",
   );
   // Both hooks have a title, and each means its own.
   runs(
@@ -1190,6 +1421,32 @@ void _actions() {
       'reset names "$name"',
     );
   }
+  for (final (what, expect, message) in const [
+    ('of nothing', '{ x: (x) => x }', 'expect names "x"'),
+    ('of an action', '{ other: (x) => x }', 'expect names "other"'),
+    ('without a function', '{ n: 1 }', 'expect has a function'),
+    ('alone', '(x) => x', 'expect has a function'),
+  ]) {
+    fails(
+      'something expected $what',
+      "const n = cycle.state(1); const other = cycle.action('a.c'); "
+          "const add = cycle.action('a.b', { expect: $expect }); "
+          'return <button onClick={() => add.run()}>a</button>;',
+      message,
+    );
+  }
+  _equal(
+    'something expected that only the server can work out',
+    [
+      for (final warning in _render(
+        'const n = cycle.state([1]); '
+        "const add = cycle.action('a.b', { expect: { n: (n) => n.reduce((a, b) => a + b) } }); "
+        'return <button onClick={() => add.run()}>a</button>;',
+      ).warnings)
+        warning.contains('expects of "n" is not shown before the answer'),
+    ],
+    [true],
+  );
   fails(
     'an answer for something that is no state',
     "cycle.action('a.b', { data: 1 }); return <p/>;",
@@ -1490,7 +1747,7 @@ void _opened() {
     ("open: 'tasks'", 'takes an address of this site'),
     ('open: 3', 'open takes an address'),
     ("open: () => '/tasks'", 'open takes an address'),
-    ("goTo: '/tasks'", 'it takes data, reset, reload and open'),
+    ("goTo: '/tasks'", 'it takes data, reset, reload, open and expect'),
   ]) {
     try {
       render(wrong);
@@ -1670,7 +1927,7 @@ void _navigator() {
   );
   warns(
     'what the browser cannot know',
-    "return <button onClick={() => cycle.navigator.to([1].map((x) => x))}>a</button>;",
+    "return <button onClick={() => cycle.navigator.to([1].reduce((a, x) => x))}>a</button>;",
     'may only read island state',
   );
 

@@ -91,6 +91,7 @@ void main() {
 <div data-lahg-island="stays" data-lahg-state='{"n":0,"on":false,"rows":[]}'>
   <button id="more" data-lahg-on='{"click":["n","rows"]}' data-lahg-update='{"n":"n + 1","rows":"[n, n + 0.5]"}'>more</button>
   <ul id="rows"><!--lahg:each:stays-b0--><template data-lahg-block="each" data-lahg-block-id="stays-b0" data-lahg-each="rows" data-lahg-item="row" data-lahg-key="row"><li data-lahg-k="__tpl__" data-lahg-bind="row">1</li></template><!--/lahg:each:stays-b0--></ul>
+  <ul id="inner"><!--lahg:each:stays-b2--><template data-lahg-block="each" data-lahg-block-id="stays-b2" data-lahg-each="rows" data-lahg-item="row" data-lahg-key="row"><li data-lahg-k="__tpl__" data-lahg-island="row" data-lahg-state='{"own":1}' data-lahg-props='{"row\$":"row","n\$":"n"}' data-lahg-first='{"own":"row\$ + 1"}'><i data-lahg-bind="row\$">1</i>/<i data-lahg-bind="n\$">1</i>/<i data-lahg-bind="own">1</i></li></template><!--/lahg:each:stays-b2--></ul>
   <button id="toggle" data-lahg-on='{"click":["on"]}' data-lahg-update='{"on":"!on"}'>toggle</button>
   <div><!--lahg:block:stays-b1--><template data-lahg-block="if" data-lahg-block-id="stays-b1" data-lahg-test="on" data-lahg-kind="show" data-lahg-branch="1"><p id="branch">n is <b data-lahg-bind="n">0</b></p></template><!--/lahg:block:stays-b1--></div>
 </div>
@@ -121,6 +122,20 @@ void main() {
       await _click('more');
       final rows = _el('rows').querySelectorAll('li');
       expect(rows.length, 2);
+      gone.add(WeakReference(rows.item(0)! as Element));
+    }
+    await _click('more');
+    expect(await _kept(gone), lessThanOrEqualTo(2));
+  });
+
+  test('rows with state of their own', () async {
+    final gone = <WeakReference<Element>>[];
+    for (var i = 0; i < _rounds; i++) {
+      await _click('more');
+      final rows = _el('inner').querySelectorAll('li');
+      expect(rows.length, 2);
+      final n = int.parse((rows.item(0)! as Element).firstChild!.textContent!);
+      expect((rows.item(0)! as Element).textContent, '$n/$n/${n + 1}');
       gone.add(WeakReference(rows.item(0)! as Element));
     }
     await _click('more');

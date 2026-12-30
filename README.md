@@ -20,6 +20,14 @@ command, and it does not need Node.js.
 
 What each version brought. Its number leads to the release notes.
 
+### [1.8.0](docs/release-notes-v1.8.0.md) (2026-12-31)
+
+- A component with state of its own follows its props and may change the state around it, so
+  a row of a list can have state.
+- `cycle.window.confirm` and `ConfirmButton` ask before something is done, and `expect` shows
+  what an action is going to change before the server has answered.
+- `filter`, `find`, `some`, `every` and `map` with a function follow the state.
+
 ### [1.7.0](docs/release-notes-v1.7.0.md) (2026-12-31)
 
 - What a signed-in user wrote into state with `keep: true` is deleted after they sign out.

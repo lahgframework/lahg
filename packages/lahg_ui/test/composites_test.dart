@@ -193,6 +193,31 @@ void main() {
     );
   });
 
+  test('ConfirmButton', () {
+    final view = show('''
+      <h1>Page</h1>
+      <ConfirmButton size="small" variant="ghost" aria-label="Delete Tea" title="Delete?" details="Tea"
+        confirmLabel="Delete" cancelLabel="Keep" destructive={true} onConfirm={() => cycle.window.print()}>x</ConfirmButton>
+      ''');
+    expect(view, isAccessible);
+    final button = view.role('button', name: 'Delete Tea');
+    expect(button.classes, contains('lahg-button-ghost'));
+    expect(button.attributes, containsPair('aria-haspopup', 'dialog'));
+    final dialog = view.all('dialog').single;
+    expect(dialog.attributes, isNot(contains('open')));
+    expect(accessibleName(dialog), 'Delete?');
+    expect(
+      [for (final b in dialog.querySelectorAll('button')) b.text],
+      ['Keep', 'Delete'],
+    );
+    expect(
+      () => show(
+        '<ConfirmButton onConfirm={() => cycle.window.print()}>x</ConfirmButton>',
+      ),
+      failsWith('title is missing'),
+    );
+  });
+
   group('Pagination', () {
     List<String> shown(int page, int pages) => [
       for (final item in show(

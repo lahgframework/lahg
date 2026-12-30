@@ -106,11 +106,10 @@ function Page(props, cycle) {
 export default Page;
 ```
 
-A component that calls `cycle.state` or `useState` is an island of its own. Inside another island it
-cannot use the state or the handlers of that one; the compiler warns about it. Both can
-declare the same state with [`share`](language.md#shared-state) instead. Values
-that come from state stay alive through any number of components without state,
-also when they go through expressions, class names or `{...rest}`.
+Values that come from state stay alive through any number of components, also when they go
+through expressions, class names or `{...rest}`. A component may have
+[state of its own](language.md#components-with-state-of-their-own) in addition. Components
+that are not inside of each other can [share](language.md#shared-state) state.
 
 [Handlers](language.md#handlers) change state, run an [action](language.md#actions), open a
 page or [work with an element](language.md#elements-keys-and-the-window), also under
@@ -167,14 +166,13 @@ and shows that something is going on.
 import Badge from 'package:lahg_ui/primitives/badge.lah';
 import Button from 'package:lahg_ui/primitives/button.lah';
 import Card from 'package:lahg_ui/primitives/card.lah';
-import ConfirmDialog from 'package:lahg_ui/composites/confirm-dialog.lah';
+import ConfirmButton from 'package:lahg_ui/composites/confirm-button.lah';
 import Spinner from 'package:lahg_ui/primitives/spinner.lah';
 
 function TaskList(props, cycle) {
-  const removing = cycle.state(null);
   const tasks = cycle.query('tasks.list');
   const finish = cycle.action('tasks.finish', { reload: ['tasks.list'] });
-  const remove = cycle.action('tasks.remove', { reset: ['removing'], reload: ['tasks.list'] });
+  const remove = cycle.action('tasks.remove', { reload: ['tasks.list'] });
   return (
     <Card title="Tasks">
       {tasks.isBusy && <Spinner label="Loading" />}
@@ -187,15 +185,12 @@ function TaskList(props, cycle) {
               ? <Badge tone="success">done</Badge>
               : <Button size="small" busy={finish.of(task.id).isBusy}
                   onClick={() => finish.of(task.id).run({ id: task.id })}>Finish</Button>}
-            <Button size="small" variant="ghost" onClick={() => removing.value = task}>Remove</Button>
+            <ConfirmButton size="small" variant="ghost" busy={remove.of(task.id).isBusy}
+              title="Remove this task?" details={task.title} confirmLabel="Remove" destructive={true}
+              onConfirm={() => remove.of(task.id).run({ id: task.id })}>Remove</ConfirmButton>
           </li>
         ))}
       </ul>
-      <ConfirmDialog open={removing.value !== null} title="Remove this task?" confirmLabel="Remove"
-        destructive={true} busy={remove.isBusy}
-        onConfirm={() => remove.run({ id: removing.value.id })} onCancel={() => removing.value = null}>
-        {removing.value?.title}
-      </ConfirmDialog>
     </Card>
   );
 }
@@ -204,7 +199,9 @@ export default TaskList;
 ```
 
 `finish.of(task.id)` gives each row a state of its own, so only the button that was clicked is
-busy. `reset: ['removing']` closes the dialog, and only after a success.
+busy. A `ConfirmButton` opens its dialog and closes it again by itself. For a dialog that stays
+open until the server has answered, take a `ConfirmDialog` and keep its `open` in the state:
+`reset: ['removing']` of the action closes it, and only after a success.
 
 `views/index.lah`:
 

@@ -477,7 +477,7 @@ void main() {
 
   group('contracts', () {
     test('version constant matches pubspec', () {
-      expect(lahgCoreVersion, '1.7.0');
+      expect(lahgCoreVersion, '1.8.0');
     });
 
     test(

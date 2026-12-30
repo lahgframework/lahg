@@ -1,0 +1,17 @@
+import '../styles/popups.css';
+import ConfirmDialog from './confirm-dialog.lah';
+import Button from '../primitives/button.lah';
+
+// A Button that asks before it does something: `onConfirm` runs after a "yes".
+// It keeps track of its dialog itself, so a list can have one in every row.
+function ConfirmButton({ title, details, confirmLabel, cancelLabel, destructive, onConfirm, children, ...rest }, cycle) {
+  const isAsking = cycle.state(false);
+  return (
+    <div className="lahg-popup-box">
+      <Button {...rest} aria-haspopup="dialog" onClick={() => isAsking.value = true}>{children}</Button>
+      <ConfirmDialog open={isAsking.value} title={title} confirmLabel={confirmLabel} cancelLabel={cancelLabel} destructive={destructive}
+        onConfirm={() => { isAsking.value = false; onConfirm(); }} onCancel={() => isAsking.value = false}>{details}</ConfirmDialog>
+    </div>
+  );
+}
+export default ConfirmButton;

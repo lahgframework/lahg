@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.8.0
+
+- An island inside of another one has what it uses of that one, and changes it there:
+  `data-lahg-props`. `data-lahg-first` has the first values for a copy that a list or a
+  condition makes.
+- What an action answers after its component has left the page no longer overwrites what
+  happened to its other rows since.
+- `cycle.window.confirm`: a step of a handler keeps the answer. `IslandPage.onWindow` returns
+  it.
+- Rows that the browser adds have ids of their own for `useId`. Before, they shared one, so a
+  label could belong to the field of another row. `data-lahg-ids` lists them.
+- Expressions may give the methods of a list a function: `items.filter(item => item.done)`.
+- `expect:` in `data-lahg-rpc` is what a state or query will be. It is shown at once and taken
+  back when the server refuses: `ExpectedValues`.
+- `?.` before a method of something that is `null` gives `null`. Before, the browser logged a
+  warning.
+
 ## 1.7.0
 
 - The script of the browser is 4 % smaller: it uses the functions of the browser for

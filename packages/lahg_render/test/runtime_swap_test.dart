@@ -25,19 +25,28 @@ String _counter(String id, String island, int n, {String extra = ''}) =>
   <button id="$id-inc" data-lahg-on='{"click":["n"]}' data-lahg-update='{"n":"n + 1"}'>+</button>
 </div>''';
 
+/// Has `n` of the island around it, and state of its own.
+String _inner(String island, int n, int own) =>
+    '''
+<p data-lahg-island="$island" data-lahg-state='{"own":$own}' data-lahg-props='{"n\$":"n"}'>
+  <i id="inner" data-lahg-bind="n\$ + &#39;/&#39; + own">$n/$own</i>
+  <button id="inner-inc" data-lahg-on='{"click":["n\$","own"]}' data-lahg-update='{"n\$":"n\$ + 1","own":"own + 1"}'>+</button>
+</p>''';
+
 const _share = "data-lahg-share='{\"n\":\"sum\"}'";
 
 /// Clicks a trigger that swaps `#box` with [html] and waits for the result.
-Future<void> _swap(String html) async {
-  final page = '<div id="box" data-new="1">$html</div>';
+Future<void> _swap(String html, {String into = 'box'}) async {
+  final page = '<div id="$into" data-new="1">$html</div>';
+  _el('go').setAttribute('data-lahg-target', '#$into');
   final blob = Blob([page.toJS].toJS, BlobPropertyBag(type: 'text/html'));
   _el('go').setAttribute('data-lahg-get', URL.createObjectURL(blob));
-  _el('box').removeAttribute('data-new');
+  _el(into).removeAttribute('data-new');
   (_el('go') as HTMLElement).click();
-  for (var i = 0; i < 100 && !_el('box').hasAttribute('data-new'); i++) {
+  for (var i = 0; i < 100 && !_el(into).hasAttribute('data-new'); i++) {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
-  expect(_el('box').hasAttribute('data-new'), isTrue, reason: 'no swap');
+  expect(_el(into).hasAttribute('data-new'), isTrue, reason: 'no swap');
   await pumpEventQueue();
 }
 
@@ -51,6 +60,10 @@ ${_counter('lazy', 'island-3', 0, extra: 'data-lahg-hydrate="interaction"')}
 ${_counter('gone', 'island-4', 0)}
 ${_counter('sum', 'island-5', 0, extra: _share)}
 <div id="box">${_counter('in', 'island-2', 5)}</div>
+<div data-lahg-island="island-7" data-lahg-state='{"n":0}'>
+  <b id="around" data-lahg-bind="n">0</b>
+  <div id="part">${_inner('island-8', 0, 1)}</div>
+</div>
 <button id="go" data-lahg-target="#box">go</button>'''
             .toJS;
     document.body!.append(host);
@@ -101,6 +114,29 @@ ${_counter('sum', 'island-5', 0, extra: _share)}
     await _click('in-inc');
     expect(_text('in'), '71');
     expect(_text('out'), '3');
+  });
+
+  test('an island inside of another one that stays', () async {
+    await _click('inner-inc');
+    expect([_text('around'), _text('inner')], ['1', '1/2']);
+
+    // Something else was replaced.
+    await _swap('<p>nothing</p>');
+    await _click('inner-inc');
+    expect([_text('around'), _text('inner')], ['2', '2/3']);
+
+    // It was: the response knows what is its own.
+    await _swap(_inner('island-8', 0, 5), into: 'part');
+    expect([_text('around'), _text('inner')], ['2', '2/5']);
+    await _click('inner-inc');
+    expect([_text('around'), _text('inner')], ['3', '3/6']);
+    await _swap(_inner('island-1', 0, 5), into: 'part');
+    await _click('inner-inc');
+    expect([_text('around'), _text('inner')], ['4', '4/6']);
+    expect(
+      _el('inner').parentElement!.getAttribute('data-lahg-state'),
+      '{"own":6}',
+    );
   });
 
   test('a swapped-in island shares the state there is', () async {

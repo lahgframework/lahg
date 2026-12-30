@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.0
+
+- Completion of `cycle.window.confirm`.
+
 ## 1.7.0
 
 - No changes since 1.6.0.

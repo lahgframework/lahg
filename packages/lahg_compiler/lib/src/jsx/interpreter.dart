@@ -2156,6 +2156,15 @@ class Evaluator {
   // Calls
   // -------------------------------------------------------------------------
 
+  /// Whether there is a `?.` in the chain [node] ends.
+  static bool _isOptional(Expression node) => switch (node) {
+    MemberExpression(:final object, :final optional) =>
+      optional || _isOptional(object),
+    CallExpression(:final callee, :final optional) =>
+      optional || _isOptional(callee),
+    _ => false,
+  };
+
   Object? _evalCall(CallExpression expression, Scope scope, RenderContext? rc) {
     final callee = expression.callee;
     if (callee is MemberExpression) {
@@ -2169,8 +2178,8 @@ class Evaluator {
           }
         }
       }
-      // `a?.b()` — nothing happens when `a` is null.
-      if (callee.optional && target == null) return null;
+      // `a?.b()`, `a?.b().c()` — nothing happens when `a` is null.
+      if (target == null && _isOptional(callee)) return null;
       final key = callee.computed
           ? evalExpr(callee.property, scope, rc)
           : (callee.property as LiteralExpression).value;
@@ -2238,6 +2247,9 @@ class Evaluator {
           frame.queryInputs.add((input, scope, frame.lastCell!.slot));
         }
       }
+      if (key == 'state' && rc.isExample) {
+        _keepFirst(frame, expression.arguments.firstOrNull, scope);
+      }
       if (frame.lastCell?.share case final share?) {
         final isKept = frame.lastCell!.isKept;
         _checkShared(share, expression, args.firstOrNull, isKept, rc);
@@ -2274,6 +2286,12 @@ class Evaluator {
       }
       rc.lastCall = null;
       final result = callTarget(fn, args, scope, rc);
+      if (rc.isExample && (hook == 'useState' || hook == 'useReducer')) {
+        final first = expression.arguments.elementAtOrNull(
+          hook == 'useState' ? 0 : 1,
+        );
+        _keepFirst(frame!, first, scope);
+      }
       (scope.calls ??= Map.identity())[expression] = _originOfHook(
         hook,
         expression,
@@ -2302,6 +2320,16 @@ class Evaluator {
           : MixedOrigin(origins ?? const [UnknownOrigin()]);
     }
     return result;
+  }
+
+  /// Remembers that the state [frame] has got just now began with [first].
+  static void _keepFirst(InstanceFrame frame, Expression? first, Scope scope) {
+    final value = switch (first) {
+      ArrowFunctionExpression(params: [], :final Expression body) => body,
+      _ => first,
+    };
+    if (value == null) return;
+    frame.firstValues.add((frame.cells.last, value, scope));
   }
 
   static const _effectHooks = {
@@ -2717,32 +2745,17 @@ class Evaluator {
     Object? call(Object? fn, List<Object?> given) => fn is FunctionClosure
         ? _callClosure(fn, given, rc, origins: origins)
         : callTarget(fn, given, scope, rc);
+    if (listMethods.contains(name)) {
+      final fn = args.isNotEmpty ? args.first : null;
+      return callListMethod(target, name, (item, i) => call(fn, [item, i]));
+    }
     switch (name) {
-      case 'map':
-        final fn = args.isNotEmpty ? args.first : null;
-        return [
-          for (var i = 0; i < target.length; i++) call(fn, [target[i], i]),
-        ];
-      case 'filter':
-        final fn = args.isNotEmpty ? args.first : null;
-        return [
-          for (var i = 0; i < target.length; i++)
-            if (evalTruthy(call(fn, [target[i], i]))) target[i],
-        ];
       case 'forEach':
         final fn = args.isNotEmpty ? args.first : null;
         for (var i = 0; i < target.length; i++) {
           call(fn, [target[i], i]);
         }
         return null;
-      case 'some':
-        final fn = args.isNotEmpty ? args.first : null;
-        var index = 0;
-        return target.any((item) => evalTruthy(call(fn, [item, index++])));
-      case 'every':
-        final fn = args.isNotEmpty ? args.first : null;
-        var index = 0;
-        return target.every((item) => evalTruthy(call(fn, [item, index++])));
       case 'reduce':
         final fn = args.isNotEmpty ? args.first : null;
         var acc = args.length > 1 ? args[1] : null;
@@ -3119,8 +3132,22 @@ class Evaluator {
         '<Await value={notes}>{(notes) => …}</Await>',
       );
     }
-    FutureOr<void> render(Object? value) =>
-        _value(callTarget(show, [value], scope, rc), scope, pass, out);
+    // What is waited for comes from the server, unless it says otherwise.
+    final given = node.attributes
+        .whereType<JsxNameAttribute>()
+        .where((attribute) => attribute.name == 'value')
+        .firstOrNull
+        ?.value;
+    final isFixed =
+        given != null && (rc?.resolver(this)?.isFixed(given, scope) ?? false);
+    FutureOr<void> render(Object? value) => _value(
+      show is FunctionClosure && isFixed
+          ? _callClosure(show, [value], rc, origins: const [FixedOrigin()])
+          : callTarget(show, [value], scope, rc),
+      scope,
+      pass,
+      out,
+    );
 
     var value = props['value'];
     if (value is Deferred) value = value.future;
@@ -3294,12 +3321,24 @@ class Evaluator {
         ' data-lahg-island="${island.id}" data-lahg-state="${escapeHtml(state)}"'
         '${shares.isEmpty ? '' : ' data-lahg-share="${escapeHtml(jsonEncode(shares))}"'}'
         '${keeps.isEmpty ? '' : ' data-lahg-keep="${escapeHtml(keeps.join(' '))}"'}'
-        '${window.isEmpty ? '' : ' data-lahg-window="${escapeHtml(jsonEncode(window))}"'}';
+        '${window.isEmpty ? '' : ' data-lahg-window="${escapeHtml(jsonEncode(window))}"'}'
+        '${island.linksMark}';
     if (island.pendingQueries.isEmpty) return marker;
     final queries = jsonEncode([
       for (final query in island.pendingQueries) query.toJson(),
     ]);
     return '$marker data-lahg-query="${escapeHtml(queries)}"';
+  }
+
+  /// What [island] uses of the one around it, as attributes.
+  static String _linksOf(Island island) {
+    final links = {
+      for (final MapEntry(:key, :value) in island.links.entries)
+        key: value.source,
+    };
+    final first = island.firstSources;
+    return '${links.isEmpty ? '' : ' data-lahg-props="${escapeHtml(jsonEncode(links))}"'}'
+        '${first.isEmpty ? '' : ' data-lahg-first="${escapeHtml(jsonEncode(first))}"'}';
   }
 
   FutureOr<void> _element(
@@ -3446,14 +3485,20 @@ class Evaluator {
       _checkBody(frame, rc);
       // A host element at the root is certain to take the island's marker.
       if (result case BoundJsx(node: JsxElementNode(:final name))
-          when !isComponentName(name)) {
+          when !isComponentName(name) &&
+              (island.around == null || pass.isSent(out))) {
+        island.isSentInParts = island.around != null;
         return _value(result, scope, pass, out);
       }
       final inner = StringBuffer();
-      return _then(
-        _value(result, scope, pass, inner),
-        () => out.write(_finishIsland(island, inner.toString(), rc)),
-      );
+      return _then(_value(result, scope, pass, inner), () {
+        final html = _finishIsland(island, inner.toString(), rc);
+        out.write(
+          island.around == null
+              ? html
+              : html.replaceFirst(island.linksMark, _linksOf(island)),
+        );
+      });
     }, rc.closeIsland);
   }
 
@@ -3797,27 +3842,17 @@ class Evaluator {
   }
 
   /// Reports [expression] when state goes into it that it does not follow.
-  /// [isBound] says that it does, as far as the state is in reach.
+  /// [isBound] says that it does.
   bool _checkFollows(
     Expression expression,
     Scope scope,
     RenderContext rc, {
     bool isBound = false,
   }) {
-    if (isBound && !rc.isNested) return false;
+    if (isBound) return false;
     final resolver = rc.resolver(this)!;
     if (_isMarkup(expression, scope, rc)) return false;
-    if (resolver.readsAround(expression, scope)) {
-      rc.warnWithoutEffect(
-        '{${_sketch(expression)}} belongs to the state of a component around '
-        'this one, which has state of its own: it stays what it was when the '
-        'page was rendered. Keep the state in one of the two, or give both '
-        "the same with cycle.state(…, { share: 'name' })",
-        expression.span,
-      );
-    }
-    if (!isBound &&
-        _decidedBranch(expression, scope, rc) == null &&
+    if (_decidedBranch(expression, scope, rc) == null &&
         !resolver.isFixed(expression, scope) &&
         _bindingSource(expression, scope, rc, requireState: false) == null) {
       _warnStays(expression, rc);
@@ -3871,15 +3906,32 @@ class Evaluator {
         condition.span,
       );
     }
-    for (final (input, scope, slot) in frame.queryInputs) {
-      if (resolver.readsAround(input, scope)) {
-        rc.warnWithoutEffect(
-          'the query with {${_sketch(input)}} does not follow the state of a '
-          'component around this one: give both the same with '
-          "cycle.state(…, { share: 'name' })",
-          input.span,
+    // The page shows the others with the value they have.
+    if (resolver.island case final island
+        when island.isExample && island.around != null && rc.samples == null) {
+      for (final (cell, first, scope) in frame.firstValues) {
+        if (cell.hasStatus || resolver.isFixed(first, scope)) continue;
+        final source = resolver.resolve(
+          first,
+          scope,
+          requireState: false,
+          isNewState: true,
         );
+        final printed = source == null ? null : printExpression(source);
+        if (printed == null) {
+          rc.warnWithoutEffect(
+            'the first value {${_sketch(first)}} of a state is worked out on '
+            'the server, since the browser cannot evaluate it: a copy of the '
+            'component that is added later, such as another row, starts with '
+            'that of the first one',
+            first.span,
+          );
+          continue;
+        }
+        island.firstSources[cell.key] = printed;
       }
+    }
+    for (final (input, scope, slot) in frame.queryInputs) {
       if (resolver.isFixed(input, scope)) continue;
       final source = _bindingSource(input, scope, rc, requireState: false);
       if (source == null) {
@@ -3896,9 +3948,7 @@ class Evaluator {
       }
     }
     for (final (name, scope) in frame.shareNames) {
-      if (resolver.isFixed(name, scope) && !resolver.readsAround(name, scope)) {
-        continue;
-      }
+      if (resolver.isFixed(name, scope)) continue;
       rc.warnWithoutEffect(
         'the name {${_sketch(name)}} for share of cycle.state() depends on '
         'state, and stays what it was when the page was rendered: rows that '
@@ -4131,9 +4181,13 @@ class Evaluator {
         'data-lahg-each="${escapeHtml(plan.source)}" '
         'data-lahg-item="${escapeHtml(plan.names.item)}"'
         '${plan.names.index == null ? '' : ' data-lahg-index="${escapeHtml(plan.names.index!)}"'}'
-        '${plan.keyExpr == null ? '' : ' data-lahg-key="${escapeHtml(plan.keyExpr!)}"'}'
-        '>',
+        '${plan.keyExpr == null ? '' : ' data-lahg-key="${escapeHtml(plan.keyExpr!)}"'}',
       );
+      final head = block.toString();
+      block
+        ..clear()
+        ..write('>');
+      final idCount = rc.idCount;
       // Rendered with the first item (or a dummy) to capture the bindings.
       final sample = items.isNotEmpty ? items.first : _dummyEachItem();
       final template = _recover(
@@ -4145,12 +4199,27 @@ class Evaluator {
           _warnStays(child.expression!, rc, problem);
           return _node(child, scope, pass, out);
         }
+        final example = block.toString();
+        final ids = rc.idsSince(idCount, example);
+        out.write(head);
+        // Every copy needs ids of its own.
+        if (ids.isNotEmpty) out.write(' data-lahg-ids="${ids.join(' ')}"');
         out
-          ..write(block)
+          ..write(example)
           ..write('</template><!--/lahg:each:$id-->');
       });
     });
   }
+
+  /// Whether [expression] is a list block, `items.map((item) => …)`.
+  static bool _isRepeated(Expression expression) => switch (expression) {
+    CallExpression(
+      callee: MemberExpression(property: LiteralExpression(value: 'map')),
+      arguments: [ArrowFunctionExpression(), ...],
+    ) =>
+      true,
+    _ => false,
+  };
 
   _EachPlan? _eachPlan(
     JsxElementNode? parent,
@@ -4200,7 +4269,9 @@ class Evaluator {
       var unique = name;
       for (
         var i = 2;
-        rc.items.containsKey(unique) || island.stateKeys.contains(unique);
+        rc.items.containsKey(unique) ||
+            island.stateKeys.contains(unique) ||
+            island.links.containsKey(unique);
         i++
       ) {
         unique = '${name}_$i';
@@ -4635,6 +4706,15 @@ class Evaluator {
       return;
     }
 
+    // Nor is what belongs to an island around it part of its state.
+    bool isLinked(String? source) =>
+        source != null && island.links.keys.any(source.contains);
+    if (derived.events.values.any((keys) => keys.any(isLinked)) ||
+        derived.updates.values.any(isLinked) ||
+        derived.rpcs.values.any((rpc) => rpc.values.any(isLinked))) {
+      return;
+    }
+
     derived.events.forEach((event, keys) {
       final merged = island.events.putIfAbsent(event, () => <String>[]);
       for (final key in keys) {
@@ -4685,17 +4765,6 @@ class Evaluator {
       if (!_isEventAttribute(attribute.name)) continue;
       final event = _eventName(attribute, rc);
       if (event == null) continue;
-      if (resolver.isForeign(attribute.value, attribute.scope)) {
-        rc.warnWithoutEffect(
-          'event handler ${attribute.name} was passed to a component with '
-          'state of its own, from where the state around it is out of reach: '
-          'keep the state in one of the two, or give both the same with '
-          "cycle.state(…, { share: 'name' })",
-          attribute.value?.span,
-          nested: true,
-        );
-        continue;
-      }
       final steps = resolver.stepsOf(attribute.value, attribute.scope);
       void warnUnknown() => rc.warnWithoutEffect(
         resolver.isEffect(attribute.value, attribute.scope)
@@ -4950,7 +5019,7 @@ class Evaluator {
     final others = [
       for (final step in steps)
         if (step.expression case CallExpression(:final callee)
-            when resolver.setterCell(callee, step.scope) == null)
+            when resolver.cellSetBy(callee, step.scope) == null)
           step,
     ];
     if (others.any((step) {
@@ -4998,7 +5067,9 @@ class Evaluator {
       if (child is JsxExpressionContainerNode &&
           child.expression != null &&
           !child.spread) {
-        final source = _bindingSource(child.expression!, scope, rc);
+        final source = _isRepeated(child.expression!)
+            ? null
+            : _bindingSource(child.expression!, scope, rc);
         if (source != null) {
           out.write(' data-lahg-bind="${escapeHtml(source)}"');
         }
@@ -5150,15 +5221,6 @@ class Evaluator {
     void warn(String message) =>
         rc.warnWithoutEffect(message, call.span, nested: true);
 
-    if (resolver.isForeign(handler, scope)) {
-      warn(
-        'the function given to $name was passed to a component with state of '
-        'its own, from where the state around it is out of reach: keep the '
-        'state in one of the two, or give both the same with '
-        "cycle.state(…, { share: 'name' })",
-      );
-      return null;
-    }
     final when = switch (more) {
       [] => null,
       [ObjectExpression(:final properties)] => properties['when'],
@@ -5697,29 +5759,82 @@ class Evaluator {
       );
       return null;
     }
-    final island = rc.resolver(this)!.island;
+    final resolver = rc.resolver(this)!;
+    final into = resolver.keyOf(action.cell);
+    if (into == null) {
+      rc.warnWithoutEffect(
+        "event handler $attribute: cycle.action('${binding.name}') belongs to "
+        'a component that is not around this one',
+        call.span,
+        nested: true,
+      );
+      return null;
+    }
     final reset = [
       for (final name in binding.reset)
         switch (binding.cellNamed?.call(name)) {
-          final cell?
-              when !cell.hasStatus && island.frame.cells.contains(cell) =>
-            cell.key,
+          final cell? when !cell.hasStatus && resolver.keyOf(cell) != null =>
+            resolver.keyOf(cell),
           _ => throw CycleUseException(
             "cycle.action('${binding.name}', …): reset names \"$name\", which is "
             'no state of this component',
           ),
         },
     ];
+    final expect = binding.expected[resolver.island] ??= _expected(
+      binding,
+      call,
+      rc,
+    );
     return {
       'action': binding.name,
       'args': args,
-      'into': action.cell.key,
+      'into': into,
       'key': ?key,
-      'data': ?binding.data?.key,
+      'data': ?switch (binding.data) {
+        null => null,
+        final cell => resolver.keyOf(cell),
+      },
       if (reset.isNotEmpty) 'reset': reset.join(' '),
       if (binding.reload.isNotEmpty) 'reload': binding.reload.join(' '),
       'open': ?binding.open,
+      ...expect,
     };
+  }
+
+  /// What [binding] expects of state and queries, as `expect:` and their keys in
+  /// this island.
+  Map<String, String> _expected(
+    ActionBinding binding,
+    CallExpression call,
+    RenderContext rc,
+  ) {
+    final resolver = rc.resolver(this)!;
+    final sources = <String, String>{};
+    binding.expect.forEach((name, change) {
+      final cell = binding.cellNamed?.call(name);
+      final key = cell == null || cell.action != null
+          ? null
+          : resolver.keyOf(cell);
+      if (key == null) {
+        throw CycleUseException(
+          "cycle.action('${binding.name}', …): expect names \"$name\", which "
+          'is no state and no query of this component',
+        );
+      }
+      final value = resolver.expected(change);
+      final source = value == null ? null : printExpression(value);
+      if (source == null) {
+        rc.warnWithoutEffect(
+          "what cycle.action('${binding.name}') expects of \"$name\" is not "
+          'shown before the answer, since the browser cannot evaluate it',
+          call.span,
+        );
+        return;
+      }
+      sources['expect:$key${cell!.hasStatus ? '.data' : ''}'] = source;
+    });
+    return sources;
   }
 
   /// `{data: setNote, error: setError}` → `{data: note, error: error}`: the
@@ -5736,7 +5851,9 @@ class Evaluator {
     final targets = <String, String>{};
     for (final MapEntry(key: name, :value) in expression.properties.entries) {
       if (!const {'data', 'error', 'busy'}.contains(name)) return null;
-      final key = rc.resolver(this)!.setterCell(value, scope)?.key;
+      final resolver = rc.resolver(this)!;
+      final cell = resolver.cellSetBy(value, scope);
+      final key = cell == null ? null : resolver.keyOf(cell);
       if (key == null) return null;
       targets[name] = key;
     }
@@ -5818,21 +5935,25 @@ class Evaluator {
     }
 
     final cell = expression is CallExpression
-        ? resolver.setterCell(expression.callee, scope)
+        ? resolver.cellSetBy(expression.callee, scope)
         : null;
     switch (expression) {
-      // `setCount(value)`, or `count.set(value)` for UICycle state. Only
-      // calls to this island's own setters are state updates; other calls
-      // are left to the server-side handler (or dropped silently).
+      // `setCount(value)`, or `count.set(value)` for UICycle state. Other
+      // calls are left to the server-side handler (or dropped silently).
       case CallExpression(:final arguments) when cell != null:
         final value = arguments.firstOrNull;
         if (value is SpreadExpression) {
           analysis.broken = true;
           return;
         }
+        final key = resolver.keyOf(cell);
+        if (key == null) {
+          analysis.broken = true;
+          return;
+        }
         final function = cell.reducer ?? _functionIn(value, scope, rc);
         if (function == null) {
-          update(cell.key, value ?? const LiteralExpression(null));
+          update(key, value ?? const LiteralExpression(null));
           return;
         }
         final next = resolver.next(
@@ -5845,7 +5966,7 @@ class Evaluator {
         if (source == null) {
           analysis.broken = true;
         } else {
-          _recordUpdate(analysis, cell.key, source, again: true);
+          _recordUpdate(analysis, key, source, again: true);
         }
       case AssignmentExpression(:final target, :final operator, :final value):
         final key = resolver.stateKey(target, scope);
@@ -5938,14 +6059,16 @@ class _Pass {
   /// Hands over what [out] holds and empties it.
   final Future<void> Function()? flush;
 
+  /// Whether what is written to [out] leaves before everything is rendered.
+  bool isSent(StringSink out) => flush != null && identical(out, this.out);
+
   /// Called when [out] will not grow until [value] is there. Parts that are
   /// collected elsewhere are not finished, so nothing leaves until they are.
   Future<void>? beforeWait(Future<Object?> value, StringSink out) {
-    final flush = this.flush;
-    if (flush == null || !identical(out, this.out)) return null;
+    if (!isSent(out)) return null;
     // It may fail before it is awaited, which is not unhandled for that.
     value.ignore();
-    return flush();
+    return flush!();
   }
 }
 

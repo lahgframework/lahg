@@ -507,29 +507,33 @@ function Toggle({ label, count, onDone }) {
   </div>;
 }''',
   );
-  _equal('own state with a fixed prop', _bindingsOf(result.html, 'id="t"'), {
-    'update': {'open': '!open'},
-    'on': {
-      'click': ['open'],
+  _equal(
+    'own state with a prop that changes',
+    _bindingsOf(result.html, 'id="t"'),
+    {
+      'update': {'open': '!open'},
+      'on': {
+        'click': ['open'],
+      },
+      'attrs': {'title': '(open ? "Hide " : "Show ") + "menu"', 'lang': r'n$'},
     },
-    'attrs': {'title': '(open ? "Hide " : "Show ") + "menu"'},
-  });
+  );
   _equal(
-    'state of another island stays there',
+    'state of the island around is changed',
     _bindingsOf(result.html, 'id="d"'),
-    {},
+    {
+      'update': {r'n$': '1'},
+      'on': {
+        'click': [r'n$'],
+      },
+    },
   );
-  _equal('which is reported', result.warnings.length, 2);
   _equal(
-    'the state that does not arrive',
-    result.warnings.any((w) => w.startsWith('{count} belongs to the state')),
-    true,
+    'which it has a name for',
+    RegExp('data-lahg-props="([^"]*)"').firstMatch(result.html)?[1],
+    '{&quot;n\$&quot;:&quot;n&quot;}',
   );
-  _equal(
-    'and the handler',
-    result.warnings.any((w) => w.contains('component with state of its own')),
-    true,
-  );
+  _equal('and nothing to report', result.warnings, const <String>[]);
 
   // A dead button must not go unnoticed, however deep its reason is.
   for (final (handler, dead) in [

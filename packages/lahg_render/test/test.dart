@@ -159,9 +159,9 @@ void _islands() {
   );
   _expect(
     'an rpc binding of an action names its state and the run',
-    '${islandActions('{"click":{"action":"x.y","into":"add"},"input":{"action":"x.z","into":"drop","key":"task.id","reset":"title open","reload":"a.b","open":"/a/:id"},"blur":{"action":"x.y"}}')}',
-    '{click: (into: add, key: null, open: null, reload: [], reset: []), '
-        'input: (into: drop, key: task.id, open: /a/:id, reload: [a.b], reset: [title, open])}',
+    '${islandActions('{"click":{"action":"x.y","into":"add"},"input":{"action":"x.z","into":"drop","key":"task.id","reset":"title open","reload":"a.b","open":"/a/:id","expect:l.data":"[]"},"blur":{"action":"x.y"}}')}',
+    '{click: (expect: {}, into: add, key: null, open: null, reload: [], reset: []), '
+        'input: (expect: {l.data: []}, into: drop, key: task.id, open: /a/:id, reload: [a.b], reset: [title, open])}',
   );
   _expect(
     'a navigation says how and where',
@@ -649,8 +649,10 @@ class _Page implements IslandPage {
   }
 
   @override
-  void onWindow(String method, List<Object?> args) =>
-      done.add('window $method$args');
+  Object? onWindow(String method, List<Object?> args) {
+    done.add('window $method$args');
+    return method == 'confirm' ? args.first == 'Sure?' : null;
+  }
 
   @override
   void preventDefault() => done.add('prevented');
@@ -745,6 +747,13 @@ void _steps() {
       'the window, and what the browser would do',
       '[{"window":"copy","with":"[n]"},{"window":"print"},{"prevent":true}]',
       '{n: 1} window copy[1] window print[] prevented',
+    ),
+    (
+      'the answer of the visitor is kept',
+      r'[{"read":"$0","window":"confirm","with":"[`Sure${n > 0 ? \"?\" : \"\"}`]"},'
+          r'{"read":"$1","window":"confirm","with":"[\"No\"]"},'
+          r'{"set":"n","to":"[$0, $1]"}]',
+      '{n: [true, false]} window confirm[Sure?] window confirm[No]',
     ),
     (
       'each step sees what those before it changed',

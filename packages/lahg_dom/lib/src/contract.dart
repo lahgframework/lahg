@@ -180,7 +180,15 @@ const Map<String, DomMethod> windowMethods = {
     example: 'link.value',
   ),
   'print': DomMethod('prints the page'),
+  windowQuestion: DomMethod(
+    'asks the visitor, and says whether they agree',
+    needed: 1,
+    example: "'Delete the draft?'",
+  ),
 };
+
+/// The one of [windowMethods] that has an answer, which the handler waits for.
+const String windowQuestion = 'confirm';
 
 /// Which elements get to know of an event.
 enum DomReach {

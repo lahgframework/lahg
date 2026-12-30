@@ -30,6 +30,24 @@ String? printExpression(
   return printer.ok ? printer.out.toString() : null;
 }
 
+/// The function a method of a list is given, in the form the browser knows: it
+/// has [item] and, when [body] asks for it, [index] as names nothing else has.
+ArrowFunctionExpression listFunction(
+  String item,
+  String index,
+  Expression body,
+) {
+  final names = <String>{};
+  collectIdentifiers(body, names);
+  return ArrowFunctionExpression([
+    Param(item),
+    if (names.contains(index)) Param(index, argIndex: 1),
+  ], body);
+}
+
+bool _isListFunction(ArrowFunctionExpression node) =>
+    node.params.firstOrNull?.name.startsWith(r'$item') ?? false;
+
 /// Every identifier an expression reads (object keys and non-computed
 /// property names are not identifiers).
 void collectIdentifiers(Expression expression, Set<String> out) {
@@ -92,6 +110,11 @@ void collectIdentifiers(Expression expression, Set<String> out) {
       collectIdentifiers(target, out);
     case SpreadExpression(:final target):
       collectIdentifiers(target, out);
+    case ArrowFunctionExpression(:final params, body: final Expression body)
+        when _isListFunction(expression):
+      final names = <String>{};
+      collectIdentifiers(body, names);
+      out.addAll(names.difference({for (final param in params) param.name}));
     // Literal, JSX and arrow-function nodes contribute no free reads that
     // the island subset could resolve (arrows fail in printExpression).
     case LiteralExpression():
@@ -255,6 +278,21 @@ class _Printer {
           }
         }
         out.write('`');
+      case ArrowFunctionExpression(:final params, body: final Expression body)
+          when _isListFunction(expression):
+        out.write(
+          params.length == 1
+              ? params.single.name
+              : '(${params.first.name}, ${params.last.name})',
+        );
+        out.write(' => ');
+        final isObject = switch (body) {
+          ObjectExpression() ||
+          ObjectWithSpreads() ||
+          ComputedPropertyExpression() => true,
+          _ => false,
+        };
+        write(body, isObject ? _parenthesized : 0);
       // Not part of the island subset: assignments and updates are recognised
       // by the handler analysis before printing, arrow functions have no
       // browser-side equivalent, spreads only exist inside literals (handled

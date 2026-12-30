@@ -190,6 +190,57 @@ void main() {
       });
     });
 
+    test('ConfirmButton asks first, in every row of a list', () async {
+      final server = await serveFiles({
+        'views/index.lah': page(
+          '''
+          <ul>{list.map((item, index) => (
+            <li key={item}><ConfirmButton title="Delete?" details={item} onConfirm={() => setList([...list.slice(0, index), ...list.slice(index + 1)])}>{'x' + item}</ConfirmButton></li>
+          ))}</ul>
+          <Button id="add" onClick={() => setList([...list, 'new'])}>Add</Button>
+          ''',
+          state: {'list': "['tea', 'milk']"},
+        ),
+      }, clientRuntime: runtime);
+      await browser.open('${server.uri('/')}');
+      Future<void> ask(int row, String shown) async {
+        await browser.click('li:nth-of-type($row) > div > .lahg-button');
+        await browser.until(
+          "document.querySelector('li:nth-of-type($row) dialog').open",
+        );
+        expect(
+          await browser.eval(
+            "document.querySelectorAll('dialog[open]').length",
+          ),
+          1,
+        );
+        expect(
+          await browser.text('li:nth-of-type($row) dialog [id\$="-text"]'),
+          shown,
+        );
+      }
+
+      Future<void> rows(int count) => browser.until(
+        "document.querySelectorAll('li').length === $count && "
+        "!document.querySelector('dialog[open]')",
+      );
+      await ask(1, 'tea');
+      await browser.press('Escape');
+      await rows(2);
+      await ask(2, 'milk');
+      await browser.click('li:nth-of-type(2) dialog .lahg-button-outline');
+      await rows(2);
+      await browser.click('#add');
+      await rows(3);
+      await ask(1, 'tea');
+      await browser.click('li:nth-of-type(1) dialog .lahg-button-primary');
+      await rows(2);
+      await ask(2, 'new');
+      await browser.click('li:nth-of-type(2) dialog .lahg-button-primary');
+      await rows(1);
+      await ask(1, 'milk');
+    });
+
     test('AlertDialog closes with Enter', () async {
       await browser.open('${(await gallery()).uri('/')}');
       await browser.click('#tell');

@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.8.0
+
+- A component with state of its own follows the props it is given, and the functions it is
+  given change the state around it. So a row of a list can have state. Before, it showed
+  what the props were when the page was rendered, which was reported.
+- State whose first value comes from a prop starts with that of its own row or opening, and
+  not with that of the first one.
+- `<Await>` in a component with state no longer reports that its value does not follow the
+  state, which it has nothing to do with.
+- What a component with state returns at once because of a prop that follows state is
+  reported, like everywhere else.
+- `cycle.window.confirm(text)` in a handler asks the visitor, and the handler goes on with the
+  answer.
+- `filter`, `find`, `findIndex`, `some`, `every` and `map` with a function follow the state,
+  and work in handlers: `items.filter((item) => !item.done).map(…)`. Before, the browser could
+  not evaluate them, which was reported. `find` and `findIndex` are new.
+- `cycle.action(name, { expect: { tasks: (list, input) => … } })` shows the result before the
+  server has answered.
+- `a?.b().c()` is `null` when `a` is, and no error.
+
 ## 1.7.0
 
 - Pages with many components that have state are rendered about 15 % faster: what a handler

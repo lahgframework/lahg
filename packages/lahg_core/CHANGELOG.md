@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.0
+
+- `listMethods` and `callListMethod` in `language.dart`: `map`, `filter`, `find`, `findIndex`,
+  `some` and `every`, the same on the server and in the browser.
+
 ## 1.7.0
 
 - `encodePart` and `decodePart` in `language.dart`, for parts of addresses. In the browser

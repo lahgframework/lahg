@@ -65,6 +65,32 @@ function Page(props, cycle) {
 export default Page;
 ''';
 
+const _questions = r'''
+function Page(props, cycle) {
+  const items = cycle.state(['Tea', 'Milk']);
+  const isDirty = cycle.state(false);
+  const log = cycle.state('');
+  const remove = (item, index) => {
+    if (!cycle.window.confirm(`Delete ${item}?`)) return;
+    items.value = [...items.value.slice(0, index), ...items.value.slice(index + 1)];
+  };
+  const leave = () => {
+    if (isDirty.value && !cycle.window.confirm('Leave?')) return;
+    log.value += 'left ';
+  };
+  return (
+    <main>
+      <ul>{items.value.map((item, index) => <li key={item}><button className="remove" onClick={() => remove(item, index)}>{item}</button></li>)}</ul>
+      <button id="touch" onClick={() => isDirty.value = true}>touch</button>
+      <button id="leave" onClick={leave}>leave</button>
+      <button id="keep" onClick={() => { const isSure = cycle.window.confirm('Keep?'); log.value += isSure ? 'yes ' : 'no '; }}>keep</button>
+      <p id="log">{log.value}</p>
+    </main>
+  );
+}
+export default Page;
+''';
+
 const _timers = r'''
 function Toast({ message, onClose }, cycle) {
   cycle.after(300, onClose, { when: message });
@@ -101,6 +127,7 @@ void main() {
       final server = await serveFiles({
         'views/index.lah': _elements,
         'views/timers.lah': _timers,
+        'views/questions.lah': _questions,
       }, clientRuntime: await buildClientRuntime());
       final browser = await openBrowser();
       await browser.open('${server.uri('/')}');
@@ -203,6 +230,43 @@ document.getElementById('inner').dispatchEvent(new MouseEvent('mouseenter'))''',
       await browser.eval('new Promise((done) => setTimeout(done, 150))');
       await shows('count', '$stopped');
       await shows('started', '1');
+
+      // Questions, each asked only when its answer matters.
+      await browser.open('${server.uri('/questions')}');
+      await browser.eval(
+        '''
+window.asked = [];
+window.confirm = (text) => { window.asked.push(text); return window.answer; }''',
+      );
+      Future<void> answers(bool answer) =>
+          browser.eval('window.answer = $answer');
+      Future<Object?> asked() =>
+          browser.eval('window.asked.splice(0).join("|")');
+      Future<Object?> items() => browser.eval(
+        "[...document.querySelectorAll('.remove')].map((b) => b.textContent)"
+        ".join('|')",
+      );
+      await answers(false);
+      await click('.remove', 1);
+      expect(await asked(), 'Delete Milk?');
+      expect(await items(), 'Tea|Milk');
+      await click('#leave');
+      expect(await asked(), '');
+      await shows('log', 'left ');
+      await click('#touch');
+      await click('#leave');
+      expect(await asked(), 'Leave?');
+      await click('#keep');
+      await shows('log', 'left no ');
+      await answers(true);
+      await click('#leave');
+      await click('#keep');
+      await shows('log', 'left no left yes ');
+      expect(await asked(), 'Keep?|Leave?|Keep?');
+      await click('.remove');
+      expect(await asked(), 'Delete Tea?');
+      await browser.until("document.querySelectorAll('.remove').length === 1");
+      expect(await items(), 'Milk');
       expect(browser.messages, isEmpty);
     },
   );
