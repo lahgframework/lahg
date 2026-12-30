@@ -62,6 +62,7 @@ Deprecated now:
 | | Instead | Goes in |
 |---|---|---|
 | `islandDropsAttribute` (`lahg_render`) | `attributeText` answers `null` | 2.0.0 |
+| `.jsx` files, pages and skeletons in `.html`, scripts of an application | [LAH and Dart](language.md#only-lah-and-dart) | 2.0.0 |
 
 ## Plugins
 

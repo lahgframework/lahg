@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- LAHG2004 warns of code that is neither LAH nor Dart: `<script>` in a component, `.jsx`
+  files, and `.html` pages and skeletons. `foreignFile` does so for a path.
+
 ## 1.5.1
 
 - No changes since 1.5.0.

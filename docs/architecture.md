@@ -538,7 +538,7 @@ Every error carries:
 * **Programming defects → Dart `Error`** (e.g. `StateError` for internal
   misuse) — not part of the framework hierarchy.
 * Compiler diagnostics use `Diagnostic` + `LahgErrorCodes`
-  (`LAHG1001`–`LAHG1018`, `LAHG2001`–`LAHG2003`) with line/column — a separate
+  (`LAHG1001`–`LAHG1018`, `LAHG2001`–`LAHG2004`) with line/column — a separate
   namespace from the `LAHG_CORE*` runtime codes.
 
 ### Cross-package propagation (tested)

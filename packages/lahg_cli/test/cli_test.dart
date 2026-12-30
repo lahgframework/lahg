@@ -170,6 +170,31 @@ void main() {
       expect(formatted, ExitCode.compilation);
     });
 
+    test(
+      'warn of what is neither LAH nor Dart, and fail for it with --strict',
+      () async {
+        writeFiles(folder, {
+          'pubspec.yaml': _pubspec,
+          'views/index.lah': 'export default () => <p>a</p>;\n',
+          'views/old.jsx': 'export default () => <p>a</p>;\n',
+          'public/app.js': 'go();',
+          'public/site.css': 'p {}',
+        });
+        final (code, output) = await lahg(folder, ['analyze', '--json']);
+        expect(code, ExitCode.success);
+        final problems = (jsonDecode(output) as List).cast<Map>();
+        expect(problems.map((p) => p['file']), [
+          'views/old.jsx',
+          'public/app.js',
+        ]);
+        expect(problems.map((p) => p['code']), everyElement('LAHG2004'));
+        expect(
+          (await lahg(folder, ['analyze', '--strict'])).$1,
+          ExitCode.compilation,
+        );
+      },
+    );
+
     test('format changes what --check complains about', () async {
       writeFiles(folder, {
         'pubspec.yaml': _pubspec,

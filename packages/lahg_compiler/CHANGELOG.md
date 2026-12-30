@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New code `LAHG2004` (code that is neither LAH nor Dart). `.jsx` files and HTML skeletons
+  are deprecated and end with 2.0.
+
 ## 1.5.1
 
 - No changes since 1.5.0.

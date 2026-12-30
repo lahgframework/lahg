@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `lahg analyze`, `lahg dev` and `lahg build` warn of code that is neither LAH nor Dart, as
+  LAHG2004, also of scripts among the static files. With `--strict` that fails.
+
 ## 1.5.1
 
 - No changes since 1.5.0.

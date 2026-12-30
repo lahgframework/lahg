@@ -3,7 +3,11 @@
 LAH (Logic-Augmented Hypertext) is a declarative programming language that combines
 application logic with hypertext markup to build interactive web interfaces.
 
-A `.lah` file (or `.jsx`) is a module that looks like JavaScript with JSX. It is evaluated
+An application is written in two languages: LAH for components and their state, Dart for
+the server. Styles are CSS, in a file or as an object. HTML files, `.jsx` files and
+JavaScript are [not part of it](#only-lah-and-dart).
+
+A `.lah` file is a module that looks like JavaScript with JSX. It is evaluated
 by LAHG itself, on the server, and expressions that depend on state once more in the
 browser. Both use the same rules, those of JavaScript except where this page says
 otherwise.
@@ -12,7 +16,7 @@ otherwise.
 
 | | |
 |---|---|
-| modules | `import` of `.lah`, `.jsx` and `.css` files, by relative path or `package:name/path`; `export`, `export default` |
+| modules | `import` of `.lah` and `.css` files, by relative path or `package:name/path`; `export`, `export default` |
 | declarations | `function`, `const`, `let`, `var`, arrow functions, destructuring with defaults and `...rest` (one level deep) |
 | statements | `if`, `for`, `for…of`, `for…in`, `while`, `do…while`, `break`, `continue`, `return`, `throw`, `try…catch…finally` |
 | expressions | literals, templates, `?:`, `&&`, `\|\|`, `??`, `?.`, spreads, computed keys, assignment, `++`, `typeof` |
@@ -526,5 +530,52 @@ calls the server does not run for this: nothing is sent because a page is shown.
   belongs to an event. There is no timer and no access to `document`.
   An effect that changes the state is reported.
 - State is sent to the browser. Never put anything secret into it.
-- All tags are `.lah` and Dart; there is no way to run JavaScript of your own from a
-  component. Scripts in `public/` work as in any page.
+- There is no way to run JavaScript of your own from a component.
+
+## Only LAH and Dart
+
+`lahg analyze`, `lahg dev`, `lahg build` and the editor warn of anything else, as LAHG2004:
+
+| | Instead |
+|---|---|
+| a `.jsx` file | rename it to `.lah`; the syntax is the same |
+| a page or skeleton in `.html` | a `.lah` page |
+| `<script>` in a component, a `.js` file in the folder for static files | [state](#in-the-browser), [queries](#queries), [actions](#actions), [navigation](#navigation), and Dart on the server |
+| a `<script>` of another site | see [below](#scripts-of-others) |
+
+The first three still work and end with 2.0. With `--strict` a warning fails `lahg analyze`
+and `lahg build`. A `<script>` that holds data, such as `application/ld+json`, is fine.
+
+### Scripts of others
+
+Analytics, a map or a payment form may only exist as a script of another site. That works
+and stays a warning: LAHG can neither check such a script nor end what it starts. It has all
+the rights of your page, so take it only from somebody you trust.
+
+```jsx
+function Visit() {
+  return (
+    <main>
+      <title>Visit us</title>
+      <h1>Visit us</h1>
+      <div id="map"></div>
+      <script async src="https://maps.example/embed.js"></script>
+    </main>
+  );
+}
+
+export default Visit;
+```
+
+- **It runs when the page is loaded**, and again on every page that has it, since
+  `cycle.navigator` and links load pages. It does not run when a swap (`data-lahg-get` and
+  the like) brings it, so put it into the page and not into a part that is replaced.
+- **Give it an element of its own**, with nothing in it that follows state and in no
+  condition or list. What it puts there stays when the state changes. What it writes into
+  an element that shows state is written over by the next change.
+- **It does not see the state.** It can tell the state something through a field: a
+  `<input type="hidden">` with an `onChange`, whose value it sets before it dispatches a
+  `change` event that bubbles.
+- **A Content-Security-Policy has to name its site.** `hydrationSafeCsp` allows scripts of
+  your own site only, so write a policy with `script-src 'self' https://maps.example`, and
+  whatever else the script loads.

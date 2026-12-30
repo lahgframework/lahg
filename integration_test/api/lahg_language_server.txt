@@ -38,6 +38,7 @@ class ModuleNames
   ModuleNames(List<Statement> statements)
   Reference? referenceAt(int offset)
   final LexicalScope module
+  final List<JsxElementNode> scripts
   final List<LexicalScope> scopes
   final List<Reference> references
   final List<Statement> statements
@@ -73,6 +74,7 @@ enum SuggestionKind
 Set<String> builtinNames
 List<Suggestion> completionsAt(LahgProject project, String path, String text, int offset, {ModuleNames? names})
 ({String? name, String path, SourceSpan? span}) definitionOf(LahgProject project, String path, Declaration declaration)
+Diagnostic? foreignFile(String path)
 String formatSource(String source, {int indent = 2})
 Set<String> hookNames
 

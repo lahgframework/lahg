@@ -434,6 +434,7 @@ abstract final class LahgErrorCodes
   static const String duplicateExport
   static const String expectedToken
   static const String exportNotFound
+  static const String foreignCode
   static const String importNotFound
   static const String invalidAssignmentTarget
   static const String invalidCycleCall
