@@ -19,7 +19,7 @@ Prepare with v1.9, which has the tool for it and still runs everything old:
 | `.jsx` files | the same file as `.lah` | renames them, and changes imports and paths in Dart |
 | pages in `.html`, with or without `module="…"` | a `.lah` page | writes them anew, and changes paths in Dart |
 | `404.html`, `500.html` | `404.lah`, `500.lah` | the same |
-| `<script>` with code of your own, `onclick="…"`, `.js` among the static files | [state](language.md#in-the-browser), [queries](language.md#queries), [actions](language.md#actions), [elements, keys and the window](language.md#elements-keys-and-the-window) | lists them |
+| `<script>` with code of your own, `onclick="…"`, `href="javascript:…"`, `.js` among the static files | [state](language.md#in-the-browser), [queries](language.md#queries), [actions](language.md#actions), [elements, keys and the window](language.md#elements-keys-and-the-window) | lists them |
 | `HtmlDocument` of `lahg_compiler` | a `.lah` page | |
 | `Lahg.render()` without a path showing `index.html` | it shows `index.lah`; 1.9 does so when there is no `index.html` | |
 | `islandDropsAttribute` of `lahg_render` | `attributeText` answers `null` | |

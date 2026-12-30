@@ -153,6 +153,35 @@ export default P;
       );
     });
 
+    test('and so is an attribute that is one', () {
+      expect(
+        check('''
+function P({ go }) {
+  return (
+    <main onClick={() => go}>
+      <button onclick="go()">a</button>
+      <button onClick="go()">b</button>
+      <a href="JavaScript:go()">c</a>
+      <a href="/javascript:" title="onclick">d</a>
+      <Other onSave="text" />
+    </main>
+  );
+}
+function Other({ onSave }) { return <p>{onSave}</p>; }
+export default P;
+'''),
+        [
+          for (final (place, name) in [
+            ('4:15', 'onclick'),
+            ('5:15', 'onClick'),
+            ('6:10', 'href'),
+          ])
+            '$place LAHG2004 an application has no JavaScript of its own, '
+                'as in $name="…"',
+        ],
+      );
+    });
+
     test('.jsx and .html files are reported, once for each file', () {
       final jsx = write('a.jsx', 'export default () => 1;');
       final html = write('b.html', '<p>b</p>');

@@ -39,6 +39,7 @@ class ModuleNames
   Reference? referenceAt(int offset)
   final LexicalScope module
   final List<JsxElementNode> scripts
+  final List<JsxNameAttribute> scriptAttributes
   final List<LexicalScope> scopes
   final List<Reference> references
   final List<Statement> statements

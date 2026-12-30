@@ -29,7 +29,8 @@ no changes to update.
 
 These go in 2.0, and `lahg analyze` warns of the first three:
 
-- `.jsx` files, pages in `.html`, and scripts of an application.
+- `.jsx` files, pages in `.html`, and scripts of an application. `onclick="…"` and
+  `href="javascript:…"` are reported now, too.
 - `HtmlDocument` of `lahg_compiler`, and `index.html` as the default for `entry` of `Lahg` and
   `LahgServer`. It will be `index.lah`.
 - `islandDropsAttribute` of `lahg_render`; use `attributeText`.

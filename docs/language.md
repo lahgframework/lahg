@@ -890,7 +890,7 @@ calls the server does not run for this: nothing is sent because a page is shown.
 |---|---|
 | a `.jsx` file | rename it to `.lah`; the syntax is the same. In the folder of pages, begin its name with `_`, or it becomes a page |
 | a page or skeleton in `.html` | a `.lah` page, which may return [the document](#the-document) |
-| `<script>` in a component, a `.js` file in the folder for static files | [state](#in-the-browser), [queries](#queries), [actions](#actions), [navigation](#navigation), [elements, keys and the window](#elements-keys-and-the-window), and Dart on the server |
+| `<script>` in a component, `onclick="…"`, `href="javascript:…"`, a `.js` file in the folder for static files | [state](#in-the-browser), [queries](#queries), [actions](#actions), [navigation](#navigation), [elements, keys and the window](#elements-keys-and-the-window), and Dart on the server |
 | a `<script>` of another site | see [below](#scripts-of-others) |
 
 The first three still work and end with 2.0. With `--strict` a warning fails `lahg analyze`
