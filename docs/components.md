@@ -106,11 +106,10 @@ function Page(props, cycle) {
 export default Page;
 ```
 
-A component that calls `cycle.state` or `useState` is an island of its own. Inside another island it
-cannot use the state or the handlers of that one; the compiler warns about it. Both can
-declare the same state with [`share`](language.md#shared-state) instead. Values
-that come from state stay alive through any number of components without state,
-also when they go through expressions, class names or `{...rest}`.
+Values that come from state stay alive through any number of components, also when they go
+through expressions, class names or `{...rest}`. A component may have
+[state of its own](language.md#components-with-state-of-their-own) in addition. Components
+that are not inside of each other can [share](language.md#shared-state) state.
 
 [Handlers](language.md#handlers) change state, run an [action](language.md#actions), open a
 page or [work with an element](language.md#elements-keys-and-the-window), also under

@@ -70,7 +70,7 @@ reads it. This follows the state:
 | texts and attributes | `{count + 1}`, `disabled={name === ''}`, `className={open ? 'on' : 'off'}`, `style={{ width: size }}` |
 | conditions | `open && <p />`, `a ? <A /> : b ? <B /> : <C />`, `name \|\| <i>nobody</i>` |
 | lists | `items.map((item, i) => …)`, with one element, several in `<>…</>`, a condition, a text or another list per row; `({ id, name }) => …` works too |
-| components | the state may be passed on as props and `children`, through any number of components without state of their own |
+| components | the state may be passed on as props and `children`, through any number of components, also those with [state of their own](#components-with-state-of-their-own) |
 | constants | `const total = price * count`, also through `useMemo`, a context, or a hook of your own that returns a value, a list or an object |
 | `cycle.state` | `const title = cycle.state('')` holds a value of any type. It is read as `{title.value}`, and changed with `title.value = …`, `title.set(…)` or `title.update((old) => …)`. `const [title, setTitle] = useState('')` does the same with two names. Components can [share](#shared-state) it |
 | `cycle.query` | `const tasks = cycle.query('tasks.list', { page: 1 })` asks a server function when the page is open, and is read as `tasks.isBusy`, `tasks.data` or `tasks.error`; see [below](#queries) |
@@ -171,6 +171,59 @@ export default NewTask;
 
 A reducer may have constants and `if`, but no loop.
 
+### Components with state of their own
+
+A component may have state and still depend on the one that uses it. It follows its props,
+and what it is given to call changes the state it came from:
+
+```jsx
+function Task({ task, onRename }, cycle) {
+  const isEditing = cycle.state(false);
+  const title = cycle.state(task.title);
+  const save = () => {
+    onRename(title.value);
+    isEditing.value = false;
+  };
+  return (
+    <li>
+      {isEditing.value ? (
+        <form onSubmit={save}>
+          <input aria-label="Title" value={title.value} onInput={(e) => title.value = e.target.value} />
+          <button type="submit">Save</button>
+        </form>
+      ) : (
+        <button type="button" onClick={() => isEditing.value = true}>{task.title}</button>
+      )}
+    </li>
+  );
+}
+
+function Tasks(props, cycle) {
+  const tasks = cycle.state([{ id: 1, title: 'Tea' }, { id: 2, title: 'Milk' }]);
+  const put = (index, task) =>
+    tasks.value = [...tasks.value.slice(0, index), task, ...tasks.value.slice(index + 1)];
+  return (
+    <ul>
+      {tasks.value.map((task, index) => (
+        <Task key={task.id} task={task} onRename={(title) => put(index, { ...task, title })} />
+      ))}
+    </ul>
+  );
+}
+
+export default Tasks;
+```
+
+- It goes through any number of components, and works for actions, queries and contexts of
+  the page as well as for what stands between the tags of the component.
+- The first value of a state is only the first one: `title` above does not change when
+  `task.title` does. Show the prop itself where it has to follow.
+- A component that appears later, as another row or when a condition holds, starts with the
+  props it has then. In a list, state stays with its row as long as that has the same `key`.
+- The steps of a handler see at once what they changed in the state around, but an item of a
+  list, such as `task`, is what it was until the handler ends.
+- With `data-lahg-hydrate` on the outer component, those that depend on it wait with it.
+
 ### Shared state
 
 State belongs to the component that declares it. With `share`, all components of the page
@@ -203,7 +256,8 @@ export default Page;
 
 - It is for what belongs to the user interface: an open panel, a draft, what is selected.
   Components that show the same data of the server ask the same [query](#queries).
-- A component inside of another one with state can change that state only in this way.
+- A component inside of another one needs no `share`: it follows its
+  [props](#components-with-state-of-their-own).
 - Write the same first value everywhere. Where they differ, the one of the component that
   is rendered first counts, and that is reported.
 - The value stays as long as the page: a component that appears later has it as it is now.
@@ -707,9 +761,6 @@ In a handler, `cycle.window` also has `scrollTo({ top: 0, smooth: true })`, `scr
 `setTitle('3 new')`, `copy(text)` and `print()`. Browsers let a page copy on `https:` and
 `localhost` only.
 
-A component that reads `cycle.window` has state, and is an island of its own. Read it in the
-page and pass the value on where the component has to work with the state of the page.
-
 ### Names and options that are wrong
 
 The server knows its functions, so it logs a warning when it renders a page that calls one
@@ -740,9 +791,8 @@ calls the server does not run for this: nothing is sent because a page is shown.
   This is reported.
 - A variable that is assigned to (`let label = 'a'; if (open) label = 'b';`) keeps its value.
   Write `const label = open ? 'b' : 'a'`; this is reported.
-- A component with state of its own is an island of its own. It cannot change the state of
-  the one around it, unless both [share](#shared-state) it; inside the rows of a list, new rows start with the state the first
-  row was sent with.
+- The first value of a state that only the server can work out, such as `useState(format(day))`,
+  is that of the first row in rows that are added later. This is reported.
 - `useEffect` runs on the server, once per render, and never in the browser. Compute what
   depends on the state instead of keeping it in a second state, and do in the handler what
   belongs to an event. An effect that changes the state is reported. For time there are

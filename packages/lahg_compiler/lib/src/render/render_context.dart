@@ -1341,6 +1341,9 @@ class InstanceFrame {
   /// read in.
   final List<(Expression, Scope)> decisions = [];
 
+  /// The first value of each state, and the scope it is read in.
+  final List<(StateCell, Expression, Scope)> firstValues = [];
+
   /// Calls of `useEffect` and `cycle.effect`, and the scope they are in.
   final List<(Expression, Scope)> effectCalls = [];
 
@@ -1410,6 +1413,7 @@ class Island {
     this.frame, {
     required this.decorateRoot,
     this.isExample = false,
+    this.around,
   });
 
   /// DOM id of the island (`island-1`, ...), unique within the render.
@@ -1426,6 +1430,30 @@ class Island {
   /// Whether the island lies in a template for the browser to copy. The page
   /// does not show it, and each copy starts from the marker it carries.
   final bool isExample;
+
+  /// The island that this one lies in, or `null`.
+  final Island? around;
+
+  /// What this one uses of the island [around] it: under which name here,
+  /// under which there, and the state it is when it is no item of a list.
+  ///
+  /// The browser has both the same at any time, and what this island changes
+  /// changes there.
+  final Map<String, ({String source, StateCell? cell})> links = {};
+
+  /// The state whose first value depends on what is around, with the source
+  /// of that value, for copies that the browser makes of this island.
+  final Map<String, String> firstSources = {};
+
+  /// Whether what is rendered leaves for the browser before all of the island
+  /// is there. Then the page has [links] at its end, see `HydrationPayload`.
+  bool isSentInParts = false;
+
+  /// Stands in the marker for the attributes that are known only once all of
+  /// the island is rendered.
+  late final String linksMark = around == null || isSentInParts
+      ? ''
+      : '\u0000$id\u0000';
 
   /// Set once the marker has been written, so nested components never claim
   /// the root of an island that already has one.
@@ -1696,6 +1724,7 @@ class RenderContext {
       frame,
       decorateRoot: decorateRoot,
       isExample: isExample,
+      around: island,
     );
     // Transfer pending queries from the frame, filling in the island id.
     for (final query in frame.pendingQueries) {
@@ -1716,11 +1745,43 @@ class RenderContext {
     return created;
   }
 
-  /// Closes the innermost island; bindings written afterwards belong to the
-  /// island that encloses it (if any).
   /// Whether an island is being rendered inside of another one.
   bool get isNested => _islandStack.length > 1;
 
+  /// The name under which the browser has in [island] what is called [name] in
+  /// the nearest island around it for which [owns] holds: the state [cell], or
+  /// an item of a list. `null` when there is no such island.
+  String? linkTo(
+    Island island,
+    String name,
+    StateCell? cell,
+    bool Function(Island island) owns,
+  ) {
+    final around = island.around;
+    if (around == null) return null;
+    final source = owns(around) ? name : linkTo(around, name, cell, owns);
+    if (source == null) return null;
+    for (final MapEntry(:key, :value) in island.links.entries) {
+      if (value.source == source && identical(value.cell, cell)) return key;
+    }
+    // Not a name of the application: what looks like one is another one here.
+    final base = source.endsWith(r'$') ? source : '$source\$';
+    var key = base;
+    for (
+      var i = 2;
+      island.stateKeys.contains(key) ||
+          island.links.containsKey(key) ||
+          items.containsKey(key);
+      i++
+    ) {
+      key = '$base$i';
+    }
+    island.links[key] = (source: source, cell: cell);
+    return key;
+  }
+
+  /// Closes the innermost island; bindings written afterwards belong to the
+  /// island that encloses it (if any).
   void closeIsland() {
     if (_islandStack.isNotEmpty) _islandStack.removeLast();
   }

@@ -581,11 +581,30 @@ Map<String, String?> navigationQuery(Object? values) {
 /// ```dart
 /// islandShares('{"isOpen":"panel"}'); // {isOpen: panel}
 /// ```
-Map<String, String> islandShares(String source) {
+Map<String, String> islandShares(String source) => _nameMap(source, 'share');
+
+/// `data-lahg-props` → what an island uses of the one around it: the key in its
+/// state → the name around it, of state or of an item of a list.
+///
+/// ```dart
+/// islandProps(r'{"task$":"task"}'); // {task$: task}
+/// ```
+Map<String, String> islandProps(String source) => _nameMap(source, 'props');
+
+/// `data-lahg-first` → state key → the source of its first value, for a copy
+/// of an island that lies in a template.
+///
+/// ```dart
+/// islandFirstValues(r'{"title":"task$.title"}'); // {title: task$.title}
+/// ```
+Map<String, String> islandFirstValues(String source) =>
+    _nameMap(source, 'first');
+
+Map<String, String> _nameMap(String source, String what) {
   if (source.trim().isEmpty) return const {};
-  final decoded = _json(source, 'share');
+  final decoded = _json(source, what);
   if (decoded is! Map || decoded.values.any((name) => name is! String)) {
-    throw IslandException('share is not an object of names: $source');
+    throw IslandException('$what is not an object of names: $source');
   }
   return {
     for (final MapEntry(:key, :value) in decoded.entries)

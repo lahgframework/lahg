@@ -26,6 +26,8 @@
 /// | `data-lahg-events` | the events of its handlers that not every page listens to |
 /// | `data-lahg-ref` | name under which steps, listeners and timers find the element |
 /// | `data-lahg-window` | on an island: state key → what of the window it follows |
+/// | `data-lahg-props` | on an island inside of another one: state key → what it stands for there, state or an item of a list; the two are kept in step |
+/// | `data-lahg-first` | on an island in a template: state key → expression for its first value |
 /// | `data-lahg-listen` | list of `{on, keys, inside, outside, when, steps}`: events of the whole page |
 /// | `data-lahg-timers` | list of `{after or every, when, steps}` |
 /// | `data-lahg-drag` | on a `draggable` element: the text that dragging it brings |

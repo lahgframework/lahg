@@ -254,8 +254,8 @@ function Counter() {
 - State stays alive in props: a component without state may use it in text,
   attributes, conditions, lists and handlers, also through `{...rest}` and through
   further components. An `if` or early `return` that depends on state is decided once,
-  when rendering, and reported. A component with state of its own is an island of its own and cannot
-  use that of the one around it, which is a warning as well.
+  when rendering, and reported. The same goes for a component with state of its own: it follows
+  [its props](../../docs/language.md#components-with-state-of-their-own), and may call what it is given.
 - Assignments to state (`count += 1`) are written back to the state cell,
   so the markup, `RenderResult.state` and the derived bindings agree.
 - Effects queued with `useEffect` run after the markup is complete, on the server only.
@@ -289,8 +289,7 @@ function TodoList(props, cycle) {
   other pages, too. It may be
   called inside conditionals — unlike `useState`, which needs a fixed call
   order. What it holds is its `value`: `{title}` in place of `{title.value}`
-  is reported. It may be passed on whole, `<Field state={title} />`, to a
-  component without state of its own.
+  is reported. It may be passed on whole: `<Field state={title} />`.
 - `cycle.query('todos.list', input)` → `{status, data, error, isIdle, isBusy,
   isSuccess, isError}`: what a server function answers, asked by the browser; see
   [queries](../../docs/language.md#queries). It is asked again when state in the input

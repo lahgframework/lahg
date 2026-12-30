@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- An island inside of another one has what it uses of that one, and changes it there:
+  `data-lahg-props`. `data-lahg-first` has the first values for a copy that a list or a
+  condition makes.
+- What an action answers after its component has left the page no longer overwrites what
+  happened to its other rows since.
+
 ## 1.7.0
 
 - The script of the browser is 4 % smaller: it uses the functions of the browser for

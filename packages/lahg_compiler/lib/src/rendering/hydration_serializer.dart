@@ -47,6 +47,7 @@ library;
 
 import 'dart:convert';
 
+import '../jsx/interpreter.dart' show escapeHtml;
 import '../render/render_context.dart';
 
 /// One island's hydration record.
@@ -105,7 +106,7 @@ class HydrationIsland {
 
 /// The versioned hydration payload of one render.
 class HydrationPayload {
-  HydrationPayload._(this.islands);
+  HydrationPayload._(this.islands, [this.lateProps = const {}]);
 
   /// Schema version of this payload. Bumped only for breaking changes;
   /// additive fields keep the same version.
@@ -116,6 +117,10 @@ class HydrationPayload {
 
   /// Islands in creation order. Unmodifiable — a payload is a snapshot.
   final List<HydrationIsland> islands;
+
+  /// What the islands that were sent before all of them was rendered use of
+  /// the one around them: island id → `data-lahg-props`.
+  final Map<String, Map<String, String>> lateProps;
 
   /// Whether the page has nothing to hydrate (no islands).
   bool get isEmpty => islands.isEmpty;
@@ -144,7 +149,8 @@ class HydrationPayload {
   /// [isEmpty] — a static page needs no hydration data).
   String scriptTag() => isEmpty
       ? ''
-      : '<script type="application/json" id="$scriptId">'
+      : '<script type="application/json" id="$scriptId"'
+            '${lateProps.isEmpty ? '' : ' data-lahg-late="${escapeHtml(jsonEncode(lateProps))}"'}>'
             '${embeddableJson()}</script>';
 
   @override
@@ -201,7 +207,14 @@ class HydrationSerializer {
         ),
       );
     }
-    return HydrationPayload._(List<HydrationIsland>.unmodifiable(islands));
+    return HydrationPayload._(List<HydrationIsland>.unmodifiable(islands), {
+      for (final island in rc.islands.values)
+        if (island.isSentInParts && island.links.isNotEmpty)
+          island.id: {
+            for (final MapEntry(:key, :value) in island.links.entries)
+              key: value.source,
+          },
+    });
   }
 
   /// An empty payload (schema version only) for static pages, so consumers

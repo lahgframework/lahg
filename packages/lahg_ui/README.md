@@ -125,10 +125,9 @@ export default Plan;
 - `SortableList` can be dragged, and has buttons for the keyboard. With a `name`, a form
   sends the ids in their order.
 
-They keep no state: what changes comes from the page, as `open` and `shown` do. The one
-exception is `LoginForm`, which remembers whether the password is shown. LAHG keeps the
-state of nested components apart, so a component with state of its own could not call
-the setters of the page around it.
+They keep no state: what changes comes from the page, as `open` and `shown` do, so the page
+can also change it. The one exception is `LoginForm`, which remembers whether the password
+is shown.
 
 With `lahg_forms`, fields go into `Control`:
 

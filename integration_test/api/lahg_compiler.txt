@@ -316,6 +316,7 @@ class HydrationPayload
   String toString()
   bool get isEmpty
   final List<HydrationIsland> islands
+  final Map<String, Map<String, String>> lateProps
   static const String scriptId
   static const int schemaVersion
 class HydrationSerializer
@@ -354,6 +355,7 @@ class InstanceFrame
   final List<(Expression, Scope)> shareNames
   final List<(Expression, Scope, String)> queryInputs
   final List<(Object, StateCell)> setters
+  final List<(StateCell, Expression, Scope)> firstValues
   final List<CycleReaction> reactions
   final List<PendingQuery> pendingQueries
   final List<StateCell> cells
@@ -364,7 +366,7 @@ class InstanceFrame
   int hookIndex
   void addEffect(Object? Function() fn, Object? scope)
 class Island
-  Island(String id, InstanceFrame frame, {required bool decorateRoot, bool isExample = false})
+  Island(String id, InstanceFrame frame, {required bool decorateRoot, bool isExample = false, Island? around})
   Map<String, List<String>> events
   Map<String, Map<String, String>> rpcs
   Map<String, Object?> get state
@@ -374,12 +376,17 @@ class Island
   Set<String> get degradedStateKeys
   Set<String> get keeps
   String nextBlockId()
+  bool isSentInParts
   bool rootConsumed
   final InstanceFrame frame
+  final Island? around
   final List<CycleReaction> reactions
   final List<PendingQuery> pendingQueries
+  final Map<String, ({StateCell? cell, String source})> links
+  final Map<String, String> firstSources
   final Set<String> stateKeys
   final String id
+  final String linksMark
   final bool decorateRoot
   final bool isExample
 sealed class JsxAttribute
@@ -647,6 +654,7 @@ class RenderContext
   Set<String> extraBindingKeys
   String nextElementId()
   String nextId()
+  String? linkTo(Island island, String name, StateCell? cell, bool Function(Island) owns)
   bool get hasEffects
   bool get hasElements
   bool get isNested

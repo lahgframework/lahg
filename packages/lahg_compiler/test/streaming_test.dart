@@ -16,6 +16,7 @@ Future<void> main() async {
     await _pieces(folder);
     await _failure(folder);
     await _islands(folder);
+    await _inner(folder);
     await _values(folder);
   } finally {
     folder.deleteSync(recursive: true);
@@ -239,6 +240,51 @@ Future<void> _failure(Directory folder) async {
     pieces.join().contains('</html>'),
     false,
   );
+}
+
+/// A component with state inside of another one leaves in pieces as well, before
+/// it is known what it uses of that one.
+Future<void> _inner(Directory folder) async {
+  final gate = Completer<Object?>();
+  final streamed = await _stream(
+    folder,
+    r"""
+    function Page({ v, n }) {
+      const [own, setOwn] = useState(1);
+      return <main onClick={() => setOwn(2)}><h1>{own}</h1><Await value={v}>{(x) => <p>{x} {n}</p>}</Await></main>;
+    }
+    function P({ v }) {
+      const [n, setN] = useState(7);
+      return <div><button onClick={() => setN(8)}>{n}</button><Page v={v} n={n} /></div>;
+    }
+    export default P;
+  """,
+    {'v': Deferred(gate.future)},
+    before: (piece) {
+      if (piece == 1) gate.complete('late');
+    },
+  );
+  _equal(
+    'the first piece has what is there',
+    [
+      streamed.pieces.first.contains('<h1 data-lahg-bind="own">1</h1>'),
+      streamed.pieces.first.contains('late'),
+    ],
+    [true, false],
+  );
+  _equal(
+    'the last one says what the inner component uses',
+    streamed.pieces.last.contains(
+      r'data-lahg-late="{&quot;island-2&quot;:{&quot;n$&quot;:&quot;n&quot;}}"',
+    ),
+    true,
+  );
+  _equal(
+    'and nothing is left over',
+    streamed.pieces.join().contains('\u0000'),
+    false,
+  );
+  _equal('no warnings', streamed.warnings, const <String>[]);
 }
 
 Future<void> _islands(Directory folder) async {

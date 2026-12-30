@@ -114,6 +114,8 @@ bundle, no virtual DOM.
 | `data-lahg-island="id"` | island root; its id keys the live state |
 | `data-lahg-state='{"count":0}'` | serialised initial state |
 | `data-lahg-share='{"open":"panel"}'` | state key → the name under which islands share it: a change in one is a change in all |
+| `data-lahg-props='{"task$":"task"}'` | on an island inside of another one: state key → what it stands for there, state or an item of a list. Such an island is bound with the one around it |
+| `data-lahg-first='{"title":"task$.title"}'` | on an island in a `<template>`: state key → expression for the first value in a copy |
 | `data-lahg-keep="draft step"` | names of shared state that is kept in `sessionStorage` for the other pages, until the user signs out |
 | `data-lahg-on='{"click":["count"]}'` | DOM event → the state keys that event updates |
 | `data-lahg-update='{"count":"count + 1"}'` | state key → expression evaluated on update; `"blur form"` as key is for `form` on `blur` only, where two events update one key |

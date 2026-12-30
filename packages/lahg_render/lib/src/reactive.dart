@@ -241,6 +241,9 @@ class ReactiveState extends MapBase<String, Object?> {
     return _data[key];
   }
 
+  /// The value of [key], which the running effect does not follow then.
+  Object? peek(String key) => _data[key];
+
   @override
   bool containsKey(Object? key) {
     if (key is String) context._collect(key);
@@ -356,6 +359,17 @@ class SharedValues {
   final Map<String, Object?> _values = {};
   final Map<String, Set<({ReactiveState state, String key})>> _members = {};
 
+  /// How many names [nameOf] has made up.
+  int _own = 0;
+
+  /// The name under which [state] shares its [key]: the one it has, or a new
+  /// one that no other state knows.
+  String nameOf(ReactiveState state, String key) {
+    final name = state._shared?.names[key] ?? '#${++_own}';
+    join(state, {key: name});
+    return name;
+  }
+
   /// How many keys of states follow the value [name].
   int memberCount(String name) => _members[name]?.length ?? 0;
 
@@ -373,10 +387,15 @@ class SharedValues {
   /// Lets [state] share its [keys], from a key to the name it is shared by.
   ///
   /// The first state brings the value along. Those that come later take the
-  /// one there is, also when no other state follows it any more.
+  /// one there is, also when no other state follows it any more. What [state]
+  /// shares already it goes on to share.
   void join(ReactiveState state, Map<String, String> keys) {
     if (keys.isEmpty) return;
-    state._shared = (values: this, names: keys);
+    final before = state._shared;
+    state._shared = (
+      values: this,
+      names: before == null ? keys : {...before.names, ...keys},
+    );
     keys.forEach((key, name) {
       (_members[name] ??= {}).add((state: state, key: key));
       if (!_values.containsKey(name)) _values[name] = state._data[key];
@@ -390,7 +409,13 @@ class SharedValues {
     final shared = state._shared;
     if (shared == null || !identical(shared.values, this)) return;
     shared.names.forEach((key, name) {
-      _members[name]?.remove((state: state, key: key));
+      final members = _members[name];
+      members?.remove((state: state, key: key));
+      // Nobody else can ask for it.
+      if (name.startsWith('#') && (members?.isEmpty ?? true)) {
+        _members.remove(name);
+        _values.remove(name);
+      }
     });
   }
 

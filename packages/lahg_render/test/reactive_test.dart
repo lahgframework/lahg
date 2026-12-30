@@ -101,6 +101,39 @@ Future<void> _shared() async {
   shared.join(next, {'open': 'panel'});
   _expect('the value is', next['open'], 4);
 
+  final outer = ReactiveState(ctx, {'n': 1, 'open': 0});
+  final inner = ReactiveState(ctx, {'text': ''});
+  shared.join(outer, {'open': 'panel'});
+  _expect('a name it has', shared.nameOf(outer, 'open'), 'panel');
+  final own = shared.nameOf(outer, 'n');
+  _expect('or one of its own, always the same', shared.nameOf(outer, 'n'), own);
+  shared
+    ..join(inner, {'text': 'text'})
+    ..join(inner, {r'n$': own, r'open$': 'panel'});
+  _expect('what it has', inner.toPlain(), {'text': '', r'n$': 1, r'open$': 4});
+  inner[r'n$'] = 2;
+  outer['open'] = 6;
+  _expect('goes both ways', [outer['n'], inner[r'open$']], [2, 6]);
+  shared.leave(inner);
+  inner['text'] = 'late';
+  inner[r'n$'] = 3;
+  final reader = ReactiveState(ctx, {'text': ''});
+  shared.join(reader, {'text': 'text'});
+  _expect('also later', [outer['n'], reader['text']], [3, 'late']);
+  shared.leave(outer);
+  _expect('without any state its own name is gone', shared.has(own), false);
+  _expect('those of the page are not', shared.has('panel'), true);
+  outer['n'] = 7;
+  _expect(
+    'and comes back with the state',
+    [
+      shared.nameOf(outer, 'n'),
+      (shared..join(inner, {r'n$': own})).memberCount(own),
+      inner[r'n$'],
+    ],
+    [own, 2, 7],
+  );
+
   shared.clear();
   next['open'] = 5;
   final fresh = ReactiveState(ctx, {'open': false});

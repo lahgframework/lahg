@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- A component with state of its own follows the props it is given, and the functions it is
+  given change the state around it. So a row of a list can have state. Before, it showed
+  what the props were when the page was rendered, which was reported.
+- State whose first value comes from a prop starts with that of its own row or opening, and
+  not with that of the first one.
+- `<Await>` in a component with state no longer reports that its value does not follow the
+  state, which it has nothing to do with.
+- What a component with state returns at once because of a prop that follows state is
+  reported, like everywhere else.
+
 ## 1.7.0
 
 - Pages with many components that have state are rendered about 15 % faster: what a handler

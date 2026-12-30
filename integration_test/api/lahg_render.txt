@@ -154,6 +154,7 @@ class ReactiveState extends MapBase<String, Object?>
   Iterable<String> get keys
   Map<String, Object?> toPlain()
   Object? [](Object? key)
+  Object? peek(String key)
   Object? remove(Object? key)
   ReactiveState(ReactiveContext context, [Map<String, Object?>? initial])
   Set<String> get subscribedKeys
@@ -212,6 +213,7 @@ class ServiceStubException extends FrameworkException
   final int status
 class SharedValues
   SharedValues({void Function(String, Object?)? onChange})
+  String nameOf(ReactiveState state, String key)
   bool has(String name)
   final void Function(String, Object?)? onChange
   int memberCount(String name)
@@ -233,11 +235,13 @@ bool islandDropsAttribute(Object? value)
 ({String at, String? find})? islandElement(Object? argument)
 Map<String, List<String>> islandEvents(String source)
 Set<String> islandExpressionIdentifiers(String source)
+Map<String, String> islandFirstValues(String source)
 String islandInputValue(Object? value)
 List<({String event, List<String> inside, List<String> keys, List<String> outside, List<Object?> steps, String? when})> islandListeners(String source)
 ({String address, String method, String? values}) islandNavigation(Object? value)
 Map<String, ({String address, String method, String? values})> islandNavigations(String source)
 Map<String, List<Object?>> islandPrograms(String source)
+Map<String, String> islandProps(String source)
 List<({String args, String key, String method, String service, String slot})> islandQueries(String source)
 Map<String, ({String action, String args})> islandRpc(String source)
 Map<String, Map<String, String>> islandRpcTargets(String source)
