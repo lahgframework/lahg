@@ -39,6 +39,18 @@ KeptValues _otherPage(String name, Object? first) =>
 
 final List<Completer<Response>> _calls = [];
 
+/// Has the server answer the action `tags.add`, and waits until the page has
+/// read it. How long a browser takes to read a body is its own affair.
+Future<void> _answerAdd([ResponseInit? init]) async {
+  final body = jsonEncode({'success': true, 'data': 1}).toJS;
+  _calls
+      .removeAt(0)
+      .complete(init == null ? Response(body) : Response(body, init));
+  do {
+    await pumpEventQueue();
+  } while (_text('adding') == 'busy');
+}
+
 /// The browser shows the page again that it had kept as it was.
 Future<void> _comeBack() async {
   window.dispatchEvent(
@@ -60,6 +72,7 @@ final _page =
 <div data-lahg-island="tags" data-lahg-state='{"tags":[],"add":{"status":"idle","data":null,"error":null}}' data-lahg-share='{"tags":"tags"}' data-lahg-keep="tags">
   <p id="tags" data-lahg-bind="tags.length"></p>
   <button id="tag" data-lahg-on='{"click":["tags"]}' data-lahg-update='{"tags":"[...tags, {id: 1}]"}'>tag</button>
+  <i id="adding" data-lahg-bind="add.status"></i>
   <button id="add" data-lahg-rpc='{"click":{"action":"tags.add","args":"{}","into":"add","reset":"tags"}}'>add</button>
 </div>
 ${_shows('echo', '"first"', 'draft', keep: 'draft')}
@@ -171,13 +184,6 @@ void main() {
   });
 
   test('a list is reset, also when the page was left meanwhile', () async {
-    Future<void> succeed() async {
-      _calls
-          .removeAt(0)
-          .complete(Response(jsonEncode({'success': true, 'data': 1}).toJS));
-      await pumpEventQueue();
-    }
-
     Future<void> click(String id) async {
       (_el(id) as HTMLElement).click();
       await pumpEventQueue();
@@ -187,7 +193,7 @@ void main() {
     expect(_text('tags'), '1');
     await click('add');
     await _comeBack();
-    await succeed();
+    await _answerAdd();
     expect(_text('tags'), '0');
     expect(_stored('tags'), isNull);
 
@@ -196,7 +202,7 @@ void main() {
     await click('add');
     await _comeBack();
     await click('tag');
-    await succeed();
+    await _answerAdd();
     expect(_text('tags'), '2');
   });
 
@@ -231,15 +237,7 @@ void main() {
       (_el('add') as HTMLElement).click();
       await pumpEventQueue();
       final headers = {userHeader: ?user}.jsify()! as JSObject;
-      _calls
-          .removeAt(0)
-          .complete(
-            Response(
-              jsonEncode({'success': true, 'data': 1}).toJS,
-              ResponseInit(headers: headers),
-            ),
-          );
-      await pumpEventQueue();
+      await _answerAdd(ResponseInit(headers: headers));
     }
 
     void shows(String text) {
