@@ -14,12 +14,15 @@ const filters = [
 // `show` is in the address: it is the same after a reload, and when somebody
 // comes back from the page of a task.
 //
-// A task is shown as done from the click on. When the server refuses, the
-// button is there again, with the reason.
+// A task is shown as done from the click on: `expect`. When the server refuses,
+// the button is there again, with the reason.
 function TaskList({ show }, cycle) {
   const removing = cycle.state(null);
   const tasks = cycle.query('tasks.list');
-  const finish = cycle.action('tasks.finish', { reload: ['tasks.list', 'tasks.count'] });
+  const finish = cycle.action('tasks.finish', {
+    reload: ['tasks.list', 'tasks.count'],
+    expect: { tasks: (list, { id }) => list.map((task) => task.id === id ? { ...task, done: true } : task) },
+  });
   const remove = cycle.action('tasks.remove', { reset: ['removing'], reload: ['tasks.list', 'tasks.count'] });
   return (
     <Card title="Tasks">
@@ -29,10 +32,10 @@ function TaskList({ show }, cycle) {
       {tasks.isError && <p role="alert">{tasks.error.message}</p>}
       {tasks.data?.length === 0 && <p id="empty">Nothing here.</p>}
       <ul className="tasks">
-        {tasks.data?.map((task) => (
-          (show === 'all' || task.done === (show === 'done')) && <li key={task.id} className={finish.of(task.id).status}>
+        {tasks.data?.filter((task) => show === 'all' || task.done === (show === 'done')).map((task) => (
+          <li key={task.id} className={finish.of(task.id).status}>
             <a className="title" href={'/tasks/' + task.id}>{task.title}</a>
-            {task.done || finish.of(task.id).isBusy || finish.of(task.id).isSuccess
+            {task.done
               ? <Badge tone="success">Done</Badge>
               : <Button size="small" aria-label={'Finish ' + task.title}
                 onClick={() => finish.of(task.id).run({ id: task.id })}>{finish.of(task.id).isError ? 'Try again' : 'Finish'}</Button>}

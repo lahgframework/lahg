@@ -149,6 +149,7 @@ class ActionBinding {
     this.reload = const [],
     this.reset = const [],
     this.open,
+    this.expect = const {},
   });
 
   /// The server function, such as `tasks.add`.
@@ -168,7 +169,14 @@ class ActionBinding {
   /// The answer has the values for its places.
   final String? open;
 
-  /// Finds the state a name in [reset] stands for. That can be declared after
+  /// For the names of state and queries, functions that give what the value
+  /// will be after a success, from what it is and the input of the call.
+  final Map<String, FunctionClosure> expect;
+
+  /// [expect] as the browser runs it, for each island that runs the action.
+  final Map<Island, Map<String, String>> expected = Map.identity();
+
+  /// Finds the state a name in [reset] or [expect] stands for. That can be declared after
   /// the action, so it is asked for when an event handler is written.
   StateCell? Function(String name)? cellNamed;
 }
@@ -789,10 +797,10 @@ class UICycle {
       );
     }
     for (final key in options.keys) {
-      if (!const {'data', 'open', 'reload', 'reset'}.contains(key)) {
+      if (!const {'data', 'expect', 'open', 'reload', 'reset'}.contains(key)) {
         throw CycleUseException(
           "cycle.action('$name', …) has no option \"$key\": it takes data, "
-          'reset, reload and open',
+          'reset, reload, open and expect',
         );
       }
     }
@@ -819,6 +827,16 @@ class UICycle {
         "{ open: '/tasks/:id' }",
       );
     }
+    final expect = options['expect'];
+    if (expect != null &&
+        !(expect is Map &&
+            expect.values.every((change) => change is FunctionClosure))) {
+      throw CycleUseException(
+        "cycle.action('$name', …): expect has a function for the name of a "
+        'state or query, such as '
+        '{ expect: { tasks: (tasks, input) => [...tasks, input] } }',
+      );
+    }
     final target = options['data'];
     final cell = switch (target) {
       null => null,
@@ -837,6 +855,11 @@ class UICycle {
       reload: names('reload', 'tasks.list', _actionName),
       reset: names('reset', 'title', _stateName),
       open: open == '' ? null : open as String?,
+      expect: {
+        if (expect is Map)
+          for (final MapEntry(:key, :value) in expect.entries)
+            '$key': value as FunctionClosure,
+      },
     );
   }
 

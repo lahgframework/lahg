@@ -982,7 +982,7 @@ void _reported() {
   );
   reports(
     'state in the input of a query, in what the browser cannot do',
-    "$n const t = cycle.query('a.b', { n: [n].filter((x) => x > 1) }); "
+    "$n const t = cycle.query('a.b', { n: [n].reduce((a, x) => a + x, 1) }); "
         'return <button onClick={() => setN(2)}>{n}{t.status}</button>;',
     'is asked with the first value',
   );
@@ -1275,6 +1275,37 @@ void _actions() {
         'return <button onClick={() => add.run({ title })}>Add</button>;',
     {...addTitle, 'reset': 'title', 'reload': 'tasks.list'},
   );
+  runs(
+    'what it is going to change',
+    "const tasks = cycle.query('tasks.list'); const [title, setTitle] = useState(''); "
+        "const count = cycle.state(0); const me = 'Ann'; "
+        "const add = cycle.action('tasks.add', { expect: { "
+        'tasks: (list, { title }) => [...list, { id: 0, title, by: me }], '
+        'count: (n) => { if (n > 9) return n; return n + 1; } } }); '
+        'return <button onClick={() => add.run({ title })}>Add</button>;',
+    {
+      ...addTitle,
+      'expect:tasks.data':
+          r'[...$was, {id: 0, title: $input.title, by: "Ann"}]',
+      'expect:count': r'$was > 9 ? $was : $was + 1',
+    },
+  );
+  runs(
+    'what a function of a list makes of it',
+    "const [title, setTitle] = useState('');"
+        "const add = cycle.action('tasks.add', { expect: { tasks: rename } }); "
+        "const tasks = cycle.state([{ name: 'a' }]); "
+        'return <button onClick={() => add.run({ title })}>Add</button>;',
+    {
+      ...addTitle,
+      'expect:tasks':
+          r'$was.map(($item1, $index1) => $item1.name === "a" ? '
+          r'{...$item1, title: $input.title} : $index1)',
+    },
+    parts:
+        'const rename = (list, input) => list.map((task, i) => '
+        "task.name === 'a' ? { ...task, title: input.title } : i);",
+  );
   // Both hooks have a title, and each means its own.
   runs(
     'state of the hook the action is in',
@@ -1390,6 +1421,32 @@ void _actions() {
       'reset names "$name"',
     );
   }
+  for (final (what, expect, message) in const [
+    ('of nothing', '{ x: (x) => x }', 'expect names "x"'),
+    ('of an action', '{ other: (x) => x }', 'expect names "other"'),
+    ('without a function', '{ n: 1 }', 'expect has a function'),
+    ('alone', '(x) => x', 'expect has a function'),
+  ]) {
+    fails(
+      'something expected $what',
+      "const n = cycle.state(1); const other = cycle.action('a.c'); "
+          "const add = cycle.action('a.b', { expect: $expect }); "
+          'return <button onClick={() => add.run()}>a</button>;',
+      message,
+    );
+  }
+  _equal(
+    'something expected that only the server can work out',
+    [
+      for (final warning in _render(
+        'const n = cycle.state([1]); '
+        "const add = cycle.action('a.b', { expect: { n: (n) => n.reduce((a, b) => a + b) } }); "
+        'return <button onClick={() => add.run()}>a</button>;',
+      ).warnings)
+        warning.contains('expects of "n" is not shown before the answer'),
+    ],
+    [true],
+  );
   fails(
     'an answer for something that is no state',
     "cycle.action('a.b', { data: 1 }); return <p/>;",
@@ -1690,7 +1747,7 @@ void _opened() {
     ("open: 'tasks'", 'takes an address of this site'),
     ('open: 3', 'open takes an address'),
     ("open: () => '/tasks'", 'open takes an address'),
-    ("goTo: '/tasks'", 'it takes data, reset, reload and open'),
+    ("goTo: '/tasks'", 'it takes data, reset, reload, open and expect'),
   ]) {
     try {
       render(wrong);
@@ -1870,7 +1927,7 @@ void _navigator() {
   );
   warns(
     'what the browser cannot know',
-    "return <button onClick={() => cycle.navigator.to([1].map((x) => x))}>a</button>;",
+    "return <button onClick={() => cycle.navigator.to([1].reduce((a, x) => x))}>a</button>;",
     'may only read island state',
   );
 

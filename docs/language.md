@@ -21,7 +21,7 @@ otherwise.
 | statements | `if`, `for`, `for…of`, `for…in`, `while`, `do…while`, `break`, `continue`, `return`, `throw`, `try…catch…finally` |
 | expressions | literals, templates, `?:`, `&&`, `\|\|`, `??`, `?.`, spreads, computed keys, assignment, `++`, `typeof` |
 | on texts | `length`, `at`, `charAt`, `charCodeAt`, `concat`, `endsWith`, `includes`, `indexOf`, `lastIndexOf`, `padEnd`, `padStart`, `repeat`, `replace`, `replaceAll`, `slice`, `split`, `startsWith`, `substring`, `toLowerCase`, `toUpperCase`, `trim`, `trimEnd`, `trimStart` |
-| on lists | `length`, `at`, `concat`, `fill`, `includes`, `indexOf`, `join`, `lastIndexOf`, `reverse`, `slice`, `toSpliced`; with a function `every`, `filter`, `forEach`, `map`, `reduce`, `some` |
+| on lists | `length`, `at`, `concat`, `fill`, `includes`, `indexOf`, `join`, `lastIndexOf`, `reverse`, `slice`, `toSpliced`; with a function `every`, `filter`, `find`, `findIndex`, `forEach`, `map`, `reduce`, `some` |
 | on numbers | `toFixed`, `toPrecision`, `toString` |
 | hooks | `useState`, `useReducer`, `useMemo`, `useCallback`, `useRef`, `useEffect`, `useId`, `createContext` with `useContext`, functions `use…` of your own, and the [`cycle`](../packages/lahg_compiler/README.md#the-cycle-api) object |
 
@@ -69,7 +69,7 @@ reads it. This follows the state:
 |---|---|
 | texts and attributes | `{count + 1}`, `disabled={name === ''}`, `className={open ? 'on' : 'off'}`, `style={{ width: size }}` |
 | conditions | `open && <p />`, `a ? <A /> : b ? <B /> : <C />`, `name \|\| <i>nobody</i>` |
-| lists | `items.map((item, i) => …)`, with one element, several in `<>…</>`, a condition, a text or another list per row; `({ id, name }) => …` works too |
+| lists | `items.map((item, i) => …)`, with one element, several in `<>…</>`, a condition, a text or another list per row; `({ id, name }) => …` works too. `filter`, `find`, `findIndex`, `some`, `every` and `map` also give values: `items.filter((item) => !item.done).length` |
 | components | the state may be passed on as props and `children`, through any number of components, also those with [state of their own](#components-with-state-of-their-own) |
 | constants | `const total = price * count`, also through `useMemo`, a context, or a hook of your own that returns a value, a list or an object |
 | `cycle.state` | `const title = cycle.state('')` holds a value of any type. It is read as `{title.value}`, and changed with `title.value = …`, `title.set(…)` or `title.update((old) => …)`. `const [title, setTitle] = useState('')` does the same with two names. Components can [share](#shared-state) it |
@@ -80,26 +80,24 @@ reads it. This follows the state:
 
 Give rows a `key`: a row that stays keeps its element, with focus and selection.
 
-**Methods that take a function are for the server.** `items.filter((i) => i.done)` is
-right in the page that is sent, and does not change afterwards. The same goes for
-functions of your own and for lists whose callback has variables or an `if` before
-`return`. The server logs a warning when it renders such a page:
-
-```text
-{items.filter(…).map(…)} does not follow the state in the browser, which cannot evaluate it
-```
-
-Move the condition into the row:
+A list can be narrowed down before it is shown, and a handler can change it the same way:
 
 ```jsx
 function Open(props, cycle) {
   const items = cycle.state([{ id: 1, name: 'Tea', done: false }]);
+  const open = items.value.filter((item) => !item.done);
+  const finish = (id) => {
+    items.value = items.value.map((item) => item.id === id ? { ...item, done: true } : item);
+  };
   return (
     <main>
       <title>Open</title>
-      <h1>Open</h1>
-      <ul>{items.value.map((item) => !item.done && <li key={item.id}>{item.name}</li>)}</ul>
-      <button type="button" onClick={() => items.value = []}>Clear</button>
+      <h1>{open.length} open</h1>
+      <ul>
+        {open.map((item) => (
+          <li key={item.id}>{item.name} <button type="button" onClick={() => finish(item.id)}>Finish</button></li>
+        ))}
+      </ul>
     </main>
   );
 }
@@ -107,7 +105,16 @@ function Open(props, cycle) {
 export default Open;
 ```
 
-or let a [server function](../packages/lahg_server/README.md#server-functions) answer
+**Some things are for the server only**: `reduce`, `forEach`, functions of your own in the
+markup, and rows whose callback has variables or an `if` before `return`. They are right in
+the page that is sent, and do not change afterwards. The server logs a warning when it
+renders such a page:
+
+```text
+{items.reduce(…)} does not follow the state in the browser, which cannot evaluate it
+```
+
+Write what the browser can evaluate into the markup, or let a [server function](../packages/lahg_server/README.md#server-functions) answer
 with the finished list, or keep a second piece of state.
 
 `lahg analyze` and `lahg build` report it with its place, as LAHG2001, and fail for it with
@@ -415,7 +422,7 @@ export default Tasks;
 | `of(key)` | the same for one row of a list: each key has a status, data and error of its own |
 
 Four options say what happens after a success, in this order. After a failure none of it
-does.
+does. A fifth, `expect`, shows the result [before the answer](#showing-the-result-at-once).
 
 | | |
 |---|---|
@@ -465,20 +472,29 @@ export default Page;
 Actions run one after the other, in the order of the clicks. Each is busy from its click
 on, also while it waits for the one before.
 
-A page can show the result before the server has answered, when there is no doubt what it
-will be. This row says that a task is done from the click on, and has its button again when
-the server refuses:
+[Components](components.md#a-page-that-talks-to-the-server) has a larger example with
+`lahg_ui`, and [Services](services.md) the Dart code behind it.
+
+#### Showing the result at once
+
+When there is no doubt what the server will say, `expect` shows it from the click on, and
+takes it back when the server refuses:
 
 ```jsx
 function TaskList(props, cycle) {
   const tasks = cycle.query('tasks.list');
-  const finish = cycle.action('tasks.finish', { reload: ['tasks.list'] });
+  const finish = cycle.action('tasks.finish', {
+    reload: ['tasks.list'],
+    expect: {
+      tasks: (list, { id }) => list.map((task) => task.id === id ? { ...task, done: true } : task),
+    },
+  });
   return (
     <ul>
       {tasks.data?.map((task) => (
         <li key={task.id}>
           {task.title}
-          {task.done || finish.of(task.id).isBusy || finish.of(task.id).isSuccess
+          {task.done
             ? <b>Done</b>
             : <button type="button" onClick={() => finish.of(task.id).run({ id: task.id })}>Finish</button>}
           {finish.of(task.id).isError && <p role="alert">{finish.of(task.id).error.message}</p>}
@@ -491,14 +507,22 @@ function TaskList(props, cycle) {
 export default TaskList;
 ```
 
-- `isSuccess` is for the moment between the answer and the new list. It stays, so this is not
-  for something that can be undone on the same page, nor for ids that are used again.
+`expect` has a function for the name of a query or a state of the component. It gets the
+value there is (of a query its `data`) and the input of the `run`, and returns the value
+there will be. Removing something is `(list, { id }) => list.filter((task) => task.id !== id)`.
+
+- Of several runs on their way, only what the server refuses is taken back.
+- Give the action `reload` or `data` as well: they bring what the server really has, which
+  then takes the place of what was expected.
+- The function runs in the browser, so it may use what
+  [follows the state](#in-the-browser). When it cannot, the server logs a warning, and the
+  page waits for the answer as without `expect`.
+- A state that the visitor changes meanwhile keeps that change, and what was expected before
+  it. A query has no such changes.
 - Other components, such as a count, follow when the server has answered.
 - A visitor who leaves at once may do so before the server has all calls.
-- Something new has no id before the server gives it one. Show that it is being added instead.
-
-[Components](components.md#a-page-that-talks-to-the-server) has a larger example with
-`lahg_ui`, and [Services](services.md) the Dart code behind it.
+- Something new has no id before the server gives it one. Give it one that no other row has,
+  such as `id: 0`, and no buttons, or show that it is being added instead.
 
 ### Navigation
 

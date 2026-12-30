@@ -2156,6 +2156,15 @@ class Evaluator {
   // Calls
   // -------------------------------------------------------------------------
 
+  /// Whether there is a `?.` in the chain [node] ends.
+  static bool _isOptional(Expression node) => switch (node) {
+    MemberExpression(:final object, :final optional) =>
+      optional || _isOptional(object),
+    CallExpression(:final callee, :final optional) =>
+      optional || _isOptional(callee),
+    _ => false,
+  };
+
   Object? _evalCall(CallExpression expression, Scope scope, RenderContext? rc) {
     final callee = expression.callee;
     if (callee is MemberExpression) {
@@ -2169,8 +2178,8 @@ class Evaluator {
           }
         }
       }
-      // `a?.b()` — nothing happens when `a` is null.
-      if (callee.optional && target == null) return null;
+      // `a?.b()`, `a?.b().c()` — nothing happens when `a` is null.
+      if (target == null && _isOptional(callee)) return null;
       final key = callee.computed
           ? evalExpr(callee.property, scope, rc)
           : (callee.property as LiteralExpression).value;
@@ -2736,32 +2745,17 @@ class Evaluator {
     Object? call(Object? fn, List<Object?> given) => fn is FunctionClosure
         ? _callClosure(fn, given, rc, origins: origins)
         : callTarget(fn, given, scope, rc);
+    if (listMethods.contains(name)) {
+      final fn = args.isNotEmpty ? args.first : null;
+      return callListMethod(target, name, (item, i) => call(fn, [item, i]));
+    }
     switch (name) {
-      case 'map':
-        final fn = args.isNotEmpty ? args.first : null;
-        return [
-          for (var i = 0; i < target.length; i++) call(fn, [target[i], i]),
-        ];
-      case 'filter':
-        final fn = args.isNotEmpty ? args.first : null;
-        return [
-          for (var i = 0; i < target.length; i++)
-            if (evalTruthy(call(fn, [target[i], i]))) target[i],
-        ];
       case 'forEach':
         final fn = args.isNotEmpty ? args.first : null;
         for (var i = 0; i < target.length; i++) {
           call(fn, [target[i], i]);
         }
         return null;
-      case 'some':
-        final fn = args.isNotEmpty ? args.first : null;
-        var index = 0;
-        return target.any((item) => evalTruthy(call(fn, [item, index++])));
-      case 'every':
-        final fn = args.isNotEmpty ? args.first : null;
-        var index = 0;
-        return target.every((item) => evalTruthy(call(fn, [item, index++])));
       case 'reduce':
         final fn = args.isNotEmpty ? args.first : null;
         var acc = args.length > 1 ? args[1] : null;
@@ -4217,6 +4211,16 @@ class Evaluator {
     });
   }
 
+  /// Whether [expression] is a list block, `items.map((item) => …)`.
+  static bool _isRepeated(Expression expression) => switch (expression) {
+    CallExpression(
+      callee: MemberExpression(property: LiteralExpression(value: 'map')),
+      arguments: [ArrowFunctionExpression(), ...],
+    ) =>
+      true,
+    _ => false,
+  };
+
   _EachPlan? _eachPlan(
     JsxElementNode? parent,
     JsxNode child,
@@ -5063,7 +5067,9 @@ class Evaluator {
       if (child is JsxExpressionContainerNode &&
           child.expression != null &&
           !child.spread) {
-        final source = _bindingSource(child.expression!, scope, rc);
+        final source = _isRepeated(child.expression!)
+            ? null
+            : _bindingSource(child.expression!, scope, rc);
         if (source != null) {
           out.write(' data-lahg-bind="${escapeHtml(source)}"');
         }
@@ -5775,6 +5781,11 @@ class Evaluator {
           ),
         },
     ];
+    final expect = binding.expected[resolver.island] ??= _expected(
+      binding,
+      call,
+      rc,
+    );
     return {
       'action': binding.name,
       'args': args,
@@ -5787,7 +5798,43 @@ class Evaluator {
       if (reset.isNotEmpty) 'reset': reset.join(' '),
       if (binding.reload.isNotEmpty) 'reload': binding.reload.join(' '),
       'open': ?binding.open,
+      ...expect,
     };
+  }
+
+  /// What [binding] expects of state and queries, as `expect:` and their keys in
+  /// this island.
+  Map<String, String> _expected(
+    ActionBinding binding,
+    CallExpression call,
+    RenderContext rc,
+  ) {
+    final resolver = rc.resolver(this)!;
+    final sources = <String, String>{};
+    binding.expect.forEach((name, change) {
+      final cell = binding.cellNamed?.call(name);
+      final key = cell == null || cell.action != null
+          ? null
+          : resolver.keyOf(cell);
+      if (key == null) {
+        throw CycleUseException(
+          "cycle.action('${binding.name}', …): expect names \"$name\", which "
+          'is no state and no query of this component',
+        );
+      }
+      final value = resolver.expected(change);
+      final source = value == null ? null : printExpression(value);
+      if (source == null) {
+        rc.warnWithoutEffect(
+          "what cycle.action('${binding.name}') expects of \"$name\" is not "
+          'shown before the answer, since the browser cannot evaluate it',
+          call.span,
+        );
+        return;
+      }
+      sources['expect:$key${cell!.hasStatus ? '.data' : ''}'] = source;
+    });
+    return sources;
   }
 
   /// `{data: setNote, error: setError}` → `{data: note, error: error}`: the

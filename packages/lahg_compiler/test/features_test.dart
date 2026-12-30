@@ -111,6 +111,23 @@ export default P;''',
         'data-lahg-bind="items.length"',
     '<li style={{ width: items.length }}>1</li>': 'data-lahg-attrs',
     '{props.fixed.map((i) => <li>{i}</li>)}': '<li>1</li><li>2</li>',
+    '{items.filter((i) => i.done).map((i) => <li>{i.name}</li>)}':
+        r'data-lahg-each="items.filter($item1 =&gt; $item1.done)"',
+    '{items.filter(({ done }, i) => done && i > 0).length} done':
+        r'items.filter(($item1, $index1) =&gt; $item1.done &amp;&amp; '
+        r'$index1 &gt; 0).length',
+    '<li title={items.map((i) => i.name).join()}>1</li>':
+        r'items.map($item1 =&gt; $item1.name).join()',
+    '{items.some((i) => items.every((j) => i.name >= j.name)) && <li>1</li>}':
+        r'items.some($item1 =&gt; items.every($item2 =&gt; '
+        r'$item1.name &gt;= $item2.name))',
+    '{items.find((i) => { const n = i.name; if (n === "b") return false; return n; })?.name}':
+        r'items.find($item1 =&gt; $item1.name === &quot;b&quot; ? false : '
+        r'$item1.name)?.name',
+    '{props.fixed.length > 1 && items.map((i) => ({ ...i, done: user })).length}':
+        r'items.map($item1 =&gt; ({...$item1, done: user})).length',
+    '{[1, 2].filter((n) => n > items.length).length}':
+        r'[1, 2].filter($item1 =&gt; $item1 &gt; items.length).length',
   };
   follows.forEach((child, marker) {
     final result = inIsland(child);
@@ -119,13 +136,14 @@ export default P;''',
   });
 
   const stays = {
-    '{items.filter((i) => i.done).map((i) => <li>{i.name}</li>)}':
-        'items.filter(…).map(…)',
-    '{items.filter((i) => i.done).length} done': 'items.filter(…).length',
+    '{items.reduce((n, i) => n + 1, 0)} done': 'items.reduce(…)',
     '{items.map(pick)}': 'items.map(…)',
     '{items.map((i) => { const n = i.name; return <li>{n}</li>; })}':
         'items.map(…)',
-    '<li title={items.map((i) => i.name).join()}>1</li>': 'items.map(…).join()',
+    '<li title={items.filter(props.format).length}>1</li>':
+        'items.filter(…).length',
+    '<li title={items.map((i) => props.format(i)).join()}>1</li>':
+        'items.map(…).join()',
   };
   stays.forEach((child, name) {
     final warnings = inIsland(child).warnings;

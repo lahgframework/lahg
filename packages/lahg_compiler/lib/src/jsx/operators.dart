@@ -11,7 +11,14 @@ import 'package:lahg_core/language.dart' as language;
 import 'interpreter.dart' show LahgException;
 
 export 'package:lahg_core/language.dart'
-    show isTruthy, listIndex, noSuchMethodResult, stringify, toNumber;
+    show
+        callListMethod,
+        isTruthy,
+        listIndex,
+        listMethods,
+        noSuchMethodResult,
+        stringify,
+        toNumber;
 
 Object? unaryOperation(String operator, Object? operand) =>
     _checked(() => language.unaryOperation(operator, operand));

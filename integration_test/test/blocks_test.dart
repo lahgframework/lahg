@@ -45,6 +45,10 @@ function Page({ start }) {
         <Box when={open}>{items.map((item) => <i key={item.id}>{item.name}</i>)}<b>{pick || <u>nothing</u>}</b></Box>
         <div style={{ width: `${items.length * 10}%`, '--n': items.length }}><>{open && <b>{items.length}</b>}{items.length}</></div>
         <h2>{items[0] && <b>{items[0].name.toUpperCase()}</b>}</h2>
+        <ul>{items.filter((item) => item.done).map((item, i) => <li key={item.id}>{i} {item.name}</li>)}</ul>
+        <p>{items.filter(({ done }) => !done).length} left, {items.some((item) => item.done) ? 'some' : 'none'} {items.every((item) => item.tags.length > 0) && 'all'} {items.find((item) => item.name === pick)?.id} {items.findIndex((item) => item.name === pick)} {items.map((item, i) => `${i}${item.name}`).join(', ')}</p>
+        <ul>{items.map((item) => <li key={item.id}>{items.filter((other) => other.id < item.id).length} {item.tags.filter((tag) => tag.hot === open).map((tag) => <i key={tag.name}>{tag.name}</i>)}</li>)}</ul>
+        <p className={items.filter((item) => item.tags.some((tag) => tag.hot && item.done)).length > 0 ? 'hot' : 'cold'}>{items.filter((item) => { if (open) return true; return item.done; }).length}</p>
         <p>{pick ? <span>picked {pick}</span> : <span>nothing picked</span>}</p>
       </section>
       <nav>
@@ -54,6 +58,9 @@ function Page({ start }) {
         <button id="turn" onClick={() => setItems([...items.slice(1), ...items.slice(0, 1)])}>turn</button>
         <button id="tag" onClick={() => setItems([...items.slice(0, -1), ...items.slice(-1).concat([])])}>tag</button>
         <button id="change" onClick={() => setItems([{ id: 1, name: 'changed', done: !open, tags: [{ name: 'x', hot: true }, { name: 'y', hot: false }] }, ...items.slice(1)])}>change</button>
+        <button id="flip" onClick={() => setItems(items.map((item) => ({ ...item, done: !item.done })))}>flip</button>
+        <button id="undone" onClick={() => setItems(items.filter((item) => !item.done))}>undone</button>
+        <div>{items.map((item) => <button key={item.id} className="pick" onClick={() => setItems(items.filter((other) => other.id !== item.id))}>x</button>)}</div>
         <button id="clear" onClick={() => setItems([])}>clear</button>
         <button id="open" onClick={() => setOpen(!open)}>open</button>
         <div>{items.map((item) => <button key={item.id} className="pick" onClick={() => setPick(item.name)}>{item.done ? 'done' : 'do'}</button>)}</div>
@@ -310,7 +317,7 @@ void main() {
       ],
       buttons: const [
         ...['add', 'first', 'drop', 'turn', 'tag', 'change', 'open'],
-        ...['open', 'add', 'pick', 'pick', 'clear'],
+        ...['open', 'add', 'pick', 'pick', 'clear', 'flip', 'undone'],
       ],
     );
   }, skip: skip);

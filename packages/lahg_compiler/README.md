@@ -248,7 +248,7 @@ function Counter() {
 - Conditions (`&&`, `||`, `??`, `? :`) and `list.map((item, i) => …)` become blocks the
   browser runtime can switch, in any combination: markup between comments, with
   `<template>`s for what is not shown and for new rows. The same goes for what stands in
-  `<>…</>`. What cannot follow the state, such as `list.filter(…).map(…)`, is rendered
+  `<>…</>`. What cannot follow the state, such as `list.reduce(…)`, is rendered
   once and reported as a warning; see
   [the language](../../docs/language.md#in-the-browser).
 - State stays alive in props: a component without state may use it in text,
@@ -296,7 +296,7 @@ function TodoList(props, cycle) {
   changes. `cycle.query(fn, deps)` takes a
   function instead. A synchronous result renders immediately; a
   `Future` renders as `busy` and is resolved by the browser runtime.
-- `cycle.action(name, {data, reset, reload})` → `{status, data, error, isIdle, isBusy,
+- `cycle.action(name, {data, reset, reload, open, expect})` → `{status, data, error, isIdle, isBusy,
   isSuccess, isError, of(key), run(input)}`: a call of a server function that
   an event handler starts with `run`. It is idle in the markup; see
   [actions](../../docs/language.md#actions).

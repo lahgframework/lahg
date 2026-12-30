@@ -7,7 +7,7 @@ the [README of lahg_cli](../packages/lahg_cli/README.md#troubleshooting). Begin 
 ## Pages
 
 **Something does not change when it should.** Open the page and look for a warning in the
-terminal of `lahg dev` or the server's log: `… does not follow the state in the browser`. The usual reason is `filter` or a function of your own around state;
+terminal of `lahg dev` or the server's log: `… does not follow the state in the browser`. The usual reason is `reduce` or a function of your own around state;
 [the language](language.md#in-the-browser) shows what to write instead. Also check that it
 is state at all: a `let` in a component is evaluated once, on the server.
 

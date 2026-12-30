@@ -96,7 +96,7 @@ function Basket(props, cycle) {
         Tambah
       </button>
       <button type="button" onClick={() => items.value = []}>Kosongkan</button>
-      <ul>{items.value.map((item) => !item.done && <li key={item.id}>{item.name}</li>)}</ul>
+      <ul>{items.value.filter((item) => !item.done).map((item) => <li key={item.id}>{item.name}</li>)}</ul>
     </section>
   );
 }
@@ -106,13 +106,13 @@ export default Basket;
 
 ## Bagian yang mengikuti state
 
-Browser memperbarui teks, atribut, `&&`, `? :`, `map`, dan konstanta seperti `const total = price * count.value`.
+Browser memperbarui teks, atribut, `&&`, `? :`, `map`, `filter`, `find`, `some`, `every`, dan konstanta seperti `const total = price * count.value`.
 
 Bagian berikut hanya dihitung satu kali di server:
 
 | Penulisan | Pengganti |
 |---|---|
-| `items.value.filter(…).map(…)` | Kondisi di dalam `map`, seperti pada contoh `Basket` |
+| `items.value.reduce(…)` | Nilai dari server function, atau state tersendiri |
 | `if (open.value) return <A />` | `<div>{open.value ? <A /> : <B />}</div>` |
 | `let label` yang diisi ulang di dalam `if` | `const label = open.value ? 'a' : 'b'` |
 | `{format(count.value)}` dengan fungsi buatan sendiri | Ekspresi langsung di dalam markup |

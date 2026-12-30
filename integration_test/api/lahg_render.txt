@@ -47,6 +47,11 @@ class Effect
   void dispose()
   void run()
   void schedule()
+typedef ExpectedChange = Object? Function(Object?)
+class ExpectedValues
+  ExpectedValues(SharedValues _shared)
+  Object? withChanges(ReactiveState state, String key, Object? value)
+  void Function(bool) add(ReactiveState state, String key, Object? Function(Object?) change)
 abstract class HydrationDocument
   HydrationDocument()
   Iterable<String> get islandIds
@@ -86,8 +91,8 @@ class HydrationPlan
   bool get clean
   final List<HydrationMismatch> mismatches
   final List<IslandHydration> islands
-typedef IslandAction = ({String into, String? key, String? open, List<String> reload, List<String> reset})
-typedef IslandCall = ({String action, String args, ({String into, String? key, String? open, List<String> reload, List<String> reset})? options, Map<String, String> targets})
+typedef IslandAction = ({Map<String, String> expect, String into, String? key, String? open, List<String> reload, List<String> reset})
+typedef IslandCall = ({String action, String args, ({Map<String, String> expect, String into, String? key, String? open, List<String> reload, List<String> reset})? options, Map<String, String> targets})
 typedef IslandElement = ({String at, String? find})
 class IslandException implements Exception
   IslandException(String message)
@@ -227,10 +232,10 @@ bool changesStateOnly(List<Object?> steps)
 void clearStubs()
 Object? evaluateIsland(String source, {required Map<String, Object?> state, Object? event})
 bool isIslandTruthy(Object? value)
-Map<String, ({String into, String? key, String? open, List<String> reload, List<String> reset})> islandActions(String source)
+Map<String, ({Map<String, String> expect, String into, String? key, String? open, List<String> reload, List<String> reset})> islandActions(String source)
 String islandAttributeValue(Object? value)
 Map<String, String> islandAttributes(String source)
-({String action, String args, ({String into, String? key, String? open, List<String> reload, List<String> reset})? options, Map<String, String> targets}) islandCall(Object? value)
+({String action, String args, ({Map<String, String> expect, String into, String? key, String? open, List<String> reload, List<String> reset})? options, Map<String, String> targets}) islandCall(Object? value)
 bool islandDropsAttribute(Object? value)
 ({String at, String? find})? islandElement(Object? argument)
 Map<String, List<String>> islandEvents(String source)
@@ -259,7 +264,7 @@ HydrationPlan planHydration({required ClientPayload payload, required HydrationD
 ReconcileResult<N> reconcileList<N>(ReconcileHost<N> host, List<({Object? key, N node})> current, List<Object?> newKeys, N Function(Object?, int) create)
 Map<String, Object?>? rpcError(String body)
 Map<String, Object?> rpcFailure(int status, String body)
-void runIslandSteps(List<Object?> steps, Map<String, Object?> state, {Object? event, required void Function(({String action, String args, ({String into, String? key, String? open, List<String> reload, List<String> reset})? options, Map<String, String> targets}), Map<String, Object?>) call, required void Function(({String address, String method, String? values}), Map<String, Object?>) go, IslandPage? page})
+void runIslandSteps(List<Object?> steps, Map<String, Object?> state, {Object? event, required void Function(({String action, String args, ({Map<String, String> expect, String into, String? key, String? open, List<String> reload, List<String> reset})? options, Map<String, String> targets}), Map<String, Object?>) call, required void Function(({String address, String method, String? values}), Map<String, Object?>) go, IslandPage? page})
 ServiceStub service(String name, {ServiceStubConfig? config})
 void setFetchImpl(Future<Map<String, Object>> Function(String, Map<String, Object>) impl)
 Set<String> stateSetBy(List<Object?> steps)

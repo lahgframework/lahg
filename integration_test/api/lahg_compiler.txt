@@ -1,10 +1,12 @@
 library package:lahg_compiler/lahg_compiler.dart
 
 class ActionBinding
-  ActionBinding(String name, {StateCell? data, List<String> reload = const [], List<String> reset = const [], String? open})
+  ActionBinding(String name, {StateCell? data, List<String> reload = const [], List<String> reset = const [], String? open, Map<String, FunctionClosure> expect = const {}})
   StateCell? Function(String)? cellNamed
   final List<String> reload
   final List<String> reset
+  final Map<Island, Map<String, String>> expected
+  final Map<String, FunctionClosure> expect
   final StateCell? data
   final String name
   final String? open

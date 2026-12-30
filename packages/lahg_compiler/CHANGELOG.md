@@ -13,6 +13,12 @@
   reported, like everywhere else.
 - `cycle.window.confirm(text)` in a handler asks the visitor, and the handler goes on with the
   answer.
+- `filter`, `find`, `findIndex`, `some`, `every` and `map` with a function follow the state,
+  and work in handlers: `items.filter((item) => !item.done).map(…)`. Before, the browser could
+  not evaluate them, which was reported. `find` and `findIndex` are new.
+- `cycle.action(name, { expect: { tasks: (list, input) => … } })` shows the result before the
+  server has answered.
+- `a?.b().c()` is `null` when `a` is, and no error.
 
 ## 1.7.0
 

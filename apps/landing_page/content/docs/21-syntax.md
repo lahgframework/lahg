@@ -53,7 +53,7 @@ export default Products;
 | Pernyataan | `if`, `for`, `for…of`, `while`, `return`, `throw`, `try…catch` |
 | Operator | aritmetika, perbandingan, `&&`, `\|\|`, `??`, `?.`, `? :`, `...` |
 | Teks | `length`, `includes`, `startsWith`, `endsWith`, `indexOf`, `replace`, `replaceAll`, `slice`, `split`, `trim`, `toLowerCase`, `toUpperCase`, `padStart`, `repeat` |
-| Daftar | `length`, `map`, `filter`, `reduce`, `some`, `every`, `forEach`, `includes`, `indexOf`, `join`, `slice`, `concat`, `reverse`, `toSpliced` |
+| Daftar | `length`, `map`, `filter`, `find`, `findIndex`, `reduce`, `some`, `every`, `forEach`, `includes`, `indexOf`, `join`, `slice`, `concat`, `reverse`, `toSpliced` |
 | Bilangan | `toFixed`, `toPrecision` |
 
 ## Markup

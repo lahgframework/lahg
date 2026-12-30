@@ -447,6 +447,106 @@ class SharedValues {
 }
 
 // ---------------------------------------------------------------------------
+// Values that are shown before the server has answered
+// ---------------------------------------------------------------------------
+
+/// What a change that is expected makes of a value.
+typedef ExpectedChange = Object? Function(Object? before);
+
+/// Shows what values are going to be, on top of what they are.
+///
+/// Of a value with changes on their way it remembers what it is without them:
+/// a change that does not happen is taken back, and the others stay.
+class ExpectedValues {
+  ExpectedValues(this._shared);
+
+  final SharedValues _shared;
+  final Map<String, _Expected> _all = {};
+
+  /// Shows [change] for what [state] has under [key]: for the `data` of a query
+  /// when that is written behind it, as in `tasks.data`. Returns the end of the
+  /// wait, to be called with whether the change has happened.
+  void Function(bool hasHappened) add(
+    ReactiveState state,
+    String key,
+    ExpectedChange change,
+  ) {
+    final name = _shared.nameOf(state, key.split('.').first);
+    final now = _read(state, key);
+    var expected = _all[name];
+    if (expected == null || !identical(expected.shown, now)) {
+      // Whatever else has changed it has made the changes before its own.
+      expected = _all[name] = _Expected(now);
+    }
+    expected.changes.add(change);
+    _show(expected, state, key);
+    return (hasHappened) {
+      if (!expected!.changes.remove(change)) return;
+      if (hasHappened) expected.value = _changed(change, expected.value);
+      _shared.refresh(state);
+      if (identical(_all[name], expected) &&
+          identical(expected.shown, _read(state, key))) {
+        _show(expected, state, key);
+        if (expected.changes.isEmpty) _all.remove(name);
+      }
+    };
+  }
+
+  /// What to show for [value], which the server gave for [key] of [state].
+  Object? withChanges(ReactiveState state, String key, Object? value) {
+    final expected = _all.isEmpty ? null : _all[_shared.nameOf(state, key)];
+    if (expected == null) return value;
+    expected.value = value;
+    return expected.show();
+  }
+
+  static Object? _read(ReactiveState state, String key) =>
+      switch (key.split('.')) {
+        [final query, _] => switch (state.peek(query)) {
+          {'data': final data} => data,
+          _ => null,
+        },
+        _ => state.peek(key),
+      };
+
+  static void _show(_Expected expected, ReactiveState state, String key) {
+    final value = expected.show();
+    if (key.split('.') case [final query, _]) {
+      final now = state.peek(query);
+      state[query] = {
+        if (now is Map)
+          for (final MapEntry(:key, :value) in now.entries) '$key': value,
+        'data': value,
+      };
+    } else {
+      state[key] = value;
+    }
+  }
+
+  static Object? _changed(ExpectedChange change, Object? value) {
+    try {
+      return change(value);
+    } catch (_) {
+      return value; // nothing there yet that could change
+    }
+  }
+}
+
+class _Expected {
+  _Expected(this.value) : shown = value;
+
+  /// The value without the [changes] on their way.
+  Object? value;
+  Object? shown;
+  final List<ExpectedChange> changes = [];
+
+  Object? show() => shown = changes.fold(
+    value,
+    (value, change) => ExpectedValues._changed(change, value),
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Effects
 // ---------------------------------------------------------------------------
 

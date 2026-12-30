@@ -595,6 +595,9 @@ class BindingResolver {
       case CallExpression() when _isQuestion(node, scope):
         return _ask(node, scope);
       case CallExpression(callee: MemberExpression callee):
+        final function = _isListCall(node)
+            ? _handler(node.arguments.single, scope)
+            : null;
         return CallExpression(
           MemberExpression(
             _partly(callee.object, scope),
@@ -605,7 +608,9 @@ class BindingResolver {
             optional: callee.optional,
             span: callee.span,
           ),
-          _all(node.arguments, scope),
+          function == null
+              ? _all(node.arguments, scope)
+              : [_listFunction(function)],
           optional: node.optional,
           span: node.span,
         );
@@ -663,6 +668,91 @@ class BindingResolver {
         // Free functions, assignments, arrow functions and markup.
         throw const _Unresolvable();
     }
+  }
+
+  /// Whether [node] calls a method of a list with a function.
+  static bool _isListCall(CallExpression node) => switch (node) {
+    CallExpression(
+      callee: MemberExpression(
+        property: LiteralExpression(:final value),
+        computed: false,
+      ),
+      arguments: [
+        ArrowFunctionExpression() ||
+            IdentifierExpression() ||
+            MemberExpression(),
+      ],
+    ) =>
+      listMethods.contains(value),
+    _ => false,
+  };
+
+  /// How many functions of lists are around what is resolved now.
+  int _functions = 0;
+
+  /// [function], which a method of a list calls for every item, for the
+  /// browser.
+  Expression _listFunction(_Handler function) {
+    final id = ++_functions;
+    final given = ['\$item$id', '\$index$id'];
+    try {
+      return listFunction(given.first, given.last, _bodyWith(function, given));
+    } finally {
+      _functions--;
+    }
+  }
+
+  /// What [function] makes of the value of a state, `$was`, and of what an
+  /// action is called with, `$input`; `null` when the browser cannot know.
+  Expression? expected(FunctionClosure function) {
+    try {
+      _depth = 0;
+      _wholeValues = true;
+      return const ConstantFolding().expression(
+        _bodyWith(
+          _Handler(function.params, function.body, function.scope),
+          const [r'$was', r'$input'],
+        ),
+      );
+    } on _Unresolvable {
+      return null;
+    } finally {
+      _wholeValues = false;
+    }
+  }
+
+  /// What [function] returns, called with values that have the names [given]
+  /// in the browser.
+  Expression _bodyWith(_Handler function, List<String> given) {
+    final names = Scope()
+      ..origins = {for (final name in given) name: HeldOrigin(name)};
+    for (final name in given) {
+      names.define(name, null);
+    }
+    final local = Scope(function.scope)..tracked = true;
+    final readBefore = reads?.length;
+    for (final param in function.params) {
+      if (param.rest || param.defaultValue != null) {
+        throw const _Unresolvable();
+      }
+      _declare(
+        local,
+        param.name,
+        param.binding,
+        param.argIndex < 2 ? IdentifierExpression(given[param.argIndex]) : null,
+        names,
+      );
+    }
+    final body = switch (function.body) {
+      final Expression body => _resolve(body, local),
+      final body => _returned(body as List<Statement>, local),
+    };
+    // Nothing can be read of an element, or asked, once for every item.
+    if (reads?.length != readBefore) {
+      reads!.length = readBefore!;
+      throw const _Unresolvable();
+    }
+    return body;
   }
 
   /// Whether [target], in terms of the state, holds a status: a query, an
@@ -1238,6 +1328,18 @@ class BindingResolver {
         if (_reads(origin)) return true;
       } else if (call.callee case IdentifierExpression(name: 'useContext')) {
         return true; // what a provider holds may be state
+      }
+    }
+    for (final function in _listFunctionsIn(expression)) {
+      if (_bodyReads(
+        FunctionClosure(
+          params: function.params,
+          body: function.body,
+          isExpressionBody: function.isExpressionBody,
+          scope: scope,
+        ),
+      )) {
+        return true;
       }
     }
     for (final name in _identifiers(expression)) {
@@ -2199,6 +2301,27 @@ class BindingResolver {
         return calls;
       }();
 
+  /// The functions written in [expression] for the methods of lists, unless
+  /// they give markup.
+  static List<ArrowFunctionExpression> _listFunctionsIn(
+    Expression expression,
+  ) => _functionsIn[expression] ??= () {
+    final functions = <ArrowFunctionExpression>[];
+    void visit(Object node) {
+      if (node
+          case CallExpression(
+            arguments: [final ArrowFunctionExpression function],
+          )
+          when _isListCall(node) && _isEvaluableFunction(function)) {
+        functions.add(function);
+      }
+      if (node is! ArrowFunctionExpression) childrenOf(node).forEach(visit);
+    }
+
+    visit(expression);
+    return functions;
+  }();
+
   static Set<String> _collected(Expression expression) {
     final names = <String>{};
     collectIdentifiers(expression, names);
@@ -2211,6 +2334,13 @@ class BindingResolver {
       _evaluable[node] ??= switch (node) {
         LiteralExpression() || IdentifierExpression() => true,
         CallExpression(:final callee) when callee is! MemberExpression => false,
+        CallExpression(
+          :final callee,
+          arguments: [final ArrowFunctionExpression function],
+        ) =>
+          _isListCall(node) &&
+              _isEvaluable(callee) &&
+              _isEvaluableFunction(function),
         CallExpression() ||
         MemberExpression() ||
         BinaryExpression() ||
@@ -2228,7 +2358,20 @@ class BindingResolver {
         _ => false,
       };
 
+  static bool _isEvaluableFunction(ArrowFunctionExpression function) =>
+      switch (function.body) {
+        final Expression body => _isEvaluable(body),
+        // The rest is known when it is resolved.
+        final body => !(body as List<Statement>).any(_hasMarkup),
+      };
+
+  static bool _hasMarkup(Object node) =>
+      node is JsxExpression || childrenOf(node).any(_hasMarkup);
+
   // Modules are parsed once and rendered often.
+  static final Expando<List<ArrowFunctionExpression>> _functionsIn = Expando(
+    'functions',
+  );
   static final Expando<Set<String>> _names = Expando('names');
   static final Expando<List<CallExpression>> _calls = Expando('calls');
   static final Expando<bool> _evaluable = Expando('evaluable');

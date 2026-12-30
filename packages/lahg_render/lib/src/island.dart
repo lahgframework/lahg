@@ -177,6 +177,11 @@ IslandAction? _callOptions(Map<Object?, Object?> value) {
     open: text('open'),
     reload: names('reload'),
     reset: names('reset'),
+    expect: {
+      for (final MapEntry(:key, :value) in value.entries)
+        if (key is String && key.startsWith('expect:'))
+          key.substring(7): '$value',
+    },
   );
 }
 
@@ -205,7 +210,9 @@ Map<String, Map<String, String>> islandRpcTargets(String source) {
 /// those that are a `cycle.action()`: `into` is its key, and `key` the source
 /// of what tells one run from another, as in `finish.of(task.id)`. After a
 /// success the state `reset` names goes back to its first value, the queries
-/// `reload` names are asked again, and the page `open` is opened.
+/// `reload` names are asked again, and the page `open` is opened. `expect` has,
+/// for a state or the `data` of a query, the source of what it will be, made of
+/// what it is, `$was`, and of the `$input` of the call.
 ///
 /// ```dart
 /// islandActions('{"click":{"action":"tasks.add","into":"add","reset":"title open"}}');
@@ -230,6 +237,7 @@ typedef IslandAction = ({
   String? open,
   List<String> reload,
   List<String> reset,
+  Map<String, String> expect,
 });
 
 /// `data-lahg-go` → DOM event name → what a handler does with
@@ -741,15 +749,22 @@ Object? evaluateIsland(
 /// `count + 1` is inspected, never executed.
 Set<String> islandExpressionIdentifiers(String source) {
   final found = <String>{};
+  final own = <String?>{};
   final stack = <_Node>[_parse(source)];
   while (stack.isNotEmpty) {
     final node = stack.removeLast();
+    if (node case _Function(:final item, :final index)) {
+      own
+        ..add(item)
+        ..add(index);
+    }
     if (node case _Ident(:final name)) {
       if (name != r'$event') found.add(name);
     }
     stack.addAll(_childrenOf(node));
   }
-  return found;
+  // The compiler calls them like nothing else.
+  return found.difference(own);
 }
 
 /// Sub-expressions of [node] — every child that can read state.
@@ -771,6 +786,7 @@ List<_Node> _childrenOf(_Node node) => switch (node) {
   ],
   _ComputedEntry(:final key, :final value) => <_Node>[key, value],
   _Spread(:final target) => <_Node>[target],
+  _Function(:final body) => <_Node>[body],
 };
 
 /// Thrown for anything outside the island subset.
@@ -794,6 +810,7 @@ class _Token {
 /// the dot of an optional chain).
 const List<String> _punctuation = <String>[
   '...',
+  '=>',
   '===',
   '!==',
   '==',
@@ -1115,6 +1132,15 @@ class _Spread extends _Node {
   final _Node target;
 }
 
+/// `item => body` or `(item, index) => body`, for a method of a list.
+class _Function extends _Node {
+  const _Function(this.item, this.index, this.body);
+
+  final String item;
+  final String? index;
+  final _Node body;
+}
+
 // ---------------------------------------------------------------------------
 // Parser
 // ---------------------------------------------------------------------------
@@ -1309,6 +1335,7 @@ class _Parser {
         return _Template(_templateParts(token.text));
       case _Kind.identifier:
         next();
+        if (at('=>')) return _function(token.text, null);
         switch (token.text) {
           case 'true':
             return const _Literal(true);
@@ -1325,6 +1352,12 @@ class _Parser {
         if (token.text == '(') {
           next();
           final inner = expression();
+          if (inner is _Ident && at(',')) {
+            next();
+            final index = expectIdentifier();
+            expect(')');
+            return _function(inner.name, index);
+          }
           expect(')');
           return inner;
         }
@@ -1371,6 +1404,11 @@ class _Parser {
         break;
     }
     _fail('unexpected "${token.text}" in expression "$source"');
+  }
+
+  _Node _function(String item, String? index) {
+    expect('=>');
+    return _Function(item, index, expression());
   }
 
   String _objectKey() {
@@ -1425,12 +1463,16 @@ class _Evaluator {
   final Map<String, Object?> state;
   final Object? event;
 
+  /// What the functions around [eval] are called with now.
+  final Map<String?, Object?> _given = {};
+
   Object? eval(_Node node) {
     switch (node) {
       case _Literal(:final value):
         return value;
       case _Ident(:final name):
         if (name == r'$event') return event;
+        if (_given.containsKey(name)) return _given[name];
         if (!state.containsKey(name)) {
           _fail('"$name" is not island state');
         }
@@ -1440,13 +1482,21 @@ class _Evaluator {
         // `a?.b` short-circuits: the property is not even read.
         if (optional && target == null) return null;
         return _member(target, index != null ? eval(index) : name);
-      case _Call(:final callee, :final arguments, :final optional):
+      case _Call(:final callee, :final arguments):
         if (callee is! _Member) {
           _fail('only method calls are available in the browser runtime');
         }
         final target = eval(callee.object);
-        if (optional && target == null) return null;
+        if (target == null && _isOptional(node)) return null;
         final name = callee.name ?? '${eval(callee.index!)}';
+        if (arguments case [_Function(:final item, :final index, :final body)]
+            when target is List) {
+          return callListMethod(target, name, (value, i) {
+            _given[item] = value;
+            _given[index] = i;
+            return eval(body);
+          });
+        }
         return _invoke(target, name, [for (final arg in arguments) eval(arg)]);
       case _Binary(:final left, :final operator, :final right):
         final value = eval(left);
@@ -1502,10 +1552,17 @@ class _Evaluator {
           );
         }
         return buffer.toString();
-      case _Spread():
-        _fail('...spread is only valid inside a literal');
+      case _Spread() || _Function():
+        _fail('unexpected ... or => in an expression');
     }
   }
+
+  /// Whether there is a `?.` in the chain [node] ends.
+  static bool _isOptional(_Node node) => switch (node) {
+    _Member(:final object, :final optional) => optional || _isOptional(object),
+    _Call(:final callee, :final optional) => optional || _isOptional(callee),
+    _ => false,
+  };
 
   // -- members and methods --------------------------------------------------
 

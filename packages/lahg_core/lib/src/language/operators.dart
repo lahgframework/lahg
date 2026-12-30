@@ -220,6 +220,54 @@ Object? callMethod(Object? target, String name, List<Object?> args) =>
       _ => noSuchMethodResult,
     };
 
+/// The methods of a list that [callListMethod] knows.
+const Set<String> listMethods = {
+  'map',
+  'filter',
+  'find',
+  'findIndex',
+  'some',
+  'every',
+};
+
+/// Calls the method [name] of [list] that asks [function] for every item and
+/// its index, or returns [noSuchMethodResult].
+Object? callListMethod(
+  List<Object?> list,
+  String name,
+  Object? Function(Object? item, int index) function,
+) {
+  if (name == 'map') {
+    return [for (final (i, item) in list.indexed) function(item, i)];
+  }
+  if (!listMethods.contains(name)) return noSuchMethodResult;
+  final found = <Object?>[];
+  for (final (i, item) in list.indexed) {
+    final holds = isTruthy(function(item, i));
+    switch (name) {
+      case 'filter':
+        if (holds) found.add(item);
+      case 'every':
+        if (!holds) return false;
+      default:
+        if (holds) {
+          return switch (name) {
+            'find' => item,
+            'findIndex' => i,
+            _ => true,
+          };
+        }
+    }
+  }
+  return switch (name) {
+    'filter' => found,
+    'every' => true,
+    'some' => false,
+    'find' => null,
+    _ => -1,
+  };
+}
+
 Object? _ofText(String target, String name, List<Object?> args) {
   final length = target.length;
   switch (name) {

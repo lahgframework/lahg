@@ -159,9 +159,9 @@ void _islands() {
   );
   _expect(
     'an rpc binding of an action names its state and the run',
-    '${islandActions('{"click":{"action":"x.y","into":"add"},"input":{"action":"x.z","into":"drop","key":"task.id","reset":"title open","reload":"a.b","open":"/a/:id"},"blur":{"action":"x.y"}}')}',
-    '{click: (into: add, key: null, open: null, reload: [], reset: []), '
-        'input: (into: drop, key: task.id, open: /a/:id, reload: [a.b], reset: [title, open])}',
+    '${islandActions('{"click":{"action":"x.y","into":"add"},"input":{"action":"x.z","into":"drop","key":"task.id","reset":"title open","reload":"a.b","open":"/a/:id","expect:l.data":"[]"},"blur":{"action":"x.y"}}')}',
+    '{click: (expect: {}, into: add, key: null, open: null, reload: [], reset: []), '
+        'input: (expect: {l.data: []}, into: drop, key: task.id, open: /a/:id, reload: [a.b], reset: [title, open])}',
   );
   _expect(
     'a navigation says how and where',

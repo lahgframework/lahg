@@ -168,6 +168,9 @@ ReactiveState _newState(Map<String, Object?> values) {
 /// stays as long as the page, also while no island on it shows it.
 final SharedValues _sharedValues = SharedValues(onChange: _keptValues.save);
 
+/// What actions on their way are going to change.
+final ExpectedValues _expectedValues = ExpectedValues(_sharedValues);
+
 /// Those that other pages of the site have as well: `{ keep: true }`.
 final KeptValues _keptValues = KeptValues();
 
@@ -1991,8 +1994,13 @@ Future<void> _resolveQuery(
       'fields': <String, Object?>{},
     });
   }
-  if (answer.failure case final failure?) return put('error', data, failure);
-  put('success', answer.data);
+  if (answer.failure case final failure?) {
+    // What it has now: an action may have taken something back meanwhile.
+    final now = state[query.key];
+    return put('error', now is Map ? now['data'] : data, failure);
+  }
+  if (asked[query.key] != turn) return;
+  put('success', _expectedValues.withChanges(state, query.key, answer.data));
 }
 
 /// Handles one event for the island [target] belongs to.
@@ -2347,15 +2355,20 @@ void _runAction(
 
   final sent = {for (final name in options.reset) name: state[name]};
   put('busy', before['data']);
+  final expected = _expect(state, options.expect, args);
   enqueue(() async {
     final answer = await _post(action, args);
     // The island may have ended meanwhile, and others go on.
     _sharedValues.refresh(state);
-    if (answer.failure case final failure?) {
-      return put('error', before['data'], failure);
+    final failure = answer.failure;
+    for (final end in expected) {
+      end(failure == null);
     }
+    if (failure != null) return put('error', before['data'], failure);
     put('success', answer.data);
-    if (data != null) state[data] = answer.data;
+    if (data != null) {
+      state[data] = _expectedValues.withChanges(state, data, answer.data);
+    }
     sent.forEach((name, value) {
       // What was typed or opened since belongs to the next run.
       if (jsonEquals(state[name], value)) {
@@ -2369,6 +2382,25 @@ void _runAction(
     }
     _reloadQueries(options.reload);
   });
+}
+
+/// Shows what the changes [sources] make of [state], for a call with [input].
+/// They see the rest of the state as it is now.
+List<void Function(bool hasHappened)> _expect(
+  ReactiveState state,
+  Map<String, String> sources,
+  Object? input,
+) {
+  if (sources.isEmpty) return const [];
+  final scope = {...state, r'$input': input};
+  return [
+    for (final MapEntry(:key, value: source) in sources.entries)
+      _expectedValues.add(
+        state,
+        key,
+        (was) => evaluateIsland(source, state: {...scope, r'$was': was}),
+      ),
+  ];
 }
 
 /// The answer to a call of the server: what it returned, in `data` or, from
