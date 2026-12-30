@@ -382,6 +382,10 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   Set<String>? _scannedFiles;
   List<String>? _scannedPages;
 
+  /// Pages with an ending like `.LAH`, by their path with `.lah`: a page has
+  /// the same address where file names keep case apart.
+  Map<String, String> _otherEndings = const {};
+
   /// Files that were pages before LAHG 2.0, or their components.
   List<String> _formerPages = const [];
   static final RegExp _wasPage = RegExp(r'\.(html|jsx)$', caseSensitive: false);
@@ -401,6 +405,7 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     final files = <String>{};
     final pagePaths = <String>{};
     final former = <String>[];
+    final otherEndings = <String, String>{};
     _walk(root, files, <String>{});
     for (final normalized in files) {
       if (!normalized.startsWith(base)) continue;
@@ -411,12 +416,17 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
         if (_wasPage.hasMatch(normalized)) former.add(normalized);
         continue;
       }
+      if (!normalized.endsWith('.lah')) {
+        final stem = normalized.substring(0, normalized.length - 4);
+        otherEndings['$stem.lah'] = normalized;
+      }
       if (_isErrorPage(relative)) continue;
 
       pagePaths.add(normalized);
     }
     _scannedFiles = files;
     _scannedPages = pagePaths.toList()..sort();
+    _otherEndings = otherEndings;
     _formerPages = former..sort();
     _scannedAt = DateTime.now();
     _scanDirty = false;
@@ -2047,6 +2057,7 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     final prefix = rootPath.endsWith('/') ? rootPath : '$rootPath/';
     if (!joined.startsWith(prefix)) return null;
     if (_fileSet.contains(joined)) return joined;
+    if (_otherEndings[joined] case final file?) return file;
     if (File(joined).existsSync()) return joined;
     return null;
   }

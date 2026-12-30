@@ -171,6 +171,8 @@ void main() {
       expect((await server.get('/')).body, contains('HOME'));
       expect((await server.get('/shop')).body, contains('SHOP'));
       expect((await server.get('/Big')).body, contains('BIG'));
+      // Also where file names keep case apart, as on Linux.
+      expect(server.server.lahg.resolvePage('/Big'), endsWith('/Big.LAH'));
       final lost = await server.get('/nowhere');
       expect((lost.status, lost.body.contains('LOST')), (404, true));
       expect(server.server.lahg.pageConflicts, isEmpty);
@@ -319,6 +321,26 @@ void main() {
           expect(lahg.pageAddressOf(path), '/', reason: path);
         }
       }
+    });
+
+    test('and the page of errors are found with an ending like .LAH', () {
+      final lahg = app(
+        {
+          'views/Home.LAH': page('HOME'),
+          'views/shop/index.Lah': page('SHOP'),
+          'views/404.LAH': page('LOST'),
+          'views/_part.LAH': page('PRIVATE'),
+        },
+        'Home.lah',
+        views: 'views',
+      );
+      expect(lahg.pages, ['/', '/shop']);
+      expect(lahg.pageConflicts, isEmpty);
+      expect(lahg.resolvePage('/'), endsWith('/Home.LAH'));
+      expect(lahg.resolvePage('/shop'), endsWith('/shop/index.Lah'));
+      expect(lahg.resolvePage('/404'), isNull);
+      expect(lahg.resolvePage('/404', errorPage: true), endsWith('/404.LAH'));
+      expect(lahg.resolvePage('/_part'), isNull);
     });
 
     test('may be anywhere among the pages, and without a folder for them', () {
