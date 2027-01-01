@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Markup that is looked up by state, `{{ busy: <A />, success: <B /> }[tasks.status]}`, is reported as
+  LAHG2001: the browser never changed it, and nobody said so.
+- A handler or a value that calls a method there is not, such as `setItems(items.sort())`, is
+  reported as LAHG2001 and left out of the page. It used to be sent, and failed in the browser.
+- `LahgRuntime.tryPage` reports calls of methods that `cycle`, texts, lists and numbers do not have.
+- `LahgErrorCodes.constantAssigned`, LAHG2009, `duplicateName`, LAHG2010, `missingComma`, LAHG2011, and
+  `unusedMarkup`, LAHG2012. `Parser.missingCommas` and `VariableDeclaration.isConstant`.
+
 ## 2.3.0
 
 - `LahgErrorCodes.unknownFunction`, LAHG2007, and `LahgErrorCodes.unknownPage`, LAHG2008.

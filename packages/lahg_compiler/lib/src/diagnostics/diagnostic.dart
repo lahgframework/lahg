@@ -227,6 +227,18 @@ abstract final class LahgErrorCodes {
   /// address.
   static const String unknownPage = 'LAHG2008';
 
+  /// A warning: a `const` is assigned to again.
+  static const String constantAssigned = 'LAHG2009';
+
+  /// A warning: two things of the same name are declared in one place.
+  static const String duplicateName = 'LAHG2010';
+
+  /// A warning: there is no comma between two items.
+  static const String missingComma = 'LAHG2011';
+
+  /// A warning: markup that is neither returned nor put anywhere.
+  static const String unusedMarkup = 'LAHG2012';
+
   /// A warning: handler cannot be derived for the browser.
   static const String nonAnalyzableHandler = 'LAHG2001';
 }

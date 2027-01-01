@@ -597,6 +597,16 @@ class BindingResolver {
       case CallExpression() when _isQuestion(node, scope):
         return _ask(node, scope);
       case CallExpression(callee: MemberExpression callee):
+        // Written into the page, it would fail once somebody clicks.
+        if (callee
+            case MemberExpression(
+              property: LiteralExpression(:final value),
+              computed: false,
+              optional: false,
+            )
+            when !node.optional && !isMethodName('$value')) {
+          throw const _Unresolvable();
+        }
         final function = _isListCall(node)
             ? _handler(node.arguments.single, scope)
             : null;

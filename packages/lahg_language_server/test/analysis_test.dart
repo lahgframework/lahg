@@ -55,7 +55,7 @@ function Page({ items, ...rest }, cycle) {
   for (const item of items) { total += item.n; }
   for (let i = 0; i < 3; i++) { total += i; }
   try { helper(total); } catch (e) { total = e; }
-  useEffect(() => { document.title = 'x'; }, []);
+  useEffect(() => { helper(total); }, []);
   return (
     <Theme.Provider value={rest}>
       <title>{`Total \${total}`}</title>
@@ -97,6 +97,205 @@ export default P;
           '6:19 LAHG1009 undefined name "b"',
         ],
       );
+    });
+
+    group('a mistake that runs', () {
+      /// [code] in the body of a component, without the place in the line.
+      List<String> inBody(String code) => [
+        for (final found in check('function P({ items, on }, cycle) {$code}'))
+          found.substring(found.indexOf(' ') + 1),
+      ];
+
+      test('a name that is not there, where code runs later', () {
+        expect(inBody('return <b onClick={() => items(nope)} />;'), [
+          'LAHG1009 undefined name "nope"',
+        ]);
+        expect(inBody('useEffect(() => { document.title = on; });'), [
+          'LAHG1009 undefined name "document"',
+        ]);
+        expect(inBody('total = 1; return total;'), [
+          'LAHG1009 undefined name "total"',
+        ]);
+      });
+
+      test('a name that is not there yet', () {
+        const early = 'LAHG1009 "a" is used before it is declared';
+        expect(inBody('const b = a; const a = 1; return b;'), [early]);
+        expect(inBody('const a = a + 1; return a;'), [early]);
+        expect(inBody('const b = a(); function a() { return b; }'), [early]);
+        // By the time these run, it is.
+        expect(inBody('const b = () => a; const a = 1; return b();'), isEmpty);
+        expect(inBody('const b = <i>{a}</i>; const a = 1; return b;'), isEmpty);
+        expect(
+          check(
+            'export default App;\nfunction App() { return n; }\nconst n = 1;',
+          ),
+          isEmpty,
+        );
+      });
+
+      test('a const that changes', () {
+        const again = 'LAHG2009 "a" is a const, and is assigned to again';
+        expect(inBody('const a = 1; a = 2; return a;'), [again]);
+        expect(inBody('const a = 1; a++; return a;'), [again]);
+        expect(inBody('const [a] = items; a += 1; return a;'), [again]);
+        expect(inBody('let a = 1; a = 2; return a;'), isEmpty);
+        expect(inBody('const a = { b: 1 }; a.b = 2; return a;'), isEmpty);
+        final found = project.check(
+          write(
+            'views/p.lah',
+            'function P(p, cycle) { const n = cycle.state(0); return <b onClick={() => n++}>{n.value}</b>; }',
+          ),
+        );
+        expect(
+          found.firstWhere((d) => d.code == 'LAHG2009').suggestion,
+          'change the state with n.value',
+        );
+      });
+
+      test('a name that is declared twice', () {
+        const twice =
+            'LAHG2010 "a" is declared already, and this one replaces it';
+        expect(inBody('const a = 1; const a = 2; return a;'), [twice]);
+        expect(inBody('const a = 1; function a() {} return a;'), [twice]);
+        expect(inBody('const a = 1; if (on) { const a = 2; } return a;'), []);
+        expect(
+          inBody('const [_, a] = on; const [_, b] = on; return a + b;'),
+          [],
+        );
+      });
+
+      test('a comma that is missing', () {
+        const comma = 'LAHG2011 there is no comma before this';
+        for (final code in [
+          '[1 2]', '{ a: 1 b: 2 }', 'on(1 2)', '`\${[1 2]}`', //
+        ]) {
+          expect(inBody('const a = $code; return a;'), [comma], reason: code);
+        }
+        expect(check('function f(a b) { return a + b; }\nexport default f;'), [
+          '1:14 $comma',
+        ]);
+        expect(
+          inBody('const a = [1, 2,]; const { b, } = { b: a, }; return b;'),
+          isEmpty,
+        );
+      });
+
+      test('markup that is not returned', () {
+        const lost = 'LAHG2012 this markup is not shown';
+        expect(inBody('<b>a</b>;'), [lost]);
+        expect(inBody('on && <b>a</b>;'), [lost]);
+        expect(inBody('return items.map((x) => { <i>{x}</i> });'), [lost]);
+        expect(inBody('on(<b>a</b>); return <b>a</b>;'), isEmpty);
+      });
+
+      test('a method that is not there', () {
+        String no(String name) => 'LAHG1010 there is no method "$name"';
+        for (final (code, name) in [
+          ("'a'.toUpprCase()", 'toUpprCase'),
+          ('[2, 1].sort()', 'sort'),
+          ('items.sort()', 'sort'),
+          ('items.filter(on).sort((a, b) => a - b)', 'sort'),
+          ('items.map((x) => x.tags.flat())', 'flat'),
+          ('(items ?? []).sort()', 'sort'),
+        ]) {
+          expect(inBody('return $code;'), [no(name)], reason: code);
+        }
+        expect(
+          inBody(
+            'const l = cycle.state([]); return <b onClick={() => l.value.push(1)}>{l.value.length}</b>;',
+          ),
+          [no('push')],
+        );
+        expect(
+          inBody(
+            "const q = cycle.query('a.b'); return <b>{q.data.keys()}</b>;",
+          ),
+          [no('keys')],
+        );
+      });
+
+      test('but not one that somebody may have written', () {
+        for (final code in [
+          "on.sort('name')",
+          'on.close()',
+          'on.sort?.()',
+          'items[0].render()',
+        ]) {
+          expect(inBody('return $code;'), isEmpty, reason: code);
+        }
+        expect(
+          inBody('const t = [{ show: () => 1 }]; return t[0].show();'),
+          isEmpty,
+        );
+        expect(
+          inBody('const t = { sort: () => 1 }; return t.sort();'),
+          isEmpty,
+        );
+        expect(
+          check(
+            'function useT() { return { flat: () => 1 }; }\n'
+            'function P() { const t = useT(); return t.flat(); }\nexport default P;',
+          ),
+          isEmpty,
+        );
+      });
+
+      test('a member that cycle does not have, once', () {
+        expect(
+          check(
+            'function P(p, cycle) { const a = cycle.stat(1); return <b>{a}</b>; }\nexport default P;',
+          ),
+          ['1:34 LAHG1010 a UICycle has no method "stat"'],
+        );
+        expect(check("export default () => <b>{'a'.trm()}</b>;"), hasLength(1));
+      });
+    });
+
+    group('a name that is almost another one', () {
+      const code = 'LAHG2005';
+
+      test('of an attribute', () {
+        expect(
+          check(
+            'const a = <p clasName="a"><a hreff="/">a</a><b onClik={a} /><i aria-lable="a" /></p>;',
+          ),
+          [
+            '1:14 $code no browser knows the attribute "clasName"',
+            '1:30 $code no browser knows the attribute "hreff"',
+            '1:48 $code no browser knows the attribute "onClik"',
+            '1:64 $code no browser knows the attribute "aria-lable"',
+          ],
+        );
+        for (final tag in [
+          '<div class="a" data-tilte="b" x-tilte="c" onPointerLeave={a} />',
+          '<my-box tilte="a" />',
+          '<svg viewBox="0 0 1 1"><path d="M0" strokeWidth="2" /></svg>',
+          '<input size="3" list="a" autofocus enterKeyHint="go" />',
+          '<td headers="a" /><p foo="bar" />',
+        ]) {
+          expect(check('const a = <>$tag</>;'), isEmpty, reason: tag);
+        }
+      });
+
+      test('of a prop', () {
+        write('views/card.lah', '''
+export function Card({ title, size }) { return <b>{title}{size}</b>; }
+export function Open({ title, ...rest }) { return <b {...rest}>{title}</b>; }
+export function All(props) { return <b>{props.title}</b>; }
+''');
+        const import = "import { Card, Open, All } from './card.lah';\n";
+        expect(
+          check('${import}const a = <><Card titel="a" /><Open /><All /></>;'),
+          ['2:19 $code <Card> takes no "titel"'],
+        );
+        expect(
+          check(
+            '${import}const a = <><Card title="a" sizes="b" key="c" other="d" /><Open titel="a" /><All titel="a" /></>;',
+          ),
+          ['2:29 $code <Card> takes no "sizes"'],
+        );
+      });
     });
 
     test('an attribute of another framework does nothing', () {

@@ -76,8 +76,12 @@ class VariableDeclaration extends Statement {
     this.pattern,
     required this.initializer,
     this.nameSpan,
+    this.isConstant = false,
     super.span,
   });
+
+  /// Whether it is a `const`, whose names are not assigned to again.
+  final bool isConstant;
 
   /// Simple binding (`const x = ...`); `null` when [pattern] is set.
   final String? name;

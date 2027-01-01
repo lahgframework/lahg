@@ -979,6 +979,33 @@ void _reported() {
     "$n const over = () => n > 2; return <p title={over() ? 'a' : 'b'}>$button</p>;",
     'does not follow the state',
   );
+  for (final (what, markup) in [
+    ('written there', "{ busy: <b>a</b>, error: <i>b</i> }[t.status]"),
+    ('of a constant', 'views[t.status]'),
+    ('in a list', '[<b>a</b>, <i>b</i>][n]'),
+  ]) {
+    reports(
+      'markup looked up by state, $what',
+      "$n const t = cycle.query('a.b'); "
+          'const views = { busy: <b>a</b>, error: <i>b</i> }; '
+          'return <div>{$markup}$button</div>;',
+      'stays the one that the server chose',
+    );
+  }
+  for (final call in ['[n, 2].sort()[0]', "'a'.toUpprCase()", 'n.round()']) {
+    reports(
+      'a handler with a method there is not, $call',
+      '$n return <button onClick={() => setN($call)}>{n}</button>;',
+      'cannot evaluate',
+    );
+    _equal(
+      'which the page does not have, $call',
+      _render('$n return <button onClick={() => setN($call)}>{n}</button>;')
+          .html
+          .contains('data-lahg-on'),
+      false,
+    );
+  }
   reports(
     'useEffect without a list',
     '$n useEffect(() => { if (n < 3) setN(n + 1); }); return <p>{n}</p>;',

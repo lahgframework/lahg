@@ -230,6 +230,14 @@ class FunctionClosure {
   final Scope scope;
 }
 
+/// A call of a method that its target does not have.
+class _NoMethod extends LahgException {
+  _NoMethod(super.message, {required this.isCertain});
+
+  /// Whether no data would make a difference.
+  final bool isCertain;
+}
+
 /// A module that a compiler plugin does not accept.
 class ModuleRejected extends LahgException {
   ModuleRejected(this.diagnostic)
@@ -873,12 +881,23 @@ class LahgRuntime {
       }
     } on CycleUseException catch (error) {
       rc.misuses.add(error);
-    } catch (_) {
-      // Without data that was to be expected.
+    } catch (error) {
+      // Without data most of them were to be expected.
+      if (error is LahgException) Evaluator._noteMissing(error, rc);
     }
     _evaluator.checkSharedNames(rc);
     return [
       for (final error in rc.misuses) ?diagnosticOf(error, file: path),
+      for (final error in rc.missing)
+        Diagnostic(
+          code: LahgErrorCodes.notAFunction,
+          message: error.message,
+          severity: DiagnosticSeverity.warning,
+          file: error.file ?? path,
+          line: error.span?.start.line,
+          column: error.span?.start.column,
+          span: error.span,
+        ),
       for (final (message, span) in rc.withoutEffect)
         Diagnostic(
           code: LahgErrorCodes.nonAnalyzableHandler,
@@ -2209,10 +2228,16 @@ class Evaluator {
       }
       if (method == null) {
         if (expression.optional) return null;
-        throw LahgException(
-          target == null
-              ? 'cannot call "$key" of null'
-              : '${_describe(target)} has no method "$key"',
+        if (target == null) throw LahgException('cannot call "$key" of null');
+        throw _NoMethod(
+          '${_describe(target)} has no method "$key"',
+          // An object may only lack it because the page has no data.
+          isCertain: switch (target) {
+            String() || List() || num() =>
+              !isMethodName('$key') && key != 'forEach' && key != 'reduce',
+            UICycle() || CycleQuery() || CycleAction() => true,
+            _ => false,
+          },
         );
       }
       final frame = rc?.currentFrame;
@@ -3442,7 +3467,8 @@ class Evaluator {
           rc.misuses.add(error);
         }
         return null;
-      } on LahgException {
+      } on LahgException catch (error) {
+        _noteMissing(error, rc);
         return null;
       }
     }
@@ -3880,10 +3906,43 @@ class Evaluator {
     if (_decidedBranch(expression, scope, rc) == null &&
         !resolver.isFixed(expression, scope) &&
         _bindingSource(expression, scope, rc, requireState: false) == null) {
+      if (expression case MemberExpression(computed: true, :final property)
+          when _evaluatesToMarkup(expression, scope, rc)) {
+        rc.warnWithoutEffect(
+          'markup that is looked up by {${_sketch(property)}} stays the one that '
+          'the server chose: write a condition for each, as in '
+          '{${_sketch(property)} === … && <p>…</p>}',
+          expression.span,
+        );
+        return true;
+      }
       _warnStays(expression, rc);
       return true;
     }
     return false;
+  }
+
+  bool _evaluatesToMarkup(
+    Expression expression,
+    Scope scope,
+    RenderContext rc,
+  ) {
+    try {
+      return switch (evalExpr(expression, scope, rc)) {
+        BoundJsx() || JsxNode() => true,
+        _ => false,
+      };
+    } on LahgException {
+      return false;
+    }
+  }
+
+  /// Remembers [error], met while a page was tried, when it does not come from
+  /// the data the page was tried without.
+  static void _noteMissing(LahgException error, RenderContext rc) {
+    if (error is! _NoMethod || !error.isCertain) return;
+    if (rc.missing.any((other) => other.span == error.span)) return;
+    rc.missing.add(error);
   }
 
   /// Whether [expression] stands for markup, which follows the state by
@@ -3914,7 +3973,12 @@ class Evaluator {
     }
     return switch (value) {
       null || num() || String() || bool() || List() || Map() => false,
-      _ => true,
+      // `{ busy: <A />, success: <B /> }[tasks.status]`: the browser has only
+      // the one that was chosen.
+      _ =>
+        expression is! MemberExpression ||
+            !expression.computed ||
+            rc.resolver(this)!.isFixed(expression.property, scope),
     };
   }
 

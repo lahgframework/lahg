@@ -30,6 +30,23 @@ Object? binaryOperation(String operator, Object? left, Object? right) =>
 Object? callMethod(Object? target, String name, List<Object?> args) =>
     _checked(() => language.callMethod(target, name, args));
 
+/// Whether a text, a list or a number has a built-in method [name] that the
+/// browser has too. What a value is, is not always known before it is there.
+bool isMethodName(String name) => _methods[name] ??=
+    language.listMethods.contains(name) ||
+    const ['', <Object?>[], 0].any((target) {
+      try {
+        return !identical(
+          language.callMethod(target, name, const []),
+          language.noSuchMethodResult,
+        );
+      } on ArgumentError {
+        return true; // only the arguments are missing
+      }
+    });
+
+final Map<String, bool> _methods = {};
+
 T _checked<T>(T Function() work) {
   try {
     return work();

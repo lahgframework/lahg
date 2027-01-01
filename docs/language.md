@@ -40,6 +40,28 @@ where all of this is easy, and pass it as props.
 - A list index that is no whole number, or far beyond the end, is an error when written.
 - Props and other values from Dart that cannot be changed say so when code tries to.
 - A loop ends with an error after 1,000,000 rounds, endless recursion with one too.
+- A function is there from where it is declared on, like a `const`. Code that runs later, such as a
+  handler or another function, may use what is declared below it.
+
+## Mistakes that run
+
+Some code is wrong and runs all the same, or fails only once a page is opened or a button is
+clicked. `lahg analyze`, `lahg build` and the editor warn of it:
+
+| | |
+|---|---|
+| LAHG1009 | a name that nobody declares, also in handlers and effects, or that is used before it is declared |
+| LAHG1010 | a method that texts, lists, numbers or `cycle` do not have, such as `items.sort()` |
+| LAHG2001 | markup that is looked up by state, `{{ busy: <A />, success: <B /> }[tasks.status]}`: the browser has only the one that the server chose |
+| LAHG2005 | an attribute or a prop that is almost another one: `<a hreff="/">`, `<Card titel="Tea" />` |
+| LAHG2009 | a `const` that is assigned to again. The value changes, unlike in JavaScript |
+| LAHG2010 | a name that is declared twice in one place: the second one counts |
+| LAHG2011 | a missing comma, as in `[1 2]`, which is read as two items |
+| LAHG2012 | markup that is a statement of its own: there is no `return` before it |
+
+With `--strict` a warning is a failure. What a value is, is not always known: nothing is said about
+`table.close()`, since `table` may have such a function, and nothing about a prop of a component with
+`...rest`.
 
 ## Markup
 
