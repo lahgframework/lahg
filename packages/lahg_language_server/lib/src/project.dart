@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:lahg_compiler/lahg_compiler.dart';
 
 import 'foreign.dart';
+import 'imports.dart';
 import 'module.dart';
 import 'needs.dart';
 
@@ -201,23 +202,23 @@ class LahgProject {
     return seen;
   }
 
-  /// The stylesheets of the application, without those of hidden folders and
-  /// of what was built.
-  List<String> stylesheets() {
+  /// The files below [folder] whose names end with [extension], without those
+  /// of hidden folders and of what was built.
+  List<String> filesIn(String folder, String extension) {
     final found = <String>[];
     void visit(Directory folder) {
       for (final entry in folder.listSync(followLinks: false)) {
         final name = entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
         if (name.startsWith('.') || _otherFolders.contains(name)) continue;
         if (entry is Directory) visit(entry);
-        if (entry is File && name.toLowerCase().endsWith('.css')) {
+        if (entry is File && name.toLowerCase().endsWith(extension)) {
           found.add(LahgRuntime.normalizePath(entry.path));
         }
       }
     }
 
     try {
-      visit(Directory(root));
+      visit(Directory(folder));
     } on FileSystemException {
       // Gone, or not ours to read: what was found is enough.
     }
@@ -225,6 +226,25 @@ class LahgProject {
   }
 
   static const _otherFolders = {'build', 'node_modules'};
+
+  /// The packages the application depends on, with the folder that their
+  /// `package:` imports begin at. It is not one of them itself.
+  Map<String, String> get packages {
+    final Map<String, String> all;
+    try {
+      all = _runtime.packageConfig?.libDirs ?? const {};
+    } on Exception {
+      return const {}; // broken, which an import of a package says
+    }
+    final needed = dependenciesOf(root);
+    final found = <String, String>{};
+    all.forEach((name, folder) {
+      if (needed != null && !needed.contains(name)) return;
+      final lib = LahgRuntime.normalizePath(folder);
+      if (lib != '$root/lib') found[name] = lib;
+    });
+    return found;
+  }
 
   /// Problems of the file at [path], in source order; those of the modules it
   /// imports are theirs.

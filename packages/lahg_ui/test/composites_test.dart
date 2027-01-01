@@ -541,24 +541,31 @@ void main() {
 
   test('what a component cannot do without is asked for by its own name', () {
     const missing = {
-      '<AlertDialog title="A" />': 'AlertDialog: onClose',
-      '<Combobox label="A" name="a" onChange={() => 1} />': 'Combobox: options',
-      '<Combobox label="A" name="a" options={[]} />': 'Combobox: onChange',
-      '<ConfirmButton title="A" onConfirm={() => 1} />':
-          'ConfirmButton: has no name',
-      '<ConfirmButton title="A">x</ConfirmButton>': 'ConfirmButton: onConfirm',
-      '<ConfirmDialog title="A" onCancel={() => 1} />':
-          'ConfirmDialog: onConfirm',
-      '<ConfirmDialog title="A" onConfirm={() => 1} />':
-          'ConfirmDialog: onCancel',
+      '<Combobox label="A" name="a" />': 'Combobox: options',
+      '<ConfirmButton>x</ConfirmButton>': 'ConfirmButton: title',
       '<DropdownField name="a" />': 'DropdownField: label',
-      '<Pagination pages={3} onPage={() => 1} />': 'Pagination: page is',
-      '<SortableList label="A" onChange={() => 1} />': 'SortableList: items',
-      '<SortableList label="A" items={[]} />': 'SortableList: onChange',
-      '<Tabs label="A" tabs={[]} selected="a" />': 'Tabs: onSelect',
+      '<SortableList label="A" />': 'SortableList: items',
     };
     missing.forEach((jsx, message) {
       expect(() => show(jsx), failsWith(message), reason: jsx);
     });
+  });
+
+  test('what does nothing without a handler can be shown all the same', () {
+    for (final jsx in [
+      '<AlertDialog open={true} title="A" />',
+      '<Combobox label="A" name="a" options={["x"]} />',
+      '<ConfirmButton title="A" />',
+      '<ConfirmDialog open={true} title="A" />',
+      '<Pagination pages={3} onPage={() => 1} />',
+      '<SortableList label="A" items={[{ id: 1, label: "x" }]} />',
+      '<Tabs label="A" selected="a" tabs={[{ id: "a", label: "A", content: "x" }]} />',
+    ]) {
+      expect(
+        () => renderComponent(page(jsx), allowWarnings: true),
+        returnsNormally,
+        reason: jsx,
+      );
+    }
   });
 }

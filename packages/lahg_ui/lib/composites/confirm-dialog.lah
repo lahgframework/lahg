@@ -1,13 +1,13 @@
 import MessageDialog from './message-dialog.lah';
 import Button from '../primitives/button.lah';
-import { required } from '../utilities/check.lah';
+import { expected, required } from '../utilities/check.lah';
 
 // Asks before something is done. The focus starts on the button that does
 // nothing. Escape is a "no" as well: `onCancel` runs for both.
 function ConfirmDialog({ open, id, title, confirmLabel = 'Confirm', cancelLabel = 'Cancel', destructive, busy, onConfirm, onCancel, children }) {
   required('ConfirmDialog', 'title', title);
-  required('ConfirmDialog', 'onConfirm', onConfirm);
-  required('ConfirmDialog', 'onCancel', onCancel);
+  expected('ConfirmDialog', 'onConfirm', onConfirm);
+  expected('ConfirmDialog', 'onCancel', onCancel);
   const actions = (
     <>
       <Button variant="outline" autofocus onClick={onCancel}>{cancelLabel}</Button>

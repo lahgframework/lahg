@@ -7,6 +7,7 @@ import 'package:lahg_compiler/lahg_compiler.dart';
 
 import 'css.dart';
 import 'html.dart';
+import 'imports.dart';
 import 'members.dart';
 import 'module.dart';
 import 'needs.dart';
@@ -35,6 +36,7 @@ class Suggestion {
     String? insert,
     this.snippet,
     this.isFirst = false,
+    this.import,
   }) : insert = insert ?? label;
 
   final String label;
@@ -51,6 +53,10 @@ class Suggestion {
 
   /// Whether it belongs before the others: something needed is missing.
   final bool isFirst;
+
+  /// What to add to the imports of the file, for a component it does not have
+  /// yet.
+  final TextInsert? import;
 }
 
 /// Suggestions at [offset] of the file at [path], whose text is [text].
@@ -68,7 +74,10 @@ List<Suggestion> completionsAt(
 
   final import = RegExp(r'''\bimport\b[^;'"]*['"]([^'"\n]*)$''')
       .firstMatch(before);
-  if (import != null) return _files(path, import.group(1)!);
+  if (import != null) return _files(project, path, import.group(1)!);
+  if (RegExp(r'''(?:^|\n)[ \t]*import\s[^;'"]*$''').hasMatch(before)) {
+    return _imported(project, path, text, offset);
+  }
 
   final visible = names?.visibleAt(offset) ?? const {};
   final place = Place.at(text, offset);
@@ -89,6 +98,25 @@ List<Suggestion> completionsAt(
                       propsOf(project, path, declaration),
                     ),
             ),
+        for (final component in importableFor(project, path))
+          if (!visible.containsKey(component.name))
+            if (importOf(project, path, text, component) case final import?)
+              Suggestion(
+                component.name,
+                SuggestionKind.component,
+                detail: "import from '${component.source}'",
+                snippet: rest.isTag
+                    ? null
+                    : _componentSnippet(
+                        component.name,
+                        propsOf(
+                          project,
+                          component.path,
+                          component.declarationIn(project),
+                        ),
+                      ),
+                import: import,
+              ),
         for (final tag in htmlTags)
           Suggestion(
             tag,
@@ -383,7 +411,7 @@ List<String> _classes(LahgProject project, String path, ModuleNames? names) {
       continue;
     }
   }
-  if (sheets.isEmpty) sheets.addAll(project.stylesheets());
+  if (sheets.isEmpty) sheets.addAll(project.filesIn(project.root, '.css'));
   return [
     ...{for (final sheet in sheets) ...classesOf(project.textOf(sheet) ?? '')},
   ];
@@ -431,16 +459,80 @@ List<String> _classes(LahgProject project, String path, ModuleNames? names) {
   return (path: file, name: current.name, span: current.span);
 }
 
-/// Files an import of [typed] could name, relative to the module at [path].
-List<Suggestion> _files(String path, String typed) {
-  if (!typed.startsWith('.')) {
-    return const [
-      Suggestion('./', SuggestionKind.file),
-      Suggestion('../', SuggestionKind.file),
+/// The names in `import { … } from '…'` at [offset], once it says from where.
+List<Suggestion> _imported(
+  LahgProject project,
+  String path,
+  String text,
+  int offset,
+) {
+  final start = text.lastIndexOf(RegExp(r'\bimport\s'), offset);
+  final written = text.substring(start, offset);
+  final rest = RegExp(r'''^([^{}'";]*)\}\s*from\s*['"]([^'"\n]+)['"]''')
+      .firstMatch(text.substring(offset));
+  if (rest == null || !written.contains('{')) return const [];
+  final String target;
+  try {
+    target = project.resolve(LahgRuntime.normalizePath(path), rest[2]!);
+  } on LahgException {
+    return const [];
+  }
+  final module = project.module(target);
+  if (module == null) return const [];
+  final before = written.substring(written.indexOf('{') + 1);
+  final given = {
+    // The word at the cursor is the one being written.
+    for (final name in [
+      ...before.split(',').reversed.skip(1),
+      ...rest[1]!.split(',').skip(1),
+    ])
+      name.trim().split(RegExp(r'\s')).first,
+  };
+  return [
+    for (final name in exportsOf(module))
+      if (!given.contains(name))
+        Suggestion(
+          name,
+          ModuleNames.isComponent(name)
+              ? SuggestionKind.component
+              : SuggestionKind.variable,
+        ),
+  ];
+}
+
+/// Files an import of [typed] could name, from the module at [path] or in a
+/// package.
+List<Suggestion> _files(LahgProject project, String path, String typed) {
+  final inPackage = RegExp(r'^package:(\w+)/(?!.*\.\.)(.*/)?')
+      .firstMatch(typed);
+  if (!typed.startsWith('.') && inPackage == null) {
+    if (typed.contains('/')) return const [];
+    return [
+      if (!typed.startsWith('package:')) ...const [
+        Suggestion('./', SuggestionKind.file),
+        Suggestion('../', SuggestionKind.file),
+      ],
+      for (final MapEntry(key: name, value: lib) in project.packages.entries)
+        if (project.filesIn(lib, '.lah').isNotEmpty)
+          Suggestion(
+            'package:$name/',
+            SuggestionKind.file,
+            // The colon ends a word, so what is before it stays.
+            insert: typed.startsWith('package:') ? '$name/' : null,
+          ),
     ];
   }
-  final folder = typed.substring(0, typed.lastIndexOf('/') + 1);
-  final directory = Directory('${File(path).parent.path}/$folder');
+  final String folder;
+  if (inPackage != null) {
+    final lib = project.packages[inPackage[1]];
+    if (lib == null) return const [];
+    folder = '$lib/${inPackage[2] ?? ''}';
+  } else {
+    folder =
+        '${File(path).parent.path}/'
+        '${typed.substring(0, typed.lastIndexOf('/') + 1)}';
+  }
+  final directory = Directory(folder);
   try {
     final self = path.split('/').last;
     return [

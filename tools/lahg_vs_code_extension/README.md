@@ -21,6 +21,8 @@ Dengan perintah `lahg` terpasang (language server):
 - Completion untuk nama dalam scope, hooks, dan komponen
 - Memilih tag langsung menulis atribut yang dibutuhkan: `img` menjadi `<img src="" alt="" />`.
   Tab berpindah ke isian berikutnya
+- Komponen yang belum di-import juga ditawarkan, termasuk dari `lahg_ui`. Import ditambahkan
+  otomatis saat komponen dipilih
 - Completion untuk nilai atribut (`type="email"`), class CSS, properti `style`, dan anggota
   setelah titik, misalnya `value` milik `cycle.state`
 - Go to definition, juga ke file lain

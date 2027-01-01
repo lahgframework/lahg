@@ -82,12 +82,15 @@ For source code there is `CodeBlock`.
 - For what is often needed, `package:lahg_ui/utilities/check.lah` has functions:
   `required('CopyLink', 'href', href)` and `oneOf('Badge', 'tone', tone, ['info', 'danger'])`. The
   editor reads them too. It writes `<CopyLink href={} />` when you pick the component, offers the
-  values, and `lahg analyze` warns of a `<CopyLink />` without `href`, as LAHG2006. Write them
+  values, and `lahg analyze` warns of a `<CopyLink />` without `href`, as LAHG2006. `expected` is like
+  `required`, but the component is shown all the same. Write them
   [at the beginning of the component](../packages/lahg_language_server/README.md#completion).
 - Conditions on props that may be state belong into the JSX (`{busy && …}`,
   `x ? a : b`). An `if` with an early `return` is decided once, on the server.
 - `aria-*` attributes want the texts `'true'` and `'false'`.
-- Share it as `lib/<name>.lah` of a Dart package.
+- Share it as `lib/<name>.lah` of a Dart package. The editor proposes it in every application that
+  depends on the package, and writes the import. A comment with `@internal` in the file keeps it out
+  of there.
 
 ## State
 

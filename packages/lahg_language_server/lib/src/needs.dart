@@ -115,9 +115,14 @@ ComponentProps _read(
     )) {
       final declared = module.module.declarations[called];
       switch ((declared?.exported ?? called, arguments)) {
-        case ('required', [_, LiteralExpression(value: final String prop), _]):
+        case (
+          'required' || 'expected',
+          [_, LiteralExpression(value: final String prop), _],
+        ):
           final either = prop.split(' or ');
-          if (either.every(taken.containsKey)) {
+          if (either.every(
+            (name) => taken.containsKey(name) || name.startsWith('aria-'),
+          )) {
             needs.add(Need(either));
           } else if (arguments[2] case IdentifierExpression(:final name)
               when taken.containsKey(name)) {

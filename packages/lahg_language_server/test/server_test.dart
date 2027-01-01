@@ -194,6 +194,24 @@ void main() {
     expect(await first('img'), isNot(contains('insertText')));
   });
 
+  test('adds the import of a component that is picked', () async {
+    await start();
+    open('p.lah', "import './a.css';\n\nconst é = <");
+    final items =
+        await editor.ask('textDocument/completion', at('p.lah', 2, 11)) as List;
+    final card = items.cast<Map>().firstWhere((i) => i['label'] == 'Card');
+    expect(card['detail'], "import from './card.lah'");
+    expect(card['additionalTextEdits'], [
+      {
+        'range': {
+          'start': {'line': 0, 'character': 17},
+          'end': {'line': 0, 'character': 17},
+        },
+        'newText': "\nimport Card from './card.lah';",
+      },
+    ]);
+  });
+
   test('completes, goes to definitions and lists symbols', () async {
     await start();
     open(

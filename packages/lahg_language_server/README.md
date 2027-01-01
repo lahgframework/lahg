@@ -32,6 +32,11 @@ hides other problems of the same file, since the parser stops at the first one.
 - **A tag comes with what it needs.** `img` writes `<img src="" alt="" />`, and `Menu` of `lahg_ui`
   `<Menu label="" items={} />`. Tab goes from one to the next, if the editor has snippets. Only the
   name is written when the tag is there already.
+- **A component that is not imported** is proposed too, and picking it adds the import: components of
+  the application, and of the packages in `dependencies` of `pubspec.yaml`. An import of the same
+  module is extended. Left out are pages (`views/`, unless the name begins with `_`), components
+  that import the file themselves, and modules with `@internal` in a comment.
+- **Imports:** files, also in `package:`, and the names in `import { … } from './parts.lah'`.
 - **What is missing comes first** among the attributes, marked as required. What the tag has is not
   proposed again.
 - **Values** in quotes: those of HTML (`type="email"`), the ones a component allows
@@ -56,8 +61,9 @@ function Price({ amount, currency = 'IDR' }) {
 export default Price;
 ```
 
-`'name or id'` is for two props of which one is enough, and `named` for a component that needs a
-text or an `aria-label`. What is asked for inside of an `if` is not counted, and neither is a prop
+`required` also throws when the component is rendered; `expected` is the same for the editor only, for
+a prop that the component can be shown without. `'name or id'` is for two props of which one is
+enough, and `named` for a component that needs a text or an `aria-label`. What is asked for inside of an `if` is not counted, and neither is a prop
 only because it has no default.
 
 ## The library

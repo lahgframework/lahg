@@ -230,6 +230,14 @@ class LanguageServer {
     'end': _position(span.end),
   };
 
+  static Map<String, Object?> _positionAt(String text, int offset) {
+    final before = text.substring(0, offset);
+    return {
+      'line': '\n'.allMatches(before).length,
+      'character': offset - before.lastIndexOf('\n') - 1,
+    };
+  }
+
   static Map<String, Object?> _position(SourceLocation location) => {
     'line': location.line - 1,
     'character': location.column - 1,
@@ -281,6 +289,16 @@ class LanguageServer {
           },
           'detail': ?suggestion.detail,
           // Editors sort by this, or else by the label.
+          if (suggestion.import case final import?)
+            'additionalTextEdits': [
+              {
+                'range': {
+                  'start': _positionAt(document.text, import.offset),
+                  'end': _positionAt(document.text, import.offset),
+                },
+                'newText': import.text,
+              },
+            ],
           if (suggestion.isFirst) 'sortText': '0${suggestion.label}',
           if (suggestion.snippet case final snippet? when _takesSnippets) ...{
             'insertText': snippet,
