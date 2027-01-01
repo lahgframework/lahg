@@ -142,7 +142,7 @@ const visible = () => 'called by the text';
 function Home() {
   return (
     <Layout title="app">
-      <img src="/favicon.svg" />
+      <img src="/favicon.svg" alt="" />
       {@shout(hello)}
       <p>{visible()}</p>
     </Layout>
