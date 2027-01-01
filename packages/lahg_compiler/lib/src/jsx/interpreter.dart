@@ -3309,7 +3309,30 @@ class Evaluator {
     if (island.rootConsumed) return inner;
     final reactions = StringBuffer();
     _writeReactions(reactions, island, rc);
-    return '<div${_rootMarker(island)}$reactions>$inner</div>';
+    final marker = '${_rootMarker(island)}$reactions';
+    if (_documentStart.hasMatch(inner)) return _around(inner, island, marker);
+    return '<div$marker>$inner</div>';
+  }
+
+  static final RegExp _documentStart = RegExp(r'^\s*<html(?=[\s>])');
+  static final RegExp _documentEnd = RegExp(r'(?:\s*</body>)?\s*</html>\s*$');
+  static const String _holder = '<lahg-around hidden';
+
+  /// Puts [island] around the [document] of a component in it, which has state
+  /// of its own. Nothing can be around `<html>`, so an element at the end of
+  /// the page stands for the island, and `<html>` says which one that is.
+  static String _around(String document, Island island, String marker) {
+    final end = _documentEnd.firstMatch(document)?.start ?? document.length;
+    final held = document.indexOf(_holder);
+    if (held >= 0) {
+      return '${document.substring(0, held)}$_holder$marker>'
+          '${document.substring(held, end)}</lahg-around>'
+          '${document.substring(end)}';
+    }
+    final start = _documentStart.firstMatch(document)!.end;
+    return '${document.substring(0, start)} data-lahg-around="${island.id}"'
+        '${document.substring(start, end)}$_holder$marker></lahg-around>'
+        '${document.substring(end)}';
   }
 
   /// The attributes of the element that stands for [island]: its id and state,

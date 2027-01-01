@@ -244,12 +244,20 @@ bool _isInner(Element root) => root.hasAttribute('${_prefix}props');
 Element _outermost(Element root) {
   var at = root;
   while (_isInner(at)) {
-    final around = at.parentElement?.closest('[data-lahg-island]');
+    final around = _aroundOf(at);
     if (around == null) break;
     at = around;
   }
   return at;
 }
+
+/// The island around island [root]. Nothing can be around `<html>`, which has
+/// the id of the one that is, and that one is elsewhere in the page.
+Element? _aroundOf(Element root) =>
+    switch (root.getAttribute('${_prefix}around')) {
+      final id? => document.querySelector('[data-lahg-island="$id"]'),
+      null => root.parentElement?.closest('[data-lahg-island]'),
+    };
 
 /// Root element each live island was bound to — how a rebind after a swap
 /// tells an island that stayed in the page from one the response brought.
@@ -779,6 +787,10 @@ void _bindIslandNow(
   _islandParts.remove(id)?.end();
   final part = _islandParts[id] = _Part(id, state, state);
   _bindNodes(root.firstChild, null, part, rendered: rendered);
+  if (document.documentElement case final page?
+      when page.getAttribute('${_prefix}around') == id) {
+    _bindInner(page, part, rendered: rendered);
+  }
   if (_hasBindings(root)) {
     part.follow('root', () => _applyBindings(root, state));
   }
@@ -1114,7 +1126,27 @@ void _followWindow(Element root, _Part part) {
     part.state[key] = readWindowValue(name);
   });
   read();
-  part.onEnd(watchWindow(names.values.toSet(), read));
+  _windowReads[root] = read;
+  final end = watchWindow(names.values.toSet(), read);
+  part.onEnd(() {
+    _windowReads[root] = null;
+    end();
+  });
+}
+
+final Expando<void Function()> _windowReads = Expando();
+
+/// Brings the values of the window that a handler in island [root] can see up
+/// to date. The page follows them once per frame, and the handler of an event
+/// that changed them, such as `scroll`, comes before that.
+void _readWindow(Element root) {
+  for (
+    Element? at = root;
+    at != null;
+    at = _isInner(at) ? _aroundOf(at) : null
+  ) {
+    _windowReads[at]?.call();
+  }
 }
 
 /// Starts what `cycle.on`, `cycle.after` and `cycle.every` were given and the
@@ -1164,9 +1196,11 @@ void _bindListener(Element element, _Part part, IslandListener listener) {
           path.contains(_elementCalled(name, element) as JSAny?);
       if (inside.isNotEmpty && !inside.any(isIn) || outside.any(isIn)) return;
     }
+    final root = element.closest('[data-lahg-island]')!;
+    _readWindow(root);
     _runSteps(
       element,
-      element.closest('[data-lahg-island]')!,
+      root,
       steps,
       part.scope,
       _eventOf(event, element),
@@ -1228,13 +1262,9 @@ void _bindTimer(Element element, _Part part, IslandTimer timer, _TimerRun run) {
       } else {
         run.isDone = true;
       }
-      _runSteps(
-        element,
-        element.closest('[data-lahg-island]')!,
-        steps,
-        part.scope,
-        const {'type': 'timer'},
-      );
+      final root = element.closest('[data-lahg-island]')!;
+      _readWindow(root);
+      _runSteps(element, root, steps, part.scope, const {'type': 'timer'});
     });
   }
 
@@ -1922,6 +1952,7 @@ void _islandEvent(Element target, String type, Event event) {
   final state = _stateOf(root);
   if (state == null) return;
   if (_isInner(root)) _bindAround(root);
+  _readWindow(root);
   final scope = _scopeOf(element, root, state);
   if (type == 'input' || type == 'change') {
     _told[target] = '${_isChecked(target)} ${_valueOf(target)}';
