@@ -20,6 +20,12 @@ command, and it does not need Node.js.
 
 What each version brought. Its number leads to the release notes.
 
+### [2.3.0](docs/release-notes-v2.3.0.md) (2027-01-02)
+
+- The editor explains components, props and `cycle`, in suggestions and under the mouse.
+- It knows the names of your server functions and pages, from your Dart code and `views/`.
+- LAHG2007 and LAHG2008 warn of a misspelled one, in the editor, `lahg analyze` and `lahg build`.
+
 ### [2.2.0](docs/release-notes-v2.2.0.md) (2027-01-01)
 
 - The editor writes an element with the attributes it needs, and imports the component you pick.

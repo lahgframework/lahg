@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.0
 
 - `lahg analyze` and `lahg build` warn of server functions and addresses that are misspelled, LAHG2007
   and LAHG2008.

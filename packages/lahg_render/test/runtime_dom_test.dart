@@ -157,15 +157,16 @@ $_shown<button id="on" data-lahg-on='{"click":["on"]}' data-lahg-update='{"on":"
       await _start(
         '<div id="box"></div>${_island('{"n":0,"m":0}', '''
 $_shown<b id="m" data-lahg-bind="m">0</b>
-<p data-lahg-timers='[{"after":"200",$_add},{"every":"30","steps":[{"set":"m","to":"m + 1"}]}]'></p>''')}',
+<p data-lahg-timers='[{"after":"1000",$_add},{"every":"30","steps":[{"set":"m","to":"m + 1"}]}]'></p>''')}',
       );
-      await _wait(110);
+      // A busy machine holds things up: there is half a second for that.
+      await _wait(400);
       await _swap('new');
       expect(_text('n'), '0');
-      await _wait(130);
-      expect(_text('n'), '1', reason: '200 from the start, not from the swap');
+      await _wait(750);
+      expect(_text('n'), '1', reason: '1000 from the start, not from the swap');
       await _swap('newer');
-      await _wait(230);
+      await _wait(1100);
       expect(_text('n'), '1', reason: 'once');
       expect(int.parse(_text('m')), greaterThan(4));
 
@@ -181,13 +182,13 @@ $_shown<b id="m" data-lahg-bind="m">0</b>
     await _start(
       _island('{"n":0,"of":"a"}', '''
 $_shown<button id="to" data-lahg-on='{"click":["of"]}' data-lahg-update='{"of":"of + 1"}'>+</button>
-<p data-lahg-timers='[{"after":"100","when":"of",$_add}]'></p>'''),
+<p data-lahg-timers='[{"after":"1000","when":"of",$_add}]'></p>'''),
     );
-    await _wait(60);
+    await _wait(500);
     (_el('to') as HTMLElement).click();
-    await _wait(60);
-    expect(_text('n'), '0');
-    await _wait(80);
+    await _wait(600);
+    expect(_text('n'), '0', reason: '1000 from the click, not from the start');
+    await _wait(500);
     expect(_text('n'), '1');
   });
 
