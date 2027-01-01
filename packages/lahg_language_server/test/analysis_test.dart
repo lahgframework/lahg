@@ -836,6 +836,63 @@ export default Card;
       expect(at('unknown.|'), isEmpty);
     });
 
+    group('values', () {
+      test('of HTML', () {
+        expect(at('<input type="|'), containsAll(['email', 'password']));
+        expect(at('<button type="su|"'), ['button', 'submit', 'reset']);
+        expect(at("<input type={shown ? 'text' : '|"), contains('password'));
+        expect(at("<input type={f('|"), isEmpty);
+        expect(at('<p aria-hidden="|'), ['true', 'false']);
+        expect(at('<a rel="noopener |'), isNot(contains('noopener')));
+        expect(at('<input name="|'), isEmpty);
+      });
+
+      test('of a component, as it says itself', () {
+        write('views/card.lah', '''
+const Card = ({ size, tone, title }) => {
+  oneOf('Card', 'size', size, ['small', 'large']);
+  return 1;
+};
+export default Card;
+''');
+        expect(at('<Card size="|'), ['small', 'large']);
+        expect(at('<Card title="|'), isEmpty);
+      });
+
+      test('are ids of the file', () {
+        expect(
+          at('<main><input id="name" /><p id="hint" /><label htmlFor="|'),
+          ['name', 'hint'],
+        );
+      });
+
+      test('are classes of the stylesheets', () {
+        write('styles/site.css', '''
+/* .no */ @import url(x.css);
+.card, .card-title:hover > a.link { margin: .5em; background: url(a.png) }
+@media (width > 1.5em) { .wide { color: red } }
+''');
+        // Nothing is imported: all there are.
+        expect(at('<p className="|'), ['card', 'card-title', 'link', 'wide']);
+        write('build/old.css', '.old {}');
+        expect(at('<p className="card li|'), ['card-title', 'link', 'wide']);
+        expect(at("<p className={on ? '|"), contains('wide'));
+        write('views/own.css', '.own {}');
+        write(
+          'views/card.lah',
+          "import './own.css';\nexport default () => 1;\n",
+        );
+        expect(at('<p className="|'), ['own']);
+      });
+
+      test('are properties of a style', () {
+        expect(at('<p style={{ |'), containsAll(['color: ', 'fontSize: ']));
+        expect(at('<p style={{ color: 1, |'), isNot(contains('color: ')));
+        expect(at('<p style={{ col|: 1 }} />'), contains('color'));
+        expect(at('<p style={{ color: |'), contains('total'));
+      });
+    });
+
     test('what an event has', () {
       expect(
         at('<input onInput={(e) => e.|'),

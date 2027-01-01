@@ -201,6 +201,31 @@ class LahgProject {
     return seen;
   }
 
+  /// The stylesheets of the application, without those of hidden folders and
+  /// of what was built.
+  List<String> stylesheets() {
+    final found = <String>[];
+    void visit(Directory folder) {
+      for (final entry in folder.listSync(followLinks: false)) {
+        final name = entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+        if (name.startsWith('.') || _otherFolders.contains(name)) continue;
+        if (entry is Directory) visit(entry);
+        if (entry is File && name.toLowerCase().endsWith('.css')) {
+          found.add(LahgRuntime.normalizePath(entry.path));
+        }
+      }
+    }
+
+    try {
+      visit(Directory(root));
+    } on FileSystemException {
+      // Gone, or not ours to read: what was found is enough.
+    }
+    return found..sort();
+  }
+
+  static const _otherFolders = {'build', 'node_modules'};
+
   /// Problems of the file at [path], in source order; those of the modules it
   /// imports are theirs.
   ///

@@ -17,8 +17,12 @@ Selalu tersedia:
 Dengan perintah `lahg` terpasang (language server):
 
 - Diagnostik saat mengetik: kesalahan sintaks, import yang tidak ditemukan,
-  nama yang tidak dikenal, import yang tidak dipakai
+  nama yang tidak dikenal, import yang tidak dipakai, atribut wajib yang belum diisi
 - Completion untuk nama dalam scope, hooks, dan komponen
+- Memilih tag langsung menulis atribut yang dibutuhkan: `img` menjadi `<img src="" alt="" />`.
+  Tab berpindah ke isian berikutnya
+- Completion untuk nilai atribut (`type="email"`), class CSS, properti `style`, dan anggota
+  setelah titik, misalnya `value` milik `cycle.state`
 - Go to definition, juga ke file lain
 - Outline (daftar deklarasi)
 - Format Document: indentasi, spasi di akhir baris, baris kosong

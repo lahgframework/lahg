@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
 
+import 'css.dart';
 import 'html.dart';
 import 'members.dart';
 import 'module.dart';
@@ -22,6 +23,7 @@ enum SuggestionKind {
   variable,
   keyword,
   file,
+  value,
 }
 
 /// One entry of a completion list.
@@ -109,18 +111,37 @@ List<Suggestion> completionsAt(
       ];
     case PlaceKind.attribute:
       return _attributes(project, path, text, offset, place, visible);
-    case PlaceKind.value ||
-        PlaceKind.string ||
-        PlaceKind.text ||
-        PlaceKind.nothing:
+    case PlaceKind.value || PlaceKind.string:
+      return _values(project, path, text, offset, place, names, visible);
+    case PlaceKind.text || PlaceKind.nothing:
       return const [];
+    case PlaceKind.code when place.attribute == 'style' && place.isKey:
+      final given = text.substring(0, place.start);
+      final object = given.substring(given.lastIndexOf('{') + 1);
+      final written = {
+        for (final key in RegExp(r'(\w+)\s*:').allMatches(object)) key[1],
+      };
+      final hasValue = text.startsWith(RegExp(r'\w*\s*:'), offset);
+      return [
+        for (final name in cssProperties)
+          if (!written.contains(name))
+            Suggestion(
+              name,
+              SuggestionKind.attribute,
+              insert: hasValue ? name : '$name: ',
+            ),
+      ];
     case PlaceKind.code:
   }
 
   if (RegExp(r'\.\w*$').hasMatch(before)) {
     return [
       for (final MapEntry(:key, :value) in membersAt(before, place).entries)
-        Suggestion(key, SuggestionKind.function, detail: value),
+        Suggestion(
+          key,
+          SuggestionKind.function,
+          detail: value.isEmpty ? null : value,
+        ),
     ];
   }
   return [
@@ -272,6 +293,99 @@ List<Suggestion> _attributes(
       for (final suggestion in found)
         if (suggestion.isFirst == isFirst && !given.contains(suggestion.label))
           suggestion,
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Values
+// ---------------------------------------------------------------------------
+
+/// Attributes that name other elements of the page by their `id`.
+const _references = {
+  'htmlFor', 'aria-labelledby', 'aria-describedby', 'aria-controls', //
+};
+
+/// Attributes that take several names, with spaces between them.
+const _lists = {'className', 'aria-labelledby', 'aria-describedby', 'rel'};
+
+/// What the text in quotes at [place] may be.
+List<Suggestion> _values(
+  LahgProject project,
+  String path,
+  String text,
+  int offset,
+  Place place,
+  ModuleNames? names,
+  Map<String, Declaration> visible,
+) {
+  final (tag, attribute) = (place.tag, place.attribute);
+  if (tag == null || attribute == null) return const [];
+  final List<String> values;
+  if (attribute == 'className') {
+    values = _classes(project, path, names);
+  } else if (_references.contains(attribute)) {
+    values = [
+      ...{
+        for (final id in RegExp(
+          r'''\sid=(["'])([^"'\s]+)\1''',
+        ).allMatches(text))
+          id[2]!,
+      },
+    ];
+  } else if (place.depth > 0) {
+    return const []; // `{f('…')}` is for `f`
+  } else if (ModuleNames.isComponent(tag)) {
+    final prop = propsOf(
+      project,
+      path,
+      visible[tag],
+    )?.props.where((prop) => prop.name == attribute).firstOrNull;
+    final own = prop?.values ?? const [];
+    values = own.isEmpty ? valuesOf('', attribute) : own;
+  } else {
+    values = valuesOf(tag, attribute);
+  }
+  // What is in the quotes already, apart from the word at the cursor.
+  final written = <String>{};
+  if (_lists.contains(attribute)) {
+    final start = text.substring(place.start, offset).split(RegExp(r'\s+'));
+    written.addAll(start.take(start.length - 1));
+  } else if (text.substring(place.start, offset).contains(' ')) {
+    return const [];
+  }
+  return [
+    for (final value in values)
+      if (!written.contains(value)) Suggestion(value, SuggestionKind.value),
+  ];
+}
+
+/// The classes that the stylesheets have that the module at [path] imports,
+/// itself or through other modules of the application. A component often
+/// leaves that to the page: then they are those of all stylesheets.
+List<String> _classes(LahgProject project, String path, ModuleNames? names) {
+  final own = '${project.root}/';
+  bool isOwnSheet(String file) =>
+      file.startsWith(own) && file.toLowerCase().endsWith('.css');
+
+  final sheets = <String>{};
+  for (final import in names?.imports ?? const <ImportStatement>[]) {
+    try {
+      final target = project.resolve(
+        LahgRuntime.normalizePath(path),
+        import.source,
+      );
+      if (target.toLowerCase().endsWith('.css')) {
+        sheets.add(target); // also that of a package: it was asked for
+      } else if (target.startsWith(own)) {
+        sheets.addAll(project.closureOf(target).where(isOwnSheet));
+      }
+    } on LahgException {
+      continue;
+    }
+  }
+  if (sheets.isEmpty) sheets.addAll(project.stylesheets());
+  return [
+    ...{for (final sheet in sheets) ...classesOf(project.textOf(sheet) ?? '')},
   ];
 }
 

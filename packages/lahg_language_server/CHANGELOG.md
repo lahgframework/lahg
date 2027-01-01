@@ -5,6 +5,15 @@
 - LAHG2006 warns of an element or a component that goes without something it needs: an `<img>`
   without `src` or `alt`, or a prop that the component asks for with `required` or `named` of
   `package:lahg_ui/utilities/check.lah`. `{...rest}` may have it, so nothing is said then.
+- **Completion writes a tag with what it needs**, `<img src="" alt="" />`, with places to fill in
+  for editors that have snippets: `Suggestion.snippet`.
+- Required attributes that are missing come first (`Suggestion.isFirst`), and those the tag has are
+  not proposed again. `rest` of `{...rest}` is no longer proposed as a prop.
+- Completion of what an attribute may be, of classes and ids, of the properties in `style={{ }}`,
+  and of the tag to close. `SuggestionKind.value` is new.
+- Completion of members: of state, queries, actions, events, and values written in the file.
+- Inside of quotes, comments and the text between tags, names of the code are not proposed any more.
+- `LahgProject.stylesheets`, `ModuleNames.elements`.
 
 ## 2.1.0
 

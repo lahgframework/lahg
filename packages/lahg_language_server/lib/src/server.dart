@@ -277,6 +277,7 @@ class LanguageServer {
             SuggestionKind.variable => 6,
             SuggestionKind.keyword => 14,
             SuggestionKind.file => 17,
+            SuggestionKind.value => 12,
           },
           'detail': ?suggestion.detail,
           // Editors sort by this, or else by the label.
