@@ -6,7 +6,10 @@ import 'dart:io';
 import 'package:lahg_compiler/lahg_compiler.dart';
 import 'package:lahg_dom/lahg_dom.dart';
 
+import 'html.dart';
 import 'module.dart';
+import 'needs.dart';
+import 'place.dart';
 import 'project.dart';
 
 /// What a suggestion stands for; editors show an icon for it.
@@ -23,8 +26,14 @@ enum SuggestionKind {
 
 /// One entry of a completion list.
 class Suggestion {
-  const Suggestion(this.label, this.kind, {this.detail, String? insert})
-    : insert = insert ?? label;
+  const Suggestion(
+    this.label,
+    this.kind, {
+    this.detail,
+    String? insert,
+    this.snippet,
+    this.isFirst = false,
+  }) : insert = insert ?? label;
 
   final String label;
   final SuggestionKind kind;
@@ -32,6 +41,14 @@ class Suggestion {
 
   /// The text to write; [label] unless they differ.
   final String insert;
+
+  /// [insert] with the places to fill in, as the snippets of the Language
+  /// Server Protocol have them: `img src="$1" alt="$2" />`. `null` when there
+  /// are none.
+  final String? snippet;
+
+  /// Whether it belongs before the others: something needed is missing.
+  final bool isFirst;
 }
 
 /// Suggestions at [offset] of the file at [path], whose text is [text].
@@ -52,38 +69,52 @@ List<Suggestion> completionsAt(
   if (import != null) return _files(path, import.group(1)!);
 
   final visible = names?.visibleAt(offset) ?? const {};
-  if (RegExp(r'<[A-Za-z][\w.]*$|<$').hasMatch(before)) {
-    return [
-      for (final declaration in visible.values)
-        if (ModuleNames.isComponent(declaration.name))
-          Suggestion(
-            declaration.name,
-            SuggestionKind.component,
-            detail: _detail(declaration),
-          ),
-      for (final tag in _tags) Suggestion(tag, SuggestionKind.tag),
-    ];
-  }
-
-  final tag = _openTag(before);
-  if (tag != null) {
-    if (ModuleNames.isComponent(tag)) {
+  final place = Place.at(text, offset);
+  switch (place.kind) {
+    case PlaceKind.tag:
+      final rest = restOfTag(text, _endOfName(text, offset));
       return [
-        for (final prop in _propsOf(project, path, visible[tag]))
-          Suggestion(prop, SuggestionKind.attribute, insert: '$prop={}'),
+        for (final declaration in visible.values)
+          if (ModuleNames.isComponent(declaration.name))
+            Suggestion(
+              declaration.name,
+              SuggestionKind.component,
+              detail: _detail(declaration),
+              snippet: rest.isTag
+                  ? null
+                  : _componentSnippet(
+                      declaration.name,
+                      propsOf(project, path, declaration),
+                    ),
+            ),
+        for (final tag in htmlTags)
+          Suggestion(
+            tag,
+            SuggestionKind.tag,
+            snippet: rest.isTag ? null : _elementSnippet(tag),
+          ),
       ];
-    }
-    return [
-      for (final name in [..._attributes, ...?_attributesOf[tag]])
-        Suggestion(name, SuggestionKind.attribute, insert: '$name=""'),
-      for (final name in _flags)
-        if (_attributesOf['$tag!']?.contains(name) ?? false)
-          Suggestion(name, SuggestionKind.attribute),
-      const Suggestion('style', SuggestionKind.attribute, insert: 'style={}'),
-      const Suggestion('key', SuggestionKind.attribute, insert: 'key={}'),
-      for (final name in _events)
-        Suggestion(name, SuggestionKind.event, insert: '$name={}'),
-    ];
+    case PlaceKind.closingTag:
+      final open = place.open;
+      if (open == null) return const [];
+      final end = _endOfName(text, offset);
+      final isClosed = end < text.length && text[end] == '>';
+      if (isClosed && open.isEmpty) return const [];
+      return [
+        Suggestion(
+          open.isEmpty ? '>' : open,
+          SuggestionKind.tag,
+          insert: isClosed ? open : '$open>',
+        ),
+      ];
+    case PlaceKind.attribute:
+      return _attributes(project, path, text, offset, place, visible);
+    case PlaceKind.value ||
+        PlaceKind.string ||
+        PlaceKind.text ||
+        PlaceKind.nothing:
+      return const [];
+    case PlaceKind.code:
   }
 
   if (RegExp(r'\bcycle\.(navigator\.|window\.)?\w*$').firstMatch(before)
@@ -130,73 +161,134 @@ String _detail(Declaration declaration) => switch (declaration.kind) {
   final kind => kind.name,
 };
 
-/// The name of the tag whose attributes are being written at the end of
-/// [before], or `null` when that is not where it ends.
-String? _openTag(String before) {
-  var depth = 0;
-  String? quote;
-  // Backwards to the `<`, skipping attribute values. The scan ends at the
-  // first character that cannot belong to a tag.
-  for (var i = before.length - 1; i >= 0; i--) {
-    final char = before[i];
-    if (quote != null) {
-      if (char == quote) quote = null;
-      continue;
-    }
-    switch (char) {
-      case '}':
-        depth++;
-      case '{':
-        if (--depth < 0) return null;
-      case '"' || "'" when depth == 0:
-        quote = char;
-      case '>' when depth == 0:
-        return null;
-      case ';' when depth == 0:
-        return null;
-      case '<' when depth == 0:
-        final match = RegExp(r'^<([A-Za-z][\w.:-]*)\s')
-            .firstMatch(before.substring(i));
-        // `name=` waits for a value, not for another attribute.
-        return before.trimRight().endsWith('=') ? null : match?.group(1);
-    }
-  }
-  return null;
+/// Where the name ends that [offset] is in.
+int _endOfName(String text, int offset) =>
+    RegExp(r'[\w.:-]*').matchAsPrefix(text, offset)!.end;
+
+// ---------------------------------------------------------------------------
+// Tags and attributes
+// ---------------------------------------------------------------------------
+
+/// The HTML element [tag] with the attributes it is of little use without;
+/// `null` when its name is enough.
+String? _elementSnippet(String tag) {
+  final usual = usualAttributes[tag];
+  if (usual == null) return null;
+  return _filledIn(tag, [
+    for (final name in usual)
+      (name, !codeAttributes.contains(name), valuesOf(tag, name)),
+  ], hasContent: !voidElements.contains(tag) && !emptyElements.contains(tag));
 }
 
-/// Names the component [declaration] takes out of its props.
-List<String> _propsOf(
+/// The component [name] with everything it needs; `null` when that is nothing
+/// or not known.
+String? _componentSnippet(String name, ComponentProps? component) {
+  if (component == null || component.needs.isEmpty) return null;
+  final needed = {for (final need in component.needs) need.names.first};
+  return _filledIn(name, [
+    for (final prop in component.props)
+      // What is not open cannot be seen, though that is no mistake.
+      if (needed.remove(prop.name) || prop.name == 'open')
+        (prop.name, prop.isText, prop.values),
+    for (final name in needed)
+      if (name != 'children') (name, true, const []),
+  ], hasContent: needed.contains('children'));
+}
+
+String _filledIn(
+  String tag,
+  List<(String, bool, List<String>)> attributes, {
+  required bool hasContent,
+}) => [
+  tag,
+  for (final (index, (name, isText, values)) in attributes.indexed)
+    ' ${_given(name, isText, values, index + 1)}',
+  hasContent ? '>\$0</$tag>' : ' />',
+].join();
+
+/// `name="…"` or `name={…}`, with the place to fill in that has [number]. With
+/// [values], the editor offers them there.
+String _given(String name, bool isText, List<String> values, int number) {
+  if (name == 'style') return '$name={{ \$$number }}';
+  if (!isText) return '$name={\$$number}';
+  if (values.isEmpty) return '$name="\$$number"';
+  final choice = values
+      .map((v) => v.replaceAllMapped(RegExp(r'[\\,|$}]'), (m) => '\\${m[0]}'))
+      .join(',');
+  return '$name="\${$number|$choice|}"';
+}
+
+List<Suggestion> _attributes(
   LahgProject project,
   String path,
-  Declaration? declaration,
+  String text,
+  int offset,
+  Place place,
+  Map<String, Declaration> visible,
 ) {
-  if (declaration == null) return const [];
-  final target = definitionOf(project, path, declaration);
-  final statements = project.module(target.path)?.names?.statements;
-  if (statements == null) return const [];
-  for (final statement in statements) {
-    final params = switch (statement) {
-      FunctionDeclaration(:final name, :final params)
-          when name == target.name =>
-        params,
-      VariableDeclaration(
-        :final name,
-        initializer: ArrowFunctionExpression(:final params),
-      )
-          when name == target.name =>
-        params,
-      _ => null,
-    };
-    if (params == null) continue;
-    return [
-      for (final param in params)
-        if (param.destructured &&
-            param.argIndex == 0 &&
-            param.name != 'children')
-          param.name,
-    ];
-  }
-  return const [];
+  final tag = place.tag!;
+  final end = _endOfName(text, offset);
+  final given = {...place.given, ...restOfTag(text, end).given};
+  // A name that has a value already only changes.
+  final hasValue = RegExp(r'\s*=(?!>)').matchAsPrefix(text, end) != null;
+  final isComponent = ModuleNames.isComponent(tag);
+  final component = isComponent ? propsOf(project, path, visible[tag]) : null;
+  final needs = isComponent ? component?.needs : needsOf(tag);
+  final missing = {
+    for (final need in needs ?? const <Need>[])
+      if (!need.metBy(given))
+        need.names.firstWhere((name) => name != 'children', orElse: () => ''),
+  };
+
+  Suggestion attribute(
+    String name, {
+    bool isText = true,
+    List<String> values = const [],
+    SuggestionKind kind = SuggestionKind.attribute,
+  }) => Suggestion(
+    name,
+    kind,
+    detail: missing.contains(name) ? 'required' : null,
+    insert: hasValue
+        ? name
+        : isText
+        ? '$name=""'
+        : '$name={}',
+    snippet: hasValue ? null : _given(name, isText, values, 1),
+    isFirst: missing.contains(name),
+  );
+
+  final found = [
+    if (isComponent) ...[
+      for (final prop in component?.props ?? const <Prop>[])
+        attribute(prop.name, isText: prop.isText, values: prop.values),
+      for (final name in missing)
+        if (name.startsWith('aria-')) attribute(name),
+    ] else ...[
+      for (final name in {
+        ...?usualAttributes[tag],
+        ...?attributesOf[tag],
+        ...commonAttributes,
+        'style',
+        'key',
+      })
+        attribute(
+          name,
+          isText: !codeAttributes.contains(name),
+          values: valuesOf(tag, name),
+        ),
+      for (final name in htmlFlags[tag] ?? const <String>[])
+        Suggestion(name, SuggestionKind.attribute),
+      for (final name in htmlEvents)
+        attribute(name, isText: false, kind: SuggestionKind.event),
+    ],
+  ];
+  return [
+    for (final isFirst in [true, false])
+      for (final suggestion in found)
+        if (suggestion.isFirst == isFirst && !given.contains(suggestion.label))
+          suggestion,
+  ];
 }
 
 /// Where [declaration], made in the module at [path], comes from: through
@@ -314,64 +406,4 @@ const _keywords = [
   'const', 'let', 'function', 'return', 'if', 'else', 'for', 'while', //
   'try', 'catch', 'finally', 'throw', 'break', 'continue', 'import', 'export',
   'default', 'from', 'true', 'false', 'null', 'typeof',
-];
-
-const _tags = [
-  'a', 'article', 'aside', 'audio', 'b', 'blockquote', 'br', 'button', //
-  'canvas', 'caption', 'code', 'dd', 'details', 'dialog', 'div', 'dl', 'dt',
-  'em', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2',
-  'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'i', 'iframe', 'img', 'input',
-  'label', 'legend', 'li', 'link', 'main', 'meta', 'nav', 'ol', 'optgroup',
-  'option', 'p', 'picture', 'pre', 'progress', 'section', 'select', 'small',
-  'source', 'span', 'strong', 'sub', 'summary', 'sup', 'svg', 'table',
-  'tbody', 'td', 'template', 'textarea', 'tfoot', 'th', 'thead', 'time',
-  'title', 'tr', 'u', 'ul', 'video',
-];
-
-const _attributes = [
-  'className', 'id', 'title', 'role', 'lang', 'dir', 'tabIndex', //
-  'aria-label', 'aria-hidden', 'aria-live', 'aria-describedby',
-];
-
-const _attributesOf = {
-  'a': ['href', 'target', 'rel'],
-  'audio': ['src'],
-  'button': ['type', 'name', 'value', 'formAction', 'formMethod'],
-  'button!': ['disabled'],
-  'form': ['action', 'method', 'encType', 'autoComplete'],
-  'iframe': ['src', 'width', 'height', 'loading'],
-  'img': ['src', 'alt', 'width', 'height', 'loading', 'srcSet', 'sizes'],
-  'input': [
-    'type', 'name', 'value', 'placeholder', 'min', 'max', 'step', //
-    'minLength', 'maxLength', 'pattern', 'autoComplete',
-  ],
-  'input!': ['checked', 'disabled', 'readOnly', 'required', 'multiple'],
-  'label': ['htmlFor'],
-  'link': ['rel', 'href', 'type', 'media'],
-  'meta': ['name', 'content', 'charSet', 'property'],
-  'option': ['value'],
-  'option!': ['disabled', 'selected'],
-  'select': ['name', 'value'],
-  'select!': ['disabled', 'required', 'multiple'],
-  'source': ['src', 'srcSet', 'type', 'media'],
-  'td': ['colSpan', 'rowSpan'],
-  'textarea': ['name', 'value', 'placeholder', 'rows', 'cols'],
-  'textarea!': ['disabled', 'readOnly', 'required'],
-  'th': ['colSpan', 'rowSpan', 'scope'],
-  'time': ['dateTime'],
-  'video': ['src', 'poster', 'width', 'height'],
-};
-
-const _flags = [
-  'checked', 'disabled', 'multiple', 'readOnly', 'required', 'selected', //
-];
-
-const _events = [
-  'onClick', 'onChange', 'onInput', 'onSubmit', 'onKeyDown', 'onKeyUp', //
-  'onFocus', 'onBlur', 'onFocusIn', 'onFocusOut', 'onMouseEnter',
-  'onMouseLeave', 'onPointerDown', 'onPointerMove', 'onPointerUp',
-  'onDoubleClick', 'onContextMenu', 'onWheel', 'onScroll', 'onPaste',
-  'onDragStart', 'onDragOver', 'onDrop', 'onDragEnd', 'onToggle',
-  'onBeforeToggle', 'onLoad', 'onError', 'onEnterView',
-  'onLeaveView',
 ];

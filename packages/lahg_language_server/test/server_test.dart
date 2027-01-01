@@ -105,8 +105,16 @@ void main() {
     root.deleteSync(recursive: true);
   });
 
-  Future<void> start() async {
-    final result = await editor.ask('initialize', {'capabilities': {}}) as Map;
+  Future<void> start({bool snippets = false}) async {
+    final result = await editor.ask('initialize', {
+      'capabilities': {
+        'textDocument': {
+          'completion': {
+            'completionItem': {'snippetSupport': snippets},
+          },
+        },
+      },
+    }) as Map;
     final capabilities = result['capabilities'] as Map;
     expect(capabilities['definitionProvider'], isTrue);
     editor.notify('initialized', {});
@@ -158,6 +166,33 @@ void main() {
       expect(problem['code'], 'LAHG1011');
     },
   );
+
+  test('writes places to fill in only for an editor that has them', () async {
+    Future<Map<Object?, Object?>> first(String label) async =>
+        (await editor.ask('textDocument/completion', at('p.lah', 0, 11))
+                as List)
+            .cast<Map<Object?, Object?>>()
+            .firstWhere((item) => item['label'] == label);
+
+    await start(snippets: true);
+    open('p.lah', 'const a = <');
+    final image = await first('img');
+    expect(image['insertText'], r'img src="$1" alt="$2" />');
+    expect(image['insertTextFormat'], 2);
+    expect(await first('div'), isNot(contains('insertTextFormat')));
+    open('p.lah', 'const a = <img src="" />');
+    final alt =
+        ((await editor.ask(
+              'textDocument/completion',
+              at('p.lah', 0, 22),
+            ) as List).first
+            as Map);
+    expect(alt['sortText'], '0alt');
+
+    await start();
+    open('p.lah', 'const a = <');
+    expect(await first('img'), isNot(contains('insertText')));
+  });
 
   test('completes, goes to definitions and lists symbols', () async {
     await start();

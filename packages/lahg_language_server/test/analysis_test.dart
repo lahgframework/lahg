@@ -630,7 +630,7 @@ export default Tree;
   });
 
   group('completion', () {
-    List<String> at(String text) {
+    List<Suggestion> suggestions(String text) {
       final offset = text.indexOf('|');
       final source = text.replaceFirst('|', '');
       final path = write('views/p.lah', source);
@@ -655,8 +655,18 @@ export default Page;
           offset,
           names: names,
         ))
-          s.insert,
+          s,
       ];
+    }
+
+    List<String> at(String text) => [
+      for (final suggestion in suggestions(text)) suggestion.insert,
+    ];
+
+    /// What picking [label] at `|` of [text] writes.
+    String? picked(String label, String text) {
+      final found = suggestions(text).singleWhere((s) => s.label == label);
+      return found.snippet ?? found.insert;
     }
 
     setUp(
@@ -683,7 +693,99 @@ export default Page;
     });
 
     test("a component's props", () {
-      expect(at('<Card |'), ['title={}', 'size={}']);
+      expect(at('<Card |'), ['title=""', 'size={}']);
+    });
+
+    group('what is needed', () {
+      setUp(
+        () => write('views/card.lah', '''
+import { named, oneOf, required } from './check.lah';
+const sizes = ['small', 'large'];
+function Card({ size = 'small', onClose, items, open, title, name, id = name, children, ...rest }) {
+  oneOf('Card', 'size', size, sizes);
+  required('Card', 'title', title);
+  required('Card', 'items', items);
+  required('Card', 'name or id', id);
+  return 1;
+}
+export default Card;
+'''),
+      );
+
+      test('is written with the tag', () {
+        expect(picked('img', '<i|'), r'img src="$1" alt="$2" />');
+        expect(picked('a', 'return <p><|'), r'a href="$1">$0</a>');
+        expect(
+          picked('button', '<|'),
+          r'button type="${1|button,submit,reset|}">$0</button>',
+        );
+        expect(picked('div', '<|'), 'div');
+        expect(
+          picked('Card', '<Ca|'),
+          r'Card items={$1} open={$2} title="$3" name="$4" />',
+        );
+        expect(picked('Page', '<|'), 'Page');
+      });
+
+      test('can be the content, or a name for who does not see it', () {
+        write('views/card.lah', '''
+function Card({ children, ...rest }) { named('Card', children, rest); return 1; }
+export default Card;
+''');
+        expect(picked('Card', '<|'), r'Card>$0</Card>');
+        write('views/card.lah', '''
+function Card({ open, ...rest }) { named('Card', null, rest); return 1; }
+export default Card;
+''');
+        expect(picked('Card', '<|'), r'Card open={$1} aria-label="$2" />');
+        expect(at('<Card |'), ['aria-label=""', 'open={}']);
+      });
+
+      test('is not written into a tag that is there', () {
+        for (final there in ['<i| src="a" />', '<i|>', '<i|\n  alt="" />']) {
+          expect(picked('img', there), 'img', reason: there);
+        }
+        expect(picked('img', '<p>\n  <i|\n</p>'), startsWith('img src='));
+      });
+
+      test('comes first, and what is there not again', () {
+        final card = suggestions('<Card size="small" |  items={[]} />');
+        expect(
+          [for (final s in card) '${s.label} ${s.detail}'],
+          [
+            'title required', 'name required', 'onClose null', 'open null', //
+            'id null',
+          ],
+        );
+        expect([for (final s in card) s.isFirst].take(3), [true, true, false]);
+        final img = at('<img src="a" |>');
+        expect(img.first, 'alt=""');
+        expect(img, isNot(contains('src=""')));
+        // Another name for a value keeps the value.
+        expect(picked('srcSet', '<img src|="a" />'), 'srcSet');
+      });
+
+      test('offers what a value may be', () {
+        expect(picked('size', '<Card |'), r'size="${1|small,large|}"');
+        expect(picked('loading', '<img |'), r'loading="${1|lazy,eager|}"');
+        expect(picked('style', '<img |'), r'style={{ $1 }}');
+        expect(picked('onClick', '<img |'), r'onClick={$1}');
+      });
+    });
+
+    test('the tag to close', () {
+      expect(at('<main><p>a</|'), ['p>']);
+      expect(at('<main><p>a</p></ma|>'), ['main']);
+      expect(at('<><p>a</p></|'), ['>']);
+      expect(at('</|'), isEmpty);
+    });
+
+    test('nothing where no name belongs', () {
+      for (final text in [
+        '<a href="|', "cycle.query('|", '<p>Hello |', '// |', '<a href=|', //
+      ]) {
+        expect(at(text), isEmpty, reason: text);
+      }
     });
 
     test('names in scope', () {
