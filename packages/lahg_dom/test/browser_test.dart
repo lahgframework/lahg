@@ -28,6 +28,12 @@ Future<void> _frame() async {
 void main() {
   final host = document.createElement('div');
 
+  // package:test hides the frame a suite runs in. Firefox gives nothing in a
+  // hidden frame the focus, and draws it only once a second.
+  setUpAll(() {
+    (window.frameElement as HTMLElement?)?.style.visibility = 'visible';
+  });
+
   setUp(() {
     host.innerHTML =
         '''
