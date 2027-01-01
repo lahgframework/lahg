@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
 import 'package:lahg_language_server/analysis.dart';
@@ -180,19 +181,46 @@ function a() {
     expect(() => formatSource('a('), throwsA(isA<ParseException>()));
   });
 
-  test('the example apps are formatted, whatever is done to their layout', () {
-    // What is in `build` is not theirs: a test that runs at the same time
-    // may be writing or deleting it.
-    Iterable<File> pagesIn(Directory folder) sync* {
-      for (final entry in folder.listSync()) {
-        if (entry is File && entry.path.endsWith('.lah')) yield entry;
-        if (entry is Directory &&
-            !RegExp(r'[\\/]build$').hasMatch(entry.path)) {
-          yield* pagesIn(entry);
-        }
+  // What is in `build` is not theirs: a test that runs at the same time may be
+  // writing or deleting it.
+  Iterable<File> pagesIn(Directory folder) sync* {
+    for (final entry in folder.listSync()) {
+      if (entry is File && entry.path.endsWith('.lah')) yield entry;
+      if (entry is Directory && !RegExp(r'[\\/]build$').hasMatch(entry.path)) {
+        yield* pagesIn(entry);
       }
     }
+  }
 
+  test('one mistake in an example app is one syntax error', () {
+    final random = Random(7);
+    for (final file in pagesIn(Directory('../../examples'))) {
+      final source = file.readAsStringSync();
+      expect(Parser(source).findErrors(), isEmpty, reason: file.path);
+      for (var i = 0; i < 10; i++) {
+        final at = random.nextInt(source.length);
+        final added = random.nextBool()
+            ? ''
+            : r'(){}[]<>`"'[random.nextInt(10)];
+        final broken = source.replaceRange(
+          at,
+          added.isEmpty ? at + 1 : at,
+          added,
+        );
+        Object? first;
+        try {
+          Parser(broken).parseProgram();
+        } on Exception catch (error) {
+          first = error;
+        }
+        expect(Parser(broken).findErrors().map((error) => '$error'), [
+          if (first != null) '$first',
+        ], reason: '${file.path} with "$added" at $at');
+      }
+    }
+  });
+
+  test('the example apps are formatted, whatever is done to their layout', () {
     final files = pagesIn(Directory('../../examples')).toList();
     expect(files, isNotEmpty);
     for (final file in files) {

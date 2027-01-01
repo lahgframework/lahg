@@ -29,8 +29,19 @@ void main() {
   }
 
   Future<void> stop() async {
+    final page = (await get(url)).body;
+    expect((await get(url)).body, page, reason: 'says which server it is');
     expect(await dev.interrupt(), ExitCode.success, reason: dev.output);
-    await expectLater(get(url), throwsNoServer);
+    // Its port is free, and a server of another test may have it by now.
+    String? after;
+    try {
+      after = (await get(url)).body;
+    } on SocketException {
+      after = null;
+    } on HttpException {
+      after = null;
+    }
+    expect(after, isNot(page));
   }
 
   test('pages, styles, static files and configuration', () async {

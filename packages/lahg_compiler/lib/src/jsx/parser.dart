@@ -233,6 +233,67 @@ class Parser {
 
   List<Statement> parseProgram() => _located(_parseProgram);
 
+  /// Every syntax error that [parseProgram] would throw, one after the other:
+  /// the first one, and then one for each further declaration that has any.
+  ///
+  /// Where a declaration ends that does not parse is not known. This goes on
+  /// with the next one that begins a line, and gives up when the code is not
+  /// indented: what it found then would be no mistakes.
+  List<Exception> findErrors() {
+    final errors = <Exception>[];
+    final places = <(int, int)>{};
+    var start = 0;
+    var exported = <String>{};
+    var hasDefault = false;
+    while (true) {
+      try {
+        _located(() {
+          while (!_atEof) {
+            start = _peek().start;
+            exported = {..._exportedNames};
+            hasDefault = _hasDefaultExport;
+            _parseTopLevel([]);
+          }
+        });
+        return errors;
+      } on ParseException catch (error) {
+        if (places.add((error.line, error.column))) errors.add(error);
+      } on LexerException catch (error) {
+        if (places.add((error.line, error.column))) errors.add(error);
+      }
+      final next = _declarationAfter(start);
+      if (next == null) return errors;
+      // What did not parse may have gone on into the declarations after it.
+      _exportedNames
+        ..clear()
+        ..addAll(exported);
+      _hasDefaultExport = hasDefault;
+      _seek(start = next);
+    }
+  }
+
+  static final RegExp _declaration = RegExp(
+    r'(?:import|export|function|const|let|var)\b',
+  );
+  static final RegExp _inDeclaration = RegExp(r'\s|$|[)\]}`]|//|/\*');
+
+  static final RegExp _leavesOpen = RegExp(r'[{(\[`,=]\s*$');
+
+  /// Where the next line begins with a declaration after the one at [offset].
+  int? _declarationAfter(int offset) {
+    for (final line in _lineStarts) {
+      if (line <= offset) continue;
+      if (_declaration.matchAsPrefix(source, line) != null) {
+        // After `function A() {` it is the first one in the function.
+        return _leavesOpen.hasMatch(source.substring(offset, line))
+            ? null
+            : line;
+      }
+      if (_inDeclaration.matchAsPrefix(source, line) == null) return null;
+    }
+    return null;
+  }
+
   Expression parseSingleExpression() => _located(_parseSingleExpression);
 
   /// Runs [parse], adding [file] to the exceptions it throws.
@@ -267,17 +328,19 @@ class Parser {
   List<Statement> _parseProgram() {
     final statements = <Statement>[];
     while (!_atEof) {
-      if (_atPunct(';')) {
-        _advance();
-        continue;
-      }
-      if (_atIdentifier('export') && _peek(1).isPunct('{')) {
-        _parseExportList();
-        continue;
-      }
-      statements.add(_parseStatement());
+      _parseTopLevel(statements);
     }
     return statements..addAll(_atEnd);
+  }
+
+  void _parseTopLevel(List<Statement> statements) {
+    if (_atPunct(';')) {
+      _advance();
+    } else if (_atIdentifier('export') && _peek(1).isPunct('{')) {
+      _parseExportList();
+    } else {
+      statements.add(_parseStatement());
+    }
   }
 
   Expression _parseSingleExpression() {

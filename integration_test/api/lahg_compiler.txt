@@ -625,6 +625,7 @@ class ParsedModule
   final String path
 class Parser
   Expression parseSingleExpression()
+  List<Exception> findErrors()
   List<Statement> parseProgram()
   Parser(String source, {bool collectSpans = true, String? file, SourceMapping? mapping})
   Set<String> get exportedNames

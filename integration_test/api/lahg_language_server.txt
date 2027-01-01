@@ -77,8 +77,9 @@ class Reference
   final String name
   final bool live
 class SourceModule
-  final Diagnostic? error
+  Diagnostic? get error
   final List<(String, SourceSpan?)> exports
+  final List<Diagnostic> errors
   final List<SourceSpan> missingCommas
   final ModuleNames? names
   final Set<String> exportedNames
