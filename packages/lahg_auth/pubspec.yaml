@@ -1,6 +1,6 @@
 name: lahg_auth
 description: Signing in and out of LAHG applications — providers, guards for pages, and a plugin that puts them together.
-version: 2.3.0
+version: 2.4.0
 repository: https://github.com/lahgframework/lahg
 publish_to: none
 
@@ -10,16 +10,16 @@ environment:
 dependencies:
   lahg_server:
     path: ../lahg_server
-    version: ^2.3.0
+    version: ^2.4.0
 
 dev_dependencies:
   lahg_db:
     path: ../lahg_db
-    version: ^2.3.0
+    version: ^2.4.0
   lahg_session:
     path: ../lahg_session
-    version: ^2.3.0
+    version: ^2.4.0
   lahg_testing:
     path: ../lahg_testing
-    version: ^2.3.0
+    version: ^2.4.0
   test: ^1.25.0

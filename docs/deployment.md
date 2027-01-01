@@ -116,8 +116,8 @@ first part be
 
 ```dockerfile
 FROM dart:3.14 AS build
-ADD lahg-sdk-2.3.0-linux-x64.tar.gz /opt
-ENV PATH="/opt/lahg-sdk-2.3.0/bin:$PATH"
+ADD lahg-sdk-2.4.0-linux-x64.tar.gz /opt
+ENV PATH="/opt/lahg-sdk-2.4.0/bin:$PATH"
 WORKDIR /app
 COPY . .
 RUN rm -f pubspec_overrides.yaml && lahg sdk use && lahg build --strict

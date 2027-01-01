@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.0
+
+- No changes since 2.3.0.
+
 ## 2.3.0
 
 - Editors show what a component is for when the mouse is over it: `Textarea` has a comment, too.
