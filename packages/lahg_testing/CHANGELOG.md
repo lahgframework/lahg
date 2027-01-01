@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.0
+
+- No changes since 2.1.0.
+
 ## 2.1.0
 
 - `browser.resize(390, 844)` gives the window a size, and `browser.prefer(dark: true,
