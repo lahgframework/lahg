@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 
 import 'html_page.dart';
 import 'project.dart';
+import 'script_hints.dart';
 
 /// What [Migration.of] found.
 ///
@@ -221,6 +222,25 @@ class Migration {
     return RegExp('''(['"])((?:\\./)?(?:${paths.join('|')}))\\1''');
   }
 
+  /// Says what the script [file] does and what does the same in LAH.
+  void _explain(String file) {
+    final String script;
+    try {
+      script = File(file).readAsStringSync();
+    } on FileSystemException {
+      return; // it is no text
+    }
+    for (final (:lines, :found, :instead) in scriptHints(script)) {
+      final more = lines.skip(1).take(5).join(', ');
+      remaining.add((
+        '${_project.display(file)}:${lines.first}',
+        '$found -> $instead'
+            '${more.isEmpty ? '' : ' (also in line $more'
+                      '${lines.length > 6 ? ' and others' : ''})'}',
+      ));
+    }
+  }
+
   /// Lists the scripts of the application.
   void _scripts(Map<String, String> modules) {
     final analyzer = _project.analyzer();
@@ -241,6 +261,7 @@ class Migration {
       }
       if (foreignFile(file) case final found?) {
         _leave(file, '${found.message}; ${found.suggestion}');
+        _explain(file);
       }
     }
   }

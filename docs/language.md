@@ -731,6 +731,9 @@ there is not is reported.
 - An event goes to the nearest element that handles it, and not on to the ones around it.
   `onMouseEnter`, `onMouseLeave`, `onScroll`, `onToggle` and `onLoad` are only about the
   element itself.
+- `onEnterView` happens when a part of the element comes into view, also when it is in view as
+  soon as the page is there, and `onLeaveView` when none of it is in view any more. Use them to
+  start something: `<div onEnterView={() => isSeen.value = true}>`.
 - To drag something, give it `draggable="true"` and what the drop has to know,
   `data-lahg-drag={task.id}`, which is `e.data` there. The place to drop it needs
   `onDragOver={(e) => e.preventDefault()}`.
