@@ -2,6 +2,7 @@
 library;
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:lahg_server/lahg_server.dart';
 import 'package:lahg_testing/lahg_testing.dart';
@@ -42,6 +43,59 @@ void main() {
       final built = File(runtime).lastModifiedSync();
       expect(await buildClientRuntime(), runtime);
       expect(File(runtime).lastModifiedSync(), built);
+    });
+
+    test('has the size and the preferences it is given', () async {
+      final server = await serveFiles({
+        'views/index.lah': '''
+function Page(props, cycle) {
+  return <p>{cycle.window.width} {cycle.window.prefersDark ? 'dark' : 'light'} {cycle.window.prefersReducedMotion ? 'still' : 'moving'}</p>;
+}
+export default Page;
+''',
+      }, clientRuntime: runtime);
+      final browser = await openBrowser();
+      await browser.resize(390, 844);
+      await browser.prefer(dark: true, reducedMotion: true);
+      for (var i = 0; i < 2; i++) {
+        await browser.open('${server.uri('/')}');
+        await browser.until(
+          'document.querySelector("p").innerText === "390 dark still"',
+        );
+      }
+      expect(await browser.eval('[innerWidth, innerHeight]'), [390, 844]);
+      // A page that is open follows.
+      await browser.resize(1280, 800);
+      await browser.prefer(dark: false, reducedMotion: false);
+      await browser.until(
+        'document.querySelector("p").innerText === "1280 light moving"',
+      );
+    });
+
+    test('takes pictures, and says how different they are', () async {
+      final server = await serveFiles({
+        'views/index.lah': '''
+export const route = '/:color';
+export default ({ params }) => <main><style>{`body { margin: 0; } div { height: 1000px; } #a { background: \${params.color}; }`}</style><div id="a" /><div /></main>;
+''',
+      });
+      final browser = await openBrowser();
+      await browser.resize(300, 200);
+      Future<Uint8List> pictureOf(String color) async {
+        await browser.open('${server.uri('/$color')}');
+        return browser.screenshot();
+      }
+
+      final red = await pictureOf('red');
+      expect(red.sublist(1, 4), 'PNG'.codeUnits);
+      expect(await browser.difference(red, await pictureOf('red')), 0);
+      // All of the page, not only the 200 pixels of the window.
+      expect(
+        await browser.difference(red, await pictureOf('blue')),
+        closeTo(0.5, 0.001),
+      );
+      await browser.resize(310, 200);
+      expect(await browser.difference(red, await pictureOf('red')), 1);
     });
 
     test('clicks on a page that is fading in', () async {

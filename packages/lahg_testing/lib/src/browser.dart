@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:test/test.dart';
 
@@ -379,6 +380,73 @@ class Browser {
   Future<String> text(String selector) async =>
       await eval('document.querySelector(${jsonEncode(selector)}).innerText')
           as String;
+
+  /// Makes the window [width] × [height] pixels large, from now on and for the
+  /// next pages too. 390 × 844 is a phone.
+  Future<void> resize(int width, int height) => _send(
+    'Emulation.setDeviceMetricsOverride',
+    {'width': width, 'height': height, 'deviceScaleFactor': 1, 'mobile': false},
+  );
+
+  /// Makes the page believe that the visitor prefers [dark] colours or
+  /// [reducedMotion], from now on and for the next pages too. What is not
+  /// named is as the computer has it.
+  Future<void> prefer({bool? dark, bool? reducedMotion}) =>
+      _send('Emulation.setEmulatedMedia', {
+        'features': [
+          if (dark != null)
+            {'name': 'prefers-color-scheme', 'value': dark ? 'dark' : 'light'},
+          if (reducedMotion != null)
+            {
+              'name': 'prefers-reduced-motion',
+              'value': reducedMotion ? 'reduce' : 'no-preference',
+            },
+        ],
+      });
+
+  /// A picture of the whole page, also of what is not in view, as a PNG.
+  Future<Uint8List> screenshot() async {
+    final reply = await _send('Page.captureScreenshot', {
+      'format': 'png',
+      'captureBeyondViewport': true,
+      'clip': {
+        ...(await eval('''
+(() => {
+  const page = document.documentElement;
+  return {x: 0, y: 0, width: page.clientWidth, height: page.scrollHeight};
+})()''') as Map<String, Object?>),
+        'scale': 1,
+      },
+    });
+    return base64Decode(reply['data']! as String);
+  }
+
+  /// How much of two pictures of [screenshot] is different: 0 when they are
+  /// the same, 1 when they are of another size or nothing is the same.
+  ///
+  /// Take both on the same computer: fonts are drawn a little differently
+  /// elsewhere.
+  Future<double> difference(Uint8List before, Uint8List after) async {
+    final share = await eval('''
+(async () => {
+  const read = async (text) => {
+    const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], {type: 'image/png'}));
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    return context.getImageData(0, 0, image.width, image.height);
+  };
+  const a = await read('${base64Encode(before)}');
+  const b = await read('${base64Encode(after)}');
+  if (a.width !== b.width || a.height !== b.height) return 1;
+  const x = new Uint32Array(a.data.buffer), y = new Uint32Array(b.data.buffer);
+  let count = 0;
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) count++;
+  return count / x.length;
+})()''');
+    return (share! as num).toDouble();
+  }
 
   /// Every cookie of the page, those hidden from scripts included.
   Future<List<Map<String, Object?>>> cookies() async =>

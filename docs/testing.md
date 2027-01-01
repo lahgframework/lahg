@@ -69,6 +69,20 @@ run, such as in CI: then the tests fail and say where they looked.
 `browser` also has `hover`, `drag('#a', '#b')`, `type` and `eval`. All but `eval` do what a
 visitor does, so what is covered cannot be clicked, and what is not draggable not dragged.
 
+To see a page as on a phone, give the window its size, before or after the page is open:
+
+```dart
+await browser.resize(390, 844);
+await browser.prefer(dark: true, reducedMotion: true);
+await browser.open('${server.uri('/')}');
+// Nothing sticks out to the side.
+expect(await browser.eval('document.documentElement.scrollWidth'), 390);
+```
+
+`browser.screenshot()` is a picture of the whole page as a PNG, and
+`browser.difference(before, after)` how much of two pictures is different, from 0 to 1. Use it
+to compare a page before and after a change, on the same computer.
+
 A database for one test is `sqlite::memory:`. `examples/library_app/test/app_test.dart`
 tests an application with accounts that way.
 
