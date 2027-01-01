@@ -439,7 +439,9 @@ class LahgCompiler implements FrameworkModule
   final PluginRegistry? plugins
 abstract final class LahgErrorCodes
   LahgErrorCodes()
+  static const String constantAssigned
   static const String duplicateExport
+  static const String duplicateName
   static const String expectedToken
   static const String exportNotFound
   static const String foreignCode
@@ -448,6 +450,7 @@ abstract final class LahgErrorCodes
   static const String invalidCycleCall
   static const String missingAttribute
   static const String missingClosingTag
+  static const String missingComma
   static const String missingDefaultExport
   static const String nativeError
   static const String nonAnalyzableHandler
@@ -465,6 +468,7 @@ abstract final class LahgErrorCodes
   static const String unterminatedString
   static const String unterminatedTemplate
   static const String unusedImport
+  static const String unusedMarkup
 class LahgException implements Exception
   LahgException(String message, {SourceSpan? span, String? file})
   SourceSpan? span
@@ -623,6 +627,7 @@ class Parser
   Parser(String source, {bool collectSpans = true, String? file, SourceMapping? mapping})
   Set<String> get exportedNames
   bool get hasDefaultExport
+  final List<SourceSpan> missingCommas
   final SourceMapping? mapping
   final String source
   final String? file
@@ -665,6 +670,7 @@ class RenderContext
   bool isReported
   final CssRegistry css
   final List<CycleUseException> misuses
+  final List<LahgException> missing
   final List<String> warnings
   final Map<Object?, Object?> globals
   final Map<String, Island> islands
@@ -861,11 +867,12 @@ class UpdateExpression extends Expression
   final String operator
   final bool prefix
 class VariableDeclaration extends Statement
-  VariableDeclaration({String? name, List<Binding>? pattern, required Expression initializer, SourceSpan? nameSpan, SourceSpan? span})
+  VariableDeclaration({String? name, List<Binding>? pattern, required Expression initializer, SourceSpan? nameSpan, bool isConstant = false, SourceSpan? span})
   final Expression initializer
   final List<Binding>? pattern
   final SourceSpan? nameSpan
   final String? name
+  final bool isConstant
 class WhileStatement extends Statement
   WhileStatement({required Expression condition, required List<Statement> body, SourceSpan? span})
   final Expression condition

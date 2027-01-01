@@ -1619,6 +1619,9 @@ class RenderContext {
   /// The wrong uses of `cycle` that were met while a page was tried.
   final List<CycleUseException> misuses = [];
 
+  /// The calls of methods that do not exist, which were met then.
+  final List<LahgException> missing = [];
+
   BindingResolver? _resolver;
 
   /// Follows expressions back to the state of [island]; `null` outside one.

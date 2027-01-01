@@ -186,6 +186,7 @@ abstract class AstRewriter {
                 nameSpan: node.nameSpan,
                 pattern: newPattern,
                 initializer: newInitializer,
+                isConstant: node.isConstant,
                 span: node.span,
               );
       case ForStatement(:final init, :final condition, :final update):

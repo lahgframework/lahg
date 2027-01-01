@@ -56,6 +56,10 @@ class Parser {
   /// Start offset of every line in [source], for offset → line/column.
   late final List<int> _lineStarts = _computeLineStarts(source);
 
+  /// Where a comma is missing between two items of a list, an object, a call
+  /// or a pattern: the item it should stand before. They are read as two.
+  final List<SourceSpan> missingCommas = [];
+
   /// Export names already declared in this module (named exports) — a
   /// second `export` of the same name is a duplicate-export error.
   final Set<String> _exportedNames = <String>{};
@@ -543,7 +547,7 @@ class Parser {
       }
       named[local] = imported;
       if (_spanFrom(importedToken) case final span?) spans[local] = span;
-      if (_atPunct(',')) _advance();
+      _separator();
     }
     _expectPunct('}');
   }
@@ -678,7 +682,7 @@ class Parser {
           );
         }
       }
-      if (_atPunct(',')) _advance();
+      _separator();
     }
     _expectPunct(')');
     return params;
@@ -745,8 +749,23 @@ class Parser {
       nameSpan: name == null ? null : _spanOf(name),
       pattern: pattern,
       initializer: initializer,
+      isConstant: start.value == 'const',
       span: _spanFrom(start),
     );
+  }
+
+  /// Steps over the comma after an item, or notes that there is none although
+  /// another item follows.
+  void _separator() {
+    if (_atPunct(',')) {
+      _advance();
+      return;
+    }
+    final next = _peek();
+    if (_atEof || next.isPunct(')') || next.isPunct(']') || next.isPunct('}')) {
+      return;
+    }
+    if (_spanOf(next) case final span?) missingCommas.add(span);
   }
 
   /// `const [a, b = 1] = pair` — flat array patterns; holes are skipped.
@@ -779,7 +798,7 @@ class Parser {
         ),
       );
       index++;
-      if (_atPunct(',')) _advance();
+      _separator();
     }
     _expectPunct(']');
     return bindings;
@@ -833,7 +852,7 @@ class Parser {
           span: _spanOf(nameToken),
         ),
       );
-      if (_atPunct(',')) _advance();
+      _separator();
     }
     _expectPunct('}');
     return bindings;
@@ -1018,7 +1037,7 @@ class Parser {
       } else {
         arguments.add(_parseExpression());
       }
-      if (_atPunct(',')) _advance();
+      _separator();
     }
     _expectPunct(')');
     return CallExpression(
@@ -1263,7 +1282,7 @@ class Parser {
       } else {
         elements.add(_parseExpression());
       }
-      if (_atPunct(',')) _advance();
+      _separator();
     }
     _expectPunct(']');
     return ArrayExpression(elements, span: _spanFrom(open));
@@ -1298,7 +1317,7 @@ class Parser {
                 span: _spanFrom(keyToken),
               ),
             );
-            if (_atPunct(',')) _advance();
+            _separator();
             continue;
           }
           key = '${computed.value}';
@@ -1327,7 +1346,7 @@ class Parser {
           );
         }
       }
-      if (_atPunct(',')) _advance();
+      _separator();
     }
     _expectPunct('}');
     final objectSpan = _spanFrom(open);
@@ -1370,7 +1389,8 @@ class Parser {
   /// of the module.
   Expression _parseInterpolation(Token token, int from, int to) {
     final base = token.start + 1;
-    return (Parser(
+    final nested =
+        Parser(
             source.substring(0, base + to),
             collectSpans: _collectSpans,
             file: file,
@@ -1378,8 +1398,10 @@ class Parser {
           )
           .._nested = true
           .._lexer.seekToken(token)
-          .._seek(base + from))
-        .parseSingleExpression();
+          .._seek(base + from);
+    final expression = nested.parseSingleExpression();
+    missingCommas.addAll(nested.missingCommas);
+    return expression;
   }
 
   // -------------------------------------------------------------------------

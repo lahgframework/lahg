@@ -3,12 +3,24 @@ library;
 
 import 'package:lahg_compiler/lahg_compiler.dart';
 
+import 'mistakes.dart';
+
 /// What a [Declaration] introduces.
 enum DeclarationKind { import, function, variable, parameter }
 
 /// A name introduced in a module.
 class Declaration {
-  Declaration(this.name, this.kind, this.span, {this.import, this.exported});
+  Declaration(
+    this.name,
+    this.kind,
+    this.span, {
+    this.import,
+    this.exported,
+    this.value,
+    this.isConstant = false,
+    this.end,
+    int depth = 0,
+  }) : _depth = depth;
 
   final String name;
   final DeclarationKind kind;
@@ -21,6 +33,19 @@ class Declaration {
 
   /// The name it has in the imported module; `null` for a default import.
   final String? exported;
+
+  /// What it is declared with, when that is all of it: nothing for a part of
+  /// a pattern.
+  final Expression? value;
+
+  /// Whether it is a `const`.
+  final bool isConstant;
+
+  /// Where the statement ends that declares it, for what is not there before.
+  final int? end;
+
+  /// How many functions are around it.
+  final int _depth;
 
   /// Whether anything in the module refers to it.
   bool used = false;
@@ -51,9 +76,25 @@ class Reference {
   /// What the name refers to, or `null` when the module does not declare it.
   final Declaration? declaration;
 
-  /// Whether the use is in an event handler or an effect. That code belongs
-  /// to the browser, where other names exist (`event`, `document`).
+  /// Whether the use is in an event handler or an effect, which do not run
+  /// while the page is rendered.
   final bool live;
+}
+
+/// What a value may be.
+enum _Holds {
+  /// A text, a number or a list. What is in the list may be anything.
+  plain,
+
+  /// Something of a state or from the server: all of it is texts, numbers,
+  /// lists and objects, and nothing in it is a function.
+  data,
+
+  /// Given from outside: most likely [plain].
+  unknown,
+
+  /// Something with functions of its own, or nobody knows.
+  other,
 }
 
 /// The names of one module, resolved.
@@ -91,6 +132,22 @@ class ModuleNames {
 
   /// Every address of the site that is, as in `<a href="/about">`.
   final List<(String, SourceSpan)> addresses = [];
+
+  /// Every use of a name that runs before the name is declared.
+  final List<(String, SourceSpan)> early = [];
+
+  /// Every `const` that is assigned to again.
+  final List<(Declaration, SourceSpan)> assignedConstants = [];
+
+  /// Every name that its function or block has declared already.
+  final List<(String, SourceSpan)> duplicates = [];
+
+  /// Every statement that is markup, and nothing else.
+  final List<SourceSpan> unusedMarkup = [];
+
+  /// Every call of a method that there is not, as far as the code says what
+  /// it is called on.
+  final List<(String, SourceSpan)> unknownMethods = [];
 
   /// Attributes that other frameworks have and browsers do not know, with the
   /// one that does it here.
@@ -133,6 +190,10 @@ class ModuleNames {
   late LexicalScope _scope = module;
   bool _live = false;
 
+  /// How many functions, and pieces of markup, are around: what is in them
+  /// runs later.
+  int _depth = 0;
+
   /// Declares what [statements] introduce in [scope]: a function may use a
   /// name that is declared further down.
   void _collect(List<Statement> statements, LexicalScope scope) {
@@ -142,10 +203,29 @@ class ModuleNames {
       SourceSpan? span, {
       ImportStatement? import,
       String? exported,
-    }) => scope.declarations.putIfAbsent(
-      name,
-      () => Declaration(name, kind, span, import: import, exported: exported),
-    );
+      Expression? value,
+      bool isConstant = false,
+      SourceSpan? statement,
+    }) {
+      if (scope.declarations.containsKey(name)) {
+        // `_` is for what nobody needs.
+        if (span != null && name.replaceAll('_', '').isNotEmpty) {
+          duplicates.add((name, span));
+        }
+        return;
+      }
+      scope.declarations[name] = Declaration(
+        name,
+        kind,
+        span,
+        import: import,
+        exported: exported,
+        value: value,
+        isConstant: isConstant,
+        end: statement?.end.offset,
+        depth: _depth,
+      );
+    }
 
     for (final statement in statements) {
       switch (statement) {
@@ -167,13 +247,15 @@ class ModuleNames {
               exported: exported,
             ),
           );
-        case FunctionDeclaration(:final name, :final nameSpan):
-          declare(name, DeclarationKind.function, nameSpan);
+        case FunctionDeclaration(:final name, :final nameSpan, :final span):
+          declare(name, DeclarationKind.function, nameSpan, statement: span);
         case VariableDeclaration(
           :final name,
           :final nameSpan,
           :final pattern,
           :final initializer,
+          :final isConstant,
+          :final span,
         ):
           if (name != null) {
             declare(
@@ -182,10 +264,22 @@ class ModuleNames {
                   ? DeclarationKind.function
                   : DeclarationKind.variable,
               nameSpan,
+              value: initializer,
+              isConstant: isConstant,
+              statement: span,
             );
           }
           for (final binding in pattern ?? const <Binding>[]) {
-            declare(binding.name, DeclarationKind.variable, binding.span);
+            declare(
+              binding.name,
+              DeclarationKind.variable,
+              binding.span,
+              value: binding.index == 0 && _isCallOf(initializer, 'useState')
+                  ? initializer
+                  : null,
+              isConstant: isConstant,
+              statement: span,
+            );
           }
         default:
       }
@@ -209,19 +303,29 @@ class ModuleNames {
 
   void _function(List<Param> params, Object body, SourceSpan? span) =>
       _nested(span, (scope) {
-        for (final param in params) {
-          scope.declarations[param.name] = Declaration(
-            param.name,
-            DeclarationKind.parameter,
-            param.span,
-          );
-          _expression(param.defaultValue);
-        }
-        if (body is Expression) return _expression(body);
-        body as List<Statement>;
-        _collect(body, scope);
-        body.forEach(_statement);
+        _later(() {
+          for (final param in params) {
+            scope.declarations[param.name] = Declaration(
+              param.name,
+              DeclarationKind.parameter,
+              param.span,
+              depth: _depth,
+            );
+            _expression(param.defaultValue);
+          }
+          if (body is Expression) return _expression(body);
+          body as List<Statement>;
+          _collect(body, scope);
+          body.forEach(_statement);
+        });
       });
+
+  /// Runs [body] for code that does not run where it is written.
+  void _later(void Function() body) {
+    _depth++;
+    body();
+    _depth--;
+  }
 
   void _statement(Statement statement) {
     switch (statement) {
@@ -295,11 +399,36 @@ class ModuleNames {
       case BlockStatement(:final statements, :final span):
         _block(statements, span);
       case ExpressionStatement(:final expression):
+        if (_isMarkup(expression)) {
+          if (expression.span ?? statement.span case final span?) {
+            unusedMarkup.add(span);
+          }
+        }
+        _expression(expression);
+      // `export default App;` may stand above `App`.
+      case ExportDefaultStatement(expression: IdentifierExpression name):
+        _later(() => _expression(name));
       case ExportDefaultStatement(:final expression):
       case ThrowStatement(:final expression):
         _expression(expression);
     }
   }
+
+  /// Whether [expression] is markup, or nothing but a choice of some.
+  static bool _isMarkup(Expression expression) => switch (expression) {
+    JsxExpression() => true,
+    LogicalExpression(:final right) => _isMarkup(right),
+    ConditionalExpression(:final consequent, :final alternate) =>
+      _isMarkup(consequent) || _isMarkup(alternate),
+    _ => false,
+  };
+
+  static bool _isCallOf(Expression expression, String name) =>
+      switch (expression) {
+        CallExpression(callee: IdentifierExpression(name: final called)) =>
+          called == name,
+        _ => false,
+      };
 
   static const _effects = {
     'useEffect',
@@ -319,6 +448,7 @@ class ModuleNames {
         if (computed) _expression(property);
       case CallExpression(:final callee, :final arguments):
         _named(callee, arguments, expression.span);
+        _method(expression);
         _expression(callee);
         final name = switch (callee) {
           IdentifierExpression(:final name) => name,
@@ -331,18 +461,23 @@ class ModuleNames {
         );
       case AssignmentExpression(:final target, :final value):
         _expression(value);
-        // Assigning to an unknown name creates it.
+        _checkConstant(target);
+        // Reported once, and not again wherever the name is used.
         if (target case IdentifierExpression(:final name, :final span)
             when _scope.lookup(name) == null) {
+          _refer(name, span);
           _scope.declarations[name] = Declaration(
             name,
             DeclarationKind.variable,
             span,
+            depth: _depth,
           );
         } else {
           _expression(target);
         }
       case UpdateExpression(:final target):
+        _checkConstant(target);
+        _expression(target);
       case SpreadExpression(:final target):
         _expression(target);
       case BinaryExpression(:final left, :final right):
@@ -373,10 +508,130 @@ class ModuleNames {
         _function(params, body, span);
       case TemplateExpression(:final parts):
         parts.whereType<Expression>().forEach(_expression);
+      // Markup is only looked at once it is put into the page.
       case JsxExpression(:final element):
-        _node(element);
+        _later(() => _node(element));
     }
   }
+
+  void _checkConstant(Expression target) {
+    if (target case IdentifierExpression(:final name, :final span?)) {
+      final declaration = _scope.lookup(name);
+      if (declaration != null && declaration.isConstant) {
+        assignedConstants.add((declaration, span));
+      }
+    }
+  }
+
+  /// Notes [call] when it is one of a method that there is not.
+  void _method(CallExpression call) {
+    if (call
+        case CallExpression(
+          callee: MemberExpression(
+            :final object,
+            property: LiteralExpression(value: final String name),
+            computed: false,
+            optional: false,
+          ),
+          :final arguments,
+          :final span?,
+          optional: false,
+        )
+        when !hasMethod(name)) {
+      final isMissing = switch (_holds(object)) {
+        _Holds.plain || _Holds.data => true,
+        // `table.sort('name')` is a function that somebody passed.
+        _Holds.unknown =>
+          isForeignMethod(name) &&
+              arguments.every((given) => given is ArrowFunctionExpression),
+        _Holds.other => false,
+      };
+      if (isMissing) unknownMethods.add((name, span));
+    }
+  }
+
+  /// What [expression] is, as far as the code says so.
+  _Holds _holds(Expression expression, [int steps = 0]) {
+    if (steps > 20) return _Holds.other; // `const a = a`
+    switch (expression) {
+      case LiteralExpression(value: String() || num()) ||
+          TemplateExpression() ||
+          ArrayExpression():
+        return _Holds.plain;
+      case IdentifierExpression(:final name):
+        final declaration = _scope.lookup(name);
+        if (declaration == null) return _Holds.other;
+        if (declaration.kind == DeclarationKind.parameter) {
+          return name == 'cycle' ? _Holds.other : _Holds.unknown;
+        }
+        return switch (declaration.value) {
+          // The names of `const [items, setItems] = useState([])`.
+          final CallExpression call when _isCallOf(call, 'useState') =>
+            _Holds.data,
+          final value? => _holds(value, steps + 1),
+          null => _Holds.other,
+        };
+      // What the state of a page and the answers of the server are made of
+      // has no functions of its own.
+      case MemberExpression(
+            :final object,
+            property: LiteralExpression(value: 'value'),
+          )
+          when _isMade(object, 'state'):
+        return _Holds.data;
+      case MemberExpression(
+            :final object,
+            property: LiteralExpression(value: 'data'),
+          )
+          when _isMade(object, 'query') || _isMade(object, 'action'):
+        return _Holds.data;
+      case MemberExpression(:final object):
+        final whole = _holds(object, steps + 1);
+        return whole == _Holds.plain ? _Holds.other : whole;
+      case CallExpression(
+            callee: MemberExpression(
+              :final object,
+              property: LiteralExpression(value: final String name),
+            ),
+          )
+          when const {
+            'map',
+            'filter',
+            'slice',
+            'concat',
+            'reverse',
+            'toSpliced',
+            'split', //
+            'trim',
+            'toLowerCase',
+            'toUpperCase',
+            'join',
+            'replace',
+            'replaceAll',
+          }.contains(name):
+        return _holds(object, steps + 1);
+      case LogicalExpression(:final left, :final right):
+        final first = _holds(left, steps + 1);
+        return first == _Holds.other ? first : _holds(right, steps + 1);
+      default:
+        return _Holds.other;
+    }
+  }
+
+  /// Whether [expression] is the name of a `cycle.state()` or the like.
+  bool _isMade(Expression expression, String how) => switch (expression) {
+    IdentifierExpression(:final name) => switch (_scope.lookup(name)?.value) {
+      CallExpression(
+        callee: MemberExpression(
+          object: IdentifierExpression(name: 'cycle'),
+          property: LiteralExpression(:final value),
+        ),
+      ) =>
+        value == how,
+      _ => false,
+    },
+    _ => false,
+  };
 
   /// Notes what a call of [callee] names.
   void _named(Expression callee, List<Expression> arguments, SourceSpan? span) {
@@ -516,6 +771,10 @@ class ModuleNames {
   void _refer(String name, SourceSpan? span) {
     final declaration = _scope.lookup(name)?..used = true;
     if (span != null) {
+      if (declaration case Declaration(:final end?)
+          when declaration._depth == _depth && span.start.offset < end) {
+        early.add((name, span));
+      }
       references.add(Reference(name, span, declaration, live: _live));
     }
   }

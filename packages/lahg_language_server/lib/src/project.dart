@@ -9,6 +9,7 @@ import 'application.dart';
 import 'dart_code.dart';
 import 'foreign.dart';
 import 'imports.dart';
+import 'mistakes.dart';
 import 'module.dart';
 import 'needs.dart';
 
@@ -51,6 +52,7 @@ class SourceModule {
     this.names,
     this.error,
     this.hasDefault = false,
+    this.missingCommas = const [],
   });
 
   final String path;
@@ -58,6 +60,9 @@ class SourceModule {
 
   /// Its names, or `null` when it does not parse.
   final ModuleNames? names;
+
+  /// What stands after something without a comma in between.
+  final List<SourceSpan> missingCommas;
 
   /// Why it does not parse.
   final Diagnostic? error;
@@ -157,6 +162,7 @@ class LahgProject {
         text,
         names: names,
         hasDefault: parser.hasDefaultExport,
+        missingCommas: parser.missingCommas,
       );
     } on Exception catch (error) {
       final diagnostic = diagnosticOf(error, file: path);
@@ -387,10 +393,33 @@ class LahgProject {
       );
     }
     for (final (element, component) in names.elements) {
+      final isComponent = ModuleNames.isComponent(element.name);
+      final props = isComponent ? propsOf(this, file, component) : null;
       final given = givenTo(element);
+      for (final attribute in element.attributes) {
+        if (attribute is! JsxNameAttribute) continue;
+        final name = attribute.name;
+        final meant = isComponent
+            ? props == null
+                  ? null
+                  : intendedProp(props, name, given ?? const {})
+            : intendedAttribute(element.name, name);
+        if (meant == null) continue;
+        found.add(
+          _warning(
+            file,
+            attribute.span ?? element.nameSpan ?? element.span,
+            LahgErrorCodes.unknownAttribute,
+            isComponent
+                ? '<${element.name}> takes no "$name"'
+                : 'no browser knows the attribute "$name"',
+            suggestion: 'did you mean "$meant"?',
+          ),
+        );
+      }
       if (given == null) continue;
-      final needs = ModuleNames.isComponent(element.name)
-          ? propsOf(this, file, component)?.needs ?? const []
+      final needs = isComponent
+          ? props?.needs ?? const []
           : needsOf(element.name);
       for (final need in needs) {
         if (need.metBy(given)) continue;
@@ -439,7 +468,6 @@ class LahgProject {
     }
     for (final reference in names.references) {
       if (reference.declaration != null ||
-          reference.live ||
           builtinNames.contains(reference.name)) {
         continue;
       }
@@ -449,10 +477,13 @@ class LahgProject {
           reference.span,
           LahgErrorCodes.undefinedVariable,
           'undefined name "${reference.name}"',
-          suggestion: 'declare it, import it, or receive it as a prop',
+          suggestion:
+              _insteadOfGlobal[reference.name] ??
+              'declare it, import it, or receive it as a prop',
         ),
       );
     }
+    found.addAll(_silent(file, module));
     for (final declaration in names.module.declarations.values) {
       if (declaration.kind == DeclarationKind.import && !declaration.used) {
         found.add(
@@ -467,11 +498,102 @@ class LahgProject {
       }
     }
     if (module.hasDefault && !found.any((d) => d.isError)) {
-      found.addAll(_runtime.tryPage(file));
+      // What was found in the code is not said again.
+      final known = {for (final d in found) (d.file, d.code, d.line, d.column)};
+      found.addAll(
+        _runtime
+            .tryPage(file)
+            .where((d) => !known.contains((d.file, d.code, d.line, d.column))),
+      );
     }
     int place(Diagnostic diagnostic) =>
         diagnostic.file == file ? diagnostic.span?.start.offset ?? 0 : 1 << 52;
     return found..sort((a, b) => place(a).compareTo(place(b)));
+  }
+
+  /// What browsers have and LAH does not, with what does the same.
+  static const _insteadOfGlobal = {
+    'event': 'take it as the parameter of the handler: (event) => …',
+    'window': 'use cycle.window',
+    'document': 'use cycle.element() for an element, cycle.on for an event',
+    'setTimeout': 'use cycle.after',
+    'setInterval': 'use cycle.every',
+    'location': 'use cycle.navigator',
+    'history': 'use cycle.navigator',
+    'localStorage': 'use cycle.state with keep: true',
+    'fetch': 'use cycle.query or cycle.action',
+    'React': 'call the hook without "React."',
+  };
+
+  /// Code that runs, and does something else than it seems to.
+  Iterable<Diagnostic> _silent(String file, SourceModule module) sync* {
+    final names = module.names!;
+    for (final (name, span) in names.early) {
+      yield _warning(
+        file,
+        span,
+        LahgErrorCodes.undefinedVariable,
+        '"$name" is used before it is declared',
+        suggestion: 'move the declaration up',
+      );
+    }
+    for (final (declaration, span) in names.assignedConstants) {
+      final name = declaration.name;
+      yield _warning(
+        file,
+        span,
+        LahgErrorCodes.constantAssigned,
+        '"$name" is a const, and is assigned to again',
+        suggestion: switch (declaration.value) {
+          CallExpression(
+            callee: MemberExpression(
+              object: IdentifierExpression(name: 'cycle'),
+              property: LiteralExpression(value: 'state'),
+            ),
+          ) =>
+            'change the state with $name.value',
+          CallExpression(callee: IdentifierExpression(name: 'useState')) =>
+            'change the state with the function next to it',
+          _ => 'declare it with let',
+        },
+      );
+    }
+    for (final (name, span) in names.duplicates) {
+      yield _warning(
+        file,
+        span,
+        LahgErrorCodes.duplicateName,
+        '"$name" is declared already, and this one replaces it',
+        suggestion: 'give one of them another name',
+      );
+    }
+    for (final span in module.missingCommas) {
+      yield _warning(
+        file,
+        span,
+        LahgErrorCodes.missingComma,
+        'there is no comma before this',
+        suggestion: 'write one between the two items',
+      );
+    }
+    for (final span in names.unusedMarkup) {
+      yield _warning(
+        file,
+        span,
+        LahgErrorCodes.unusedMarkup,
+        'this markup is not shown',
+        suggestion: 'write "return" before it',
+      );
+    }
+    for (final (name, span) in names.unknownMethods) {
+      yield _warning(
+        file,
+        span,
+        LahgErrorCodes.notAFunction,
+        'there is no method "$name"',
+        suggestion: insteadOf(name),
+      );
+    }
   }
 
   Iterable<Diagnostic> _checkImport(String file, ImportStatement import) sync* {

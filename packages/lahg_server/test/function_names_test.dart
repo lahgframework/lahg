@@ -91,6 +91,8 @@ void main() {
     expect(closestName('Tasks.Add', names), 'tasks.add');
     expect(closestName('task.add', names), 'tasks.add');
     expect(closestName('mail.send', names), null);
+    expect(closestName('titel', const ['title']), 'title', reason: 'swapped');
+    expect(closestName('tilet', const ['title']), null);
     expect(closestName('x', names), null);
     expect(closestName('tasks.add', const []), null);
   });

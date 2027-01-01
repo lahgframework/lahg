@@ -50,7 +50,11 @@ class Prop {
 
 /// What a component says about its props.
 class ComponentProps {
-  const ComponentProps(this.props, this.needs);
+  const ComponentProps(this.props, this.needs, {this.isOpen = true});
+
+  /// Whether it may take more than [props]: with `...rest`, or without names
+  /// for what it is given.
+  final bool isOpen;
 
   /// The props it names, without `children` and `...rest`.
   final List<Prop> props;
@@ -155,28 +159,36 @@ ComponentProps _read(
       }
     }
   }
-  return ComponentProps([
-    for (final MapEntry(key: name, value: param) in taken.entries)
-      if (name != _children)
-        Prop(
-          name,
-          isText:
-              _texts.hasMatch(name) ||
-              values.containsKey(name) ||
-              _defaultOf(param) is String,
-          values: values[name] ?? const [],
-          defaultText: switch ((param.binding?.defaultValue ??
-                  param.defaultValue)
-              ?.span) {
-            final span? when span.end.offset <= text.length => text.substring(
-              span.start.offset,
-              span.end.offset,
-            ),
-            _ => null,
-          },
-        ),
-  ], needs);
+  return ComponentProps(
+    [
+      for (final MapEntry(key: name, value: param) in taken.entries)
+        if (name != _children)
+          Prop(
+            name,
+            isText:
+                _texts.hasMatch(name) ||
+                values.containsKey(name) ||
+                _defaultOf(param) is String,
+            values: values[name] ?? const [],
+            defaultText: switch ((param.binding?.defaultValue ??
+                    param.defaultValue)
+                ?.span) {
+              final span? when span.end.offset <= text.length => text.substring(
+                span.start.offset,
+                span.end.offset,
+              ),
+              _ => null,
+            },
+          ),
+    ],
+    needs,
+    isOpen: taken.isEmpty || params.any(_takesMore),
+  );
 }
+
+/// Whether [param] has props that are not named: `props`, or `...rest`.
+bool _takesMore(Param param) =>
+    param.argIndex == 0 && (param.rest || param.binding?.key == null);
 
 Object? _defaultOf(Param param) =>
     switch (param.binding?.defaultValue ?? param.defaultValue) {

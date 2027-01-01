@@ -1,13 +1,16 @@
 library package:lahg_language_server/analysis.dart
 
 class Declaration
-  Declaration(String name, DeclarationKind kind, SourceSpan? span, {ImportStatement? import, String? exported})
+  Declaration(String name, DeclarationKind kind, SourceSpan? span, {ImportStatement? import, String? exported, Expression? value, bool isConstant = false, int? end, int depth = 0})
   bool used
   final DeclarationKind kind
+  final Expression? value
   final ImportStatement? import
   final SourceSpan? span
   final String name
   final String? exported
+  final bool isConstant
+  final int? end
 enum DeclarationKind
   DeclarationKind()
   value DeclarationKind function
@@ -46,14 +49,19 @@ class ModuleNames
   ModuleNames(List<Statement> statements)
   Reference? referenceAt(int offset)
   final LexicalScope module
+  final List<(Declaration, SourceSpan)> assignedConstants
   final List<(JsxElementNode, Declaration?)> elements
   final List<(String, SourceSpan)> addresses
+  final List<(String, SourceSpan)> duplicates
+  final List<(String, SourceSpan)> early
   final List<(String, SourceSpan)> functions
+  final List<(String, SourceSpan)> unknownMethods
   final List<JsxElementNode> scripts
   final List<JsxNameAttribute> lost
   final List<JsxNameAttribute> scriptAttributes
   final List<LexicalScope> scopes
   final List<Reference> references
+  final List<SourceSpan> unusedMarkup
   final List<Statement> statements
   static bool isComponent(String name)
   static const Map<String, String> lostAttributes
@@ -65,6 +73,7 @@ class Reference
   final bool live
 class SourceModule
   final Diagnostic? error
+  final List<SourceSpan> missingCommas
   final ModuleNames? names
   final String path
   final String text

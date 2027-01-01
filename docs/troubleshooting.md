@@ -32,6 +32,9 @@ the props; `(items ?? []).map(…)` allows for a missing one.
 **`unexpected …`, `"switch" is not supported`.** `.lah` is not all of JavaScript;
 [this is missing](language.md#what-there-is-not).
 
+**A component shows nothing, or a button does nothing.** Run `lahg analyze`: it knows
+[mistakes that run](language.md#mistakes-that-run), such as a missing `return`.
+
 **Styles of one page show on another.** Stylesheets and `` css`…` `` with selectors apply to
 every page that the running server collected them for. Begin selectors with a class of the
 component.
