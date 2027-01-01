@@ -122,6 +122,71 @@ function Field({ defaultValue }) { return <input value={defaultValue} />; }
       expect(found.single.suggestion, startsWith('write value={…}'));
     });
 
+    group('something needed is missing', () {
+      const code = 'LAHG2006';
+      setUp(() {
+        write('lib/check.lah', '''
+export function required(c, p, v) { if (!v) throw c; }
+export function named(c, children, rest) { if (!children) throw c; }
+export function oneOf(c, p, v, all) { if (!all.includes(v)) throw c; }
+''');
+        write('lib/menu.lah', '''
+import { named, required as needed } from './check.lah';
+const Menu = ({ label, items, name, id = name, href, onSelect, children, ...rest }) => {
+  needed('Menu', 'label', label);
+  needed('Menu "' + label + '"', 'name or id', id);
+  if (!href) needed('Menu', 'onSelect', onSelect);
+  return <p>{items}</p>;
+};
+export function Code({ children }) { needed('Code', 'the code', children); return <i>{children}</i>; }
+export function Save({ children, ...rest }) { named('Save', children, rest); return <b {...rest}>{children}</b>; }
+export function Box({ title, ...rest }) { named('Box', null, rest); return <b {...rest}>{title}</b>; }
+export default Menu;
+''');
+      });
+      const imports = "import M, { Box, Code, Save } from '../lib/menu.lah';\n";
+
+      test('of a picture', () {
+        expect(
+          check(
+            'const a = <p><img /><img src="a" alt="" /><img srcset="a" alt /></p>;',
+          ),
+          [
+            '1:15 $code <img> needs "src" or "srcSet"',
+            '1:15 $code <img> needs "alt"',
+          ],
+        );
+      });
+
+      test('of a component, as it says itself', () {
+        expect(
+          check(
+            '${imports}const a = <p><M /><Code> </Code><Save /><Box title="a" />'
+            '<M label="a" name="b" /><M label="a" id="b" /><Code>{1}</Code>'
+            '<Save>x</Save><Save aria-label="x" /><Box aria-labelledby="x" /></p>;',
+          ),
+          [
+            '2:15 $code <M> needs "label"',
+            '2:15 $code <M> needs "name" or "id"',
+            '2:20 $code <Code> needs something between its tags',
+            '2:34 $code <Save> needs something between its tags or '
+                '"aria-label" or "aria-labelledby" or "title"',
+            '2:42 $code <Box> needs "aria-label" or "aria-labelledby"',
+          ],
+        );
+      });
+
+      test('is not said of what may be there', () {
+        expect(
+          check(
+            '${imports}function P({ M, ...rest }) {\n'
+            '  return <p><M /><Code {...rest} /><Save {...rest} /><Box {...rest} /><img {...rest} /></p>;\n}',
+          ),
+          ['1:8 LAHG2003 unused import "M"'],
+        );
+      });
+    });
+
     test('a module that does not parse has that one problem', () {
       expect(check('function P() {\n  return <p>;\n}'), [
         startsWith('3:2 LAHG1002 missing closing tag'),

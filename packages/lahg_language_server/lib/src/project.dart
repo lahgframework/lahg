@@ -7,6 +7,7 @@ import 'package:lahg_compiler/lahg_compiler.dart';
 
 import 'foreign.dart';
 import 'module.dart';
+import 'needs.dart';
 
 /// Names the renderer provides without an import.
 const Set<String> builtinNames = {
@@ -255,6 +256,28 @@ class LahgProject {
               'and the visitor may change it',
         ),
       );
+    }
+    for (final (element, component) in names.elements) {
+      final given = givenTo(element);
+      if (given == null) continue;
+      final needs = ModuleNames.isComponent(element.name)
+          ? propsOf(this, file, component)?.needs ?? const []
+          : needsOf(element.name);
+      for (final need in needs) {
+        if (need.metBy(given)) continue;
+        found.add(
+          _warning(
+            file,
+            element.nameSpan ?? element.span,
+            LahgErrorCodes.missingAttribute,
+            '<${element.name}> needs $need',
+            suggestion: element.name == 'img' && need.names.first == 'alt'
+                ? 'say what the picture shows, or write alt="" when it says '
+                      'nothing new'
+                : null,
+          ),
+        );
+      }
     }
     for (final reference in names.references) {
       if (reference.declaration != null ||

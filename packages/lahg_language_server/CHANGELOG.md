@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- LAHG2006 warns of an element or a component that goes without something it needs: an `<img>`
+  without `src` or `alt`, or a prop that the component asks for with `required` or `named` of
+  `package:lahg_ui/utilities/check.lah`. `{...rest}` may have it, so nothing is said then.
+
 ## 2.1.0
 
 - `defaultValue` and `defaultChecked` are reported as a warning, LAHG2005: no browser knows them,
