@@ -4,9 +4,9 @@ library;
 import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
-import 'package:lahg_dom/lahg_dom.dart';
 
 import 'html.dart';
+import 'members.dart';
 import 'module.dart';
 import 'needs.dart';
 import 'place.dart';
@@ -117,28 +117,12 @@ List<Suggestion> completionsAt(
     case PlaceKind.code:
   }
 
-  if (RegExp(r'\bcycle\.(navigator\.|window\.)?\w*$').firstMatch(before)
-      case final cycle?) {
-    final members = switch (cycle.group(1)) {
-      null => _cycle,
-      'window.' => _window,
-      _ => _navigator,
-    };
+  if (RegExp(r'\.\w*$').hasMatch(before)) {
     return [
-      for (final MapEntry(:key, :value) in members.entries)
+      for (final MapEntry(:key, :value) in membersAt(before, place).entries)
         Suggestion(key, SuggestionKind.function, detail: value),
     ];
   }
-  if (RegExp(r'\b(\w+)\.\w*$').firstMatch(before)?.group(1) case final name?
-      when RegExp('\\b(const|let)\\s+$name\\s*=\\s*cycle\\.element\\(')
-          .hasMatch(before)) {
-    return [
-      for (final MapEntry(:key, :value) in _element.entries)
-        Suggestion(key, SuggestionKind.function, detail: value),
-    ];
-  }
-  // After a dot come the members of a value, which only exists at run time.
-  if (RegExp(r'\.\w*$').hasMatch(before)) return const [];
   return [
     for (final declaration in visible.values)
       Suggestion(
@@ -359,48 +343,6 @@ List<Suggestion> _files(String path, String typed) {
     return const [];
   }
 }
-
-const _cycle = {
-  'state': 'a value that the page follows',
-  'query': 'asks a server function when the page is open',
-  'action': 'calls a server function from an event handler',
-  'navigator': 'opens other pages of the site',
-  'element': 'an element of the page, for handlers to work with',
-  'window': 'the window of the browser: its size, scrolling, the clipboard',
-  'on': "hears an event of the whole page: on('keydown', close, { key: 'Escape' })",
-  'after': 'does something once, after some milliseconds',
-  'every': 'does something again and again, every so many milliseconds',
-  'memo': 'a value that is worked out',
-  'effect': 'runs after the render',
-  'cleanup': 'runs when the render is over',
-  'ref': 'a value that nothing follows',
-  'id': 'an id that no other element has',
-  'service': 'a group of server functions',
-};
-
-const _navigator = {
-  'to': "opens a page: to('/tasks/:id', { id: task.id })",
-  'replace': 'opens a page in the place of this one',
-  'back': 'does what the back button does',
-  'setQuery': "changes the address after ?: setQuery({ filter: 'done' })",
-};
-
-final _window = {
-  for (final MapEntry(:key, :value) in windowValues.entries) key: value.summary,
-  for (final MapEntry(:key, :value) in windowMethods.entries)
-    key: _described(key, value),
-};
-
-final _element = {
-  for (final MapEntry(:key, :value) in elementMethods.entries)
-    key: _described(key, value),
-  findMethod: "an element in it: $findMethod('li')",
-  ...elementValues,
-};
-
-String _described(String name, DomMethod method) => method.example.isEmpty
-    ? method.summary
-    : '${method.summary}: $name(${method.example})';
 
 const _keywords = [
   'const', 'let', 'function', 'return', 'if', 'else', 'for', 'while', //

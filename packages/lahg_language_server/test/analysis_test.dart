@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
 import 'package:lahg_language_server/analysis.dart';
+import 'package:lahg_language_server/src/members.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -807,8 +808,65 @@ export default Card;
         at('const box = cycle.element(); const go = () => box.|'),
         containsAll(['focus', 'placeBy', 'find', 'isOpen']),
       );
-      expect(at('const box = cycle.state(1); box.|'), isEmpty);
       expect(at('<p |'), containsAll(['onPointerDown={}', 'onDrop={}']));
+    });
+
+    test('what a value has', () {
+      expect(at('const n = cycle.state(1); n.|'), ['value', 'set', 'update']);
+      expect(at('const n = cycle.state(1);\nn.value.|'), contains('toFixed'));
+      expect(at("const n = cycle.state('');\nn?.value.|"), contains('trim'));
+      expect(
+        at("const q = cycle.query('a', { b: 1 });\nreturn <p>{q.|"),
+        allOf(containsAll(['data', 'isBusy']), isNot(contains('run'))),
+      );
+      expect(at("const q = cycle.query('a')\nq.error.|"), contains('message'));
+      expect(at('const q = cycle.query(a); q.data.|'), isEmpty);
+      expect(
+        at("const a = cycle.action('a'); a.|"),
+        containsAll(['run', 'of']),
+      );
+      expect(at('const u = { name: "a", at: { x: 1 } }; u.|'), ['name', 'at']);
+      expect(at('const u = { name: "a", at: { x: 1 } }; u.at.|'), ['x']);
+      expect(at('const [u, setU] = useState({ name: 1 }); u.|'), ['name']);
+      expect(at('const a = { b: 1 }; const c = a; c.|'), ['b']);
+      expect(at('const a = a; a.|'), isEmpty);
+      expect(at('const a = cycle.state(|'), isNot(contains('value')));
+      expect(at('const l = [1];\nl\n  .|'), contains('map'));
+      expect(at('f().|'), isEmpty);
+      expect(at('unknown.|'), isEmpty);
+    });
+
+    test('what an event has', () {
+      expect(
+        at('<input onInput={(e) => e.|'),
+        containsAll(['target', 'preventDefault', 'key']),
+      );
+      expect(
+        at('<input onInput={(ev) => t.value = ev.target.|'),
+        containsAll(['value', 'checked', 'focus']),
+      );
+      expect(at('const go = (e) => {\n  e.|'), contains('target'));
+      // A component calls its handlers with anything.
+      expect(at('<Menu onSelect={(id) => id.|'), isEmpty);
+    });
+
+    test('what a row has', () {
+      const rows = "const l = cycle.state([{ id: 1, name: 'a' }]);\n";
+      expect(at('${rows}return <p>{l.value.map((r) => r.|'), ['id', 'name']);
+      expect(at('${rows}l.value.filter((r, i) => i.|'), contains('toFixed'));
+      expect(at('${rows}const r = { a: 1 };\nl.value.map((r) => r.id);\nr.|'), [
+        'a',
+      ]);
+    });
+
+    test('of texts, lists and numbers is what the language has', () {
+      final page = File('../../docs/language.md').readAsStringSync();
+      for (final (index, kind) in ['texts', 'lists', 'numbers'].indexed) {
+        final row = RegExp('\\| on $kind \\| (.*) \\|').firstMatch(page)![1]!;
+        expect(plainMembers[index].keys.toSet(), {
+          for (final name in RegExp(r'`(\w+)`').allMatches(row)) name[1],
+        }, reason: kind);
+      }
     });
 
     test('files to import', () {
