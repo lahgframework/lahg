@@ -298,8 +298,10 @@ lahg.use((request, next) async {
 An exception thrown anywhere — middleware or handler — that no middleware
 catches is offered to `lahg.onError((request, error, stackTrace) => result)`
 handlers, then mapped: `ApiException` to its status with a JSON envelope,
-`NotFoundException` to `404.lah`, anything else to
-`500.lah` or plain text. An error page that fails itself is replaced
+`NotFoundException` to `404.lah`, as well as the `ApiException.notFound()` of `data:` when a
+page is asked for and not JSON, anything else to
+`500.lah` or plain text. `data:` is asked for error pages as for others; when that fails,
+the page is shown without. An error page that fails itself is replaced
 by plain text. A failure after part of a chunked body was sent drops the
 connection, so it never looks like a complete answer.
 
@@ -804,7 +806,7 @@ LahgServer(root: 'app', clientRuntime: 'packages/lahg_render/build/lahg.js');
 clientRuntimeUrl;                       // '/_lahg/runtime.js'
 clientRuntimeMarker;                    // 'data-lahg-'
 clientRuntimeTag;                       // the injected <script defer> tag
-lahgServerVersion;                      // '2.0.1' — sent as X-Lahg-Version
+lahgServerVersion;                      // '2.1.0' — sent as X-Lahg-Version
 
 // Server lifecycle:
 final server = LahgServer(root: 'app', port: 1234, log: true);
@@ -818,7 +820,7 @@ LahgServer(root: 'app', shutdownTimeout: ..., onStop: () => database.close());
 lahg.runtime.renderModule('app.lah');   // just the markup
 lahg.runtime.renderJsx('<b>hi</b>');    // a raw JSX snippet
 lahg.css.render();                      // collected CSS body
-lahgCompilerVersion;                    // '2.0.1' — framework version
+lahgCompilerVersion;                    // '2.1.0' — framework version
 contentHash(declarations);              // the CSS class hash helper
 
 // Structured results (document + CSS + warnings + island metadata):

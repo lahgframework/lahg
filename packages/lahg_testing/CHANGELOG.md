@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.0
+
+- `browser.resize(390, 844)` gives the window a size, and `browser.prefer(dark: true,
+  reducedMotion: true)` makes the page believe that the visitor prefers that. With
+  `paper: true` it is as when it is printed.
+- `browser.screenshot()` takes a picture of the whole page, and `browser.difference(a, b)` says
+  how much of two is different.
+- `browser.hydrationChanges()` does not report the size of the window any more, which the server
+  could only guess. Every component that reads `cycle.window` was reported.
+
 ## 2.0.1
 
 - No changes since 2.0.0.

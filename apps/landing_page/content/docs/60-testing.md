@@ -88,4 +88,13 @@ void main() {
 }
 ```
 
+Browser juga dapat diatur dan dipotret:
+
+| Penulisan | Kegunaan |
+|---|---|
+| `browser.resize(390, 844)` | Mengatur ukuran jendela. |
+| `browser.prefer(dark: true, reducedMotion: true)` | Mengatur preferensi tampilan pengguna. |
+| `browser.screenshot()` | Memotret seluruh halaman. |
+| `browser.difference(a, b)` | Menghitung perbedaan dua gambar. |
+
 `serveFiles` menjalankan server untuk berkas yang diberikan. Variabel `CHROME_EXECUTABLE` menentukan lokasi Chrome jika tidak ditemukan secara otomatis.

@@ -1275,11 +1275,29 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     Map<String, String> query,
   ) async => {
     'csrfToken': ?LahgContext.current?.sessionOrNull?.csrfToken,
-    ...?await data?.call(file, params, query),
+    ...?await _dataOf(file, params, query),
     // Reserved: request data always wins over provider values.
     'params': params,
     'query': query,
   };
+
+  /// What [data] returns for the page [file]. An [ApiException] it throws is
+  /// marked as one of a page.
+  Future<Map<String, Object?>?> _dataOf(
+    String file,
+    Map<String, String> params,
+    Map<String, String> query,
+  ) async {
+    try {
+      return await data?.call(file, params, query);
+    } on ApiException catch (error) {
+      _failedPages[error] = true;
+      rethrow;
+    }
+  }
+
+  /// The exceptions that [data] threw for a page.
+  static final Expando<bool> _failedPages = Expando();
 
   /// Renders the page [file] as the answer to [request].
   ///
@@ -1850,8 +1868,13 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
       } else if (error is! NotFoundException) {
         _log('error [$id]', error, stackTrace);
       }
+      // Somebody who opens a page that is not there gets a page as well.
+      final isMissingPage =
+          error is ApiException &&
+          error.status == HttpStatus.notFound &&
+          _failedPages[error] == true;
       final RouteResult result;
-      if (error is ApiException || _wantsJson(request)) {
+      if (error is ApiException && !isMissingPage || _wantsJson(request)) {
         final answer = ApiException.from(error);
         result = JsonResult(
           {
@@ -1865,7 +1888,7 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
           status: answer.status,
           headers: answer.headers,
         );
-      } else if (error is NotFoundException) {
+      } else if (error is NotFoundException || isMissingPage) {
         result =
             await _errorPage(HttpStatus.notFound) ??
             const TextResult('Not Found', status: HttpStatus.notFound);
@@ -1916,7 +1939,7 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
         _relativeToRoot(LahgRuntime.normalizePath(page)),
       );
       return HtmlResult(
-        await _renderDocumentAsync(File(page)),
+        await _renderErrorPage(page),
         status: as ?? status,
         // May contain the visitor's CSRF token.
         headers: {
@@ -1928,6 +1951,27 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
       _log('error page $status failed', error, stackTrace);
       return null;
     }
+  }
+
+  /// Renders the error page [page] with what [data] returns for it, as it does
+  /// for others. That may be what has just failed: the page is then shown
+  /// without.
+  Future<String> _renderErrorPage(String page) async {
+    final file = File(page);
+    if (data != null) {
+      final name = _relativeToRoot(LahgRuntime.normalizePath(page));
+      try {
+        final query = LahgContext.current?.request.query ?? const {};
+        final result = await compiler.renderResultAsync(
+          file,
+          props: await _propsOf(name, const {}, query),
+        );
+        return _withClientRuntime(result.html);
+      } catch (error, stackTrace) {
+        _log('$name is shown without its data', error, stackTrace);
+      }
+    }
+    return _renderDocumentAsync(file);
   }
 
   /// Drops headers describing the body that will not be sent after all.

@@ -11,7 +11,7 @@ Prepare with v1.9, which has the tool for it and still runs everything old:
 3. Run `lahg migrate --check` to see what would change, then `lahg migrate`.
 4. Do by hand what it lists, until `lahg migrate --check` says there is nothing to do.
 5. Run `lahg analyze` and your tests, and open the pages.
-6. Update to v2.0.1: install its SDK, write `ref: v2.0.1` for all lahg packages in
+6. Update to v2.1.0: install its SDK, write `ref: v2.1.0` for all lahg packages in
    `pubspec.yaml` and run `lahg sdk use`.
 
 `lahg migrate` is in v2.0 as well, but there you cannot compare with how the old pages looked.
@@ -30,6 +30,28 @@ Prepare with v1.9, which has the tool for it and still runs everything old:
 
 A `<script>` of another site, and one that holds data, are [still
 possible](language.md#scripts-of-others).
+
+## A script of your own
+
+`lahg migrate` of v2.1 and later also says what a script does, line by line, and what does the
+same in LAH. It cannot write it for you. Go through the script one behaviour at a time, and
+move each into the component whose elements it is about:
+
+| In a script | In LAH |
+|---|---|
+| `element.addEventListener('click', …)` | `onClick={…}` on the element, and so for [every event](language.md#events) |
+| `window.addEventListener('scroll', …)` | `cycle.on('scroll', …)` |
+| `new IntersectionObserver(…)` | [`onEnterView` and `onLeaveView`](language.md#events); `animation-timeline: view()` in CSS when something only moves |
+| `setInterval`, `setTimeout` | [`cycle.every`, `cycle.after`](language.md#time) |
+| `requestAnimationFrame` | state and a `transition` in CSS, or `cycle.every(40, …)` |
+| `querySelector`, `classList`, `innerHTML` | [state](language.md#in-the-browser) that the markup shows; `cycle.element()` to measure, focus or scroll |
+| `fetch` | [`cycle.query`](language.md#queries) to show something, [`cycle.action`](language.md#actions) to change something |
+| `localStorage` | [`keep: true`](language.md#state-that-is-kept) for the tab; a cookie that a server function sets for longer, which the page can be sent with |
+| `matchMedia` | `@media` in CSS, or [`cycle.window`](language.md#the-window) |
+| `location`, `history` | [`cycle.navigator`](language.md#navigation) |
+
+[electronic_shop](../examples/electronic_shop) is an application whose script of 329 lines went
+that way.
 
 ## A page that was a skeleton
 

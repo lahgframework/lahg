@@ -1,0 +1,78 @@
+/* What moves: numbers, time, and elements that come in or lag behind. */
+.lahg-counter {
+  font-variant-numeric: tabular-nums;
+}
+
+.lahg-countdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lahg-space-3);
+  color: var(--lahg-color-text);
+  font-family: var(--lahg-font);
+}
+
+.lahg-countdown > span {
+  display: grid;
+  justify-items: center;
+  min-width: 3.5rem;
+}
+
+.lahg-countdown b {
+  font-size: var(--lahg-text-large);
+  font-variant-numeric: tabular-nums;
+}
+
+.lahg-countdown small {
+  color: var(--lahg-color-muted);
+  font-size: var(--lahg-text-small);
+}
+
+.lahg-parallax {
+  will-change: transform;
+}
+
+@keyframes lahg-reveal {
+  from {
+    opacity: 0;
+    translate: var(--lahg-reveal-from, 0 2rem);
+    scale: var(--lahg-reveal-scale, 1);
+  }
+}
+
+.lahg-reveal-above {
+  --lahg-reveal-from: 0 -2rem;
+}
+
+.lahg-reveal-left {
+  --lahg-reveal-from: -2.5rem 0;
+}
+
+.lahg-reveal-right {
+  --lahg-reveal-from: 2.5rem 0;
+}
+
+.lahg-reveal-near {
+  --lahg-reveal-from: 0 0;
+  --lahg-reveal-scale: 0.94;
+}
+
+.lahg-reveal-nowhere {
+  --lahg-reveal-from: 0 0;
+}
+
+/* On paper nothing is scrolled: what waits for it would be missing. */
+@media print {
+  .lahg-parallax {
+    transform: none !important;
+  }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .lahg-reveal {
+      animation: lahg-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0px entry 7rem;
+    }
+  }
+}

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0
+
+- `onEnterView` and `onLeaveView` on elements. `cycle.on` refuses them, since they are about one
+  element.
+- A style with another one spread into it, `style={{ ...look, left: x.value }}`, follows the state.
+  In other places, an object with a spread that cannot follow it is reported.
+- `LahgErrorCodes.unknownAttribute`, LAHG2005.
+
 ## 2.0.1
 
 - A page with state of its own works in a layout that has state and returns `<html>`. It did not

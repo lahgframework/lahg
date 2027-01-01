@@ -76,6 +76,11 @@ A `Button` is `type="button"` unless you say `type="submit"`.
 | `toast` | Button | `message`, `onClose`, `duration`, `tone`, `closeLabel` |
 | `tabs` | Button | `label`, `tabs`: `{id, label, content}`, `selected`, `onSelect` |
 | `sortable-list` | Button | `label`, `items`: `{id, label}`, `onChange`, `name`, `upLabel`, `downLabel` |
+| `carousel` | Button | `label`, `slides`: `{id, label, content}`, `interval`, `previousLabel`, `nextLabel`, `pauseLabel`, `playLabel` |
+| `counter` | | `value`, `decimals`, `separator`, `point`, `prefix`, `suffix`, `duration` |
+| `countdown` | | `seconds`, `onEnd`, `label`, `days`, `hours`, `minutes`, `secondsLabel` |
+| `parallax` | | `speed` |
+| `reveal` | | `from`: `below`, `above`, `left`, `right`, `near`, `nowhere` |
 | `login-form` | FormField, PasswordField, Button | `action`, `csrfToken`, `next`, `problem`, `email`, labels |
 
 Other props of the fields go to the native field. Its `id` is the `name` unless given.
@@ -126,9 +131,43 @@ export default Plan;
 - `SortableList` can be dragged, and has buttons for the keyboard. With a `name`, a form
   sends the ids in their order.
 
+```jsx
+import Carousel from 'package:lahg_ui/composites/carousel.lah';
+import Countdown from 'package:lahg_ui/composites/countdown.lah';
+import Counter from 'package:lahg_ui/composites/counter.lah';
+import Parallax from 'package:lahg_ui/composites/parallax.lah';
+import Reveal from 'package:lahg_ui/composites/reveal.lah';
+
+function Landing({ customers, offerEndsIn, quotes }) {
+  return (
+    <main>
+      <Parallax speed={0.2} aria-hidden="true"><img src="/sky.svg" alt="" /></Parallax>
+      <h1><Counter value={customers} suffix="+" /> customers</h1>
+      <Reveal from="left"><p>The offer ends soon.</p></Reveal>
+      <Countdown seconds={offerEndsIn} />
+      <Carousel label="What they say" interval={6000}
+        slides={quotes.map((quote) => ({ id: quote.id, label: quote.name, content: <p>{quote.text}</p> }))} />
+    </main>
+  );
+}
+export default Landing;
+```
+
+- `Counter` counts up once, when it comes into view. The page has the whole number before.
+- `Countdown` is told by the server how many seconds are left, since clocks of visitors may be
+  wrong. A new number begins anew.
+- `Carousel` changes by itself only with an `interval`, not while the mouse or the focus is on
+  it, and then has a button to stop it. All slides are on the page, and the tallest gives the
+  height.
+- `Parallax` moves what is inside slower than the page, or faster with a `speed` below 0.
+- `Reveal` is CSS alone. A browser that does not know `animation-timeline` shows what is inside
+  at once. An element around it with `overflow: hidden` counts as what is scrolled: write
+  `overflow: clip` there.
+- None of them moves for visitors who prefer less motion, except the `Countdown`.
+
 They keep no state: what changes comes from the page, as `open` and `shown` do, so the page
 can also change it. The exceptions are `LoginForm`, which remembers whether the password is
-shown, and `ConfirmButton`, which knows whether it is asking.
+shown, `ConfirmButton`, which knows whether it is asking, and those that move.
 
 ```jsx
 <ConfirmButton title="Remove this task?" details={task.title} confirmLabel="Remove" destructive={true}
@@ -177,7 +216,7 @@ Selectors are single classes, so a `className` of yours declared later wins.
   focus ring. A test checks that; it cannot check colors of yours.
 - A `Menu` and the options of a `Combobox` give the focus back when they close, also with
   Escape. What a `Tooltip` is about has to refer to it with `aria-describedby`.
-- Animations slow down for people who ask for less motion.
+- Animations slow down or stop for people who ask for less motion.
 
 ## Limits
 
@@ -186,6 +225,8 @@ Selectors are single classes, so a `className` of yours declared later wins.
   `href`, a combobox is a text field, and tabs show the selected one.
 - So does the button of a `CodeBlock`, which is not there without. Browsers copy on
   `https:` and `localhost` only; elsewhere the button selects the code and says so.
+- `Carousel`, `Counter`, `Countdown` and `Parallax` show their first slide, the number, the
+  time and their content without the script, and stay that way.
 - Props that decide which elements there are have to stay the same: `href`, `hint`,
   `level`, `title`, `options`, `multiline`, and whether there is an `onToggle`. The
   others may come from state, `variant` and `className` included.

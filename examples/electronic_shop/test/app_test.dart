@@ -67,15 +67,19 @@ void main() {
 
   test('the theme a visitor chose is in the next page', () async {
     final client = (await shop()).client();
-    expect((await client.get('/')).body, contains('data-theme="dark"'));
+    // Not anywhere in the page: its styles name the themes as well.
+    Future<String?> themeOf(String path) async =>
+        RegExp('<html[^>]* data-theme="([^"]*)"')
+            .firstMatch((await client.get(path)).body)?[1];
+
+    const paths = ['/', '/about', '/nowhere', '/product/nothing'];
+    for (final path in paths) {
+      expect(await themeOf(path), 'dark', reason: path);
+    }
 
     expect((await client.call('theme.set', {'theme': 'light'})).data, 'light');
-    for (final path in ['/', '/about', '/nowhere']) {
-      expect(
-        (await client.get(path)).body,
-        contains('data-theme="light"'),
-        reason: path,
-      );
+    for (final path in paths) {
+      expect(await themeOf(path), 'light', reason: path);
     }
     final wrong = await client.call('theme.set', {'theme': '"><script>'});
     expect(wrong.status, 422);

@@ -4,7 +4,7 @@ import Deal from '../components/deal.lah';
 import Icon from '../components/icon.lah';
 import Layout from '../components/layout.lah';
 import Newsletter from '../components/newsletter.lah';
-import Parallax from '../components/parallax.lah';
+import Parallax from 'package:lahg_ui/composites/parallax.lah';
 import ProductCard from '../components/product_card.lah';
 import Services from '../components/services.lah';
 import Testimonials from '../components/testimonials.lah';
@@ -34,7 +34,7 @@ function Index({ theme, categories, featured, services, stats, testimonials, dea
       <main>
         {/* --- hero ------------------------------------------------------- */}
         <section className="hero">
-          <Parallax className="hero-bg" speed={0.12} hidden>
+          <Parallax className="hero-bg" speed={0.12} aria-hidden="true">
             <img src="/images/hero.svg" alt="" />
           </Parallax>
           <div className="hero-veil" aria-hidden="true" />

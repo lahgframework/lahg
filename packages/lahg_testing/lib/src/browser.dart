@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:test/test.dart';
 
@@ -307,7 +308,8 @@ class Browser {
   /// against what the server sent. Ask before doing anything on the page.
   ///
   /// Empty when hydration left the markup alone, as it should. Values people
-  /// typed are not compared, nor what the runtime keeps for itself.
+  /// typed are not compared, nor what the runtime keeps for itself, such as the
+  /// size of the window, which the server could only guess.
   Future<List<String>> hydrationChanges() async {
     final tree = await _send('Page.getResourceTree');
     final frame = (tree['frameTree']! as Map)['frame'] as Map;
@@ -328,6 +330,20 @@ class Browser {
             : JSON.stringify(n.data.slice(0, 80));
         const nodes = (e) => [...e.childNodes].filter((n) => n.nodeType === 1
             || n.nodeType === 3 && n.data.trim());
+        // The server does not know the window: what the state holds of it is
+        // right from now on, which is no change.
+        const value = (e, n) => {
+          const text = e.getAttribute(n);
+          if (n !== 'data-lahg-state' || text === null
+              || !e.hasAttribute('data-lahg-window')) {
+            return text;
+          }
+          const state = JSON.parse(text);
+          for (const fact in JSON.parse(e.getAttribute('data-lahg-window'))) {
+            delete state[fact];
+          }
+          return JSON.stringify(state);
+        };
         const compare = (a, b) => {
           if (a.nodeName !== b.nodeName) {
             changes.push(name(a) + ' became ' + name(b));
@@ -339,7 +355,7 @@ class Browser {
             names.delete('data-lahg-hydrate-status');
             names.delete('data-lahg-each-scope');
             for (const n of names) {
-              if (a.getAttribute(n) !== b.getAttribute(n)) {
+              if (value(a, n) !== value(b, n)) {
                 changes.push(n + ' of ' + name(a) + ' became '
                     + JSON.stringify(b.getAttribute(n)));
               }
@@ -379,6 +395,74 @@ class Browser {
   Future<String> text(String selector) async =>
       await eval('document.querySelector(${jsonEncode(selector)}).innerText')
           as String;
+
+  /// Makes the window [width] × [height] pixels large, from now on and for the
+  /// next pages too. 390 × 844 is a phone.
+  Future<void> resize(int width, int height) => _send(
+    'Emulation.setDeviceMetricsOverride',
+    {'width': width, 'height': height, 'deviceScaleFactor': 1, 'mobile': false},
+  );
+
+  /// Makes the page believe that the visitor prefers [dark] colours or
+  /// [reducedMotion], or that it is on [paper], as when it is printed: from now
+  /// on and for the next pages too. What is not named is as the computer has it.
+  Future<void> prefer({bool? dark, bool? reducedMotion, bool paper = false}) =>
+      _send('Emulation.setEmulatedMedia', {
+        'media': paper ? 'print' : '',
+        'features': [
+          if (dark != null)
+            {'name': 'prefers-color-scheme', 'value': dark ? 'dark' : 'light'},
+          if (reducedMotion != null)
+            {
+              'name': 'prefers-reduced-motion',
+              'value': reducedMotion ? 'reduce' : 'no-preference',
+            },
+        ],
+      });
+
+  /// A picture of the whole page, also of what is not in view, as a PNG.
+  Future<Uint8List> screenshot() async {
+    final reply = await _send('Page.captureScreenshot', {
+      'format': 'png',
+      'captureBeyondViewport': true,
+      'clip': {
+        ...(await eval('''
+(() => {
+  const page = document.documentElement;
+  return {x: 0, y: 0, width: page.clientWidth, height: page.scrollHeight};
+})()''') as Map<String, Object?>),
+        'scale': 1,
+      },
+    });
+    return base64Decode(reply['data']! as String);
+  }
+
+  /// How much of two pictures of [screenshot] is different: 0 when they are
+  /// the same, 1 when they are of another size or nothing is the same.
+  ///
+  /// Take both on the same computer: fonts are drawn a little differently
+  /// elsewhere.
+  Future<double> difference(Uint8List before, Uint8List after) async {
+    final share = await eval('''
+(async () => {
+  const read = async (text) => {
+    const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], {type: 'image/png'}));
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    return context.getImageData(0, 0, image.width, image.height);
+  };
+  const a = await read('${base64Encode(before)}');
+  const b = await read('${base64Encode(after)}');
+  if (a.width !== b.width || a.height !== b.height) return 1;
+  const x = new Uint32Array(a.data.buffer), y = new Uint32Array(b.data.buffer);
+  let count = 0;
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) count++;
+  return count / x.length;
+})()''');
+    return (share! as num).toDouble();
+  }
 
   /// Every cookie of the page, those hidden from scripts included.
   Future<List<Map<String, Object?>>> cookies() async =>

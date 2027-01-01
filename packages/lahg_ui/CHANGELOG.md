@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0
+
+- `Counter`, `Countdown`, `Carousel`, `Parallax` and `Reveal`.
+
 ## 2.0.1
 
 - No changes since 2.0.0.

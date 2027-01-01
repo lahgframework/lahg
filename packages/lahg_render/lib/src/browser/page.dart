@@ -68,6 +68,7 @@ void listenTo(Element element) {
   final names = element.getAttribute('${_prefix}events');
   if (names == null) return;
   for (final type in names.split(' ')) {
+    if (viewEvents.contains(type)) _watchView(element);
     if (!domEvents.containsKey(type) || !_heard.add(type)) continue;
     document.addEventListener(
       type,
@@ -79,6 +80,32 @@ void listenTo(Element element) {
       ),
     );
   }
+}
+
+/// Whether an element was in view when it was last looked at. Only those that
+/// are watched have a value.
+final Expando<bool> _inView = Expando();
+
+/// Tells watched elements when they come into view and when they leave it.
+final IntersectionObserver _view = IntersectionObserver(
+  ((JSArray<IntersectionObserverEntry> entries, JSAny? _) {
+    for (final entry in entries.toDart) {
+      final element = entry.target;
+      if (entry.isIntersecting == _inView[element]) continue;
+      _inView[element] = entry.isIntersecting;
+      element.dispatchEvent(
+        Event(entry.isIntersecting ? 'enterview' : 'leaveview'),
+      );
+    }
+  }).toJS,
+);
+
+/// Dispatches the [viewEvents] of [element] from now on. One that is in view
+/// already hears so soon after.
+void _watchView(Element element) {
+  if (_inView[element] != null) return;
+  _inView[element] = false;
+  _view.observe(element);
 }
 
 /// Whether an island binding of [element] is about events of [type]. In a

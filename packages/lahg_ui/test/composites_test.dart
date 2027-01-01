@@ -367,6 +367,94 @@ void main() {
       );
     });
 
+    test('Counter has the whole number for everybody', () {
+      for (final (props, text) in [
+        ('value={128000} suffix="+"', '128,000+'),
+        ('value={0}', '0'),
+        ('value={999}', '999'),
+        ('value={1000}', '1,000'),
+        ('value={1234567.891} decimals={2} prefix="\$"', r'$1,234,567.89'),
+        ('value={1234.5} decimals={1} separator="." point=","', '1.234,5'),
+        ('value={-1234} prefix="€"', '-€1,234'),
+      ]) {
+        final view = show('<Counter $props className="big" />');
+        expect(view.find('.lahg-counter.big').text, text, reason: props);
+        expect(view, isAccessible);
+        expect(view.warnings, isEmpty);
+      }
+      expect(() => show('<Counter />'), failsWith('Counter: value is missing'));
+    });
+
+    test('Countdown', () {
+      String timeOf(num seconds) =>
+          show('<Countdown seconds={$seconds} />')
+              .all('[role=timer] b')
+              .map((e) => e.text)
+              .join(':');
+      expect(timeOf(0), '00:00:00:00');
+      expect(timeOf(59), '00:00:00:59');
+      expect(timeOf(90061), '01:01:01:01');
+      expect(timeOf(100 * 86400), '100:00:00:00');
+      expect(timeOf(-5), '00:00:00:00');
+      final view = show('<Countdown seconds={60} label="Sisa" days="Hari" />');
+      expect(view, isAccessible);
+      expect(view.warnings, isEmpty);
+      expect(view.role('timer', name: 'Sisa'), isNotNull);
+      expect(
+        () => show('<Countdown />'),
+        failsWith('Countdown: seconds is missing'),
+      );
+    });
+
+    test('Carousel shows the first slide without a script', () {
+      const slides =
+          "[{ id: 'a', label: 'Ada', content: <p>One</p> }, "
+          "{ id: 'b', content: <p>Two</p> }]";
+      final view = show('<Carousel label="Quotes" slides={$slides} />');
+      expect(view, isAccessible);
+      expect(view.warnings, isEmpty);
+      expect(view.find('.lahg-slide-shown').text, 'One');
+      expect(view.all('.lahg-slide[inert]').map((e) => e.text), ['Two']);
+      expect(view.role('button', name: 'Ada'), isNotNull);
+      expect(view.role('button', name: '2 / 2'), isNotNull);
+      expect(view.all('button').map((e) => e.text), isNot(contains('Pause')));
+      // One that goes on by itself can be stopped.
+      expect(
+        show('<Carousel label="Quotes" interval={5000} slides={$slides} />')
+            .role('button', name: 'Pause'),
+        isNotNull,
+      );
+      final one = show(
+        "<Carousel label='One' slides={[{ id: 1, content: 'x' }]} />",
+      );
+      expect(one.all('button'), isEmpty);
+      expect(
+        () => show('<Carousel slides={[]} />'),
+        failsWith('Carousel: label is missing'),
+      );
+    });
+
+    test('Parallax and Reveal leave everything where it is', () {
+      final view = show(
+        '<Parallax speed={0.2} className="sky" aria-hidden="true" style={{ height: 9 }}>A</Parallax>'
+        '<Reveal from="left" id="r">B</Reveal><Reveal>C</Reveal>',
+      );
+      expect(view, isAccessible);
+      expect(view.warnings, isEmpty);
+      final sky = view.find('.lahg-parallax.sky');
+      expect(sky.attributes['aria-hidden'], 'true');
+      expect(
+        sky.attributes['style'],
+        allOf(contains('height: 9px'), contains('translate3d(0, 0.0px, 0)')),
+      );
+      expect(view.find('#r.lahg-reveal-left').text, 'B');
+      expect(view.find('.lahg-reveal-below').text, 'C');
+      expect(
+        () => show('<Reveal from="top">A</Reveal>'),
+        failsWith('from is "top", but must be one of below'),
+      );
+    });
+
     test('Tabs show their content without a script, too', () {
       final view = show(
         '''

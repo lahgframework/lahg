@@ -456,6 +456,7 @@ abstract final class LahgErrorCodes
   static const String unexpectedClosingTag
   static const String unexpectedToken
   static const String unexpectedTokenInJsx
+  static const String unknownAttribute
   static const String unserializableState
   static const String unsupportedFeature
   static const String unterminatedString

@@ -381,13 +381,15 @@ class BindingResolver {
   /// when something in it has no meaning outside the server.
   ///
   /// With [requireState], also `null` when nothing in it can change. With
-  /// [isNewState], the result becomes state, all of which the page holds
-  /// anyway: only then may it include whole objects and lists.
+  /// [isNewState], the result becomes state, and with [isStyle] it is a
+  /// style. The page holds all of either anyway: only then may the result
+  /// include whole objects and lists.
   Expression? resolve(
     Expression expression,
     Scope scope, {
     bool requireState = true,
     bool isNewState = false,
+    bool isStyle = false,
   }) {
     if (requireState && expression is LiteralExpression) return null;
     // Most of what cannot be resolved is markup. Throwing for that, on every
@@ -397,7 +399,7 @@ class BindingResolver {
     try {
       _depth = 0;
       _replaced = false;
-      _wholeValues = isNewState;
+      _wholeValues = isNewState || isStyle;
       withoutValue = null;
       resolved = _resolve(expression, scope);
     } on _Unresolvable {

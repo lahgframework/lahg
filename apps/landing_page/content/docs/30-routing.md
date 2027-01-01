@@ -68,6 +68,8 @@ LahgServer createApp({int port = 8080}) => LahgServer(
 - Nilainya berupa teks, bilangan, boolean, daftar, dan map.
 - Fungsi `data` dapat menggunakan `await`. Ambil layanan yang didaftarkan dengan [`provide`](/docs/database#menghubungkan-basis-data) melalui `LahgContext.current!.read<TaskService>()`.
 - `NotFoundException` menampilkan halaman 404.
+- `ApiException.notFound()` di dalam `data:` juga menampilkan halaman 404 di browser.
+- Halaman kesalahan menerima data halaman dari `data:`, seperti halaman lain.
 
 Data yang dimuat atau diubah setelah halaman terbuka menggunakan [server function](/docs/server-functions).
 

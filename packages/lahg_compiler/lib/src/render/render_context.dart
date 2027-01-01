@@ -920,6 +920,12 @@ class UICycle {
         '${meant == null ? ': the first argument is a name such as \'keydown\'' : ', but "$meant"'}',
       );
     }
+    if (viewEvents.contains(event)) {
+      throw CycleUseException(
+        'cycle.on(): $event is about one element: give that one '
+        '${event == 'enterview' ? 'onEnterView' : 'onLeaveView'}',
+      );
+    }
     final given = _optionsOf('on', options, const {
       'key',
       'inside',

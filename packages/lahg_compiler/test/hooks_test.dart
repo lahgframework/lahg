@@ -632,6 +632,10 @@ void _reactions() {
   const n = 'const n = cycle.state(1); const f = () => n.set(2);';
   String body(String call) => '$n $call; return <p>{n.value}</p>;';
   _refuses(body("cycle.on('tap', f)"), 'knows no event "tap"');
+  _refuses(
+    body("cycle.on('enterview', f)"),
+    'is about one element: give that one onEnterView',
+  );
   _refuses(body("cycle.on('onKeyDown', f)"), 'but "keydown"');
   _refuses(body("cycle.on('keydown', f, { key: 'Esc' })"), 'is no key');
   _refuses(body("cycle.on('click', f, { key: 'Enter' })"), 'only keydown and');
@@ -2123,4 +2127,44 @@ void _private() {
   ).html;
   _equal('the part is there', html.contains('Ada'), true);
   _equal('the rest is not', html.contains('geheim'), false);
+
+  // A style is on the page anyway, so one that was given goes along with it.
+  const look =
+      "const LOOK = { top: 2, color: 'red' }; const USER = { hash: 'geheim' };";
+  String? styleOf(String style) {
+    final result = _render(
+      'const n = cycle.state(1); return <p style={$style} '
+      'onClick={() => n.value++}>{n.value}</p>;',
+      look,
+    );
+    _equal('$style: warnings', result.warnings, const <String>[]);
+    final attrs = _all(result.html, 'attrs').singleOrNull;
+    return attrs == null ? null : (jsonDecode(attrs) as Map)['style'] as String;
+  }
+
+  _equal(
+    'a style with another one in it',
+    styleOf('{ ...LOOK, left: n.value }'),
+    '{...{top: 2, color: "red"}, left: n}',
+  );
+  _equal(
+    'a style chosen by state',
+    styleOf('n.value > 1 ? LOOK : { ...LOOK, top: 0 }'),
+    'n > 1 ? {top: 2, color: "red"} : {...{top: 2, color: "red"}, top: 0}',
+  );
+  _equal('a style that stays', styleOf('{ ...LOOK, left: 1 }'), null);
+
+  // Anywhere else it is not said aloud, and the developer hears that.
+  final other = _render(
+    'const n = cycle.state(1); return <p data-user={{ ...USER, n: n.value }.n} '
+    'title={{ ...USER, n: n.value }.hash ? 1 : n.value} onClick={() => n.value++}>{n.value}</p>;',
+    look,
+  );
+  _equal('not in others', other.html.contains('geheim'), false);
+  _equal(
+    'which is reported',
+    other.warnings.every((w) => w.contains('does not follow the state')) &&
+        other.warnings.isNotEmpty,
+    true,
+  );
 }

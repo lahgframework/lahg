@@ -1,6 +1,6 @@
 # LAHG Framework Architecture
 
-> **Milestone:** v2.0.1 (sections below
+> **Milestone:** v2.1.0 (sections below
 > describe the v0.1.0 Foundation unless they say otherwise)
 > **Status legend:** ✅ Implemented · 🟡 Partially implemented · 📋 Planned
 
@@ -565,7 +565,7 @@ Every error carries:
 * **Programming defects → Dart `Error`** (e.g. `StateError` for internal
   misuse) — not part of the framework hierarchy.
 * Compiler diagnostics use `Diagnostic` + `LahgErrorCodes`
-  (`LAHG1001`–`LAHG1018`, `LAHG2001`–`LAHG2004`) with line/column — a separate
+  (`LAHG1001`–`LAHG1018`, `LAHG2001`–`LAHG2005`) with line/column — a separate
   namespace from the `LAHG_CORE*` runtime codes.
 
 ### Cross-package propagation (tested)

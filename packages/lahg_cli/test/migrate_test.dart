@@ -109,6 +109,48 @@ export default Index;
     expect((await lahg(folder, ['format', '--check'])).$1, ExitCode.success);
   });
 
+  test('says what a script does, and what does the same in LAH', () async {
+    const script = '''
+/* setInterval(a, 1);
+   fetch('/b') */
+window.addEventListener('scroll', move); // localStorage
+const url = 'https://x.example/'; setTimeout(go, 10);
+document.addEventListener("click", pick);
+button.addEventListener('mouseenter', show);
+setTimeout(go, 20);
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) stop();
+new IntersectionObserver(seen).observe(box);
+fetch('/api');
+const fetched = prefetch(1);
+''';
+    writeFiles(folder, {
+      'pubspec.yaml': _pubspec,
+      'views/home.lah': 'export default () => <p>a</p>;\n',
+      'public/a.js': script,
+      'public/empty.js': '',
+    });
+    final (code, output) = await lahg(folder, ['migrate', '--check']);
+    expect(code, ExitCode.failure);
+    final hints = [
+      for (final line in output.split('\n'))
+        if (RegExp(r'public/a\.js:\d').hasMatch(line))
+          line.substring(line.indexOf('a.js:') + 5).trim(),
+    ];
+    expect(hints, [
+      "3: the event scroll of the page -> cycle.on('scroll', …)",
+      '4: setTimeout -> cycle.after(1000, …) (also in line 7)',
+      '5: the event click of the page -> onClick={…} on the element, or '
+          "cycle.on('click', …)",
+      '6: the event mouseenter of an element -> onMouseEnter={…}',
+      '8: matchMedia -> cycle.window.prefersReducedMotion',
+      startsWith('9: IntersectionObserver -> onEnterView and onLeaveView'),
+      '10: fetch -> cycle.query to show something, cycle.action to change '
+          'something',
+    ]);
+    expect(output, isNot(matches(r'empty\.js:\d')));
+    expect(read('public/a.js'), script);
+  });
+
   test('what it cannot change stays as it is, and is listed', () async {
     final files = {
       'pubspec.yaml': _pubspec,

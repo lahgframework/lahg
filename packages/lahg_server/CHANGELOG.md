@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0
+
+- `ApiException.notFound()` in `data:` shows `404.lah` to a browser. It sent JSON, which clients
+  that ask for JSON still get.
+- `404.lah` and `500.lah` get what `data:` returns, as other pages do. When it fails, they are
+  shown without.
+
 ## 2.0.1
 
 - No changes since 2.0.0.

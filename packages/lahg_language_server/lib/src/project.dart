@@ -242,6 +242,20 @@ class LahgProject {
         ),
       );
     }
+    for (final attribute in names.lost) {
+      final instead = ModuleNames.lostAttributes[attribute.name]!;
+      found.add(
+        _warning(
+          file,
+          attribute.span,
+          LahgErrorCodes.unknownAttribute,
+          '${attribute.name} does nothing: no browser knows it',
+          suggestion:
+              'write $instead={…}; what is not state is only the first value, '
+              'and the visitor may change it',
+        ),
+      );
+    }
     for (final reference in names.references) {
       if (reference.declaration != null ||
           reference.live ||

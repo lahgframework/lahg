@@ -78,6 +78,16 @@ class ModuleNames {
   /// `href="javascript:…"`.
   final List<JsxNameAttribute> scriptAttributes = [];
 
+  /// Every attribute of an HTML element that is one of [lostAttributes].
+  final List<JsxNameAttribute> lost = [];
+
+  /// Attributes that other frameworks have and browsers do not know, with the
+  /// one that does it here.
+  static const lostAttributes = {
+    'defaultValue': 'value',
+    'defaultChecked': 'checked',
+  };
+
   Iterable<ImportStatement> get imports =>
       statements.whereType<ImportStatement>();
 
@@ -399,6 +409,9 @@ class ModuleNames {
                             caseSensitive: false,
                           ).hasMatch(text))) {
                 scriptAttributes.add(attribute);
+              }
+              if (lostAttributes.containsKey(name) && !isComponent(node.name)) {
+                lost.add(attribute);
               }
               _inBrowser(
                 RegExp('^on[A-Z]').hasMatch(name),

@@ -2,7 +2,7 @@ import Band from '../components/band.lah';
 import Icon from '../components/icon.lah';
 import Layout from '../components/layout.lah';
 import Newsletter from '../components/newsletter.lah';
-import Parallax from '../components/parallax.lah';
+import Parallax from 'package:lahg_ui/composites/parallax.lah';
 import Services from '../components/services.lah';
 import Testimonials from '../components/testimonials.lah';
 
@@ -50,7 +50,7 @@ function About({ theme, timeline, values, stats, services, testimonials }, cycle
                 </div>
               </div>
 
-              <Parallax className="story-media" speed={0.08} reveal="right">
+              <Parallax className="story-media" speed={0.08} data-reveal="right">
                 <img src="/images/store.svg" alt="The Voltra storefront" />
                 <span className="frame-label">Old harbour district, 2019</span>
               </Parallax>

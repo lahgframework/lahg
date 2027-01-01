@@ -94,7 +94,7 @@ class RateLimiter {
 /// Version of this package, mirrored in `pubspec.yaml` and the CHANGELOG and
 /// sent as the `X-Lahg-Version` response header, so a deployed page can be
 /// traced to the exact release that rendered it.
-const String lahgServerVersion = '2.0.1';
+const String lahgServerVersion = '2.1.0';
 
 /// A Content-Security-Policy lahg pages work under, hydration included.
 ///
