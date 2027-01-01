@@ -18,7 +18,7 @@ import 'protocol.dart';
 /// Supported: diagnostics, completion, hover, go to definition, document symbols and
 /// formatting. The editor sends whole documents (`TextDocumentSyncKind.Full`).
 class LanguageServer {
-  LanguageServer(this._connection, {this.version = '2.3.0'});
+  LanguageServer(this._connection, {this.version = '2.4.0'});
 
   final RpcConnection _connection;
   final String version;

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.4.0
 
 - **`view` of `cycle.query` and `cycle.action`** shows one thing for each status:
   `tasks.view({ idle, busy, error: (problem) => …, success: (list) => … })`. A query is `idle` in the

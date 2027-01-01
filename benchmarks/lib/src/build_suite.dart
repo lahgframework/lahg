@@ -40,11 +40,15 @@ Future<List<Metric>?> buildSuite(String cli) async {
           as Map<String, Object?>;
     }
 
-    void edit(String path, String comment) => File('$project/$path')
-        .writeAsStringSync(
-          '$comment ${DateTime.now().microsecondsSinceEpoch}\n',
-          mode: FileMode.append,
-        );
+    void edit(String path, String comment) {
+      final file = File('$project/$path');
+      // A file that was made here would be measured instead.
+      if (!file.existsSync()) throw StateError('a new project has no $path');
+      file.writeAsStringSync(
+        '$comment ${DateTime.now().microsecondsSinceEpoch}\n',
+        mode: FileMode.append,
+      );
+    }
 
     // The first build of all also fills the file system's caches.
     await build(['--no-cache']);
@@ -76,7 +80,7 @@ Future<List<Metric>?> buildSuite(String cli) async {
       await measure(
         'edited-page',
         5,
-        before: () => edit('views/index.lah', '//'),
+        before: () => edit('views/home.lah', '//'),
       ),
       await measure(
         'edited-server',

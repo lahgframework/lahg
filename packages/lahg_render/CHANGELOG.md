@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.4.0
 
 - The browser marks a query once it has asked it, for the `idle` of `view`.
 - The browser evaluates `**`, `sort` and `flat`, the functions of `Math` and spreads in the arguments of

@@ -1,6 +1,6 @@
 name: lahg_dom
 description: What LAHG components may do with the page in the browser — elements, events, keys, the window — as a contract in plain Dart, and the code that does it.
-version: 2.3.0
+version: 2.4.0
 publish_to: none
 repository: https://github.com/lahgframework/lahg
 environment:

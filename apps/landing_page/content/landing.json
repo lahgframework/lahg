@@ -91,12 +91,12 @@
     "items": [
       "Komponen LAH tidak dapat menjalankan JavaScript buatan sendiri.",
       "Formulir dengan unggahan berkas tidak didukung.",
-      "Paket LAHG tidak tersedia di pub.dev. Versi 2.3.0 tidak menyediakan arsip untuk macOS dan tidak diuji di macOS maupun Safari."
+      "Paket LAHG tidak tersedia di pub.dev. Versi 2.4.0 tidak menyediakan arsip untuk macOS dan tidak diuji di macOS maupun Safari."
     ]
   },
   "closing": {
     "title": "Buat aplikasi pertama",
-    "text": "LAHG 2.3.0 memerlukan Dart SDK 3.14 atau yang lebih baru. Panduan menjelaskan pemasangan di Linux, Windows, dan macOS.",
+    "text": "LAHG 2.4.0 memerlukan Dart SDK 3.14 atau yang lebih baru. Panduan menjelaskan pemasangan di Linux, Windows, dan macOS.",
     "action": {
       "label": "Buka panduan",
       "href": "/docs/getting-started"
@@ -129,7 +129,7 @@
   },
   "docs": {
     "title": "Panduan",
-    "lead": "Panduan membangun aplikasi web dengan LAH dan LAHG 2.3.0.",
+    "lead": "Panduan membangun aplikasi web dengan LAH dan LAHG 2.4.0.",
     "searchLabel": "Cari di panduan",
     "searchPlaceholder": "state, formulir, basis data",
     "onThisPage": "Di halaman ini",

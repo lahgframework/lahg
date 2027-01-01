@@ -20,6 +20,13 @@ command, and it does not need Node.js.
 
 What each version brought. Its number leads to the release notes.
 
+### [2.4.0](docs/release-notes-v2.4.0.md) (2027-01-02)
+
+- `view` shows one thing for each status of a query or an action: `idle`, `busy`, `error`, `success`.
+- Mistakes that run are reported, and all syntax errors of a file at once.
+- `export default function`, `export { … }`, `**`, `sort`, `flat` and some of `Math`.
+- Pages with islands render faster.
+
 ### [2.3.0](docs/release-notes-v2.3.0.md) (2027-01-02)
 
 - The editor explains components, props and `cycle`, in suggestions and under the mouse.

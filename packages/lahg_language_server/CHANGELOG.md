@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.4.0
 
 - **Syntax errors of a whole file**, one for each function or constant that has any, and not only the
   first. In the library: `SourceModule.errors`.
