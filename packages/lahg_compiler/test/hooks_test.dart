@@ -1010,6 +1010,69 @@ void _reported() {
       false,
     );
   }
+  const q = "const q = cycle.query('a.b'); const a = cycle.action('a.c');";
+  for (final (what, call, tests, start) in [
+    (
+      'a view',
+      'q.view({ busy: <i>w</i>, error: (e) => <b>{e.message}</b>, success: (q) => <u>{q.n}</u> })',
+      ['q.status === "busy"', 'q.status === "error"', 'q.status === "success"'],
+      '<i>w</i>',
+    ),
+    (
+      'a view with idle',
+      'q.view({ idle: <i>s</i>, busy: <i>w</i> })',
+      ['q.status === "busy" && !q.asked', 'q.status === "busy" && q.asked'],
+      '<i>s</i>',
+    ),
+    (
+      'a view of an action',
+      'a.view({ idle: <i>s</i>, success: ({ n }) => { const m = n + 1; return <b>{m}</b>; } })',
+      ['a.status === "idle"', 'a.status === "success"'],
+      '<i>s</i>',
+    ),
+  ]) {
+    final result = _render('$q return <div>{$call}</div>;');
+    final shown = result.html.replaceAll(RegExp('<template.*?</template>'), '');
+    _equal(what, _all(result.html, 'test'), tests);
+    _equal('$what: in the page', shown.contains(start), true);
+    _equal('$what: warnings', result.warnings, const <String>[]);
+  }
+  for (final (what, body, expected) in [
+    (
+      'a view without markup',
+      "return <p>{q.view({ busy: 'w', success: ({ n }) => n * 2 })}</p>;",
+      'q.data.n * 2',
+    ),
+    (
+      'a view of a constant name',
+      "const text = q.view({ busy: 'w', success: (d) => d }); return <p>{text}</p>;",
+      'q.data',
+    ),
+  ]) {
+    final result = _render('$q $body');
+    _equal(what, _all(result.html, 'bind'), [
+      'q.status === "busy" ? "w" : q.status === "success" ? $expected : null',
+    ]);
+    _equal('$what: warnings', result.warnings, const <String>[]);
+  }
+  reports(
+    'a view that is returned',
+    '$q return q.view({ busy: <i>w</i>, error: <b>e</b> });',
+    'what a component returns depends on {q.status}',
+  );
+  reports(
+    'a view with cases that are not written into it',
+    '$q const cases = { busy: <i>w</i> }; return <div>{q.view(cases)}</div>;',
+    '{q.view(…)} does not follow the state',
+  );
+  _equal(
+    'a view of an answer that is there',
+    _render(
+      'const q = cycle.query(() => [1, 2], []); '
+      'return <div>{q.view({ idle: <i>s</i>, success: (l) => <b>{l.length}</b> })}</div>;',
+    ).html.contains('>2</b>'),
+    true,
+  );
   reports(
     'useEffect without a list',
     '$n useEffect(() => { if (n < 3) setN(n + 1); }); return <p>{n}</p>;',

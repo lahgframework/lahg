@@ -239,6 +239,9 @@ abstract final class LahgErrorCodes {
   /// A warning: markup that is neither returned nor put anywhere.
   static const String unusedResult = 'LAHG2012';
 
+  /// A case of `view` that there is not, or none for a failure.
+  static const String incompleteView = 'LAHG2013';
+
   /// A warning: handler cannot be derived for the browser.
   static const String nonAnalyzableHandler = 'LAHG2001';
 }

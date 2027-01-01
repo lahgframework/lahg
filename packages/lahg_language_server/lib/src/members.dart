@@ -277,6 +277,9 @@ const _stateMembers = {
 };
 
 const _queryMembers = {
+  'view':
+      'shows something for each status: '
+      'view({ busy: …, error: (problem) => …, success: (data) => … })',
   'data': 'what the server function answered',
   'isBusy': 'whether the answer is still to come',
   'error': 'what went wrong, or null',

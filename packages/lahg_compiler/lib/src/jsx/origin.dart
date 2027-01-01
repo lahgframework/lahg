@@ -294,6 +294,10 @@ typedef ResolvedAction = ({StateCell cell, Expression? key, Scope scope});
 /// read in [scope], finds one inside of it.
 typedef ResolvedElement = ({String at, Expression? selector, Scope scope});
 
+/// What `tasks.view({ … })` shows for a status: [body] when [test] holds, both
+/// read in [scope].
+typedef ViewCase = ({Expression test, Expression body, Scope scope});
+
 /// One statement of an event handler, with the scope it runs in.
 typedef HandlerStep = ({Expression expression, Scope scope});
 
@@ -440,6 +444,22 @@ class BindingResolver {
       _givesMarkup(consequent) || _givesMarkup(alternate),
     LogicalExpression(:final left, :final right) =>
       _givesMarkup(left) || _givesMarkup(right),
+    CallExpression(arguments: [ObjectExpression(:final properties)])
+        when isView(node) =>
+      properties.values.any(
+        (shown) => switch (shown) {
+          ArrowFunctionExpression(body: final Expression body) => _givesMarkup(
+            body,
+          ),
+          ArrowFunctionExpression(
+            body: [..., ReturnStatement(:final expression?)],
+          ) =>
+            _givesMarkup(expression),
+          // Most likely a function that gives some.
+          IdentifierExpression() => true,
+          _ => _givesMarkup(shown),
+        },
+      ),
     CallExpression(
       callee: MemberExpression(property: LiteralExpression(value: 'map')),
       arguments: [ArrowFunctionExpression(:final body), ...],
@@ -596,6 +616,19 @@ class BindingResolver {
         );
       case CallExpression() when _isQuestion(node, scope):
         return _ask(node, scope);
+      case CallExpression(arguments: [ObjectExpression()]) when isView(node):
+        final cases = _evaluator.viewCases(node, scope, _rc);
+        if (cases == null) throw const _Unresolvable();
+        _replaced = true;
+        Expression shown = const LiteralExpression(null);
+        for (final ViewCase(:test, :body, scope: at) in cases.reversed) {
+          shown = ConditionalExpression(
+            _resolve(test, at),
+            _resolve(body, at),
+            shown,
+          );
+        }
+        return shown;
       case CallExpression(:final callee) when _isMath(callee, scope):
         return CallExpression(
           callee,
@@ -687,6 +720,19 @@ class BindingResolver {
         throw const _Unresolvable();
     }
   }
+
+  /// Whether [node] is `tasks.view({ … })`, whatever `tasks` is.
+  static bool isView(Expression node) => switch (node) {
+    CallExpression(
+      callee: MemberExpression(
+        property: LiteralExpression(value: 'view'),
+        computed: false,
+      ),
+      arguments: [ObjectExpression()],
+    ) =>
+      true,
+    _ => false,
+  };
 
   /// Whether [callee] is a function of `Math`, which the browser has too.
   static bool _isMath(Expression callee, Scope scope) => switch (callee) {
@@ -2363,6 +2409,13 @@ class BindingResolver {
       _evaluable[node] ??= switch (node) {
         LiteralExpression() || IdentifierExpression() => true,
         CallExpression(:final callee) when callee is! MemberExpression => false,
+        CallExpression(arguments: [ObjectExpression(:final properties)])
+            when isView(node) =>
+          properties.values.every(
+            (shown) => shown is ArrowFunctionExpression
+                ? _isEvaluableFunction(shown)
+                : _isEvaluable(shown),
+          ),
         CallExpression(
           :final callee,
           arguments: [final ArrowFunctionExpression function],

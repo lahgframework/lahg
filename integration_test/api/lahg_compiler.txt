@@ -237,6 +237,7 @@ class Evaluator
   Future<String> renderNodeAsync(JsxNode node, Scope scope, [RenderContext? rc])
   Future<String> renderRootAsync(Object? target, List<Object?> args, Scope scope, RenderContext rc, {String name = 'App', Future<void> Function(String)? flush})
   Future<String> renderValueAsync(Object? value, Scope scope, [RenderContext? rc, Future<void> Function(String)? flush])
+  List<({Expression body, Scope scope, Expression test})>? viewCases(Expression expression, Scope scope, RenderContext rc)
   Map<String, Object?> collectProps(List<JsxAttribute> attributes, Scope scope, [RenderContext? rc, Map<String, Origin>? origins, Set<String>? spread])
   Object? callTarget(Object? target, List<Object?> args, Scope scope, RenderContext? rc)
   Object? evalExpr(Expression expression, Scope scope, [RenderContext? rc])
@@ -446,6 +447,7 @@ abstract final class LahgErrorCodes
   static const String exportNotFound
   static const String foreignCode
   static const String importNotFound
+  static const String incompleteView
   static const String invalidAssignmentTarget
   static const String invalidCycleCall
   static const String missingAttribute
