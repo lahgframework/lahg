@@ -1,0 +1,36 @@
+const views = [
+  { id: 'front', label: 'Front' },
+  { id: 'close', label: 'Detail' },
+  { id: 'back', label: 'In use' },
+];
+
+/* One picture, framed in three ways; see .gal-main in sections.css. */
+function Gallery({ product }, cycle) {
+  const shown = cycle.state('front');
+
+  return (
+    <div className="gallery" data-reveal="left">
+      <div className={'gal-main view-' + shown.value}>
+        {product.badge && <span className="tag">{product.badge}</span>}
+        <img src={product.image} alt={product.name} />
+      </div>
+
+      <div className="thumbs">
+        {views.map((view) => (
+          <button
+            className={shown.value === view.id ? 'thumb on' : 'thumb'}
+            type="button"
+            aria-label={view.label + ' view'}
+            aria-pressed={shown.value === view.id ? 'true' : 'false'}
+            onClick={() => (shown.value = view.id)}
+            key={view.id}
+          >
+            <img src={product.image} alt="" aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default Gallery;

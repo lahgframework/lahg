@@ -1,0 +1,225 @@
+import Band from '../components/band.lah';
+import Categories from '../components/categories.lah';
+import Deal from '../components/deal.lah';
+import Icon from '../components/icon.lah';
+import Layout from '../components/layout.lah';
+import Newsletter from '../components/newsletter.lah';
+import Parallax from '../components/parallax.lah';
+import ProductCard from '../components/product_card.lah';
+import Services from '../components/services.lah';
+import Testimonials from '../components/testimonials.lah';
+
+const points = [
+  { icon: 'truck', text: 'Free two-day delivery over $99' },
+  { icon: 'shield', text: '30-day returns, no questions' },
+  { icon: 'seal', text: 'Three-year warranty as standard' },
+];
+
+const brands = [
+  'AURORA',
+  'NOVA',
+  'PULSE',
+  'ORBIT',
+  'VORTEX',
+  'LUMEN',
+  'BOOM',
+  'FLUX',
+  'ECHO',
+  'VISION',
+];
+
+function Index({ theme, categories, featured, services, stats, testimonials, deal }, cycle) {
+  return (
+    <Layout title="Voltra — modern electronics, chosen by people who repair them" active="/" theme={theme}>
+      <main>
+        {/* --- hero ------------------------------------------------------- */}
+        <section className="hero">
+          <Parallax className="hero-bg" speed={0.12} hidden>
+            <img src="/images/hero.svg" alt="" />
+          </Parallax>
+          <div className="hero-veil" aria-hidden="true" />
+
+          <div className="container hero-inner">
+            <div className="hero-copy">
+              <span className="eyebrow" data-reveal="fade">
+                Electronics, edited
+              </span>
+              <h1 data-reveal>
+                The future of <span className="grad-text">everyday tech</span>,
+                on your desk by Thursday.
+              </h1>
+              <p className="hero-sub" data-reveal>
+                Ten devices we would buy again, photographed honestly, priced
+                without the theatre. Chosen by the engineers who still open them up.
+              </p>
+
+              <div className="hero-cta" data-reveal>
+                <a className="btn btn-primary" href="/shop">
+                  Shop the range
+                  <Icon name="arrow" />
+                </a>
+                <a className="btn btn-ghost" href="#deal">
+                  This week&rsquo;s deal
+                  <Icon name="bolt" />
+                </a>
+              </div>
+
+              <div className="hero-points" data-reveal="fade">
+                {points.map((point) => (
+                  <span key={point.text}>
+                    <Icon name={point.icon} />
+                    {point.text}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <Parallax className="hero-art" speed={-0.06}>
+              <span className="hero-ring" aria-hidden="true" />
+
+              <div className="float-card fc-1">
+                <img src="/images/headphones.svg" alt="" aria-hidden="true" />
+                <div>
+                  <b>Nimbus ANC</b>
+                  <small>
+                    <span className="dot-live" /> 61 in stock, ships today
+                  </small>
+                </div>
+              </div>
+
+              <div className="float-card fc-2">
+                <img src="/images/laptop.svg" alt="" aria-hidden="true" />
+                <div>
+                  <b>Aurora Pro 14</b>
+                  <small>4.8 ★ from 412 owners</small>
+                </div>
+              </div>
+
+              <div className="float-card fc-3">
+                <img src="/images/watch.svg" alt="" aria-hidden="true" />
+                <div>
+                  <b>Orbit Ultra</b>
+                  <small>New · 16-day battery</small>
+                </div>
+              </div>
+            </Parallax>
+          </div>
+
+          <div className="scroll-cue" aria-hidden="true">
+            <span>Scroll</span>
+            <i />
+          </div>
+        </section>
+
+        {/* --- brand marquee ---------------------------------------------- */}
+        <div className="brands" aria-hidden="true">
+          <div className="brands-track">
+            {brands.map((brand) => (
+              <span className="brand-item" key={brand}>
+                {brand}
+              </span>
+            ))}
+            {brands.map((brand) => (
+              <span className="brand-item" key={'b-' + brand}>
+                {brand}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* --- categories -------------------------------------------------- */}
+        <section className="section" id="categories">
+          <div className="container">
+            <div className="section-head">
+              <div data-reveal="left">
+                <span className="eyebrow">Browse</span>
+                <h2>Six aisles, no dead ends</h2>
+                <p>
+                  Every category carries the products we could defend in a
+                  conversation — and the spare parts for them.
+                </p>
+              </div>
+              <a className="btn-link" href="/shop" data-reveal="right">
+                All products
+                <Icon name="arrow" />
+              </a>
+            </div>
+
+            <Categories categories={categories} />
+          </div>
+        </section>
+
+        {/* --- featured ---------------------------------------------------- */}
+        <section className="section" id="featured">
+          <div className="container">
+            <div className="section-head">
+              <div data-reveal="left">
+                <span className="eyebrow">Featured</span>
+                <h2>The shelf we keep pointing at</h2>
+                <p>
+                  Eight devices with the highest ratio of “I still love this” in
+                  our support inbox.
+                </p>
+              </div>
+              <a className="btn-link" href="/shop" data-reveal="right">
+                See everything
+                <Icon name="arrow" />
+              </a>
+            </div>
+
+            <div className="grid-products">
+              {featured.map((product) => (
+                <ProductCard product={product} key={product.id} />
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* --- parallax band ------------------------------------------------ */}
+        <Band stats={stats} />
+
+        {/* --- deal --------------------------------------------------------- */}
+        <section className="section" id="deal">
+          <div className="container">
+            <Deal deal={deal} />
+          </div>
+        </section>
+
+        {/* --- services ----------------------------------------------------- */}
+        <section className="section">
+          <div className="container">
+            <div className="section-head">
+              <div data-reveal="left">
+                <span className="eyebrow">The promise</span>
+                <h2>What every order comes with</h2>
+              </div>
+            </div>
+            <Services services={services} />
+          </div>
+        </section>
+
+        {/* --- testimonials ------------------------------------------------- */}
+        <section className="section">
+          <div className="container">
+            <div className="section-head">
+              <div data-reveal="left">
+                <span className="eyebrow">Owners</span>
+                <h2>Words from the other side of the box</h2>
+              </div>
+            </div>
+            <Testimonials testimonials={testimonials} />
+          </div>
+        </section>
+
+        {/* --- newsletter --------------------------------------------------- */}
+        <section className="section">
+          <div className="container">
+            <Newsletter />
+          </div>
+        </section>
+      </main>
+    </Layout>
+  );
+}
+
+export default Index;

@@ -1,0 +1,33 @@
+import Icon from '../components/icon.lah';
+import Layout from '../components/layout.lah';
+
+function NotFound({ theme }, cycle) {
+  return (
+    <Layout title="Not found — Voltra" active="" theme={theme}>
+      <main>
+        <section className="notfound">
+          <div>
+            <div className="nf-code">404</div>
+            <h1>This page shorted out</h1>
+            <p>
+              The address does not lead anywhere in our catalogue. The shelf,
+              however, is exactly where you left it.
+            </p>
+            <div className="hero-cta" style={{ justifyContent: 'center' }}>
+              <a className="btn btn-primary" href="/shop">
+                Back to the shop
+                <Icon name="arrow" />
+              </a>
+              <a className="btn btn-ghost" href="/">
+                Home
+                <Icon name="bolt" />
+              </a>
+            </div>
+          </div>
+        </section>
+      </main>
+    </Layout>
+  );
+}
+
+export default NotFound;

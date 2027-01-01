@@ -1,0 +1,19 @@
+import Icon from './icon.lah';
+
+function Services({ services }, cycle) {
+  return (
+    <div className="services">
+      {services.map((service) => (
+        <div className="service" key={service.title} data-reveal="fade">
+          <span className="service-icon">
+            <Icon name={service.icon} className="icon-lg" />
+          </span>
+          <h3>{service.title}</h3>
+          <p>{service.text}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default Services;

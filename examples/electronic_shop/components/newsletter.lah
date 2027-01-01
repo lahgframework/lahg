@@ -1,0 +1,48 @@
+import Icon from './icon.lah';
+
+function Newsletter(props, cycle) {
+  const email = cycle.state('');
+  const subscribe = cycle.action('shop.subscribe', { reset: ['email'] });
+
+  return (
+    <section className="newsletter" data-reveal="fade">
+      <span className="eyebrow">Stay in the loop</span>
+      <h2>New drops, before they land</h2>
+      <p>
+        One letter a week: arrivals, restocks and the occasional teardown. No noise,
+        unsubscribe in a click.
+      </p>
+
+      <form
+        className="nl-form"
+        onSubmit={() => subscribe.run({ email: email.value })}
+      >
+        <div className="field">
+          <label htmlFor="nl-email">Email address</label>
+          <input
+            id="nl-email"
+            type="email"
+            name="email"
+            placeholder="you@example.com"
+            value={email.value}
+            onInput={(e) => (email.value = e.target.value)}
+          />
+        </div>
+        <button className="btn btn-primary" type="submit" disabled={subscribe.isBusy}>
+          <Icon name="mail" />
+          {subscribe.isBusy ? 'Joining…' : 'Join the list'}
+        </button>
+      </form>
+
+      <p className="nl-msg" role="status">
+        {subscribe.isError ? (
+          <span className="error-text">{subscribe.error.message}</span>
+        ) : (
+          subscribe.data && <span className="success-text">{subscribe.data.message}</span>
+        )}
+      </p>
+    </section>
+  );
+}
+
+export default Newsletter;

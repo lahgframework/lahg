@@ -201,4 +201,5 @@ server is in [deployment.md](deployment.md).
 - [The server](../packages/lahg_server/README.md): routes, middleware, REST, security
 - [Configuration](configuration.md) and [troubleshooting](troubleshooting.md)
 - Applications to read: [task_app](../examples/task_app),
+  [electronic_shop](../examples/electronic_shop),
   [fullstack_app](../examples/fullstack_app), [library_app](../examples/library_app)

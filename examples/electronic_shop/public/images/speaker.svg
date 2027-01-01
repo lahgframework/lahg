@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450" role="img" aria-label="Boom Orb speaker">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0" stop-color="#2a1428"/>
+      <stop offset="1" stop-color="#060911"/>
+    </radialGradient>
+    <linearGradient id="shell" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#39445c"/>
+      <stop offset=".35" stop-color="#1b2131"/>
+      <stop offset="1" stop-color="#0d1119"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f043c6"/>
+      <stop offset=".5" stop-color="#a855f7"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <pattern id="mesh" width="14" height="14" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="2.4" fill="#0a0e17"/>
+      <circle cx="11" cy="11" r="2.4" fill="#0a0e17"/>
+    </pattern>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="8" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="600" height="450" fill="url(#bg)"/>
+  <ellipse cx="300" cy="392" rx="150" ry="22" fill="#f043c6" opacity=".16"/>
+
+  <!-- cylinder -->
+  <g>
+    <rect x="196" y="96" width="208" height="284" rx="46" fill="url(#shell)"/>
+    <rect x="216" y="126" width="168" height="212" rx="30" fill="url(#mesh)"/>
+    <ellipse cx="300" cy="96" rx="104" ry="34" fill="#414d66"/>
+    <ellipse cx="300" cy="96" rx="86" ry="26" fill="#0d1119"/>
+    <ellipse cx="300" cy="96" rx="60" ry="17" fill="none" stroke="#22d3ee" stroke-width="3" opacity=".8"/>
+    <ellipse cx="300" cy="380" rx="104" ry="34" fill="#0b0f18"/>
+  </g>
+
+  <!-- light ring -->
+  <rect x="196" y="322" width="208" height="26" rx="13" fill="url(#ring)" filter="url(#glow)">
+    <animate attributeName="opacity" values=".45;1;.45" dur="3s" repeatCount="indefinite"/>
+  </rect>
+
+  <!-- bass waves -->
+  <g fill="none" stroke="url(#ring)" stroke-linecap="round" filter="url(#glow)">
+    <path d="M436 178a72 72 0 0 1 0 128" stroke-width="5" opacity=".7">
+      <animate attributeName="opacity" values=".15;.9;.15" dur="2.2s" repeatCount="indefinite"/>
+    </path>
+    <path d="M462 152a108 108 0 0 1 0 180" stroke-width="4" opacity=".4">
+      <animate attributeName="opacity" values=".1;.7;.1" dur="2.2s" begin=".5s" repeatCount="indefinite"/>
+    </path>
+    <path d="M164 178a72 72 0 0 0 0 128" stroke-width="5" opacity=".7">
+      <animate attributeName="opacity" values=".15;.9;.15" dur="2.2s" begin="1s" repeatCount="indefinite"/>
+    </path>
+    <path d="M138 152a108 108 0 0 0 0 180" stroke-width="4" opacity=".4">
+      <animate attributeName="opacity" values=".1;.7;.1" dur="2.2s" begin="1.5s" repeatCount="indefinite"/>
+    </path>
+  </g>
+
+  <!-- buttons -->
+  <g fill="#0d1119" stroke="#4a5570" stroke-width="2">
+    <circle cx="266" cy="72" r="12"/>
+    <circle cx="300" cy="66" r="12"/>
+    <circle cx="334" cy="72" r="12"/>
+  </g>
+  <path d="M294 66h12M300 60v12" stroke="#22d3ee" stroke-width="3" stroke-linecap="round"/>
+</svg>

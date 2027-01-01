@@ -1,0 +1,31 @@
+const steps = 35;
+
+/* A number that counts up when it comes into view. The server sends the final
+   one, so it is right without the script, and for visitors who want less motion. */
+function Counter({ value, suffix = '' }, cycle) {
+  const box = cycle.element();
+  const step = cycle.state(steps);
+  const isSeen = cycle.state(false);
+
+  const start = () => {
+    if (box.top > cycle.window.height * 0.9 || box.bottom < 0) return;
+    isSeen.value = true;
+    step.value = 0;
+  };
+  cycle.on('scroll', start, {
+    when: !isSeen.value && !cycle.window.prefersReducedMotion,
+  });
+  cycle.every(40, () => step.value++, { when: step.value < steps });
+
+  const left = 1 - step.value / steps;
+  const digits = (value * (1 - left * left * left)).toFixed(0);
+
+  return (
+    <div className="stat-num" ref={box}>
+      {digits.length > 3 ? digits.slice(0, -3) + ',' + digits.slice(-3) : digits}
+      {suffix}
+    </div>
+  );
+}
+
+export default Counter;

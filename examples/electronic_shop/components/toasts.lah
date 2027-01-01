@@ -1,0 +1,21 @@
+/* The message at the bottom of the page. Any component shows one by sharing
+   the state "toasts": toasts.value = [{ id, text }], with another id each time. */
+function Toasts(props, cycle) {
+  const toasts = cycle.state([], { share: 'toasts' });
+
+  cycle.after(3000, () => (toasts.value = []), {
+    when: toasts.value.length > 0 && toasts.value[0].id,
+  });
+
+  return (
+    <div role="status">
+      {toasts.value.map((toast) => (
+        <div className="toast" key={toast.id}>
+          {toast.text}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default Toasts;

@@ -1,0 +1,72 @@
+import Icon from './icon.lah';
+import Stars from './stars.lah';
+
+/* One quote at a time. The next one comes after six seconds, unless the mouse
+   is on them or the visitor wants less motion. */
+function Testimonials({ testimonials }, cycle) {
+  const shown = cycle.state(0);
+  const isHeld = cycle.state(false);
+  const count = testimonials.length;
+
+  const next = () => (shown.value = (shown.value + 1) % count);
+  const previous = () => (shown.value = (shown.value + count - 1) % count);
+
+  // The time begins again with each quote, also after a click.
+  cycle.after(6000, next, {
+    when: !isHeld.value && !cycle.window.prefersReducedMotion && shown.value + 1,
+  });
+
+  return (
+    <div
+      className="card quote-card"
+      data-reveal="fade"
+      onMouseEnter={() => (isHeld.value = true)}
+      onMouseLeave={() => (isHeld.value = false)}
+    >
+      {testimonials.map((item, i) => (
+        <div
+          className={shown.value === i ? 'quote-slide on' : 'quote-slide'}
+          key={item.name}
+        >
+          <span className="avatar">{item.initials}</span>
+          <div>
+            <p className="quote-text">{item.quote}</p>
+            <div className="quote-by">
+              <span>
+                <b>{item.name}</b> — {item.role}
+              </span>
+              <Stars value={item.rating} />
+            </div>
+          </div>
+        </div>
+      ))}
+
+      <div className="quote-nav">
+        <span className="dots">
+          {testimonials.map((item, i) => (
+            <button
+              className={shown.value === i ? 'dot on' : 'dot'}
+              type="button"
+              aria-label={'Quote ' + (i + 1)}
+              onClick={() => (shown.value = i)}
+              key={item.name}
+            />
+          ))}
+        </span>
+        <button
+          className="arrow-btn"
+          type="button"
+          aria-label="Previous quote"
+          onClick={previous}
+        >
+          <Icon name="chevronLeft" />
+        </button>
+        <button className="arrow-btn" type="button" aria-label="Next quote" onClick={next}>
+          <Icon name="chevronRight" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default Testimonials;

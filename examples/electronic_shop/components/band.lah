@@ -1,0 +1,35 @@
+import Counter from './counter.lah';
+import Parallax from './parallax.lah';
+
+function Band({ stats }, cycle) {
+  return (
+    <section className="band">
+      <Parallax className="band-bg" speed={0.16} hidden>
+        <img src="/images/band.svg" alt="" />
+      </Parallax>
+      <div className="band-veil" aria-hidden="true" />
+
+      <div className="band-inner">
+        <span className="eyebrow">Since 2016</span>
+        <h2>
+          Small shop, <span className="grad-text">long tail</span> of happy devices
+        </h2>
+        <p>
+          We sell less than a warehouse would, and we know what happens to every box
+          that leaves the building. That is the whole business model.
+        </p>
+
+        <div className="stat-grid">
+          {stats.map((stat) => (
+            <div key={stat.label} data-reveal="fade">
+              <Counter value={stat.value} suffix={stat.suffix} />
+              <div className="stat-label">{stat.label}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export default Band;

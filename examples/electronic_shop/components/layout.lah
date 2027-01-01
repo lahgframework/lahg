@@ -1,0 +1,66 @@
+import '../styles/site.css';
+import '../styles/sections.css';
+
+import Footer from './footer.lah';
+import Header from './header.lah';
+import Icon from './icon.lah';
+import Toasts from './toasts.lah';
+
+/* What every page has: the document with its theme, the header and footer, how
+   far the page is read, the way back to the top, and the messages.
+
+   The theme comes from the server, which reads it from a cookie, so a page is
+   sent in the right colours. */
+function Layout({ title, active = '', theme = 'dark', children }, cycle) {
+  const isLight = cycle.state(theme === 'light');
+  const save = cycle.action('theme.set');
+  const page = cycle.element();
+  const read = cycle.state(0);
+
+  const toggle = () => {
+    isLight.value = !isLight.value;
+    save.run({ theme: isLight.value ? 'light' : 'dark' });
+  };
+
+  cycle.on('scroll', () => {
+    const far = page.height - cycle.window.height;
+    read.value = far > 0 ? -page.top / far : 0;
+  });
+
+  return (
+    <html lang="en" data-theme={isLight.value ? 'light' : 'dark'}>
+      <head>
+        <title>{title}</title>
+        <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+      </head>
+      <body>
+        <div className="page" ref={page}>
+          <Header active={active} isLight={isLight.value} onTheme={toggle} />
+
+          {children}
+
+          <Footer />
+
+          <div
+            className="progress-bar"
+            aria-hidden="true"
+            style={{ transform: `scaleX(${read.value})` }}
+          />
+          <button
+            className={cycle.window.scrollY > 640 ? 'back-top show' : 'back-top'}
+            type="button"
+            aria-label="Back to top"
+            onClick={() =>
+              cycle.window.scrollTo({ top: 0, smooth: !cycle.window.prefersReducedMotion })
+            }
+          >
+            <Icon name="arrow" />
+          </button>
+          <Toasts />
+        </div>
+      </body>
+    </html>
+  );
+}
+
+export default Layout;

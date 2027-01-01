@@ -1,0 +1,31 @@
+/* Moves slower than the page (speed above 0), or a little faster (below 0).
+   It stays where it is for visitors who want less motion. */
+function Parallax({ speed, className = '', reveal, hidden = false, children }, cycle) {
+  const box = cycle.element();
+  const shift = cycle.state(0);
+
+  const move = () => {
+    const height = cycle.window.height;
+    if (box.bottom < -200 || box.top > height + 200) return;
+    // Where it would be without the shift, from the middle of the window.
+    const middle = box.top - shift.value + box.height / 2 - height / 2;
+    shift.value = -middle * speed;
+  };
+  cycle.on('scroll', move, { when: !cycle.window.prefersReducedMotion });
+  cycle.on('resize', move, { when: !cycle.window.prefersReducedMotion });
+  cycle.after(0, move, { when: !cycle.window.prefersReducedMotion });
+
+  return (
+    <div
+      ref={box}
+      className={className}
+      data-reveal={reveal}
+      aria-hidden={hidden ? 'true' : null}
+      style={{ transform: `translate3d(0, ${shift.value.toFixed(1)}px, 0)` }}
+    >
+      {children}
+    </div>
+  );
+}
+
+export default Parallax;

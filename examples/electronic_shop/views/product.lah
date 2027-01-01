@@ -1,0 +1,298 @@
+import Gallery from '../components/gallery.lah';
+import Icon from '../components/icon.lah';
+import Layout from '../components/layout.lah';
+import Newsletter from '../components/newsletter.lah';
+import ProductCard from '../components/product_card.lah';
+import Stars from '../components/stars.lah';
+
+export const route = '/product/:id';
+
+function Details({ product, categoryName }, cycle) {
+  const color = cycle.state(product.colors[0]);
+  const qty = cycle.state(1);
+  const tab = cycle.state('features');
+  const add = cycle.action('cart.add', { reload: ['cart.list'] });
+
+  return (
+    <section className="section" style={{ paddingTop: '1.8rem' }}>
+      <div className="container">
+        <nav className="crumbs" aria-label="Breadcrumb" data-reveal="fade">
+          <a href="/">Home</a>
+          <span>/</span>
+          <a href="/shop">Shop</a>
+          <span>/</span>
+          <a href={'/shop?category=' + product.category}>{categoryName}</a>
+          <span>/</span>
+          <span>{product.name}</span>
+        </nav>
+
+        <div className="pdp" style={{ marginTop: '1.4rem' }}>
+          {/* --- gallery ------------------------------------------------ */}
+          <Gallery product={product} />
+
+          {/* --- information ------------------------------------------- */}
+          <div className="pdp-info" data-reveal="right">
+            <span className="eyebrow">
+              {product.brand} · {categoryName}
+            </span>
+            <h1>{product.name}</h1>
+            <p className="muted">{product.tagline}</p>
+
+            <div className="pdp-meta">
+              <Stars value={product.rating >= 4.5 ? 5 : product.rating >= 4 ? 4 : 3} />
+              <span>
+                {product.ratingLabel} · {product.reviews} reviews
+              </span>
+              <span className="stock-pill">
+                <Icon name="check" />
+                {product.stock} in stock
+              </span>
+            </div>
+
+            <p className="pdp-price">
+              ${product.priceLabel}
+              {product.oldPriceLabel && <s>${product.oldPriceLabel}</s>}
+              {product.discount > 0 && (
+                <span className="tag tag-sale">save {product.discount}%</span>
+              )}
+            </p>
+
+            <p className="pdp-desc">{product.description}</p>
+
+            <div className="field">
+              <label>Colour — {color.value}</label>
+              <div className="swatches">
+                {product.colors.map((name) => (
+                  <button
+                    className={color.value === name ? 'swatch on' : 'swatch'}
+                    type="button"
+                    aria-label={name}
+                    aria-pressed={color.value === name ? 'true' : 'false'}
+                    onClick={() => (color.value = name)}
+                    key={name}
+                  >
+                    <span className={'chip-dot dot-' + name.toLowerCase()} />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="buy-row">
+              <span className="qty" data-qty-value={qty.value}>
+                <button
+                  type="button"
+                  onClick={() => (qty.value = qty.value - 1)}
+                  disabled={qty.value <= 1}
+                  aria-label="One fewer"
+                >
+                  −
+                </button>
+                <b>{qty.value}</b>
+                <button
+                  type="button"
+                  onClick={() => (qty.value = qty.value + 1)}
+                  disabled={qty.value >= 9}
+                  aria-label="One more"
+                >
+                  +
+                </button>
+              </span>
+
+              <button
+                className={'btn btn-primary' + (add.isSuccess ? ' done' : '')}
+                type="button"
+                disabled={add.isBusy}
+                onClick={() => add.run({ id: product.id, qty: qty.value })}
+              >
+                <Icon name="cart" />
+                {add.isBusy
+                  ? 'Adding…'
+                  : add.isSuccess
+                  ? 'In your basket'
+                  : 'Add to basket'}
+              </button>
+
+              <a className="btn btn-ghost" href="/cart">
+                View basket
+                <Icon name="arrow" />
+              </a>
+            </div>
+
+            {add.isError && (
+              <p className="error-text" role="alert">
+                {add.error.message}
+              </p>
+            )}
+
+            <div className="assurances">
+              <span className="assurance">
+                <Icon name="truck" />
+                Free two-day delivery
+              </span>
+              <span className="assurance">
+                <Icon name="shield" />
+                30-day returns
+              </span>
+              <span className="assurance">
+                <Icon name="seal" />
+                3-year warranty
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* --- tabs ------------------------------------------------------ */}
+        <div>
+          <div className="tabs">
+            <button
+              className={tab.value === 'features' ? 'tab on' : 'tab'}
+              type="button"
+              aria-pressed={tab.value === 'features' ? 'true' : 'false'}
+              onClick={() => (tab.value = 'features')}
+            >
+              Features
+            </button>
+            <button
+              className={tab.value === 'specs' ? 'tab on' : 'tab'}
+              type="button"
+              aria-pressed={tab.value === 'specs' ? 'true' : 'false'}
+              onClick={() => (tab.value = 'specs')}
+            >
+              Specifications
+            </button>
+            <button
+              className={tab.value === 'reviews' ? 'tab on' : 'tab'}
+              type="button"
+              aria-pressed={tab.value === 'reviews' ? 'true' : 'false'}
+              onClick={() => (tab.value = 'reviews')}
+            >
+              Reviews
+            </button>
+          </div>
+
+          <div className="tab-panel" hidden={tab.value !== 'features'}>
+            <h2>Why it is on the shelf</h2>
+            <ul className="feature-list">
+              {product.features.map((feature) => (
+                <li key={feature}>{feature}</li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="tab-panel" hidden={tab.value !== 'specs'}>
+            <h2>Specification</h2>
+            <dl className="spec-table" style={{ marginTop: '1.2rem' }}>
+              {product.specs.map((spec) => (
+                <div className="spec-row" key={spec.label}>
+                  <dt>{spec.label}</dt>
+                  <dd>{spec.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          <div className="tab-panel" hidden={tab.value !== 'reviews'}>
+            <h2>What owners say</h2>
+            <div className="bar-row">
+              <span>5 stars</span>
+              <span className="progress">
+                <i style={{ width: '78%' }} />
+              </span>
+              <span>78%</span>
+            </div>
+            <div className="bar-row">
+              <span>4 stars</span>
+              <span className="progress">
+                <i style={{ width: '16%' }} />
+              </span>
+              <span>16%</span>
+            </div>
+            <div className="bar-row">
+              <span>3 stars</span>
+              <span className="progress">
+                <i style={{ width: '4%' }} />
+              </span>
+              <span>4%</span>
+            </div>
+            <div className="bar-row">
+              <span>2 stars</span>
+              <span className="progress">
+                <i style={{ width: '1%' }} />
+              </span>
+              <span>1%</span>
+            </div>
+            <div className="bar-row">
+              <span>1 star</span>
+              <span className="progress">
+                <i style={{ width: '1%' }} />
+              </span>
+              <span>1%</span>
+            </div>
+
+            <div className="review-row">
+              <span className="avatar">MK</span>
+              <div>
+                <Stars value={5} />
+                <p className="muted" style={{ marginTop: '0.4rem' }}>
+                  “Exactly as honest as the product page said. Two years on, no
+                  regret and no repair.”
+                </p>
+                <b>Mara K. — verified owner</b>
+              </div>
+            </div>
+            <div className="review-row">
+              <span className="avatar">JD</span>
+              <div>
+                <Stars value={5} />
+                <p className="muted" style={{ marginTop: '0.4rem' }}>
+                  “Support answered in ninety seconds, with a human who had
+                  actually used the thing.”
+                </p>
+                <b>Jonas D. — verified owner</b>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Product({ theme, product, categoryName, related }) {
+  return (
+    <Layout title={`${product.name} — Voltra`} active="/shop" theme={theme}>
+      <main>
+        <Details product={product} categoryName={categoryName} />
+
+        {/* --- related ----------------------------------------------------- */}
+        <section className="section">
+          <div className="container">
+            <div className="section-head">
+              <div data-reveal="left">
+                <span className="eyebrow">Goes with it</span>
+                <h2>People also took home</h2>
+              </div>
+              <a className="btn-link" href="/shop" data-reveal="right">
+                All products
+                <Icon name="arrow" />
+              </a>
+            </div>
+            <div className="grid-products">
+              {related.map((item) => (
+                <ProductCard product={item} key={item.id} />
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="section">
+          <div className="container">
+            <Newsletter />
+          </div>
+        </section>
+      </main>
+    </Layout>
+  );
+}
+
+export default Product;

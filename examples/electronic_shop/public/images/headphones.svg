@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450" role="img" aria-label="Nimbus ANC headphones">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0" stop-color="#1a1533"/>
+      <stop offset="1" stop-color="#060911"/>
+    </radialGradient>
+    <linearGradient id="cup" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3b4460"/>
+      <stop offset="1" stop-color="#121726"/>
+    </linearGradient>
+    <linearGradient id="pad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d2436"/>
+      <stop offset="1" stop-color="#0b0f19"/>
+    </linearGradient>
+    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#a855f7"/>
+    </linearGradient>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="8" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="600" height="450" fill="url(#bg)"/>
+  <ellipse cx="300" cy="396" rx="180" ry="22" fill="#a855f7" opacity=".16"/>
+
+  <!-- headband -->
+  <path d="M176 268V214c0-74 54-132 124-132s124 58 124 132v54"
+        fill="none" stroke="url(#cup)" stroke-width="30" stroke-linecap="round"/>
+  <path d="M186 246V214c0-66 48-118 114-118s114 52 114 118v32"
+        fill="none" stroke="url(#neon)" stroke-width="4" stroke-linecap="round" opacity=".9"
+        filter="url(#glow)">
+    <animate attributeName="opacity" values=".45;1;.45" dur="4s" repeatCount="indefinite"/>
+  </path>
+
+  <!-- cups -->
+  <g>
+    <rect x="132" y="228" width="92" height="132" rx="42" fill="url(#cup)"/>
+    <rect x="146" y="244" width="64" height="100" rx="30" fill="url(#pad)"/>
+    <rect x="160" y="266" width="36" height="56" rx="18" fill="none" stroke="#22d3ee" stroke-width="3" opacity=".75"/>
+    <rect x="376" y="228" width="92" height="132" rx="42" fill="url(#cup)"/>
+    <rect x="390" y="244" width="64" height="100" rx="30" fill="url(#pad)"/>
+    <rect x="404" y="266" width="36" height="56" rx="18" fill="none" stroke="#f043c6" stroke-width="3" opacity=".75"/>
+  </g>
+
+  <!-- sound waves -->
+  <g stroke="#22d3ee" fill="none" stroke-linecap="round" opacity=".55">
+    <path d="M486 250a70 70 0 0 1 0 90" stroke-width="4">
+      <animate attributeName="opacity" values=".1;.9;.1" dur="2.6s" repeatCount="indefinite"/>
+    </path>
+    <path d="M508 232a100 100 0 0 1 0 126" stroke-width="3" opacity=".5">
+      <animate attributeName="opacity" values=".1;.7;.1" dur="2.6s" begin=".4s" repeatCount="indefinite"/>
+    </path>
+    <path d="M114 250a70 70 0 0 0 0 90" stroke-width="4">
+      <animate attributeName="opacity" values=".1;.9;.1" dur="2.6s" begin=".8s" repeatCount="indefinite"/>
+    </path>
+    <path d="M92 232a100 100 0 0 0 0 126" stroke-width="3" opacity=".5">
+      <animate attributeName="opacity" values=".1;.7;.1" dur="2.6s" begin="1.2s" repeatCount="indefinite"/>
+    </path>
+  </g>
+
+  <circle cx="300" cy="86" r="6" fill="#f043c6" filter="url(#glow)">
+    <animate attributeName="r" values="5;8;5" dur="3s" repeatCount="indefinite"/>
+  </circle>
+</svg>
