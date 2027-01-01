@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.0
+
+- `lahg analyze` and `lahg build` warn of LAHG2006: an element or a component goes without something
+  it needs. With `--strict` they fail for it.
+
 ## 2.1.0
 
 - `lahg migrate` says what a script of the application does, line by line, and what does the same

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.0
 
 - `LahgErrorCodes.missingAttribute`, LAHG2006.
 

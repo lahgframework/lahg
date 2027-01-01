@@ -20,6 +20,12 @@ command, and it does not need Node.js.
 
 What each version brought. Its number leads to the release notes.
 
+### [2.2.0](docs/release-notes-v2.2.0.md) (2027-01-01)
+
+- The editor writes an element with the attributes it needs, and imports the component you pick.
+- LAHG2006 warns of a missing one, in the editor, `lahg analyze` and `lahg build`.
+- Completion of values, classes, files of packages, and of what comes after a dot.
+
 ### [2.1.0](docs/release-notes-v2.1.0.md) (2027-01-01)
 
 - `onEnterView` and `onLeaveView` run when an element comes into view, and when it has left it.

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.0
 
 - LAHG2006 warns of an element or a component that goes without something it needs: an `<img>`
   without `src` or `alt`, or a prop that the component asks for with `required`, `expected` or `named` of

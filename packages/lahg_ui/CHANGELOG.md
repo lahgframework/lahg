@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.0
 
 - **Components say by their own name what is missing.** `FormField`, `Combobox`, `DropdownField`,
   `AlertDialog`, `ConfirmDialog` and `ConfirmButton` left that to a component inside of them, so

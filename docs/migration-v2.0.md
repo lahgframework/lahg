@@ -11,7 +11,7 @@ Prepare with v1.9, which has the tool for it and still runs everything old:
 3. Run `lahg migrate --check` to see what would change, then `lahg migrate`.
 4. Do by hand what it lists, until `lahg migrate --check` says there is nothing to do.
 5. Run `lahg analyze` and your tests, and open the pages.
-6. Update to v2.1.0: install its SDK, write `ref: v2.1.0` for all lahg packages in
+6. Update to v2.2.0: install its SDK, write `ref: v2.2.0` for all lahg packages in
    `pubspec.yaml` and run `lahg sdk use`.
 
 `lahg migrate` is in v2.0 as well, but there you cannot compare with how the old pages looked.
