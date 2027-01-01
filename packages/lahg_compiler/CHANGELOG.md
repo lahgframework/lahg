@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `LahgErrorCodes.unknownFunction`, LAHG2007, and `LahgErrorCodes.unknownPage`, LAHG2008.
+
 ## 2.2.0
 
 - `LahgErrorCodes.missingAttribute`, LAHG2006.

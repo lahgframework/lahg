@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:lahg_compiler/lahg_compiler.dart';
 
 import 'completion.dart';
+import 'explain.dart';
 import 'format.dart';
 import 'module.dart';
 import 'project.dart';
@@ -14,7 +15,7 @@ import 'protocol.dart';
 
 /// Serves one editor.
 ///
-/// Supported: diagnostics, completion, go to definition, document symbols and
+/// Supported: diagnostics, completion, hover, go to definition, document symbols and
 /// formatting. The editor sends whole documents (`TextDocumentSyncKind.Full`).
 class LanguageServer {
   LanguageServer(this._connection, {this.version = '2.2.0'});
@@ -77,6 +78,7 @@ class LanguageServer {
           'completionProvider': {
             'triggerCharacters': ['<', '/', '"', "'", '.'],
           },
+          'hoverProvider': true,
           'definitionProvider': true,
           'documentSymbolProvider': true,
           'documentFormattingProvider': true,
@@ -125,6 +127,8 @@ class LanguageServer {
           return null;
         case 'textDocument/completion':
           return _complete(arguments);
+        case 'textDocument/hover':
+          return _hover(arguments);
         case 'textDocument/definition':
           return _define(arguments);
         case 'textDocument/documentSymbol':
@@ -288,6 +292,8 @@ class LanguageServer {
             SuggestionKind.value => 12,
           },
           'detail': ?suggestion.detail,
+          if (suggestion.explanation case final text?)
+            'documentation': {'kind': 'markdown', 'value': text},
           // Editors sort by this, or else by the label.
           if (suggestion.import case final import?)
             'additionalTextEdits': [
@@ -300,7 +306,22 @@ class LanguageServer {
               },
             ],
           if (suggestion.isFirst) 'sortText': '0${suggestion.label}',
-          if (suggestion.snippet case final snippet? when _takesSnippets) ...{
+          if (suggestion.start case final start?)
+            'textEdit': {
+              'range': {
+                'start': _positionAt(document.text, start),
+                // All of the old name goes, also what is behind the cursor.
+                'end': _positionAt(
+                  document.text,
+                  RegExp(r'[\w./:*-]*')
+                      .matchAsPrefix(document.text, offset)!
+                      .end,
+                ),
+              },
+              'newText': suggestion.insert,
+            }
+          else if (suggestion.snippet case final snippet?
+              when _takesSnippets) ...{
             'insertText': snippet,
             'insertTextFormat': 2,
           } else if (suggestion.insert != suggestion.label)
@@ -309,10 +330,42 @@ class LanguageServer {
     ];
   }
 
+  Map<String, Object?>? _hover(Map<Object?, Object?> arguments) {
+    final at = _at(arguments);
+    if (at == null) return null;
+    final (document, offset) = at;
+    final found = explanationAt(
+      document.project,
+      document.path,
+      document.text,
+      offset,
+      names: document.names,
+    );
+    if (found == null) return null;
+    return {
+      'contents': {'kind': 'markdown', 'value': found.text},
+      'range': {
+        'start': _positionAt(document.text, found.start),
+        'end': _positionAt(document.text, found.end),
+      },
+    };
+  }
+
   Map<String, Object?>? _define(Map<Object?, Object?> arguments) {
     final at = _at(arguments);
     if (at == null) return null;
     final (document, offset) = at;
+    if (nameAt(document.project, document.text, offset) case final named?) {
+      final function = named.function;
+      if (function == null) return _location(named.page!, null);
+      final text = document.project.textOf(function.file);
+      if (text == null || text.length < function.offset) return null;
+      final at = _positionAt(text, function.offset);
+      return {
+        'uri': File(function.file).uri.toString(),
+        'range': {'start': at, 'end': at},
+      };
+    }
     // Positions of an older version would point at the wrong text.
     final names = document.project.module(document.path)?.names;
     if (names == null) return null;

@@ -6,6 +6,7 @@
 library;
 
 export 'src/completion.dart';
+export 'src/explain.dart' show Explanation, explanationAt;
 export 'src/foreign.dart' show foreignFile, ownScripts;
 export 'src/format.dart';
 export 'src/imports.dart' show TextInsert;

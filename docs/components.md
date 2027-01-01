@@ -85,6 +85,8 @@ For source code there is `CodeBlock`.
   values, and `lahg analyze` warns of a `<CopyLink />` without `href`, as LAHG2006. `expected` is like
   `required`, but the component is shown all the same. Write them
   [at the beginning of the component](../packages/lahg_language_server/README.md#completion).
+- Say in a comment right above the function what it is for, with the names of props in backticks. The
+  editor shows that in suggestions and when the mouse is over the name.
 - Conditions on props that may be state belong into the JSX (`{busy && …}`,
   `x ? a : b`). An `if` with an early `return` is decided once, on the server.
 - `aria-*` attributes want the texts `'true'` and `'false'`.

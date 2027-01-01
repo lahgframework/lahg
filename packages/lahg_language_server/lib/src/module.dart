@@ -85,6 +85,13 @@ class ModuleNames {
   /// for an HTML element, and for a name nobody declares.
   final List<(JsxElementNode, Declaration?)> elements = [];
 
+  /// Every server function that is named in a text of its own, as in
+  /// `cycle.query('tasks.list')`.
+  final List<(String, SourceSpan)> functions = [];
+
+  /// Every address of the site that is, as in `<a href="/about">`.
+  final List<(String, SourceSpan)> addresses = [];
+
   /// Attributes that other frameworks have and browsers do not know, with the
   /// one that does it here.
   static const lostAttributes = {
@@ -311,6 +318,7 @@ class ModuleNames {
         _expression(object);
         if (computed) _expression(property);
       case CallExpression(:final callee, :final arguments):
+        _named(callee, arguments, expression.span);
         _expression(callee);
         final name = switch (callee) {
           IdentifierExpression(:final name) => name,
@@ -370,6 +378,67 @@ class ModuleNames {
     }
   }
 
+  /// Notes what a call of [callee] names.
+  void _named(Expression callee, List<Expression> arguments, SourceSpan? span) {
+    final first = arguments.firstOrNull;
+    var isCall = false;
+    switch (callee) {
+      case IdentifierExpression(name: 'rpc') when _scope.lookup('rpc') == null:
+        isCall = true;
+      case MemberExpression(
+        object: IdentifierExpression(name: 'cycle'),
+        property: LiteralExpression(value: 'query' || 'action'),
+      ):
+        isCall = true;
+      case MemberExpression(
+        object: MemberExpression(
+          object: IdentifierExpression(name: 'cycle'),
+          property: LiteralExpression(value: 'navigator'),
+        ),
+        property: LiteralExpression(value: 'to' || 'replace'),
+      ):
+        _address(first);
+      case MemberExpression(
+            object: CallExpression(
+              callee: IdentifierExpression(name: 'service'),
+              arguments: [LiteralExpression(value: final String group)],
+            ),
+            property: LiteralExpression(value: final String method),
+          )
+          when span != null && _scope.lookup('service') == null:
+        functions.add(('$group.$method', span));
+      default:
+    }
+    if (!isCall) return;
+    _functionName(first);
+    for (final options in arguments.skip(1)) {
+      if (options is! ObjectExpression) continue;
+      if (options.properties['open'] case final page?
+          when callee is MemberExpression) {
+        _address(page);
+      }
+      switch (options.properties['reload']) {
+        case ArrayExpression(:final elements):
+          elements.forEach(_functionName);
+        case final one:
+          _functionName(one);
+      }
+    }
+  }
+
+  void _functionName(Expression? name) {
+    if (name case LiteralExpression(value: final String name, :final span?)) {
+      functions.add((name, span));
+    }
+  }
+
+  void _address(Expression? address) {
+    if (address case LiteralExpression(value: final String text, :final span?)
+        when text.startsWith('/') && !text.startsWith('//')) {
+      addresses.add((text, span));
+    }
+  }
+
   void _node(JsxNode node) {
     switch (node) {
       case JsxTextNode():
@@ -416,6 +485,11 @@ class ModuleNames {
                             caseSensitive: false,
                           ).hasMatch(text))) {
                 scriptAttributes.add(attribute);
+              }
+              if (name == 'href' && node.name != 'link' ||
+                  name == 'action' ||
+                  name == 'formAction') {
+                _address(value);
               }
               if (lostAttributes.containsKey(name) && !isComponent(node.name)) {
                 lost.add(attribute);

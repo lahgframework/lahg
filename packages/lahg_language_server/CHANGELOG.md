@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Hover**, and explanations in completion: the comment above a component or function, its parameters,
+  what it needs and what its props may be; members of `cycle` and of what it makes; hooks. In the
+  library: `explanationAt`, `Explanation` and `Suggestion.explanation`.
+- **Server functions and pages are known**, from the Dart code of the application and its `views/`:
+  completion, hover and "go to definition" in `cycle.query`, `cycle.action`, `reload`, `rpc`,
+  `service`, `cycle.navigator`, `href` and `action`.
+- LAHG2007 and LAHG2008 warn of a server function and of an address that there is not, when one of
+  almost the same name exists.
+
 ## 2.2.0
 
 - LAHG2006 warns of an element or a component that goes without something it needs: an `<img>`

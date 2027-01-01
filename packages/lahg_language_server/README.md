@@ -15,13 +15,14 @@ over standard input and output:
 
 | Feature | |
 |---|---|
-| Diagnostics | syntax errors, imports that are not found, names nobody declared, unused imports, an element or component without something it needs |
+| Diagnostics | syntax errors, imports that are not found, names nobody declared, unused imports, an element or component without something it needs, server functions and pages that are misspelled |
 | Completion | names in scope, hooks, built-ins; tags with [what they need](#completion); attributes, and what they may be; the tag to close; members after a dot |
-| Go to definition | of names, components and imports, in other files too |
+| Hover | what a component, function, prop or member is: [its comment, and what it takes](#explanations) |
+| Go to definition | of names, components, imports, server functions and pages, in other files too |
 | Document symbols | what a module declares |
 | Formatting | whole documents |
 
-Not there: hover, rename, find references, formatting of a selection, checks of
+Not there: rename, find references, formatting of a selection, checks of
 types, or of the names of attributes and props.
 
 Documents are analyzed as they are in the editor, saved or not. A syntax error
@@ -65,6 +66,43 @@ export default Price;
 a prop that the component can be shown without. `'name or id'` is for two props of which one is
 enough, and `named` for a component that needs a text or an `aria-label`. What is asked for inside of an `if` is not counted, and neither is a prop
 only because it has no default.
+
+### Server functions and pages
+
+The server reads the Dart code of the application to know its names. It does not run it.
+
+- `cycle.query('|')`, `cycle.action`, `reload` and `rpc` propose the server functions, with what each
+  takes, and `service('tasks').` its methods. Hovering over a name shows the comment above its
+  registration, and "go to definition" opens the Dart file there.
+- `cycle.navigator.to('|')`, `open`, `href` and `action` propose the pages in `views/`, and the
+  addresses of `app.get`, `app.post`, `app.group` and the like. A link gets no address with an `:id`
+  in it, since nothing would fill that in.
+- **LAHG2007** warns of a function, and **LAHG2008** of an address, that there is not, when there is one
+  of almost the same name: `did you mean "tasks.list"?`. If nothing is similar, nothing is said: it
+  may come from a package.
+
+What is worked out while the server runs is not known. Where the code has a name such as
+`'$group.list'`, no function is called wrong, and after `app.group('/api', routes)` no address below
+`/api`. Dart files count as they are saved, and are read again when a `.lah` file changes.
+
+### Explanations
+
+Hovering over a name explains it, and so do suggestions. What there is to say comes from the code:
+
+- **A component or a function:** its parameters, and the comment right above it, in Markdown. A
+  component also says what it needs and what a prop may be.
+- **A prop:** what it is without a value, whether it is needed, what it may be, and the sentences of
+  the component's comment that name it in backticks.
+- **Members** of `cycle`, state, queries, actions, elements and events, and what needs no import, such
+  as `useState`. Attributes are explained where LAH differs from plain HTML: `key`, `ref`,
+  `onEnterView`.
+
+```jsx
+// The price of something. With `old`, that one is crossed out next to it.
+function Price({ amount, old, currency = 'IDR' }) {
+```
+
+An empty line between the comment and the function separates them.
 
 ## The library
 

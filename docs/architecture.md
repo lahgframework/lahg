@@ -229,7 +229,7 @@ lahg_core
    ├── lahg_server ──► lahg_compiler, lahg_database, lahg_validation, lahg_core
    │      ↑
    │      └── lahg_db, lahg_session, lahg_auth, lahg_forms, lahg_testing
-   ├── lahg_language_server ──► lahg_compiler, lahg_dom
+   ├── lahg_language_server ──► lahg_compiler, lahg_dom, lahg_core
    └── lahg_cli ──► lahg_server, lahg_compiler, lahg_render, lahg_language_server
 
 lahg_dom ──► nothing
@@ -565,7 +565,7 @@ Every error carries:
 * **Programming defects → Dart `Error`** (e.g. `StateError` for internal
   misuse) — not part of the framework hierarchy.
 * Compiler diagnostics use `Diagnostic` + `LahgErrorCodes`
-  (`LAHG1001`–`LAHG1018`, `LAHG2001`–`LAHG2006`) with line/column — a separate
+  (`LAHG1001`–`LAHG1018`, `LAHG2001`–`LAHG2008`) with line/column — a separate
   namespace from the `LAHG_CORE*` runtime codes.
 
 ### Cross-package propagation (tested)

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Editors show what a component is for when the mouse is over it: `Textarea` has a comment, too.
+
 ## 2.2.0
 
 - **Components say by their own name what is missing.** `FormField`, `Combobox`, `DropdownField`,

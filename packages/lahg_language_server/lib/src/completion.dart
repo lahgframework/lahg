@@ -5,7 +5,9 @@ import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
 
+import 'application.dart';
 import 'css.dart';
+import 'explain.dart';
 import 'html.dart';
 import 'imports.dart';
 import 'members.dart';
@@ -37,6 +39,8 @@ class Suggestion {
     this.snippet,
     this.isFirst = false,
     this.import,
+    this.explanation,
+    this.start,
   }) : insert = insert ?? label;
 
   final String label;
@@ -57,6 +61,13 @@ class Suggestion {
   /// What to add to the imports of the file, for a component it does not have
   /// yet.
   final TextInsert? import;
+
+  /// What it is, in Markdown.
+  final String? explanation;
+
+  /// Where that which [insert] replaces begins, if not at the word that is
+  /// being written: what is a word differs, and `tasks.list` may be two.
+  final int? start;
 }
 
 /// Suggestions at [offset] of the file at [path], whose text is [text].
@@ -97,6 +108,7 @@ List<Suggestion> completionsAt(
                       declaration.name,
                       propsOf(project, path, declaration),
                     ),
+              explanation: explain(project, path, declaration),
             ),
         for (final component in importableFor(project, path))
           if (!visible.containsKey(component.name))
@@ -116,6 +128,14 @@ List<Suggestion> completionsAt(
                         ),
                       ),
                 import: import,
+                explanation: switch (component.declarationIn(project)) {
+                  final declaration? => explain(
+                    project,
+                    component.path,
+                    declaration,
+                  ),
+                  null => null,
+                },
               ),
         for (final tag in htmlTags)
           Suggestion(
@@ -140,6 +160,9 @@ List<Suggestion> completionsAt(
     case PlaceKind.attribute:
       return _attributes(project, path, text, offset, place, visible);
     case PlaceKind.value || PlaceKind.string:
+      if (namedAt(text, place) case final kind?) {
+        return _names(project, text, offset, place, kind);
+      }
       return _values(project, path, text, offset, place, names, visible);
     case PlaceKind.text || PlaceKind.nothing:
       return const [];
@@ -163,6 +186,26 @@ List<Suggestion> completionsAt(
   }
 
   if (RegExp(r'\.\w*$').hasMatch(before)) {
+    final service = RegExp(
+      r'''(?<![\w$])service\s*\(\s*(['"])([^'"\n]+)\1\s*\)\s*\.\w*$''',
+    ).firstMatch(before);
+    if (service != null) {
+      final group = '${service[2]}.';
+      return [
+        for (final MapEntry(key: name, value: function)
+            in project.application.functions.entries)
+          if (name.startsWith(group) && !name.contains('.', group.length))
+            Suggestion(
+              name.substring(group.length),
+              SuggestionKind.function,
+              detail: inputOf(function),
+              explanation: explainFunction(
+                function,
+                sourceOf(project, function.file),
+              ),
+            ),
+      ];
+    }
     return [
       for (final MapEntry(:key, :value) in membersAt(before, place).entries)
         Suggestion(
@@ -180,10 +223,16 @@ List<Suggestion> completionsAt(
             ? SuggestionKind.function
             : SuggestionKind.variable,
         detail: _detail(declaration),
+        explanation: explain(project, path, declaration),
       ),
     for (final name in builtinNames)
       if (!visible.containsKey(name))
-        Suggestion(name, SuggestionKind.function, detail: 'lahg'),
+        Suggestion(
+          name,
+          SuggestionKind.function,
+          detail: 'lahg',
+          explanation: builtinSummaries[name],
+        ),
     for (final keyword in _keywords)
       Suggestion(keyword, SuggestionKind.keyword),
   ];
@@ -289,6 +338,9 @@ List<Suggestion> _attributes(
         : '$name={}',
     snippet: hasValue ? null : _given(name, isText, values, 1),
     isFirst: missing.contains(name),
+    explanation: isComponent
+        ? explainProp(project, path, visible[tag], name)
+        : attributeSummaries[name],
   );
 
   final found = [
@@ -335,6 +387,64 @@ const _references = {
 
 /// Attributes that take several names, with spaces between them.
 const _lists = {'className', 'aria-labelledby', 'aria-describedby', 'rel'};
+
+/// The server functions or pages of the application, for the text at [place].
+List<Suggestion> _names(
+  LahgProject project,
+  String text,
+  int offset,
+  Place place,
+  NameKind kind,
+) {
+  final application = project.application;
+  final start = place.start;
+  // In a list, those it has already.
+  final list = RegExp(r'\breload\s*:\s*\[([^\]]*)$')
+      .firstMatch(text.substring(0, start - 1));
+  final given = {
+    if (list != null)
+      for (final name in RegExp(r'''['"]([^'"]*)['"]''').allMatches(list[1]!))
+        name[1],
+  };
+  return switch (kind) {
+    NameKind.function => [
+      for (final MapEntry(key: name, value: function)
+          in application.functions.entries)
+        if (!given.contains(name))
+          Suggestion(
+            name,
+            SuggestionKind.function,
+            detail: inputOf(function),
+            explanation: explainFunction(
+              function,
+              sourceOf(project, function.file),
+            ),
+            start: start,
+          ),
+    ],
+    NameKind.service => [
+      for (final name in application.services)
+        Suggestion(name, SuggestionKind.value, start: start),
+    ],
+    NameKind.page || NameKind.link || NameKind.target => [
+      for (final address in {
+        if (kind == NameKind.target) ...application.targets,
+        ...application.pages,
+      })
+        // Nothing fills in the `:id` of a link.
+        if (kind == NameKind.page || !address.contains(RegExp('/[:*]')))
+          Suggestion(
+            address,
+            SuggestionKind.file,
+            detail: switch (application.fileOf(address)) {
+              final file? => sourceOf(project, file),
+              null => null,
+            },
+            start: start,
+          ),
+    ],
+  };
+}
 
 /// What the text in quotes at [place] may be.
 List<Suggestion> _values(

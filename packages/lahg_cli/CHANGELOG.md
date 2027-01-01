@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `lahg analyze` and `lahg build` warn of server functions and addresses that are misspelled, LAHG2007
+  and LAHG2008.
+
 ## 2.2.0
 
 - `lahg analyze` and `lahg build` warn of LAHG2006: an element or a component goes without something

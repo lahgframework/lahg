@@ -29,7 +29,12 @@ const _children = 'children';
 
 /// One prop that a component takes.
 class Prop {
-  const Prop(this.name, {this.isText = false, this.values = const []});
+  const Prop(
+    this.name, {
+    this.isText = false,
+    this.values = const [],
+    this.defaultText,
+  });
 
   final String name;
 
@@ -38,6 +43,9 @@ class Prop {
 
   /// What it may be, if that is a list of texts.
   final List<String> values;
+
+  /// The code of what it is when it is not given.
+  final String? defaultText;
 }
 
 /// What a component says about its props.
@@ -73,7 +81,8 @@ ComponentProps? propsOf(
 ) {
   if (declaration == null) return null;
   final target = definitionOf(project, path, declaration);
-  final names = project.module(target.path)?.names;
+  final module = project.module(target.path);
+  final names = module?.names;
   if (names == null) return null;
   for (final statement in names.statements) {
     final (params, body) = switch (statement) {
@@ -88,13 +97,14 @@ ComponentProps? propsOf(
         (params, body is List<Statement> ? body : const <Statement>[]),
       _ => (null, const <Statement>[]),
     };
-    if (params != null) return _read(names, params, body);
+    if (params != null) return _read(names, module!.text, params, body);
   }
   return null;
 }
 
 ComponentProps _read(
   ModuleNames module,
+  String text,
   List<Param> params,
   List<Statement> body,
 ) {
@@ -155,6 +165,15 @@ ComponentProps _read(
               values.containsKey(name) ||
               _defaultOf(param) is String,
           values: values[name] ?? const [],
+          defaultText: switch ((param.binding?.defaultValue ??
+                  param.defaultValue)
+              ?.span) {
+            final span? when span.end.offset <= text.length => text.substring(
+              span.start.offset,
+              span.end.offset,
+            ),
+            _ => null,
+          },
         ),
   ], needs);
 }

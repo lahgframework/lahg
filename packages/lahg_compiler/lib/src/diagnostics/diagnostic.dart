@@ -219,6 +219,14 @@ abstract final class LahgErrorCodes {
   /// needs, such as the `alt` of an `<img>`.
   static const String missingAttribute = 'LAHG2006';
 
+  /// A warning: a server function of that name was not found, but one of a
+  /// similar name.
+  static const String unknownFunction = 'LAHG2007';
+
+  /// A warning: no page of that address was found, but one of a similar
+  /// address.
+  static const String unknownPage = 'LAHG2008';
+
   /// A warning: handler cannot be derived for the browser.
   static const String nonAnalyzableHandler = 'LAHG2001';
 }

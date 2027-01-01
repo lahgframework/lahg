@@ -25,7 +25,11 @@ Dengan perintah `lahg` terpasang (language server):
   otomatis saat komponen dipilih
 - Completion untuk nilai atribut (`type="email"`), class CSS, properti `style`, dan anggota
   setelah titik, misalnya `value` milik `cycle.state`
-- Go to definition, juga ke file lain
+- Penjelasan saat kursor berada di atas nama, juga di daftar completion: komentar di atas
+  komponen, parameternya, atribut wajib, dan nilai yang diperbolehkan
+- Nama server function dan alamat halaman dari kode Dart: ditawarkan di `cycle.query('')`,
+  `cycle.navigator.to('')`, `href`, dan lainnya, dengan peringatan bila salah ketik
+- Go to definition, juga ke file lain dan ke server function di Dart
 - Outline (daftar deklarasi)
 - Format Document: indentasi, spasi di akhir baris, baris kosong
 

@@ -31,6 +31,10 @@ async function test() {
   const [target] = await execute('vscode.executeDefinitionProvider', new vscode.Position(3, 9));
   assert.match((target.targetUri ?? target.uri).path, /components\/card\.lah$/);
 
+  const hovers = await execute('vscode.executeHoverProvider', new vscode.Position(3, 9));
+  const said = hovers.flatMap((hover) => hover.contents).map((text) => text.value).join();
+  assert.match(said, /function Card\(/);
+
   const completions = await execute('vscode.executeCompletionItemProvider', new vscode.Position(3, 9));
   const labels = completions.items.map((item) => item.label.label ?? item.label);
   assert(labels.includes('Card'), labels.join());
@@ -207,6 +211,11 @@ async function testPicking(folder) {
   await pick(card.document, '<Card');
   await until('the import', () => card.document.getText().startsWith("import Card from '../components/card.lah';"));
   await card.document.save();
+
+  // A name with a dot is replaced as a whole.
+  const query = await open(folder, 'query.lah', "const a = (cycle) => cycle.query('tasks.li|');\n");
+  await pick(query.document, "cycle.query('tasks.list')");
+  await query.document.save();
 }
 
 /** Commands run in the folder of the open file's project. */
