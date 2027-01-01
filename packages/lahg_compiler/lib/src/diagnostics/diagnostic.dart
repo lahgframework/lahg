@@ -215,6 +215,10 @@ abstract final class LahgErrorCodes {
   /// `defaultValue`.
   static const String unknownAttribute = 'LAHG2005';
 
+  /// A warning: an element or a component goes without an attribute that it
+  /// needs, such as the `alt` of an `<img>`.
+  static const String missingAttribute = 'LAHG2006';
+
   /// A warning: handler cannot be derived for the browser.
   static const String nonAnalyzableHandler = 'LAHG2001';
 }

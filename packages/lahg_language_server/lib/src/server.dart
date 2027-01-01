@@ -25,6 +25,9 @@ class LanguageServer {
   final Map<String, LahgProject> _projects = {};
   final Map<String, _Document> _documents = {};
   bool _initialized = false;
+
+  /// Whether the editor can take a text with places to fill in.
+  bool _takesSnippets = false;
   bool _shutDown = false;
 
   /// Runs until the editor says `exit` or goes away; completes with the exit
@@ -56,6 +59,17 @@ class LanguageServer {
   Object? _handle(String method, Object? params, Object? id) {
     if (method == 'initialize') {
       _initialized = true;
+      _takesSnippets = switch (params) {
+        {
+          'capabilities': {
+            'textDocument': {
+              'completion': {'completionItem': {'snippetSupport': true}},
+            },
+          },
+        } =>
+          true,
+        _ => false,
+      };
       return {
         'capabilities': {
           'positionEncoding': 'utf-16',
@@ -263,9 +277,15 @@ class LanguageServer {
             SuggestionKind.variable => 6,
             SuggestionKind.keyword => 14,
             SuggestionKind.file => 17,
+            SuggestionKind.value => 12,
           },
           'detail': ?suggestion.detail,
-          if (suggestion.insert != suggestion.label)
+          // Editors sort by this, or else by the label.
+          if (suggestion.isFirst) 'sortText': '0${suggestion.label}',
+          if (suggestion.snippet case final snippet? when _takesSnippets) ...{
+            'insertText': snippet,
+            'insertTextFormat': 2,
+          } else if (suggestion.insert != suggestion.label)
             'insertText': suggestion.insert,
         },
     ];

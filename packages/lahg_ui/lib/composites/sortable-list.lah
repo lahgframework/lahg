@@ -8,6 +8,8 @@ import { required } from '../utilities/check.lah';
 // `name`, a form sends the ids in that order.
 function SortableList({ label, items, onChange, id, name, upLabel = 'Move up', downLabel = 'Move down', className }, cycle) {
   required('SortableList', 'label', label);
+  required('SortableList', 'items', items);
+  required('SortableList', 'onChange', onChange);
   const own = useId();
   const kind = id || own;
   const list = cycle.element();

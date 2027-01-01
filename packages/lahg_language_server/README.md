@@ -15,17 +15,50 @@ over standard input and output:
 
 | Feature | |
 |---|---|
-| Diagnostics | syntax errors, imports that are not found, names nobody declared, unused imports |
-| Completion | names in scope, hooks, built-ins, components |
+| Diagnostics | syntax errors, imports that are not found, names nobody declared, unused imports, an element or component without something it needs |
+| Completion | names in scope, hooks, built-ins; tags with [what they need](#completion); attributes, and what they may be; the tag to close; members after a dot |
 | Go to definition | of names, components and imports, in other files too |
 | Document symbols | what a module declares |
 | Formatting | whole documents |
 
 Not there: hover, rename, find references, formatting of a selection, checks of
-types or props.
+types, or of the names of attributes and props.
 
 Documents are analyzed as they are in the editor, saved or not. A syntax error
 hides other problems of the same file, since the parser stops at the first one.
+
+### Completion
+
+- **A tag comes with what it needs.** `img` writes `<img src="" alt="" />`, and `Menu` of `lahg_ui`
+  `<Menu label="" items={} />`. Tab goes from one to the next, if the editor has snippets. Only the
+  name is written when the tag is there already.
+- **What is missing comes first** among the attributes, marked as required. What the tag has is not
+  proposed again.
+- **Values** in quotes: those of HTML (`type="email"`), the ones a component allows
+  (`variant="outline"`), ids of the file for `htmlFor` and the like, and classes for `className`.
+  These are of the stylesheets that the module imports, itself or through others; when there are
+  none, of all stylesheets of the application. `style={{ }}` has the properties of CSS.
+- **Members** of `cycle.state`, `cycle.query`, `cycle.action` and `cycle.element`, of events, and of
+  texts, numbers, lists and objects that are written in the file. What comes from the server is not
+  known: after `tasks.data.` there is nothing.
+
+A component says what it needs with the functions of `package:lahg_ui/utilities/check.lah`, or
+others of the same names, before anything else in its body:
+
+```jsx
+import { oneOf, required } from 'package:lahg_ui/utilities/check.lah';
+
+function Price({ amount, currency = 'IDR' }) {
+  required('Price', 'amount', amount !== null);
+  oneOf('Price', 'currency', currency, ['IDR', 'USD']);
+  return <b>{currency} {amount}</b>;
+}
+export default Price;
+```
+
+`'name or id'` is for two props of which one is enough, and `named` for a component that needs a
+text or an `aria-label`. What is asked for inside of an `if` is not counted, and neither is a prop
+only because it has no default.
 
 ## The library
 

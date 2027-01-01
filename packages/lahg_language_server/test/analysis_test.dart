@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
 import 'package:lahg_language_server/analysis.dart';
+import 'package:lahg_language_server/src/members.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -120,6 +121,71 @@ function Field({ defaultValue }) { return <input value={defaultValue} />; }
       );
       expect(found.single.isError, isFalse);
       expect(found.single.suggestion, startsWith('write value={…}'));
+    });
+
+    group('something needed is missing', () {
+      const code = 'LAHG2006';
+      setUp(() {
+        write('lib/check.lah', '''
+export function required(c, p, v) { if (!v) throw c; }
+export function named(c, children, rest) { if (!children) throw c; }
+export function oneOf(c, p, v, all) { if (!all.includes(v)) throw c; }
+''');
+        write('lib/menu.lah', '''
+import { named, required as needed } from './check.lah';
+const Menu = ({ label, items, name, id = name, href, onSelect, children, ...rest }) => {
+  needed('Menu', 'label', label);
+  needed('Menu "' + label + '"', 'name or id', id);
+  if (!href) needed('Menu', 'onSelect', onSelect);
+  return <p>{items}</p>;
+};
+export function Code({ children }) { needed('Code', 'the code', children); return <i>{children}</i>; }
+export function Save({ children, ...rest }) { named('Save', children, rest); return <b {...rest}>{children}</b>; }
+export function Box({ title, ...rest }) { named('Box', null, rest); return <b {...rest}>{title}</b>; }
+export default Menu;
+''');
+      });
+      const imports = "import M, { Box, Code, Save } from '../lib/menu.lah';\n";
+
+      test('of a picture', () {
+        expect(
+          check(
+            'const a = <p><img /><img src="a" alt="" /><img srcset="a" alt /></p>;',
+          ),
+          [
+            '1:15 $code <img> needs "src" or "srcSet"',
+            '1:15 $code <img> needs "alt"',
+          ],
+        );
+      });
+
+      test('of a component, as it says itself', () {
+        expect(
+          check(
+            '${imports}const a = <p><M /><Code> </Code><Save /><Box title="a" />'
+            '<M label="a" name="b" /><M label="a" id="b" /><Code>{1}</Code>'
+            '<Save>x</Save><Save aria-label="x" /><Box aria-labelledby="x" /></p>;',
+          ),
+          [
+            '2:15 $code <M> needs "label"',
+            '2:15 $code <M> needs "name" or "id"',
+            '2:20 $code <Code> needs something between its tags',
+            '2:34 $code <Save> needs something between its tags or '
+                '"aria-label" or "aria-labelledby" or "title"',
+            '2:42 $code <Box> needs "aria-label" or "aria-labelledby"',
+          ],
+        );
+      });
+
+      test('is not said of what may be there', () {
+        expect(
+          check(
+            '${imports}function P({ M, ...rest }) {\n'
+            '  return <p><M /><Code {...rest} /><Save {...rest} /><Box {...rest} /><img {...rest} /></p>;\n}',
+          ),
+          ['1:8 LAHG2003 unused import "M"'],
+        );
+      });
     });
 
     test('a module that does not parse has that one problem', () {
@@ -565,7 +631,7 @@ export default Tree;
   });
 
   group('completion', () {
-    List<String> at(String text) {
+    List<Suggestion> suggestions(String text) {
       final offset = text.indexOf('|');
       final source = text.replaceFirst('|', '');
       final path = write('views/p.lah', source);
@@ -590,8 +656,18 @@ export default Page;
           offset,
           names: names,
         ))
-          s.insert,
+          s,
       ];
+    }
+
+    List<String> at(String text) => [
+      for (final suggestion in suggestions(text)) suggestion.insert,
+    ];
+
+    /// What picking [label] at `|` of [text] writes.
+    String? picked(String label, String text) {
+      final found = suggestions(text).singleWhere((s) => s.label == label);
+      return found.snippet ?? found.insert;
     }
 
     setUp(
@@ -618,7 +694,99 @@ export default Page;
     });
 
     test("a component's props", () {
-      expect(at('<Card |'), ['title={}', 'size={}']);
+      expect(at('<Card |'), ['title=""', 'size={}']);
+    });
+
+    group('what is needed', () {
+      setUp(
+        () => write('views/card.lah', '''
+import { named, oneOf, required } from './check.lah';
+const sizes = ['small', 'large'];
+function Card({ size = 'small', onClose, items, open, title, name, id = name, children, ...rest }) {
+  oneOf('Card', 'size', size, sizes);
+  required('Card', 'title', title);
+  required('Card', 'items', items);
+  required('Card', 'name or id', id);
+  return 1;
+}
+export default Card;
+'''),
+      );
+
+      test('is written with the tag', () {
+        expect(picked('img', '<i|'), r'img src="$1" alt="$2" />');
+        expect(picked('a', 'return <p><|'), r'a href="$1">$0</a>');
+        expect(
+          picked('button', '<|'),
+          r'button type="${1|button,submit,reset|}">$0</button>',
+        );
+        expect(picked('div', '<|'), 'div');
+        expect(
+          picked('Card', '<Ca|'),
+          r'Card items={$1} open={$2} title="$3" name="$4" />',
+        );
+        expect(picked('Page', '<|'), 'Page');
+      });
+
+      test('can be the content, or a name for who does not see it', () {
+        write('views/card.lah', '''
+function Card({ children, ...rest }) { named('Card', children, rest); return 1; }
+export default Card;
+''');
+        expect(picked('Card', '<|'), r'Card>$0</Card>');
+        write('views/card.lah', '''
+function Card({ open, ...rest }) { named('Card', null, rest); return 1; }
+export default Card;
+''');
+        expect(picked('Card', '<|'), r'Card open={$1} aria-label="$2" />');
+        expect(at('<Card |'), ['aria-label=""', 'open={}']);
+      });
+
+      test('is not written into a tag that is there', () {
+        for (final there in ['<i| src="a" />', '<i|>', '<i|\n  alt="" />']) {
+          expect(picked('img', there), 'img', reason: there);
+        }
+        expect(picked('img', '<p>\n  <i|\n</p>'), startsWith('img src='));
+      });
+
+      test('comes first, and what is there not again', () {
+        final card = suggestions('<Card size="small" |  items={[]} />');
+        expect(
+          [for (final s in card) '${s.label} ${s.detail}'],
+          [
+            'title required', 'name required', 'onClose null', 'open null', //
+            'id null',
+          ],
+        );
+        expect([for (final s in card) s.isFirst].take(3), [true, true, false]);
+        final img = at('<img src="a" |>');
+        expect(img.first, 'alt=""');
+        expect(img, isNot(contains('src=""')));
+        // Another name for a value keeps the value.
+        expect(picked('srcSet', '<img src|="a" />'), 'srcSet');
+      });
+
+      test('offers what a value may be', () {
+        expect(picked('size', '<Card |'), r'size="${1|small,large|}"');
+        expect(picked('loading', '<img |'), r'loading="${1|lazy,eager|}"');
+        expect(picked('style', '<img |'), r'style={{ $1 }}');
+        expect(picked('onClick', '<img |'), r'onClick={$1}');
+      });
+    });
+
+    test('the tag to close', () {
+      expect(at('<main><p>a</|'), ['p>']);
+      expect(at('<main><p>a</p></ma|>'), ['main']);
+      expect(at('<><p>a</p></|'), ['>']);
+      expect(at('</|'), isEmpty);
+    });
+
+    test('nothing where no name belongs', () {
+      for (final text in [
+        '<a href="|', "cycle.query('|", '<p>Hello |', '// |', '<a href=|', //
+      ]) {
+        expect(at(text), isEmpty, reason: text);
+      }
     });
 
     test('names in scope', () {
@@ -640,8 +808,122 @@ export default Page;
         at('const box = cycle.element(); const go = () => box.|'),
         containsAll(['focus', 'placeBy', 'find', 'isOpen']),
       );
-      expect(at('const box = cycle.state(1); box.|'), isEmpty);
       expect(at('<p |'), containsAll(['onPointerDown={}', 'onDrop={}']));
+    });
+
+    test('what a value has', () {
+      expect(at('const n = cycle.state(1); n.|'), ['value', 'set', 'update']);
+      expect(at('const n = cycle.state(1);\nn.value.|'), contains('toFixed'));
+      expect(at("const n = cycle.state('');\nn?.value.|"), contains('trim'));
+      expect(
+        at("const q = cycle.query('a', { b: 1 });\nreturn <p>{q.|"),
+        allOf(containsAll(['data', 'isBusy']), isNot(contains('run'))),
+      );
+      expect(at("const q = cycle.query('a')\nq.error.|"), contains('message'));
+      expect(at('const q = cycle.query(a); q.data.|'), isEmpty);
+      expect(
+        at("const a = cycle.action('a'); a.|"),
+        containsAll(['run', 'of']),
+      );
+      expect(at('const u = { name: "a", at: { x: 1 } }; u.|'), ['name', 'at']);
+      expect(at('const u = { name: "a", at: { x: 1 } }; u.at.|'), ['x']);
+      expect(at('const [u, setU] = useState({ name: 1 }); u.|'), ['name']);
+      expect(at('const a = { b: 1 }; const c = a; c.|'), ['b']);
+      expect(at('const a = a; a.|'), isEmpty);
+      expect(at('const a = cycle.state(|'), isNot(contains('value')));
+      expect(at('const l = [1];\nl\n  .|'), contains('map'));
+      expect(at('f().|'), isEmpty);
+      expect(at('unknown.|'), isEmpty);
+    });
+
+    group('values', () {
+      test('of HTML', () {
+        expect(at('<input type="|'), containsAll(['email', 'password']));
+        expect(at('<button type="su|"'), ['button', 'submit', 'reset']);
+        expect(at("<input type={shown ? 'text' : '|"), contains('password'));
+        expect(at("<input type={f('|"), isEmpty);
+        expect(at('<p aria-hidden="|'), ['true', 'false']);
+        expect(at('<a rel="noopener |'), isNot(contains('noopener')));
+        expect(at('<input name="|'), isEmpty);
+      });
+
+      test('of a component, as it says itself', () {
+        write('views/card.lah', '''
+const Card = ({ size, tone, title }) => {
+  oneOf('Card', 'size', size, ['small', 'large']);
+  return 1;
+};
+export default Card;
+''');
+        expect(at('<Card size="|'), ['small', 'large']);
+        expect(at('<Card title="|'), isEmpty);
+      });
+
+      test('are ids of the file', () {
+        expect(
+          at('<main><input id="name" /><p id="hint" /><label htmlFor="|'),
+          ['name', 'hint'],
+        );
+      });
+
+      test('are classes of the stylesheets', () {
+        write('styles/site.css', '''
+/* .no */ @import url(x.css);
+.card, .card-title:hover > a.link { margin: .5em; background: url(a.png) }
+@media (width > 1.5em) { .wide { color: red } }
+''');
+        // Nothing is imported: all there are.
+        expect(at('<p className="|'), ['card', 'card-title', 'link', 'wide']);
+        write('build/old.css', '.old {}');
+        expect(at('<p className="card li|'), ['card-title', 'link', 'wide']);
+        expect(at("<p className={on ? '|"), contains('wide'));
+        write('views/own.css', '.own {}');
+        write(
+          'views/card.lah',
+          "import './own.css';\nexport default () => 1;\n",
+        );
+        expect(at('<p className="|'), ['own']);
+      });
+
+      test('are properties of a style', () {
+        expect(at('<p style={{ |'), containsAll(['color: ', 'fontSize: ']));
+        expect(at('<p style={{ color: 1, |'), isNot(contains('color: ')));
+        expect(at('<p style={{ col|: 1 }} />'), contains('color'));
+        expect(at('<p style={{ color: |'), contains('total'));
+      });
+    });
+
+    test('what an event has', () {
+      expect(
+        at('<input onInput={(e) => e.|'),
+        containsAll(['target', 'preventDefault', 'key']),
+      );
+      expect(
+        at('<input onInput={(ev) => t.value = ev.target.|'),
+        containsAll(['value', 'checked', 'focus']),
+      );
+      expect(at('const go = (e) => {\n  e.|'), contains('target'));
+      // A component calls its handlers with anything.
+      expect(at('<Menu onSelect={(id) => id.|'), isEmpty);
+    });
+
+    test('what a row has', () {
+      const rows = "const l = cycle.state([{ id: 1, name: 'a' }]);\n";
+      expect(at('${rows}return <p>{l.value.map((r) => r.|'), ['id', 'name']);
+      expect(at('${rows}l.value.filter((r, i) => i.|'), contains('toFixed'));
+      expect(at('${rows}const r = { a: 1 };\nl.value.map((r) => r.id);\nr.|'), [
+        'a',
+      ]);
+    });
+
+    test('of texts, lists and numbers is what the language has', () {
+      final page = File('../../docs/language.md').readAsStringSync();
+      for (final (index, kind) in ['texts', 'lists', 'numbers'].indexed) {
+        final row = RegExp('\\| on $kind \\| (.*) \\|').firstMatch(page)![1]!;
+        expect(plainMembers[index].keys.toSet(), {
+          for (final name in RegExp(r'`(\w+)`').allMatches(row)) name[1],
+        }, reason: kind);
+      }
     });
 
     test('files to import', () {

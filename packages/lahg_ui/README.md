@@ -206,7 +206,8 @@ Selectors are single classes, so a `className` of yours declared later wins.
 ## Accessibility
 
 - Buttons without a name, fields without a label and dialogs without a title fail when
-  they are rendered, with a message that says which.
+  they are rendered, with a message that says which. `lahg analyze` and the editor warn of most
+  of it before, as LAHG2006.
 - Hints and errors are tied to their field with `aria-describedby`, and invalid fields
   marked with `aria-invalid`.
 - Dialogs are native `<dialog>` elements opened as modal: the page behind cannot be

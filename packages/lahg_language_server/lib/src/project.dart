@@ -7,6 +7,7 @@ import 'package:lahg_compiler/lahg_compiler.dart';
 
 import 'foreign.dart';
 import 'module.dart';
+import 'needs.dart';
 
 /// Names the renderer provides without an import.
 const Set<String> builtinNames = {
@@ -200,6 +201,31 @@ class LahgProject {
     return seen;
   }
 
+  /// The stylesheets of the application, without those of hidden folders and
+  /// of what was built.
+  List<String> stylesheets() {
+    final found = <String>[];
+    void visit(Directory folder) {
+      for (final entry in folder.listSync(followLinks: false)) {
+        final name = entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+        if (name.startsWith('.') || _otherFolders.contains(name)) continue;
+        if (entry is Directory) visit(entry);
+        if (entry is File && name.toLowerCase().endsWith('.css')) {
+          found.add(LahgRuntime.normalizePath(entry.path));
+        }
+      }
+    }
+
+    try {
+      visit(Directory(root));
+    } on FileSystemException {
+      // Gone, or not ours to read: what was found is enough.
+    }
+    return found..sort();
+  }
+
+  static const _otherFolders = {'build', 'node_modules'};
+
   /// Problems of the file at [path], in source order; those of the modules it
   /// imports are theirs.
   ///
@@ -255,6 +281,28 @@ class LahgProject {
               'and the visitor may change it',
         ),
       );
+    }
+    for (final (element, component) in names.elements) {
+      final given = givenTo(element);
+      if (given == null) continue;
+      final needs = ModuleNames.isComponent(element.name)
+          ? propsOf(this, file, component)?.needs ?? const []
+          : needsOf(element.name);
+      for (final need in needs) {
+        if (need.metBy(given)) continue;
+        found.add(
+          _warning(
+            file,
+            element.nameSpan ?? element.span,
+            LahgErrorCodes.missingAttribute,
+            '<${element.name}> needs $need',
+            suggestion: element.name == 'img' && need.names.first == 'alt'
+                ? 'say what the picture shows, or write alt="" when it says '
+                      'nothing new'
+                : null,
+          ),
+        );
+      }
     }
     for (final reference in names.references) {
       if (reference.declaration != null ||

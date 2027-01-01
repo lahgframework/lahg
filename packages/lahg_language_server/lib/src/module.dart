@@ -81,6 +81,10 @@ class ModuleNames {
   /// Every attribute of an HTML element that is one of [lostAttributes].
   final List<JsxNameAttribute> lost = [];
 
+  /// Every element written in the module, with what its tag refers to: `null`
+  /// for an HTML element, and for a name nobody declares.
+  final List<(JsxElementNode, Declaration?)> elements = [];
+
   /// Attributes that other frameworks have and browsers do not know, with the
   /// one that does it here.
   static const lostAttributes = {
@@ -379,6 +383,8 @@ class ModuleNames {
         if (name.toLowerCase() == 'script') scripts.add(node);
         if (isComponent(name)) {
           final first = name.split('.').first;
+          // `<Theme.Provider>` is not what `Theme` is.
+          elements.add((node, first == name ? _scope.lookup(name) : null));
           final at = node.nameSpan;
           _refer(
             first,
@@ -395,6 +401,7 @@ class ModuleNames {
                   ),
           );
         }
+        if (!isComponent(name)) elements.add((node, null));
         for (final attribute in attributes) {
           switch (attribute) {
             case JsxNameAttribute(:final name, :final value):

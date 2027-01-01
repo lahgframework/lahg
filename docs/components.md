@@ -79,6 +79,11 @@ For source code there is `CodeBlock`.
 - Defaults belong into the parameters: `{ size = 'medium' }`.
 - Throw for what cannot work: `throw 'CopyLink: href is missing'`. The error names the
   place where the component was used.
+- For what is often needed, `package:lahg_ui/utilities/check.lah` has functions:
+  `required('CopyLink', 'href', href)` and `oneOf('Badge', 'tone', tone, ['info', 'danger'])`. The
+  editor reads them too. It writes `<CopyLink href={} />` when you pick the component, offers the
+  values, and `lahg analyze` warns of a `<CopyLink />` without `href`, as LAHG2006. Write them
+  [at the beginning of the component](../packages/lahg_language_server/README.md#completion).
 - Conditions on props that may be state belong into the JSX (`{busy && …}`,
   `x ? a : b`). An `if` with an early `return` is decided once, on the server.
 - `aria-*` attributes want the texts `'true'` and `'false'`.

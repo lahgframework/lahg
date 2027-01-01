@@ -313,7 +313,8 @@ the commands supply the browser runtime, so there is no need for `ClientRuntime`
 ## Editors
 
 [The VS Code extension](../../tools/lahg_vs_code_extension) shows problems while
-you type, completes names, jumps to definitions and formats. Other editors can
+you type, completes names and writes tags with the attributes they need, jumps to definitions
+and formats. Other editors can
 run `lahg language-server` for `.lah` files; see
 [lahg_language_server](../lahg_language_server).
 

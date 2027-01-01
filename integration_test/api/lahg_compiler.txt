@@ -446,6 +446,7 @@ abstract final class LahgErrorCodes
   static const String importNotFound
   static const String invalidAssignmentTarget
   static const String invalidCycleCall
+  static const String missingAttribute
   static const String missingClosingTag
   static const String missingDefaultExport
   static const String nativeError

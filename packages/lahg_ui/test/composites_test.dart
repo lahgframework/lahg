@@ -48,7 +48,7 @@ void main() {
     expect(() => show('<FormField name="a" />'), failsWith('label is missing'));
     expect(
       () => show('<FormField label="A" />'),
-      failsWith('Field "A": id or name is missing'),
+      failsWith('FormField "A": name or id is missing'),
     );
     expect(
       () => show('<DropdownField name="a" options={[]} />'),
@@ -536,6 +536,29 @@ void main() {
         view.role('button', name: 'Move down: Do, 2/2').attributes,
         contains('disabled'),
       );
+    });
+  });
+
+  test('what a component cannot do without is asked for by its own name', () {
+    const missing = {
+      '<AlertDialog title="A" />': 'AlertDialog: onClose',
+      '<Combobox label="A" name="a" onChange={() => 1} />': 'Combobox: options',
+      '<Combobox label="A" name="a" options={[]} />': 'Combobox: onChange',
+      '<ConfirmButton title="A" onConfirm={() => 1} />':
+          'ConfirmButton: has no name',
+      '<ConfirmButton title="A">x</ConfirmButton>': 'ConfirmButton: onConfirm',
+      '<ConfirmDialog title="A" onCancel={() => 1} />':
+          'ConfirmDialog: onConfirm',
+      '<ConfirmDialog title="A" onConfirm={() => 1} />':
+          'ConfirmDialog: onCancel',
+      '<DropdownField name="a" />': 'DropdownField: label',
+      '<Pagination pages={3} onPage={() => 1} />': 'Pagination: page is',
+      '<SortableList label="A" onChange={() => 1} />': 'SortableList: items',
+      '<SortableList label="A" items={[]} />': 'SortableList: onChange',
+      '<Tabs label="A" tabs={[]} selected="a" />': 'Tabs: onSelect',
+    };
+    missing.forEach((jsx, message) {
+      expect(() => show(jsx), failsWith(message), reason: jsx);
     });
   });
 }

@@ -10,6 +10,7 @@ function Tabs({ label, tabs, selected, onSelect, id, className }, cycle) {
   required('Tabs', 'label', label);
   required('Tabs', 'tabs', tabs);
   required('Tabs', 'selected', selected);
+  required('Tabs', 'onSelect', onSelect);
   const own = useId();
   const name = id || own;
   const list = cycle.element();

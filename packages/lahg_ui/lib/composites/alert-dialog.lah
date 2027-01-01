@@ -1,8 +1,11 @@
 import MessageDialog from './message-dialog.lah';
 import Button from '../primitives/button.lah';
+import { required } from '../utilities/check.lah';
 
 // Something people have to know before they go on.
 function AlertDialog({ open, id, title, closeLabel = 'OK', onClose, children }) {
+  required('AlertDialog', 'title', title);
+  required('AlertDialog', 'onClose', onClose);
   const actions = <Button autofocus onClick={onClose}>{closeLabel}</Button>;
   return <MessageDialog component="AlertDialog" role="alertdialog" open={open} id={id} title={title} actions={actions} onClose={onClose}>{children}</MessageDialog>;
 }
