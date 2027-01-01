@@ -108,6 +108,13 @@ void main() {
       gate = Completer<void>();
     }
 
+    /// The page says that it is busy before the server has the call.
+    Future<void> arrived(int count) async {
+      while (calls.length < count) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
     final server = await serveFiles(
       {'views/index.lah': _tasks},
       clientRuntime: await buildClientRuntime(),
@@ -169,6 +176,7 @@ void main() {
     await until('#add', 'Saving*');
     expect(await texts('#problem'), '');
     await browser.eval("document.querySelector('form').requestSubmit()");
+    await arrived(1);
     next();
     await until('#status', 'success');
     expect(calls, ['add Bread'], reason: 'sent once');
@@ -180,12 +188,11 @@ void main() {
     await click('.finish', 1);
     await click('.finish', 2);
     await until('.finish', 'Finish|Saving*|Saving*');
+    await arrived(1);
     next();
     await until('.finish', 'Finish|Finish|Saving*');
     expect(await texts('em'), 'It is locked');
-    while (calls.length < 2) {
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-    }
+    await arrived(2);
     next();
     await until('.finish', 'Finish|Finish|Done');
     expect(calls, ['finish 2', 'finish 3']);
