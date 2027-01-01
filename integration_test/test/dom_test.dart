@@ -289,7 +289,7 @@ function Page(props, cycle) {
   const last = cycle.state(-1);
   cycle.on('scroll', () => { y.value = cycle.window.scrollY; });
   cycle.on('visibilitychange', () => { views.value += cycle.window.isVisible ? 'seen ' : 'away '; });
-  cycle.after(30, () => last.value = cycle.window.scrollY, { when: clicked.value });
+  cycle.after(1, () => last.value = cycle.window.scrollY, { when: clicked.value });
   return (
     <main style={{ height: 5000 }}>
       <title>Window</title>
@@ -316,14 +316,15 @@ export default Page;
         await shows('y', '$y');
       }
 
-      // Before the browser has told anybody that it scrolled.
+      // Before the browser has told anybody that it scrolled. The timer that the
+      // first click starts runs after the last line.
       await browser.eval('''
 scrollTo(0, 300);
 document.getElementById('ask').click();
-document.getElementById('inner').click();''');
+document.getElementById('inner').click();
+scrollTo(0, 400);''');
       await shows('ask', '300');
       await shows('inner', '300');
-      await browser.eval('scrollTo(0, 400)');
       await shows('last', '400');
 
       for (final state in ['hidden', 'visible']) {
