@@ -31,7 +31,9 @@ What the editor can do is described in
 
 ## Size and speed
 
-@@SPEED@@
+Pages are compiled, rendered and served by the code of v2.1.0: only the version and the code of the
+new warning differ. The script of the browser has 76.5 KB, compressed, as before. How fast pages
+are rendered was not measured again.
 
 ## Updating
 
