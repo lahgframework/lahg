@@ -482,6 +482,38 @@ void _duplicateExports() {
     'export default App;\n',
     filename: 'dup_fn.lah',
   );
+  for (final (source, html) in [
+    ('export default function App() { return <p>a</p>; }', '<p>a</p>'),
+    ('export default function () { return <p>b</p>; }', '<p>b</p>'),
+    (
+      'export { App as default };\nfunction App() { return <p>c</p>; }',
+      '<p>c</p>',
+    ),
+    (
+      'const route = "/r"; const n = 1;\nexport { route, n as m, };\n'
+          'export default function App() { return <p>{route}{m}</p>; }',
+      '<p>/r1</p>',
+    ),
+  ]) {
+    final result = compiler.compileDocument(source, filename: 'forms.lah');
+    _expect('$source compiles', result.success, true);
+    _expect('$source renders', result.html.contains(html), true);
+  }
+  for (final (source, message) in [
+    ('export default function A() {}\nexport default A;', 'duplicate export'),
+    ('export const a = 1;\nexport { a };', 'duplicate export'),
+    ("export { a } from './b.lah';", 'is not supported'),
+    ('const a = -2 ** 2;', 'expected parentheses'),
+  ]) {
+    final result = compiler.compileDocument(source, filename: 'forms.lah');
+    _expect('$source fails', result.success, false);
+    _expect(
+      '$source says why',
+      result.diagnostics.first.message.contains(message),
+      true,
+    );
+  }
+
   _expect('duplicate function export fails', duplicateFunction.success, false);
   _expect(
     'duplicate function code',

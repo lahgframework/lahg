@@ -14,6 +14,8 @@
 /// * `+` joins two lists.
 library;
 
+import 'dart:math' as math;
+
 /// JavaScript's idea of a true value.
 bool isTruthy(Object? value) {
   if (value == null || value is bool) return value == true;
@@ -59,6 +61,8 @@ Object? binaryOperation(String operator, Object? left, Object? right) {
     case '%':
       // JavaScript's `%` keeps the sign of the left side; Dart's does not.
       return _exact(toNumber(left).remainder(toNumber(right)), left, right);
+    case '**':
+      return _whole(_power(toNumber(left), toNumber(right)));
     case '==':
     case '===':
       return isEqual(left, right);
@@ -92,6 +96,55 @@ num _exact(double result, Object? left, Object? right) =>
         !(result == 0 && result.isNegative)
     ? result.toInt()
     : result;
+
+/// [result], as an `int` when it is a whole number that fits.
+num _whole(double result) =>
+    result.abs() <= _maxExact && result == result.truncateToDouble()
+    ? result.toInt()
+    : result;
+
+double _power(double base, double exponent) =>
+    // Dart says 1 here, and JavaScript that nobody knows.
+    exponent.isNaN || base.abs() == 1 && exponent.isInfinite
+    ? double.nan
+    : math.pow(base, exponent).toDouble();
+
+/// The functions of `Math`, the only ones there are.
+const Set<String> mathFunctions = {
+  'abs',
+  'ceil',
+  'floor',
+  'max',
+  'min',
+  'round',
+};
+
+/// Calls [name], one of [mathFunctions].
+num mathFunction(String name, List<Object?> args) {
+  if (name == 'max' || name == 'min') {
+    final isMax = name == 'max';
+    var found = isMax ? double.negativeInfinity : double.infinity;
+    for (final arg in args) {
+      final value = toNumber(arg);
+      if (value.isNaN) return value;
+      if (isMax ? value > found : value < found) found = value;
+    }
+    return _whole(found);
+  }
+  final value = args.isEmpty ? double.nan : toNumber(args.first);
+  return _whole(switch (name) {
+    'abs' => value.abs(),
+    'ceil' => value.ceilToDouble(),
+    'floor' => value.floorToDouble(),
+    // A half goes up, also below zero; `round` of Dart goes away from it.
+    'round' when value.isFinite =>
+      value - value.floorToDouble() >= 0.5
+          ? value.floorToDouble() + 1
+          : value.floorToDouble(),
+    'round' => value,
+    _ => throw ArgumentError('Math has no "$name"'),
+  });
+}
 
 /// What arithmetic makes of a value.
 double toNumber(Object? value) {
@@ -265,6 +318,36 @@ Object? callListMethod(
   };
 }
 
+/// A new list with the items of [list] in order: as [compare] says, with a
+/// number below, above or equal to zero, and otherwise from small to great,
+/// numbers by their value and everything else as text, with nothing at the
+/// end. Items that are equal stay in the order they had.
+List<Object?> sortList(
+  List<Object?> list, [
+  Object? Function(Object? a, Object? b)? compare,
+]) {
+  final items = [...list.indexed]
+    ..sort((a, b) {
+      final order = compare == null
+          ? _natural(a.$2, b.$2)
+          : toNumber(compare(a.$2, b.$2));
+      if (order > 0) return 1;
+      return order < 0 ? -1 : a.$1 - b.$1;
+    });
+  return [for (final (_, item) in items) item];
+}
+
+num _natural(Object? a, Object? b) {
+  if (a == null || b == null) return (a == null ? 1 : 0) - (b == null ? 1 : 0);
+  return a is num && b is num
+      ? a.compareTo(b)
+      : stringify(a).compareTo(stringify(b));
+}
+
+Iterable<Object?> _flat(List<Object?> list, int depth) => list.expand(
+  (item) => item is List && depth > 0 ? _flat(item, depth - 1) : [item],
+);
+
 Object? _ofText(String target, String name, List<Object?> args) {
   final length = target.length;
   switch (name) {
@@ -363,6 +446,10 @@ Object? _ofList(List<Object?> target, String name, List<Object?> args) {
       ];
     case 'reverse':
       return target.reversed.toList();
+    case 'sort':
+      return sortList(target);
+    case 'flat':
+      return _flat(target, _int(args, 0, 1)).toList();
     case 'toSpliced':
       final start = _within(
         [_fromEnd(args, target.length)],

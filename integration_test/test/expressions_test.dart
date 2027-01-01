@@ -139,6 +139,54 @@ const _javascript = <String, Object?>{
   '(1 + 2) * 3': 9,
   '!(1 && 0)': true,
   '(u ?? 0) || 2': 2,
+  '2 ** 10': 1024,
+  '2 ** 3 ** 2': 512,
+  '(2 ** 3) ** 2': 64,
+  '[1].concat(...[[2], [3]])': [1, 2, 3],
+  '-((u ?? 3) ** 2)': -9,
+  '(-(u ?? 3)) ** 2': 9,
+  '2 ** -(u ?? 1)': 0.5,
+  '((u ?? 2) ** 3) ** 2': 64,
+  '(-2) ** 2': 4,
+  '-(2 ** 2)': -4,
+  '2 * 3 ** 2': 18,
+  '2 ** -1': 0.5,
+  '9 ** 0.5': 3,
+  '"2" ** 3': 8,
+  '2 ** u': _nan,
+  '1 ** (1 / 0)': _nan,
+  '2 ** 1024': double.infinity,
+  '(-8) ** (1 / 3)': _nan,
+  'Math.round(2.5)': 3,
+  'Math.round(-2.5)': -2,
+  'Math.round(-2.6)': -3,
+  'Math.round(0.49999999999999994)': 0,
+  'Math.round(7)': 7,
+  'Math.round("3.7")': 4,
+  'Math.round(u)': _nan,
+  'Math.round(1 / 0)': double.infinity,
+  'Math.floor(-1.5)': -2,
+  'Math.ceil(1.2)': 2,
+  'Math.abs(-3)': 3,
+  'Math.min(3, 1, 2)': 1,
+  'Math.max(...[3, 1, 2], 9)': 9,
+  'Math.max(...[{n: 1}, {n: 4}].map(x => x.n))': 4,
+  'Math.max()': double.negativeInfinity,
+  'Math.min(1, u)': _nan,
+  'Math.round(12.345 * 100) / 100': 12.35,
+  '[3, 1, 2].sort()': [1, 2, 3],
+  '["b", "a", "C"].sort()': ['C', 'a', 'b'],
+  '["b", u, "a"].sort()': ['a', 'b', null],
+  '[3, 1, 2].sort((a, b) => b - a)': [3, 2, 1],
+  '[{n: 2}, {n: 1}].sort((a, b) => a.n - b.n).map(x => x.n)': [1, 2],
+  '[{a: 1, b: 1}, {a: 0, b: 2}, {a: 1, b: 3}].sort((x, y) => x.a - y.a).map(x => x.b)':
+      [2, 1, 3],
+  '[2, 1].filter(n => n).sort((a, b) => a - b)[0]': 1,
+  '[].sort()': [],
+  '[[1, 2], [3], 4].flat()': [1, 2, 3, 4],
+  '[[1, [2]], [3]].flat().length': 3,
+  '[[1, [2, [3]]]].flat(2).length': 3,
+  '[1, 2].map(n => [n, n * 2]).flat()': [1, 2, 2, 4],
 };
 
 /// Where the language differs from JavaScript on purpose.
@@ -148,6 +196,8 @@ const _own = <String, Object?>{
   '[1, 2] === [1, 2]': true,
   '({a: 1}) === ({a: 1})': true,
   '[1] + [2]': [1, 2],
+  // Numbers by their value, and not by how they are written.
+  '[10, 9, 1].sort()': [1, 9, 10],
 };
 
 const String _nan = 'not a number';
@@ -223,5 +273,39 @@ void main() {
     expect(result.errors.single.code, LahgErrorCodes.notAFunction);
     expect(result.errors.single.message, contains('no method "shout"'));
     expect(() => _inBrowser('"a".shout()'), throwsA(isA<IslandException>()));
+  });
+
+  test('a list that is sorted stays as it was', () {
+    const expression = '((a) => [a.sort(), a.reverse(), a])([2, 3, 1])';
+    expect(_onServer(expression), [
+      [1, 2, 3],
+      [1, 3, 2],
+      [2, 3, 1],
+    ]);
+    final state = {
+      'a': [2, 3, 1],
+    };
+    expect(evaluateIsland('a.sort((x, y) => x - y)', state: state), [1, 2, 3]);
+    expect(state['a'], [2, 3, 1]);
+  });
+
+  test('sorting and Math follow the state', () {
+    final page = LahgCompiler().compileDocument('''
+function Page() {
+  const [items, setItems] = useState([3, 1, 2]);
+  return <p onClick={() => setItems([...items, 0])}>
+    {items.sort((a, b) => a - b).join()} {Math.max(...items) ** 2}
+  </p>;
+}
+export default Page;
+''');
+    expect(page.warnings, isEmpty);
+    expect(page.html, allOf(contains('1,2,3'), contains('9')));
+    expect(_unescape(page.html), contains('Math.max(...items) ** 2'));
+  });
+
+  test('Math has nothing else', () {
+    final result = LahgCompiler().compile('<p>{Math.random()}</p>');
+    expect(result.errors.single.code, LahgErrorCodes.notAFunction);
   });
 }

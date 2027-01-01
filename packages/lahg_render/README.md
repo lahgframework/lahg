@@ -192,4 +192,4 @@ await LahgServer(root: 'app', clientRuntime: runtime.artifact.path).start();
 * `build/lahg.js` is **git-ignored** — sources are the truth, the artifact is
   reproducible on any machine with the Dart SDK.
 * The size gate (enforced in tests) is **78 KB gzipped**; the current build
-  has about 76 KB.
+  has about 77 KB.

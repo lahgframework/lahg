@@ -237,7 +237,7 @@ abstract final class LahgErrorCodes {
   static const String missingComma = 'LAHG2011';
 
   /// A warning: markup that is neither returned nor put anywhere.
-  static const String unusedMarkup = 'LAHG2012';
+  static const String unusedResult = 'LAHG2012';
 
   /// A warning: handler cannot be derived for the browser.
   static const String nonAnalyzableHandler = 'LAHG2001';

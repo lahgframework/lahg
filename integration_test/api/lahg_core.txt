@@ -261,9 +261,12 @@ bool isScriptUrl(String url)
 bool isTruthy(Object? value)
 int? listIndex(Object? key)
 Set<String> listMethods
+num mathFunction(String name, List<Object?> args)
+Set<String> mathFunctions
 int maxTextLength
 Object noSuchMethodResult
 String safeAttribute(String name, String value)
+List<Object?> sortList(List<Object?> list, [Object? Function(Object?, Object?)? compare])
 String stringify(Object? value)
 String styleObjectToCss(Map<Object?, Object?> style)
 double toNumber(Object? value)

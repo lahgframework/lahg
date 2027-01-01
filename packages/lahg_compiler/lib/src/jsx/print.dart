@@ -177,20 +177,24 @@ class _Printer {
         out.write('(');
         for (var i = 0; i < arguments.length; i++) {
           if (i > 0) out.write(', ');
-          if (arguments[i] is SpreadExpression) {
-            ok = false;
-            return;
+          final argument = arguments[i];
+          if (argument is SpreadExpression) {
+            out.write('...');
+            write(argument.target);
+          } else {
+            write(argument);
           }
-          write(arguments[i]);
         }
         out.write(')');
       case BinaryExpression(:final operator, :final left, :final right):
       case LogicalExpression(:final operator, :final left, :final right):
-        // Left-associative: `a - (b - c)` needs its parentheses.
+        // Left-associative: `a - (b - c)` needs its parentheses, and
+        // `(a ** b) ** c` as the only one of the other kind.
         final own = _precedence(expression);
-        write(left, own);
+        final isPower = operator == '**';
+        write(left, isPower ? own + 1 : own);
         out.write(' $operator ');
-        write(right, own + 1);
+        write(right, isPower ? own : own + 1);
       case UnaryExpression(:final operator, :final operand):
         out.write(operator);
         if (operator == 'typeof') out.write(' ');
@@ -295,8 +299,8 @@ class _Printer {
         write(body, isObject ? _parenthesized : 0);
       // Not part of the island subset: assignments and updates are recognised
       // by the handler analysis before printing, arrow functions have no
-      // browser-side equivalent, spreads only exist inside literals (handled
-      // above) and JSX is markup, not an expression.
+      // browser-side equivalent, spreads only exist inside literals and
+      // arguments (handled above) and JSX is markup, not an expression.
       case AssignmentExpression():
       case UpdateExpression():
       case SpreadExpression():
@@ -354,8 +358,8 @@ class _Printer {
 // How tightly each form binds, loosest first — the levels of the grammar both
 // parsers share.
 const int _conditional = 0;
-const int _unary = 7;
-const int _postfix = 8;
+const int _unary = 8;
+const int _postfix = 9;
 
 /// Above everything: always parenthesized.
 const int _parenthesized = 10;
@@ -377,6 +381,7 @@ const Map<String, int> _operators = {
   '*': 6,
   '/': 6,
   '%': 6,
+  '**': 7,
 };
 
 int _precedence(Expression expression) => switch (expression) {

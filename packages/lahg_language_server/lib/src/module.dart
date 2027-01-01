@@ -3,6 +3,7 @@ library;
 
 import 'package:lahg_compiler/lahg_compiler.dart';
 
+import 'members.dart' show mathMembers;
 import 'mistakes.dart';
 
 /// What a [Declaration] introduces.
@@ -99,9 +100,18 @@ enum _Holds {
 
 /// The names of one module, resolved.
 class ModuleNames {
-  ModuleNames(this.statements) {
+  /// The names of [statements], and of `export { … }`, which is none of them.
+  ModuleNames(this.statements, {List<(String, SourceSpan?)> exports = const []})
+    : _exported = {for (final (_, span) in exports) ?span?.start.offset} {
     _collect(statements, module);
     statements.forEach(_statement);
+    for (final (name, span) in exports) {
+      // `export { a as b }` is a statement that uses `a`, too.
+      final at = span?.start.offset;
+      if (!references.any((r) => r.span.start.offset == at)) {
+        _refer(name, span);
+      }
+    }
   }
 
   final List<Statement> statements;
@@ -145,6 +155,13 @@ class ModuleNames {
   /// Every statement that is markup, and nothing else.
   final List<SourceSpan> unusedMarkup = [];
 
+  /// Every statement that makes a new list out of another, by the name of the
+  /// method, and does nothing with it.
+  final List<(String, SourceSpan)> unusedLists = [];
+
+  /// Every `Math.name` that there is not.
+  final List<(String, SourceSpan)> unknownMath = [];
+
   /// Every call of a method that there is not, as far as the code says what
   /// it is called on.
   final List<(String, SourceSpan)> unknownMethods = [];
@@ -186,6 +203,9 @@ class ModuleNames {
   // -------------------------------------------------------------------------
   // Resolution
   // -------------------------------------------------------------------------
+
+  /// Where names are exported, which may be above their declaration.
+  final Set<int> _exported;
 
   late LexicalScope _scope = module;
   bool _live = false;
@@ -404,6 +424,7 @@ class ModuleNames {
             unusedMarkup.add(span);
           }
         }
+        _unusedList(expression);
         _expression(expression);
       // `export default App;` may stand above `App`.
       case ExportDefaultStatement(expression: IdentifierExpression name):
@@ -422,6 +443,32 @@ class ModuleNames {
       _isMarkup(consequent) || _isMarkup(alternate),
     _ => false,
   };
+
+  /// Notes `items.sort();`, which changes `items` in JavaScript.
+  void _unusedList(Expression expression) {
+    if (expression
+        case CallExpression(
+          callee: MemberExpression(
+            :final object,
+            property: LiteralExpression(value: final String name),
+            computed: false,
+          ),
+          :final arguments,
+          :final span?,
+        )
+        when const {'sort', 'reverse', 'concat', 'toSpliced'}.contains(name)) {
+      final isList = switch (_holds(object)) {
+        _Holds.plain || _Holds.data => true,
+        // `table.sort('name')` is a function that somebody passed.
+        _Holds.unknown =>
+          name == 'sort' &&
+              arguments.isNotEmpty &&
+              arguments.every((given) => given is ArrowFunctionExpression),
+        _Holds.other => false,
+      };
+      if (isList) unusedLists.add((name, span));
+    }
+  }
 
   static bool _isCallOf(Expression expression, String name) =>
       switch (expression) {
@@ -446,6 +493,13 @@ class ModuleNames {
       case MemberExpression(:final object, :final property, :final computed):
         _expression(object);
         if (computed) _expression(property);
+        if (object case IdentifierExpression(name: 'Math', :final span?)
+            when !computed && _scope.lookup('Math') == null) {
+          if (property case LiteralExpression(value: final String name)
+              when !mathMembers.containsKey(name)) {
+            unknownMath.add((name, expression.span ?? span));
+          }
+        }
       case CallExpression(:final callee, :final arguments):
         _named(callee, arguments, expression.span);
         _method(expression);
@@ -600,6 +654,8 @@ class ModuleNames {
             'slice',
             'concat',
             'reverse',
+            'sort',
+            'flat',
             'toSpliced',
             'split', //
             'trim',
@@ -772,7 +828,9 @@ class ModuleNames {
     final declaration = _scope.lookup(name)?..used = true;
     if (span != null) {
       if (declaration case Declaration(:final end?)
-          when declaration._depth == _depth && span.start.offset < end) {
+          when declaration._depth == _depth &&
+              span.start.offset < end &&
+              !_exported.contains(span.start.offset)) {
         early.add((name, span));
       }
       references.add(Reference(name, span, declaration, live: _live));

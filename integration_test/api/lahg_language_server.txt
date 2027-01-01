@@ -46,7 +46,7 @@ class ModuleNames
   Declaration? declarationAt(int offset)
   Iterable<ImportStatement> get imports
   Map<String, Declaration> visibleAt(int offset)
-  ModuleNames(List<Statement> statements)
+  ModuleNames(List<Statement> statements, {List<(String, SourceSpan?)> exports = const []})
   Reference? referenceAt(int offset)
   final LexicalScope module
   final List<(Declaration, SourceSpan)> assignedConstants
@@ -55,7 +55,9 @@ class ModuleNames
   final List<(String, SourceSpan)> duplicates
   final List<(String, SourceSpan)> early
   final List<(String, SourceSpan)> functions
+  final List<(String, SourceSpan)> unknownMath
   final List<(String, SourceSpan)> unknownMethods
+  final List<(String, SourceSpan)> unusedLists
   final List<JsxElementNode> scripts
   final List<JsxNameAttribute> lost
   final List<JsxNameAttribute> scriptAttributes
@@ -73,8 +75,10 @@ class Reference
   final bool live
 class SourceModule
   final Diagnostic? error
+  final List<(String, SourceSpan?)> exports
   final List<SourceSpan> missingCommas
   final ModuleNames? names
+  final Set<String> exportedNames
   final String path
   final String text
   final bool hasDefault

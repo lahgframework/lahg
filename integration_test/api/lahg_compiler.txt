@@ -468,7 +468,7 @@ abstract final class LahgErrorCodes
   static const String unterminatedString
   static const String unterminatedTemplate
   static const String unusedImport
-  static const String unusedMarkup
+  static const String unusedResult
 class LahgException implements Exception
   LahgException(String message, {SourceSpan? span, String? file})
   SourceSpan? span
@@ -627,6 +627,7 @@ class Parser
   Parser(String source, {bool collectSpans = true, String? file, SourceMapping? mapping})
   Set<String> get exportedNames
   bool get hasDefaultExport
+  final List<(String, SourceSpan?)> exportedLocals
   final List<SourceSpan> missingCommas
   final SourceMapping? mapping
   final String source

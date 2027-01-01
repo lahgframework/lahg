@@ -992,7 +992,11 @@ void _reported() {
       'stays the one that the server chose',
     );
   }
-  for (final call in ['[n, 2].sort()[0]', "'a'.toUpprCase()", 'n.round()']) {
+  for (final call in [
+    '[n, 2].toSorted()[0]',
+    "'a'.toUpprCase()",
+    'n.round()',
+  ]) {
     reports(
       'a handler with a method there is not, $call',
       '$n return <button onClick={() => setN($call)}>{n}</button>;',

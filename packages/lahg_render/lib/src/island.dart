@@ -756,13 +756,24 @@ Set<String> islandExpressionIdentifiers(String source) {
   return found.difference(own);
 }
 
+/// Whether [callee] is a function of `Math`, which is no state.
+bool _isMath(_Node callee) => switch (callee) {
+  _Member(object: _Ident(name: 'Math'), :final name) => mathFunctions.contains(
+    name,
+  ),
+  _ => false,
+};
+
 /// Sub-expressions of [node] — every child that can read state.
 List<_Node> _childrenOf(_Node node) => switch (node) {
   _Literal() => const <_Node>[],
   _Ident() => const <_Node>[],
   _Member(:final object, :final index) =>
     index == null ? <_Node>[object] : <_Node>[object, index],
-  _Call(:final callee, :final arguments) => <_Node>[callee, ...arguments],
+  _Call(:final callee, :final arguments) => <_Node>[
+    if (!_isMath(callee)) callee,
+    ...arguments,
+  ],
   _Binary(:final left, :final right) => <_Node>[left, right],
   _Unary(:final operand) => <_Node>[operand],
   _Conditional(:final condition, :final consequent, :final alternate) =>
@@ -810,6 +821,7 @@ const List<String> _punctuation = <String>[
   '||',
   '??',
   '?.',
+  '**',
   '+',
   '-',
   '*',
@@ -1195,7 +1207,8 @@ class _Parser {
       final own = _levels[operator] ?? 0;
       if (own < level) break;
       next();
-      left = _Binary(left, operator, _binary(own + 1));
+      // `2 ** 3 ** 2` is `2 ** (3 ** 2)`.
+      left = _Binary(left, operator, _binary(own == 7 ? own : own + 1));
     }
     return left;
   }
@@ -1218,6 +1231,7 @@ class _Parser {
     '*': 6,
     '/': 6,
     '%': 6,
+    '**': 7,
   };
 
   _Node _unary() {
@@ -1455,18 +1469,23 @@ class _Evaluator {
         if (callee is! _Member) {
           _fail('only method calls are available in the browser runtime');
         }
+        if (_isMath(callee)) return mathFunction(callee.name!, _all(arguments));
         final target = eval(callee.object);
         if (target == null && _isOptional(node)) return null;
         final name = callee.name ?? '${eval(callee.index!)}';
         if (arguments case [_Function(:final item, :final index, :final body)]
             when target is List) {
-          return callListMethod(target, name, (value, i) {
+          Object? call(Object? value, Object? second) {
             _given[item] = value;
-            _given[index] = i;
+            _given[index] = second;
             return eval(body);
-          });
+          }
+
+          return name == 'sort'
+              ? sortList(target, call)
+              : callListMethod(target, name, call);
         }
-        return _invoke(target, name, [for (final arg in arguments) eval(arg)]);
+        return _invoke(target, name, _all(arguments));
       case _Binary(:final left, :final operator, :final right):
         final value = eval(left);
         // Short-circuit: the right side of `name && name.trim()` must not
@@ -1482,20 +1501,7 @@ class _Evaluator {
       case _Conditional(:final condition, :final consequent, :final alternate):
         return isTruthy(eval(condition)) ? eval(consequent) : eval(alternate);
       case _Array(:final elements):
-        final out = <Object?>[];
-        for (final element in elements) {
-          if (element is _Spread) {
-            final spread = eval(element.target);
-            if (spread is List) {
-              out.addAll(spread);
-            } else if (spread != null) {
-              out.add(spread);
-            }
-          } else {
-            out.add(eval(element));
-          }
-        }
-        return out;
+        return _all(elements);
       case _ComputedEntry(:final key, :final value):
         return <String, Object?>{'${eval(key)}': eval(value)};
       case _ObjectLiteral(:final entries):
@@ -1524,6 +1530,24 @@ class _Evaluator {
       case _Spread() || _Function():
         _fail('unexpected ... or => in an expression');
     }
+  }
+
+  /// The values of [nodes], with those of every `...list` among them.
+  List<Object?> _all(List<_Node> nodes) {
+    final out = <Object?>[];
+    for (final node in nodes) {
+      if (node is _Spread) {
+        final spread = eval(node.target);
+        if (spread is List) {
+          out.addAll(spread);
+        } else if (spread != null) {
+          out.add(spread);
+        }
+      } else {
+        out.add(eval(node));
+      }
+    }
+    return out;
   }
 
   /// Whether there is a `?.` in the chain [node] ends.

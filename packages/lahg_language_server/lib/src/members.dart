@@ -63,6 +63,7 @@ class _Names {
       '(?:$quoted|(\\[)\\s*$quoted\\s*(?:,[^\\]]*)?\\])\\s*=(?![=>])\\s*',
     ).allMatches(before).lastOrNull;
     if (declared == null) {
+      if (name == 'Math') return const _Shape(mathMembers);
       return const {'e', 'event'}.contains(name) ? _event : null;
     }
     final value = _valueAt(declared.end);
@@ -312,12 +313,24 @@ const Map<String, String> _textMembers = {
 const Map<String, String> _listMembers = {
   'length': 'how many there are', 'map': '', 'filter': '', 'find': '', //
   'findIndex': '', 'some': '', 'every': '', 'at': '', 'concat': '',
-  'fill': '', 'forEach': '', 'includes': '', 'indexOf': '', 'join': '',
-  'lastIndexOf': '', 'reduce': '', 'reverse': '', 'slice': '',
+  'fill': '', 'flat': 'the lists in it, joined', 'forEach': '',
+  'includes': '', 'indexOf': '', 'join': '', 'lastIndexOf': '',
+  'reduce': '', 'reverse': 'a new list, the other way round', 'slice': '',
+  'sort': 'a new list, in order: sort((a, b) => a.price - b.price)',
   'toSpliced': '',
 };
 
 const _numberMembers = {'toFixed': '', 'toPrecision': '', 'toString': ''};
+
+/// What `Math` has, and nothing else of it.
+const Map<String, String> mathMembers = {
+  'abs': 'without the minus',
+  'ceil': 'the next whole number',
+  'floor': 'the whole number before',
+  'max': 'the greatest one: max(a, b), max(...list)',
+  'min': 'the smallest one: min(a, b), min(...list)',
+  'round': 'the nearest whole number; a half goes up',
+};
 
 /// The members of a text, a list and a number.
 const List<Map<String, String>> plainMembers = [

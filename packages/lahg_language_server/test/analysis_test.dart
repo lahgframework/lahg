@@ -189,15 +189,61 @@ export default P;
         expect(inBody('on(<b>a</b>); return <b>a</b>;'), isEmpty);
       });
 
+      test('a new list that nothing uses', () {
+        String lost(String name) =>
+            'LAHG2012 "$name" makes a new list, and nothing uses it';
+        expect(inBody('const a = [2, 1]; a.sort(); return a;'), [lost('sort')]);
+        expect(inBody('items.sort((a, b) => a - b); return items;'), [
+          lost('sort'),
+        ]);
+        expect(
+          inBody(
+            'const l = cycle.state([]); return <b onClick={() => { l.value.reverse(); }}>{l.value.length}</b>;',
+          ),
+          [lost('reverse')],
+        );
+        expect(inBody('return items.sort();'), isEmpty);
+        expect(inBody("on.sort('name'); on.reverse(); return 1;"), isEmpty);
+      });
+
+      test('what Math does not have', () {
+        expect(inBody('return Math.max(1, Math.round(on)) ** 2;'), isEmpty);
+        expect(inBody('return Math.random();'), [
+          'LAHG1010 Math has no "random"',
+        ]);
+        expect(inBody('return Math.PI;'), ['LAHG1010 Math has no "PI"']);
+        expect(
+          inBody('const Math = { sin: () => 1 }; return Math.sin();'),
+          isEmpty,
+        );
+      });
+
+      test('a list of exports', () {
+        expect(
+          check(
+            'export { a, b as c, D as default };\nconst a = 1;\nconst b = 2;\nfunction D() { return <b>{a}</b>; }',
+          ),
+          isEmpty,
+        );
+        expect(check('const a = 1;\nexport { a, nope, no as way };'), [
+          '2:13 LAHG1015 there is no "nope" to export',
+          '2:19 LAHG1015 there is no "no" to export',
+        ]);
+        expect(
+          check('export default function App() { return <b>a</b>; }'),
+          isEmpty,
+        );
+      });
+
       test('a method that is not there', () {
         String no(String name) => 'LAHG1010 there is no method "$name"';
         for (final (code, name) in [
           ("'a'.toUpprCase()", 'toUpprCase'),
-          ('[2, 1].sort()', 'sort'),
-          ('items.sort()', 'sort'),
-          ('items.filter(on).sort((a, b) => a - b)', 'sort'),
-          ('items.map((x) => x.tags.flat())', 'flat'),
-          ('(items ?? []).sort()', 'sort'),
+          ('[2, 1].toSorted()', 'toSorted'),
+          ('items.toSorted()', 'toSorted'),
+          ('items.filter(on).toSorted((a, b) => a - b)', 'toSorted'),
+          ('items.map((x) => x.tags.flatMap((t) => t))', 'flatMap'),
+          ('(items ?? []).sort().toSorted()', 'toSorted'),
         ]) {
           expect(inBody('return $code;'), [no(name)], reason: code);
         }
@@ -217,9 +263,9 @@ export default P;
 
       test('but not one that somebody may have written', () {
         for (final code in [
-          "on.sort('name')",
+          "on.toSorted('name')",
           'on.close()',
-          'on.sort?.()',
+          'on.toSorted?.()',
           'items[0].render()',
         ]) {
           expect(inBody('return $code;'), isEmpty, reason: code);
@@ -229,13 +275,13 @@ export default P;
           isEmpty,
         );
         expect(
-          inBody('const t = { sort: () => 1 }; return t.sort();'),
+          inBody('const t = { toSorted: () => 1 }; return t.toSorted();'),
           isEmpty,
         );
         expect(
           check(
-            'function useT() { return { flat: () => 1 }; }\n'
-            'function P() { const t = useT(); return t.flat(); }\nexport default P;',
+            'function useT() { return { flatMap: () => 1 }; }\n'
+            'function P() { const t = useT(); return t.flatMap(); }\nexport default P;',
           ),
           isEmpty,
         );
@@ -847,6 +893,28 @@ export default Tree;
       expect(target.path, card);
       expect(target.span!.start.toString(), '1:7');
     });
+
+    test('from a list of exports, and to a default function', () {
+      final card = write(
+        'card.lah',
+        'export default function Card() { return 1; }',
+      );
+      final page = write(
+        'p.lah',
+        "import Card from './card.lah';\nexport { Card, Card as C };",
+      );
+      final names = project.module(page)!.names!;
+      expect(names.references.map((r) => r.span.start.toString()), [
+        '2:16',
+        '2:10',
+      ]);
+      for (final reference in names.references) {
+        final target = definitionOf(project, page, reference.declaration!);
+        expect(target.path, card);
+        expect(target.span!.start.toString(), '1:25');
+      }
+      expect(project.module(card)!.names!.references, isEmpty);
+    });
   });
 
   group('completion', () {
@@ -899,6 +967,19 @@ export default Page;
     test('tags and components', () {
       expect(at('<|'), containsAll(['Card', 'Page', 'div']));
       expect(at('<Ca|'), isNot(contains('total')));
+    });
+
+    test('what Math has', () {
+      expect(at('const a = Math.|'), [
+        'abs',
+        'ceil',
+        'floor',
+        'max',
+        'min',
+        'round',
+      ]);
+      expect(at('const a = Ma|'), contains('Math'));
+      expect(at("const Math = 'a'; const b = Math.|"), contains('trim'));
     });
 
     test('attributes, only inside a tag', () {
@@ -1137,9 +1218,14 @@ export default Card;
 
     test('of texts, lists and numbers is what the language has', () {
       final page = File('../../docs/language.md').readAsStringSync();
-      for (final (index, kind) in ['texts', 'lists', 'numbers'].indexed) {
-        final row = RegExp('\\| on $kind \\| (.*) \\|').firstMatch(page)![1]!;
-        expect(plainMembers[index].keys.toSet(), {
+      for (final (members, kind) in [
+        (plainMembers[0], 'on texts'),
+        (plainMembers[1], 'on lists'),
+        (plainMembers[2], 'on numbers'),
+        (mathMembers, 'of `Math`'),
+      ]) {
+        final row = RegExp('\\| $kind \\| (.*) \\|').firstMatch(page)![1]!;
+        expect(members.keys.toSet(), {
           for (final name in RegExp(r'`(\w+)`').allMatches(row)) name[1],
         }, reason: kind);
       }
@@ -1203,8 +1289,9 @@ export default Save;
         write('components/parts.lah', '''
 export const width = 1;
 export function Head() { return 1; }
-export const Foot = () => 1;
+const Foot = () => 1;
 function Hidden() { return 1; }
+export { Foot };
 ''');
         write('views/_row.lah', 'const Row = () => 1;\nexport default Row;');
         write('views/home.lah', 'const Home = () => 1;\nexport default Home;');
