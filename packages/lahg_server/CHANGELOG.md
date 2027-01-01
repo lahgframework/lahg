@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
 
 - `ApiException.notFound()` in `data:` shows `404.lah` to a browser. It sent JSON, which clients
   that ask for JSON still get.

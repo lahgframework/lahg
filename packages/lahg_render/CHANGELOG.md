@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
 
 - `onEnterView` and `onLeaveView`: a part of the element comes into view, and none of it is in
   view any more.

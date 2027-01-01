@@ -20,6 +20,14 @@ command, and it does not need Node.js.
 
 What each version brought. Its number leads to the release notes.
 
+### [2.1.0](docs/release-notes-v2.1.0.md) (2027-01-01)
+
+- `onEnterView` and `onLeaveView` run when an element comes into view, and when it has left it.
+- `Counter`, `Countdown`, `Carousel`, `Parallax` and `Reveal` in `lahg_ui`.
+- `lahg migrate` says what a script does, and what does the same in LAH.
+- Error pages get the data of pages, and `defaultValue` is reported.
+- Tests can set the size of the window and take pictures of a page.
+
 ### [2.0.1](docs/release-notes-v2.0.1.md) (2027-01-01)
 
 - A page with state of its own works in a layout that has state and returns `<html>`.

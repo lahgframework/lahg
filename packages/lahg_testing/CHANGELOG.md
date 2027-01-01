@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
 
 - `browser.resize(390, 844)` gives the window a size, and `browser.prefer(dark: true,
   reducedMotion: true)` makes the page believe that the visitor prefers that. With

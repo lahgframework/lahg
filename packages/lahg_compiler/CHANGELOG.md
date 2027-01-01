@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
 
 - `onEnterView` and `onLeaveView` on elements. `cycle.on` refuses them, since they are about one
   element.

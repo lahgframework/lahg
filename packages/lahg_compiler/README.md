@@ -360,7 +360,7 @@ PackageConfig.find(Directory('app'));   // .dart_tool/package_config.json, or nu
 runtime.packageConfig;                  // the same, cached and re-read on change
 
 // Version traceability:
-lahgCompilerVersion;   // '2.0.1'
+lahgCompilerVersion;   // '2.1.0'
 ```
 
 ## Optimization

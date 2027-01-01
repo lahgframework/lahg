@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
 
 - `defaultValue` and `defaultChecked` are reported as a warning, LAHG2005: no browser knows them,
   and `value` and `checked` do what they are meant for. `defaultValue` is not proposed any more.
