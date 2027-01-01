@@ -25,6 +25,8 @@ Dengan perintah `lahg` terpasang (language server):
   otomatis saat komponen dipilih
 - Completion untuk nilai atribut (`type="email"`), class CSS, properti `style`, dan anggota
   setelah titik, misalnya `value` milik `cycle.state`
+- Penjelasan saat kursor berada di atas nama, juga di daftar completion: komentar di atas
+  komponen, parameternya, atribut wajib, dan nilai yang diperbolehkan
 - Go to definition, juga ke file lain
 - Outline (daftar deklarasi)
 - Format Document: indentasi, spasi di akhir baris, baris kosong

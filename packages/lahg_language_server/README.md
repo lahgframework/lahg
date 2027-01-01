@@ -17,11 +17,12 @@ over standard input and output:
 |---|---|
 | Diagnostics | syntax errors, imports that are not found, names nobody declared, unused imports, an element or component without something it needs |
 | Completion | names in scope, hooks, built-ins; tags with [what they need](#completion); attributes, and what they may be; the tag to close; members after a dot |
+| Hover | what a component, function, prop or member is: [its comment, and what it takes](#explanations) |
 | Go to definition | of names, components and imports, in other files too |
 | Document symbols | what a module declares |
 | Formatting | whole documents |
 
-Not there: hover, rename, find references, formatting of a selection, checks of
+Not there: rename, find references, formatting of a selection, checks of
 types, or of the names of attributes and props.
 
 Documents are analyzed as they are in the editor, saved or not. A syntax error
@@ -65,6 +66,25 @@ export default Price;
 a prop that the component can be shown without. `'name or id'` is for two props of which one is
 enough, and `named` for a component that needs a text or an `aria-label`. What is asked for inside of an `if` is not counted, and neither is a prop
 only because it has no default.
+
+### Explanations
+
+Hovering over a name explains it, and so do suggestions. What there is to say comes from the code:
+
+- **A component or a function:** its parameters, and the comment right above it, in Markdown. A
+  component also says what it needs and what a prop may be.
+- **A prop:** what it is without a value, whether it is needed, what it may be, and the sentences of
+  the component's comment that name it in backticks.
+- **Members** of `cycle`, state, queries, actions, elements and events, and what needs no import, such
+  as `useState`. Attributes are explained where LAH differs from plain HTML: `key`, `ref`,
+  `onEnterView`.
+
+```jsx
+// The price of something. With `old`, that one is crossed out next to it.
+function Price({ amount, old, currency = 'IDR' }) {
+```
+
+An empty line between the comment and the function separates them.
 
 ## The library
 

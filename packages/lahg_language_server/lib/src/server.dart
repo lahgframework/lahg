@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:lahg_compiler/lahg_compiler.dart';
 
 import 'completion.dart';
+import 'explain.dart';
 import 'format.dart';
 import 'module.dart';
 import 'project.dart';
@@ -14,7 +15,7 @@ import 'protocol.dart';
 
 /// Serves one editor.
 ///
-/// Supported: diagnostics, completion, go to definition, document symbols and
+/// Supported: diagnostics, completion, hover, go to definition, document symbols and
 /// formatting. The editor sends whole documents (`TextDocumentSyncKind.Full`).
 class LanguageServer {
   LanguageServer(this._connection, {this.version = '2.2.0'});
@@ -77,6 +78,7 @@ class LanguageServer {
           'completionProvider': {
             'triggerCharacters': ['<', '/', '"', "'", '.'],
           },
+          'hoverProvider': true,
           'definitionProvider': true,
           'documentSymbolProvider': true,
           'documentFormattingProvider': true,
@@ -125,6 +127,8 @@ class LanguageServer {
           return null;
         case 'textDocument/completion':
           return _complete(arguments);
+        case 'textDocument/hover':
+          return _hover(arguments);
         case 'textDocument/definition':
           return _define(arguments);
         case 'textDocument/documentSymbol':
@@ -288,6 +292,8 @@ class LanguageServer {
             SuggestionKind.value => 12,
           },
           'detail': ?suggestion.detail,
+          if (suggestion.explanation case final text?)
+            'documentation': {'kind': 'markdown', 'value': text},
           // Editors sort by this, or else by the label.
           if (suggestion.import case final import?)
             'additionalTextEdits': [
@@ -307,6 +313,27 @@ class LanguageServer {
             'insertText': suggestion.insert,
         },
     ];
+  }
+
+  Map<String, Object?>? _hover(Map<Object?, Object?> arguments) {
+    final at = _at(arguments);
+    if (at == null) return null;
+    final (document, offset) = at;
+    final found = explanationAt(
+      document.project,
+      document.path,
+      document.text,
+      offset,
+      names: document.names,
+    );
+    if (found == null) return null;
+    return {
+      'contents': {'kind': 'markdown', 'value': found.text},
+      'range': {
+        'start': _positionAt(document.text, found.start),
+        'end': _positionAt(document.text, found.end),
+      },
+    };
   }
 
   Map<String, Object?>? _define(Map<Object?, Object?> arguments) {

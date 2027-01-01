@@ -31,6 +31,10 @@ async function test() {
   const [target] = await execute('vscode.executeDefinitionProvider', new vscode.Position(3, 9));
   assert.match((target.targetUri ?? target.uri).path, /components\/card\.lah$/);
 
+  const hovers = await execute('vscode.executeHoverProvider', new vscode.Position(3, 9));
+  const said = hovers.flatMap((hover) => hover.contents).map((text) => text.value).join();
+  assert.match(said, /function Card\(/);
+
   const completions = await execute('vscode.executeCompletionItemProvider', new vscode.Position(3, 9));
   const labels = completions.items.map((item) => item.label.label ?? item.label);
   assert(labels.includes('Card'), labels.join());

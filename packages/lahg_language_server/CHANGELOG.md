@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Hover**, and explanations in completion: the comment above a component or function, its parameters,
+  what it needs and what its props may be; members of `cycle` and of what it makes; hooks. In the
+  library: `explanationAt`, `Explanation` and `Suggestion.explanation`.
+
 ## 2.2.0
 
 - LAHG2006 warns of an element or a component that goes without something it needs: an `<img>`

@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:lahg_compiler/lahg_compiler.dart';
 
 import 'css.dart';
+import 'explain.dart';
 import 'html.dart';
 import 'imports.dart';
 import 'members.dart';
@@ -37,6 +38,7 @@ class Suggestion {
     this.snippet,
     this.isFirst = false,
     this.import,
+    this.explanation,
   }) : insert = insert ?? label;
 
   final String label;
@@ -57,6 +59,9 @@ class Suggestion {
   /// What to add to the imports of the file, for a component it does not have
   /// yet.
   final TextInsert? import;
+
+  /// What it is, in Markdown.
+  final String? explanation;
 }
 
 /// Suggestions at [offset] of the file at [path], whose text is [text].
@@ -97,6 +102,7 @@ List<Suggestion> completionsAt(
                       declaration.name,
                       propsOf(project, path, declaration),
                     ),
+              explanation: explain(project, path, declaration),
             ),
         for (final component in importableFor(project, path))
           if (!visible.containsKey(component.name))
@@ -116,6 +122,14 @@ List<Suggestion> completionsAt(
                         ),
                       ),
                 import: import,
+                explanation: switch (component.declarationIn(project)) {
+                  final declaration? => explain(
+                    project,
+                    component.path,
+                    declaration,
+                  ),
+                  null => null,
+                },
               ),
         for (final tag in htmlTags)
           Suggestion(
@@ -180,10 +194,16 @@ List<Suggestion> completionsAt(
             ? SuggestionKind.function
             : SuggestionKind.variable,
         detail: _detail(declaration),
+        explanation: explain(project, path, declaration),
       ),
     for (final name in builtinNames)
       if (!visible.containsKey(name))
-        Suggestion(name, SuggestionKind.function, detail: 'lahg'),
+        Suggestion(
+          name,
+          SuggestionKind.function,
+          detail: 'lahg',
+          explanation: builtinSummaries[name],
+        ),
     for (final keyword in _keywords)
       Suggestion(keyword, SuggestionKind.keyword),
   ];
@@ -289,6 +309,9 @@ List<Suggestion> _attributes(
         : '$name={}',
     snippet: hasValue ? null : _given(name, isText, values, 1),
     isFirst: missing.contains(name),
+    explanation: isComponent
+        ? explainProp(project, path, visible[tag], name)
+        : attributeSummaries[name],
   );
 
   final found = [

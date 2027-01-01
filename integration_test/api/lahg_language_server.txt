@@ -14,6 +14,11 @@ enum DeclarationKind
   value DeclarationKind import
   value DeclarationKind parameter
   value DeclarationKind variable
+class Explanation
+  Explanation(String text, int start, int end)
+  final String text
+  final int end
+  final int start
 class LahgProject
   LahgProject(Directory root)
   List<Diagnostic> check(String path, {bool page = false})
@@ -62,10 +67,11 @@ class SourceModule
   final String text
   final bool hasDefault
 class Suggestion
-  Suggestion(String label, SuggestionKind kind, {String? detail, String? insert, String? snippet, bool isFirst = false, TextInsert? import})
+  Suggestion(String label, SuggestionKind kind, {String? detail, String? insert, String? snippet, bool isFirst = false, TextInsert? import, String? explanation})
   final String insert
   final String label
   final String? detail
+  final String? explanation
   final String? snippet
   final SuggestionKind kind
   final TextInsert? import
@@ -88,6 +94,7 @@ class TextInsert
 Set<String> builtinNames
 List<Suggestion> completionsAt(LahgProject project, String path, String text, int offset, {ModuleNames? names})
 ({String? name, String path, SourceSpan? span}) definitionOf(LahgProject project, String path, Declaration declaration)
+Explanation? explanationAt(LahgProject project, String path, String text, int offset, {ModuleNames? names})
 Diagnostic? foreignFile(String path)
 String formatSource(String source, {int indent = 2})
 Set<String> hookNames

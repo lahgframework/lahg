@@ -244,6 +244,31 @@ void main() {
     expect(symbols.map((s) => (s as Map)['name']), ['Page']);
   });
 
+  test('explains, also in suggestions', () async {
+    File('${root.path}/box.lah').writeAsStringSync(
+      '// A box.\nfunction Box() { return <b />; }\nexport default Box;\n',
+    );
+    await start();
+    open(
+      'p.lah',
+      "import Box from './box.lah';\nfunction Page() {\n  return <Box/>;\n}\nexport default Page;\n",
+    );
+    final hover =
+        await editor.ask('textDocument/hover', at('p.lah', 2, 11)) as Map;
+    expect((hover['contents'] as Map)['kind'], 'markdown');
+    expect((hover['contents'] as Map)['value'], contains('A box.'));
+    expect(hover['range'], {
+      'start': {'line': 2, 'character': 10},
+      'end': {'line': 2, 'character': 13},
+    });
+    expect(await editor.ask('textDocument/hover', at('p.lah', 3, 1)), isNull);
+
+    final items =
+        await editor.ask('textDocument/completion', at('p.lah', 2, 11)) as List;
+    final box = items.cast<Map>().firstWhere((i) => i['label'] == 'Box');
+    expect(box['documentation'], hover['contents']);
+  });
+
   test('formats, and leaves alone what does not parse', () async {
     await start();
     Future<Object?> format() => editor.ask('textDocument/formatting', {
