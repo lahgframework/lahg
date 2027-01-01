@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.0
 
 - `LahgErrorCodes.unknownFunction`, LAHG2007, and `LahgErrorCodes.unknownPage`, LAHG2008.
 

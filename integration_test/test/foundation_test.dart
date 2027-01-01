@@ -229,7 +229,7 @@ export default App;
   group('public APIs importable by consumer applications', () {
     test('lahg_core exports every foundation contract', () {
       // Types must be reachable from the umbrella library.
-      expect(lahgCoreVersion, '2.2.0');
+      expect(lahgCoreVersion, '2.3.0');
       expect(ApplicationLifecycle, isNotNull);
       expect(ComponentLifecycle, isNotNull);
       expect(LifecycleState.values, hasLength(7));

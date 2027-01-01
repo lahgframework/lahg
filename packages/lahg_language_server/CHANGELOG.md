@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.0
 
 - **Hover**, and explanations in completion: the comment above a component or function, its parameters,
   what it needs and what its props may be; members of `cycle` and of what it makes; hooks. In the

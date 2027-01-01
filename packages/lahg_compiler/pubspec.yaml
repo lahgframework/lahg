@@ -1,13 +1,13 @@
 name: lahg_compiler
 description: The lahg compiler — translates .lah page modules into browser-renderable HTML documents with JSX components, CSS-in-JS and island state.
-version: 2.2.0
+version: 2.3.0
 publish_to: none
 environment:
   sdk: ^3.14.0
 dependencies:
   lahg_core:
     path: ../lahg_core
-    version: ^2.2.0
+    version: ^2.3.0
   lahg_dom:
     path: ../lahg_dom
-    version: ^2.2.0
+    version: ^2.3.0
