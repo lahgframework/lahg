@@ -2387,10 +2387,11 @@ class Evaluator {
     'useInsertionEffect',
   };
 
-  static final RegExp _hookName = RegExp(r'^use[A-Z]');
-
   static bool _isHookName(String name) =>
-      name.startsWith('use') && _hookName.hasMatch(name);
+      name.length > 3 &&
+      name.startsWith('use') &&
+      name.codeUnitAt(3) >= 65 &&
+      name.codeUnitAt(3) <= 90;
 
   /// Where the values of [arguments] come from; `null` with a `...spread`,
   /// which leaves their places unknown.
@@ -5006,8 +5007,10 @@ class Evaluator {
     }
     _writeReactions(out, island, rc);
 
-    final derived = _writeIslandHandlers(out, attributes, rc, explicit);
-    _recordBindings(island, derived, itemNames: rc.extraBindingKeys);
+    if (attributes.any((attribute) => _isEventAttribute(attribute.name))) {
+      final derived = _writeIslandHandlers(out, attributes, rc, explicit);
+      _recordBindings(island, derived, itemNames: rc.extraBindingKeys);
+    }
 
     _writeIslandBindings(out, node, attributes, scope, rc, explicit);
   }
@@ -5257,11 +5260,15 @@ class Evaluator {
     }
     resolver.reads = null;
     final heard = {
-      ...rpcs.keys,
-      ...navigations.keys,
-      ...programs.keys,
-      if (!broken) ...events.keys,
-    }.difference(commonEvents);
+      for (final names in [
+        rpcs.keys,
+        navigations.keys,
+        programs.keys,
+        if (!broken) events.keys,
+      ])
+        for (final name in names)
+          if (!commonEvents.contains(name)) name,
+    };
     if (heard.isNotEmpty) {
       out.write(' data-lahg-events="${heard.join(' ')}"');
     }
@@ -5272,16 +5279,12 @@ class Evaluator {
       return (
         events: const <String, List<String>>{},
         updates: const <String, String>{},
-        rpcs: Map<String, Map<String, String>>.unmodifiable(rpcs),
+        rpcs: rpcs,
       );
     }
     out.write(' data-lahg-update="${escapeHtml(_encode(updates))}"');
     out.write(' data-lahg-on="${escapeHtml(_encode(events))}"');
-    return (
-      events: Map<String, List<String>>.unmodifiable(events),
-      updates: Map<String, String>.unmodifiable(updates),
-      rpcs: Map<String, Map<String, String>>.unmodifiable(rpcs),
-    );
+    return (events: events, updates: updates, rpcs: rpcs);
   }
 
   /// [entries], of texts or lists of texts, as JSON. Every element with a
@@ -5448,9 +5451,7 @@ class Evaluator {
       out.write(' data-lahg-class="${escapeHtml(classSource)}"');
     }
     if (attributeSources.isNotEmpty && !explicit.contains('data-lahg-attrs')) {
-      out.write(
-        ' data-lahg-attrs="${escapeHtml(jsonEncode(attributeSources))}"',
-      );
+      out.write(' data-lahg-attrs="${escapeHtml(_encode(attributeSources))}"');
     }
   }
 
@@ -5498,7 +5499,9 @@ class Evaluator {
         );
       }
     }
-    return resolved == null ? null : printExpression(resolved);
+    return resolved == null
+        ? null
+        : BindingResolver.printed(resolved, expression);
   }
 
   // -------------------------------------------------------------------------
@@ -6266,7 +6269,7 @@ class Evaluator {
               requireState: false,
               isNewState: true,
             );
-      final source = next == null ? null : printExpression(next);
+      final source = next == null ? null : BindingResolver.printed(next, value);
       if (source == null) {
         analysis.broken = true;
       } else {

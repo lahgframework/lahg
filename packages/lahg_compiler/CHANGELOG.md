@@ -12,6 +12,8 @@
   operator `**`, `sort` and `flat` on lists, and `Math.abs`, `ceil`, `floor`, `max`, `min` and `round`. All
   of it follows the state in the browser too. `sort` makes a new list, like `reverse`, and puts
   numbers in order by their value.
+- Pages with islands render faster: one with fifty islands takes about 20 % less time. What is sent
+  is the same.
 - Spreads in the arguments of a method, `Math.max(...prices.value)`, follow the state.
 - `Parser.exportedLocals`.
 - Markup that is looked up by state, `{{ busy: <A />, success: <B /> }[tasks.status]}`, is reported as

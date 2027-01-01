@@ -101,10 +101,11 @@ export default ({ params }) => <main><style>{`body { margin: 0; } div { height: 
     test('clicks on a page that is fading in', () async {
       String page(String name, String next) =>
           '''
+import './fade.css';
+
 function $name() {
   return (
     <main>
-      <style>{'@view-transition { navigation: auto; } ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.6s; }'}</style>
       <h1>$name</h1>
       <a href="$next">Next</a>
     </main>
@@ -113,6 +114,12 @@ function $name() {
 export default $name;
 ''';
       final server = await serveFiles({
+        // In the head: Chrome may draw the page before it has read its body,
+        // and reports an error when nothing allows the fade by then.
+        'views/fade.css': '''
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.6s; }
+''',
         'views/one.lah': page('One', '/two'),
         'views/two.lah': page('Two', '/one'),
       }, clientRuntime: runtime);
