@@ -269,6 +269,45 @@ void main() {
     expect(box['documentation'], hover['contents']);
   });
 
+  test('knows the server functions and pages', () async {
+    File('${root.path}/app.dart')
+        .writeAsStringSync("void f(app) {\n  app.rpc('tasks.list', g);\n}\n");
+    Directory('${root.path}/views').createSync();
+    File('${root.path}/views/about.lah').writeAsStringSync('');
+    await start(snippets: true);
+    open(
+      'p.lah',
+      "const a = cycle.query('tasks.lost');\nconst b = <a href=\"/about\">a</a>;\n",
+    );
+    final items =
+        await editor.ask('textDocument/completion', at('p.lah', 0, 29)) as List;
+    final list = items.single as Map;
+    expect(list['label'], 'tasks.list');
+    expect(list['textEdit'], {
+      'range': {
+        'start': {'line': 0, 'character': 23},
+        'end': {'line': 0, 'character': 33},
+      },
+      'newText': 'tasks.list',
+    });
+    expect(
+      editor.diagnostics[uri('p.lah')]!.map((d) => (d as Map)['message']),
+      contains(
+        'there is no server function "tasks.lost"\n'
+        'did you mean "tasks.list"?',
+      ),
+    );
+
+    final page =
+        await editor.ask('textDocument/definition', at('p.lah', 1, 22)) as Map;
+    expect(page['uri'], uri('views/about.lah'));
+    open('q.lah', "const a = cycle.query('tasks.list');\n");
+    final function =
+        await editor.ask('textDocument/definition', at('q.lah', 0, 29)) as Map;
+    expect(function['uri'], uri('app.dart'));
+    expect((function['range'] as Map)['start'], {'line': 1, 'character': 10});
+  });
+
   test('formats, and leaves alone what does not parse', () async {
     await start();
     Future<Object?> format() => editor.ask('textDocument/formatting', {

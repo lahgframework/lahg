@@ -858,8 +858,12 @@ Lahg warning: there is no server function "tasks.ad", did you mean "tasks.add"? 
 It says so, too, when nothing answers the address in `cycle.navigator.to('/taks/:id', …)`.
 An address that is worked out, and not written there as a text, is not checked.
 
-`lahg analyze` and the editor do not know the functions and routes, and say nothing about
-names. They report what `cycle` does not take, such as an option `relod` or a `reset` of a state the
+`lahg analyze` and the editor read the names of functions and routes from your Dart code, without
+running it. They warn when a name is almost that of another one, as LAHG2007 for a function and
+LAHG2008 for an address, also in `href` and `action`. A name that is like no other may come from a
+package, so they leave that to the server. The editor proposes the names, too.
+
+Both report what `cycle` does not take, such as an option `relod` or a `reset` of a state the
 component does not have, or a place in an address without a value, as the error LAHG1018. `lahg build` fails for it.
 
 ### Fields that are filled in already

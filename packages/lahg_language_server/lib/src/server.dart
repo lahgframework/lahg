@@ -306,7 +306,22 @@ class LanguageServer {
               },
             ],
           if (suggestion.isFirst) 'sortText': '0${suggestion.label}',
-          if (suggestion.snippet case final snippet? when _takesSnippets) ...{
+          if (suggestion.start case final start?)
+            'textEdit': {
+              'range': {
+                'start': _positionAt(document.text, start),
+                // All of the old name goes, also what is behind the cursor.
+                'end': _positionAt(
+                  document.text,
+                  RegExp(r'[\w./:*-]*')
+                      .matchAsPrefix(document.text, offset)!
+                      .end,
+                ),
+              },
+              'newText': suggestion.insert,
+            }
+          else if (suggestion.snippet case final snippet?
+              when _takesSnippets) ...{
             'insertText': snippet,
             'insertTextFormat': 2,
           } else if (suggestion.insert != suggestion.label)
@@ -340,6 +355,17 @@ class LanguageServer {
     final at = _at(arguments);
     if (at == null) return null;
     final (document, offset) = at;
+    if (nameAt(document.project, document.text, offset) case final named?) {
+      final function = named.function;
+      if (function == null) return _location(named.page!, null);
+      final text = document.project.textOf(function.file);
+      if (text == null || text.length < function.offset) return null;
+      final at = _positionAt(text, function.offset);
+      return {
+        'uri': File(function.file).uri.toString(),
+        'range': {'start': at, 'end': at},
+      };
+    }
     // Positions of an older version would point at the wrong text.
     final names = document.project.module(document.path)?.names;
     if (names == null) return null;

@@ -5,6 +5,8 @@ import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
 
+import 'application.dart';
+import 'dart_code.dart';
 import 'foreign.dart';
 import 'imports.dart';
 import 'module.dart';
@@ -227,6 +229,88 @@ class LahgProject {
 
   static const _otherFolders = {'build', 'node_modules'};
 
+  final Map<String, (DateTime, int, DartNames)> _dart = {};
+  final _declared = Expando<List<DeclaredRoute>>();
+
+  /// The server functions and pages of the application, as its files on disk
+  /// have them: nothing is run to find out.
+  ///
+  /// Functions of `lahg_*` packages are not among them, and neither is what
+  /// gets its name while the server runs.
+  Application get application {
+    final names = DartNames();
+    final libraries = [
+      root,
+      for (final MapEntry(key: name, value: lib) in packages.entries)
+        // What has nothing to do with a server needs no reading.
+        if (!name.startsWith('lahg_') &&
+            (textOf('${File(lib).parent.path}/pubspec.yaml') ?? '').contains(
+              'lahg_server',
+            ))
+          lib,
+    ];
+    for (final library in libraries) {
+      for (final file in filesIn(library, '.dart')) {
+        if (file.startsWith('$root/test/')) continue;
+        if (_namesIn(file) case final found?) names.addAll(found);
+      }
+    }
+    return Application(names, _pages());
+  }
+
+  DartNames? _namesIn(String file) {
+    try {
+      final stat = File(file).statSync();
+      if (_dart[file] case (final stamp, final size, final known)
+          when stamp == stat.modified && size == stat.size) {
+        return known;
+      }
+      final names = DartNames.of(file, File(file).readAsStringSync());
+      _dart[file] = (stat.modified, stat.size, names);
+      return names;
+    } on FileSystemException {
+      return null; // gone in the meantime, or no text
+    }
+  }
+
+  /// The files in `views`, by the address they are opened with.
+  Map<String, String> _pages() {
+    final views = '$root/views/';
+    final found = <String, String>{};
+    for (final file in filesIn('$root/views', '.lah')) {
+      final name = file.substring(views.length, file.length - '.lah'.length);
+      final isPrivate = name
+          .split('/')
+          .any((part) => part.startsWith('_') || part == 'data');
+      if (isPrivate || name == '404' || name == '500') continue;
+      final routes = switch (module(file)) {
+        null => const <DeclaredRoute>[],
+        final page => _declared[page] ??= _routesOf(page),
+      };
+      for (final route in routes) {
+        found[route.pattern] = route.file == null
+            ? file
+            : '$root/${route.file}';
+      }
+      if (routes.isNotEmpty) continue;
+      final address = name == 'index'
+          ? ''
+          : name.endsWith('/index')
+          ? name.substring(0, name.length - '/index'.length)
+          : name;
+      found['/$address'] = file;
+    }
+    return found;
+  }
+
+  static List<DeclaredRoute> _routesOf(SourceModule page) {
+    try {
+      return ModuleMetadata.parse(page.text, file: page.path).routes;
+    } on Exception {
+      return const []; // which is reported in that file
+    }
+  }
+
   /// The packages the application depends on, with the folder that their
   /// `package:` imports begin at. It is not one of them itself.
   Map<String, String> get packages {
@@ -322,6 +406,35 @@ class LahgProject {
                 : null,
           ),
         );
+      }
+    }
+    if (names.functions.isNotEmpty || names.addresses.isNotEmpty) {
+      final application = this.application;
+      for (final (name, span) in names.functions) {
+        if (application.intendedFunction(name) case final meant?) {
+          found.add(
+            _warning(
+              file,
+              span,
+              LahgErrorCodes.unknownFunction,
+              'there is no server function "$name"',
+              suggestion: 'did you mean "$meant"?',
+            ),
+          );
+        }
+      }
+      for (final (address, span) in names.addresses) {
+        if (application.intendedPage(address) case final meant?) {
+          found.add(
+            _warning(
+              file,
+              span,
+              LahgErrorCodes.unknownPage,
+              'there is no page "$address"',
+              suggestion: 'did you mean "$meant"?',
+            ),
+          );
+        }
       }
     }
     for (final reference in names.references) {

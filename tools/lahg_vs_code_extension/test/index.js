@@ -211,6 +211,11 @@ async function testPicking(folder) {
   await pick(card.document, '<Card');
   await until('the import', () => card.document.getText().startsWith("import Card from '../components/card.lah';"));
   await card.document.save();
+
+  // A name with a dot is replaced as a whole.
+  const query = await open(folder, 'query.lah', "const a = (cycle) => cycle.query('tasks.li|');\n");
+  await pick(query.document, "cycle.query('tasks.list')");
+  await query.document.save();
 }
 
 /** Commands run in the folder of the open file's project. */

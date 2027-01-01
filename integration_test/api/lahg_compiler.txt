@@ -458,6 +458,8 @@ abstract final class LahgErrorCodes
   static const String unexpectedToken
   static const String unexpectedTokenInJsx
   static const String unknownAttribute
+  static const String unknownFunction
+  static const String unknownPage
   static const String unserializableState
   static const String unsupportedFeature
   static const String unterminatedString

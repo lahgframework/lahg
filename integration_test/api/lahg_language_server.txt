@@ -20,6 +20,7 @@ class Explanation
   final int end
   final int start
 class LahgProject
+  Application get application
   LahgProject(Directory root)
   List<Diagnostic> check(String path, {bool page = false})
   List<String> filesIn(String folder, String extension)
@@ -46,6 +47,8 @@ class ModuleNames
   Reference? referenceAt(int offset)
   final LexicalScope module
   final List<(JsxElementNode, Declaration?)> elements
+  final List<(String, SourceSpan)> addresses
+  final List<(String, SourceSpan)> functions
   final List<JsxElementNode> scripts
   final List<JsxNameAttribute> lost
   final List<JsxNameAttribute> scriptAttributes
@@ -67,7 +70,7 @@ class SourceModule
   final String text
   final bool hasDefault
 class Suggestion
-  Suggestion(String label, SuggestionKind kind, {String? detail, String? insert, String? snippet, bool isFirst = false, TextInsert? import, String? explanation})
+  Suggestion(String label, SuggestionKind kind, {String? detail, String? insert, String? snippet, bool isFirst = false, TextInsert? import, String? explanation, int? start})
   final String insert
   final String label
   final String? detail
@@ -76,6 +79,7 @@ class Suggestion
   final SuggestionKind kind
   final TextInsert? import
   final bool isFirst
+  final int? start
 enum SuggestionKind
   SuggestionKind()
   value SuggestionKind attribute

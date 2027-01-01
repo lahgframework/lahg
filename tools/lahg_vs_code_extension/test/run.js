@@ -26,6 +26,7 @@ dependencies:
   lahg_server:
     path: ${server}
 `);
+write('app/lib/functions.dart', "void functions(app) {\n  app.rpc('tasks.list', list);\n  app.rpc('tasks.add', add);\n}\n");
 write('app/components/card.lah', 'function Card({ title }) {\n  return <b>{title}</b>;\n}\n\nexport default Card;\n');
 write('app/views/index.lah', "import Card from '../components/card.lah';\n\nfunction Home() {\nreturn <Card title={missing} />;\n}\n\nexport default Home;\n");
 

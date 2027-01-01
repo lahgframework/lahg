@@ -803,7 +803,7 @@ export default Card;
 
     test('nothing where no name belongs', () {
       for (final text in [
-        '<a href="|', "cycle.query('|", '<p>Hello |', '// |', '<a href=|', //
+        '<a title="|', "cycle.query('|", '<p>Hello |', '// |', '<a href=|', //
       ]) {
         expect(at(text), isEmpty, reason: text);
       }

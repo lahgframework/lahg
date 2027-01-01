@@ -153,7 +153,7 @@ packages:
     source: path
     version: "2.2.0"
   lahg_core:
-    dependency: transitive
+    dependency: "direct main"
     description:
       path: "../lahg_core"
       relative: true

@@ -11,6 +11,9 @@ dependencies:
   lahg_compiler:
     path: ../lahg_compiler
     version: ^2.2.0
+  lahg_core:
+    path: ../lahg_core
+    version: ^2.2.0
   lahg_dom:
     path: ../lahg_dom
     version: ^2.2.0

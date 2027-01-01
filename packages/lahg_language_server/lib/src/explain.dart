@@ -4,7 +4,10 @@ library;
 
 import 'package:lahg_compiler/lahg_compiler.dart';
 
+import 'application.dart';
+import 'comment.dart';
 import 'completion.dart';
+import 'dart_code.dart';
 import 'members.dart';
 import 'module.dart';
 import 'needs.dart';
@@ -69,13 +72,45 @@ Explanation? explanationAt(
             ? builtinSummaries[word]
             : null;
       }
-    case PlaceKind.text ||
-        PlaceKind.value ||
-        PlaceKind.string ||
-        PlaceKind.nothing:
+    case PlaceKind.value || PlaceKind.string:
+      final named = nameAt(project, text, offset);
+      if (named == null) return null;
+      final (:function, :page, :start, :end) = named;
+      return Explanation(
+        function != null
+            ? explainFunction(function, sourceOf(project, function.file))
+            : 'The page *${sourceOf(project, page!)}*',
+        start,
+        end,
+      );
+    case PlaceKind.text || PlaceKind.nothing:
       return null;
   }
   return found == null ? null : Explanation(found, from, to);
+}
+
+/// The server function that the text in quotes at [offset] names, or the file
+/// of the page; `null` when it names neither.
+({ServerFunctionName? function, String? page, int start, int end})? nameAt(
+  LahgProject project,
+  String text,
+  int offset,
+) {
+  final place = Place.at(text, offset);
+  final kind = namedAt(text, place);
+  if (kind == null || kind == NameKind.service) return null;
+  final start = place.start;
+  final end = text.indexOf(text[start - 1], start);
+  if (end < 0) return null;
+  final name = text.substring(start, end);
+  final application = project.application;
+  final function = kind == NameKind.function
+      ? application.functions[name]
+      : null;
+  final page = kind == NameKind.function ? null : application.fileOf(name);
+  return function == null && page == null
+      ? null
+      : (function: function, page: page, start: start, end: end);
 }
 
 /// Where the word at [offset] begins and ends, made of [letters].
@@ -105,10 +140,10 @@ String? explain(LahgProject project, String path, Declaration declaration) {
   final component = ModuleNames.isComponent(declaration.name)
       ? propsOf(project, path, declaration)
       : null;
-  final comment = _commentAbove(text, span.start.offset);
+  final comment = commentAbove(text, span.start.offset);
   return [
     '```lahg\n${_signature(text, span.start.offset)}\n```',
-    if (comment.isNotEmpty) _markdown(comment),
+    if (comment.isNotEmpty) markdownOf(comment),
     if (component != null) ...[
       if (component.needs.isNotEmpty)
         'Needs ${component.needs.map(_needed).join('; ')}.',
@@ -116,7 +151,7 @@ String? explain(LahgProject project, String path, Declaration declaration) {
         if (prop.values.isNotEmpty) '`${prop.name}` is ${_oneOf(prop.values)}.',
     ],
     if (target.path != LahgRuntime.normalizePath(path))
-      '*${_sourceOf(project, target.path)}*',
+      '*${sourceOf(project, target.path)}*',
   ].join('\n\n');
 }
 
@@ -135,7 +170,7 @@ String? explainProp(
   final text = project.module(target.path)?.text ?? '';
   final comment = target.span == null
       ? ''
-      : _commentAbove(text, target.span!.start.offset);
+      : commentAbove(text, target.span!.start.offset);
   final need = component!.needs
       .where((need) => need.names.contains(name))
       .firstOrNull;
@@ -157,7 +192,7 @@ String? explainProp(
           ? '`${declaration.name}` needs it.'
           : '`${declaration.name}` needs ${_needed(need)}.',
     if (prop.values.isNotEmpty) 'It is ${_oneOf(prop.values)}.',
-    if (said.isNotEmpty) _markdown(said),
+    if (said.isNotEmpty) markdownOf(said),
   ].join('\n\n');
 }
 
@@ -170,47 +205,6 @@ String _oneOf(List<String> values) =>
     'one of ${values.map((value) => "`'$value'`").join(', ')}';
 
 final _sentences = RegExp(r'(?<=[.?!])\s+(?=[A-Z`])');
-
-/// The comment right above the line that [offset] of [text] is in, without
-/// its slashes; empty when there is none.
-String _commentAbove(String text, int offset) {
-  final lines = text
-      .substring(0, text.lastIndexOf('\n', offset) + 1)
-      .trimRight()
-      .split('\n');
-  // An empty line in between: the comment is about something else.
-  final gap = text
-      .substring(0, text.lastIndexOf('\n', offset) + 1)
-      .substring(lines.join('\n').length);
-  if ('\n'.allMatches(gap).length > 1) return '';
-  final found = <String>[];
-  if (lines.last.trimRight().endsWith('*/')) {
-    for (final line in lines.reversed) {
-      found.insert(
-        0,
-        line
-            .trim()
-            .replaceFirst(RegExp(r'\s*\*+/$'), '')
-            .replaceFirst(RegExp(r'^(/\*+|\*)\s?'), ''),
-      );
-      if (line.trimLeft().startsWith('/*')) break;
-      if (line.contains('/*')) return ''; // behind code
-    }
-  } else {
-    for (final line in lines.reversed) {
-      final comment = RegExp(r'^\s*//+ ?(.*)$').firstMatch(line.trimRight());
-      if (comment == null) break;
-      found.insert(0, comment[1]!);
-    }
-  }
-  return found.join('\n').replaceFirst('@internal', '').trim();
-}
-
-/// [comment] as Markdown, which would take `<button>` for HTML.
-String _markdown(String comment) => comment.splitMapJoin(
-  RegExp('`[^`]*`'),
-  onNonMatch: (text) => text.replaceAll('<', r'\<'),
-);
 
 /// The declaration at [offset] of [text], without its body.
 String _signature(String text, int offset) {
@@ -250,7 +244,7 @@ int _closing(String text, int open) {
 }
 
 /// [file] as one would write it: in its package, or in the application.
-String _sourceOf(LahgProject project, String file) {
+String sourceOf(LahgProject project, String file) {
   for (final MapEntry(key: name, value: lib) in project.packages.entries) {
     if (file.startsWith('$lib/')) {
       return 'package:$name/${file.substring(lib.length + 1)}';
