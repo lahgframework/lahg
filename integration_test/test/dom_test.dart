@@ -272,6 +272,80 @@ window.confirm = (text) => { window.asked.push(text); return window.answer; }'''
   );
 
   test(
+    'an element says when it comes into view, and when it leaves it',
+    skip: findBrowser() == null ? 'needs Chrome' : null,
+    () async {
+      final server = await serveFiles({
+        'views/index.lah': r'''
+function Box({ name, onSeen }, cycle) {
+  const isIn = cycle.state(false);
+  return (
+    <div id={name} style={{ height: 100 }}
+      onEnterView={() => { isIn.value = true; onSeen(name); }}
+      onLeaveView={() => isIn.value = false}>
+      {isIn.value ? 'in' : 'out'}
+    </div>
+  );
+}
+
+function Page(props, cycle) {
+  const log = cycle.state('');
+  const extra = cycle.state([]);
+  const wanted = cycle.state(true);
+  const once = cycle.state(0);
+  const add = (name) => { log.value += name + ' '; };
+  return (
+    <main>
+      <title>View</title>
+      <p id="log" style={{ position: 'fixed' }}>{log.value}</p>
+      <p id="once" style={{ position: 'fixed', top: 40 }}>{once.value}</p>
+      <button id="add" style={{ position: 'fixed', top: 80 }} onClick={() => extra.value = [...extra.value, 'extra']}>Add</button>
+      <Box name="top" onSeen={add} />
+      <div style={{ height: 3000 }} />
+      <Box name="far" onSeen={add} />
+      <section style={{ height: 10 }} onEnterView={() => { if (wanted.value) { once.value++; wanted.value = false; } }} />
+      {extra.value.map((name) => <Box key={name} name={name} onSeen={add} />)}
+    </main>
+  );
+}
+export default Page;
+''',
+      }, clientRuntime: await buildClientRuntime());
+      final browser = await openBrowser();
+      await browser.open('${server.uri('/')}');
+      Future<void> shows(String id, String text) => browser.until(
+        'document.getElementById("$id")?.textContent.trim() === "$text"',
+      );
+      Future<void> scrollTo(String y) => browser.eval('scrollTo(0, $y)');
+
+      // Those in view hear it as soon as the page is there, and no others.
+      await shows('top', 'in');
+      await shows('log', 'top');
+      expect(await browser.text('#far'), 'out');
+
+      await scrollTo('document.body.scrollHeight');
+      await shows('far', 'in');
+      await shows('top', 'out');
+      await shows('log', 'top far');
+      await shows('once', '1');
+
+      await scrollTo('0');
+      await shows('top', 'in');
+      await shows('far', 'out');
+      await scrollTo('document.body.scrollHeight');
+      await shows('log', 'top far top far');
+      await shows('once', '1');
+
+      // One that the browser makes is watched as well.
+      await browser.click('#add');
+      await browser.eval('scrollTo(0, document.body.scrollHeight)');
+      await shows('extra', 'in');
+      expect(browser.messages, isEmpty);
+      expect(browser.errors, isEmpty);
+    },
+  );
+
+  test(
     'a handler sees the window as it is when it runs',
     skip: findBrowser() == null ? 'needs Chrome' : null,
     () async {

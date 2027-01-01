@@ -342,8 +342,8 @@ const _attributesOf = {
   'iframe': ['src', 'width', 'height', 'loading'],
   'img': ['src', 'alt', 'width', 'height', 'loading', 'srcSet', 'sizes'],
   'input': [
-    'type', 'name', 'value', 'defaultValue', 'placeholder', 'min', 'max', //
-    'step', 'minLength', 'maxLength', 'pattern', 'autoComplete',
+    'type', 'name', 'value', 'placeholder', 'min', 'max', 'step', //
+    'minLength', 'maxLength', 'pattern', 'autoComplete',
   ],
   'input!': ['checked', 'disabled', 'readOnly', 'required', 'multiple'],
   'label': ['htmlFor'],
@@ -372,5 +372,6 @@ const _events = [
   'onMouseLeave', 'onPointerDown', 'onPointerMove', 'onPointerUp',
   'onDoubleClick', 'onContextMenu', 'onWheel', 'onScroll', 'onPaste',
   'onDragStart', 'onDragOver', 'onDrop', 'onDragEnd', 'onToggle',
-  'onBeforeToggle', 'onLoad', 'onError',
+  'onBeforeToggle', 'onLoad', 'onError', 'onEnterView',
+  'onLeaveView',
 ];

@@ -211,6 +211,10 @@ abstract final class LahgErrorCodes {
   /// `.jsx` or an `.html` file. A warning for the script of another site.
   static const String foreignCode = 'LAHG2004';
 
+  /// A warning: an attribute of an element that browsers do not know, such as
+  /// `defaultValue`.
+  static const String unknownAttribute = 'LAHG2005';
+
   /// A warning: handler cannot be derived for the browser.
   static const String nonAnalyzableHandler = 'LAHG2001';
 }

@@ -298,8 +298,10 @@ lahg.use((request, next) async {
 An exception thrown anywhere — middleware or handler — that no middleware
 catches is offered to `lahg.onError((request, error, stackTrace) => result)`
 handlers, then mapped: `ApiException` to its status with a JSON envelope,
-`NotFoundException` to `404.lah`, anything else to
-`500.lah` or plain text. An error page that fails itself is replaced
+`NotFoundException` to `404.lah`, as well as the `ApiException.notFound()` of `data:` when a
+page is asked for and not JSON, anything else to
+`500.lah` or plain text. `data:` is asked for error pages as for others; when that fails,
+the page is shown without. An error page that fails itself is replaced
 by plain text. A failure after part of a chunked body was sent drops the
 connection, so it never looks like a complete answer.
 

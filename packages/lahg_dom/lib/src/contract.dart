@@ -274,6 +274,8 @@ const Map<String, DomReach> domEvents = {
   'loadedmetadata': .own,
   'visibilitychange': .bubbles,
   'fullscreenchange': .bubbles,
+  'enterview': .own,
+  'leaveview': .own,
   'resize': .window,
   'online': .window,
   'offline': .window,
@@ -294,6 +296,10 @@ const Set<String> commonEvents = {
   'blur',
   'close',
 };
+
+/// The events that LAHG adds to those of the browser: a part of the element
+/// comes into view, and none of it is in view any more.
+const Set<String> viewEvents = {'enterview', 'leaveview'};
 
 /// Events that the browser does not wait for, so `preventDefault()` comes too
 /// late for them.

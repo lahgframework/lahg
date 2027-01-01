@@ -632,6 +632,10 @@ void _reactions() {
   const n = 'const n = cycle.state(1); const f = () => n.set(2);';
   String body(String call) => '$n $call; return <p>{n.value}</p>;';
   _refuses(body("cycle.on('tap', f)"), 'knows no event "tap"');
+  _refuses(
+    body("cycle.on('enterview', f)"),
+    'is about one element: give that one onEnterView',
+  );
   _refuses(body("cycle.on('onKeyDown', f)"), 'but "keydown"');
   _refuses(body("cycle.on('keydown', f, { key: 'Esc' })"), 'is no key');
   _refuses(body("cycle.on('click', f, { key: 'Enter' })"), 'only keydown and');

@@ -531,6 +531,70 @@ void main() {
       expect((await server.get('/denied')).status, 403);
     });
 
+    test('what page data does not find', () async {
+      const files = {
+        'views/item.lah':
+            "export const route = '/item/:id';\n"
+            'export default ({ name }) => <h1>{name}</h1>;',
+      };
+      Map<String, Object?> data(
+        String page,
+        Map<String, String> params,
+        Map<String, String> query,
+      ) => switch (params['id']) {
+        null || 'tea' => {'name': 'Tea', 'shop': 'Voltra'},
+        'gone' => throw NotFoundException('gone'),
+        'mine' => throw ApiException.forbidden(),
+        _ => throw ApiException.notFound('no such item'),
+      };
+
+      final server = await serve(
+        files: {
+          ...files,
+          'views/404.lah':
+              'export default ({ shop }) => <h1>Lost in {shop}</h1>;',
+        },
+        data: data,
+        routes: (lahg) => lahg.get(
+          '/api-like',
+          handler: (r, p) => throw ApiException.notFound('no such row'),
+        ),
+      );
+      expect((await server.get('/item/tea')).body, contains('<h1>Tea</h1>'));
+      for (final path in ['/item/x', '/item/gone', '/nowhere']) {
+        final page = await server.get(path, {'accept': 'text/html'});
+        expect(page.status, 404, reason: path);
+        expect(page.body, contains('Lost in Voltra'), reason: path);
+      }
+      // Who asks for JSON gets it, with what was wrong.
+      final json = await server.get('/item/x', {'accept': 'application/json'});
+      expect((json.status, _code(json)), (404, 'not_found'));
+      expect(json.body, contains('no such item'));
+      // Other failures, and those of routes, are what they were.
+      expect(_code(await server.get('/item/mine')), 'permission_denied');
+      expect(_code(await server.get('/api-like')), 'not_found');
+
+      // The data may be what does not work.
+      final failing = await serve(
+        files: {
+          ...files,
+          'views/404.lah':
+              'export default ({ shop }) => <h1>Lost {shop}!</h1>;',
+          'views/500.lah':
+              'export default ({ shop }) => <h1>Sorry {shop}!</h1>;',
+        },
+        data: (page, params, query) => throw StateError('no database'),
+      );
+      expect((await failing.get('/nothing')).body, contains('<h1>Lost !</h1>'));
+      final sorry = await failing.get('/item/tea');
+      expect(sorry.status, 500);
+      expect(sorry.body, contains('<h1>Sorry !</h1>'));
+
+      final plain = await serve(files: files, data: data);
+      final missing = await plain.get('/item/x');
+      expect((missing.status, missing.body), (404, 'Not Found'));
+    });
+
     test('custom 404 and 500 pages', () async {
       final server = await serve(
         routes: routes,

@@ -92,6 +92,36 @@ export default P;
       );
     });
 
+    test('an attribute of another framework does nothing', () {
+      const code = 'LAHG2005';
+      expect(
+        check('''
+function P({ q }, cycle) {
+  const t = cycle.state('');
+  return (
+    <form>
+      <input name="q" defaultValue={q} />
+      <input type="checkbox" defaultChecked />
+      <input value={q} checked onInput={(e) => t.value = e.target.value} />
+      <Field defaultValue={q} />
+      <p>{t.value}</p>
+    </form>
+  );
+}
+function Field({ defaultValue }) { return <input value={defaultValue} />; }
+'''),
+        [
+          '5:23 $code defaultValue does nothing: no browser knows it',
+          '6:30 $code defaultChecked does nothing: no browser knows it',
+        ],
+      );
+      final found = project.check(
+        write('p.lah', 'const a = <p defaultValue="1" />;'),
+      );
+      expect(found.single.isError, isFalse);
+      expect(found.single.suggestion, startsWith('write value={…}'));
+    });
+
     test('a module that does not parse has that one problem', () {
       expect(check('function P() {\n  return <p>;\n}'), [
         startsWith('3:2 LAHG1002 missing closing tag'),
