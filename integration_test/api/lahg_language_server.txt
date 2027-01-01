@@ -55,6 +55,7 @@ class ModuleNames
   final List<(String, SourceSpan)> duplicates
   final List<(String, SourceSpan)> early
   final List<(String, SourceSpan)> functions
+  final List<(String, SourceSpan)> unknownCases
   final List<(String, SourceSpan)> unknownMath
   final List<(String, SourceSpan)> unknownMethods
   final List<(String, SourceSpan)> unusedLists
@@ -64,9 +65,11 @@ class ModuleNames
   final List<LexicalScope> scopes
   final List<Reference> references
   final List<SourceSpan> unusedMarkup
+  final List<SourceSpan> withoutError
   final List<Statement> statements
   static bool isComponent(String name)
   static const Map<String, String> lostAttributes
+  static const Set<String> statuses
 class Reference
   Reference(String name, SourceSpan span, Declaration? declaration, {bool live = false})
   final Declaration? declaration

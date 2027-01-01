@@ -162,6 +162,15 @@ class ModuleNames {
   /// Every `Math.name` that there is not.
   final List<(String, SourceSpan)> unknownMath = [];
 
+  /// Every case in `tasks.view({ … })` that is no status.
+  final List<(String, SourceSpan)> unknownCases = [];
+
+  /// Every `tasks.view({ … })` that shows nothing after a failure.
+  final List<SourceSpan> withoutError = [];
+
+  /// The statuses of a query and of an action, each a case of `view`.
+  static const statuses = {'idle', 'busy', 'error', 'success'};
+
   /// Every call of a method that there is not, as far as the code says what
   /// it is called on.
   final List<(String, SourceSpan)> unknownMethods = [];
@@ -503,6 +512,7 @@ class ModuleNames {
       case CallExpression(:final callee, :final arguments):
         _named(callee, arguments, expression.span);
         _method(expression);
+        _view(expression);
         _expression(callee);
         final name = switch (callee) {
           IdentifierExpression(:final name) => name,
@@ -576,6 +586,42 @@ class ModuleNames {
       }
     }
   }
+
+  /// Notes what is wrong with the cases of [call], when it is one of `view`.
+  void _view(CallExpression call) {
+    if (call
+        case CallExpression(
+          callee: MemberExpression(
+            :final object,
+            property: LiteralExpression(value: 'view'),
+            computed: false,
+          ),
+          arguments: [ObjectExpression(:final properties)],
+          :final span?,
+        )
+        when _hasStatus(object)) {
+      final unknown = [
+        for (final MapEntry(key: name, :value) in properties.entries)
+          if (!statuses.contains(name)) (name, value.span ?? span),
+      ];
+      unknownCases.addAll(unknown);
+      if (unknown.isEmpty && !properties.containsKey('error')) {
+        withoutError.add(span);
+      }
+    }
+  }
+
+  /// Whether [expression] is a query or an action, or one row of that.
+  bool _hasStatus(Expression expression) => switch (expression) {
+    CallExpression(
+      callee: MemberExpression(
+        :final object,
+        property: LiteralExpression(value: 'of'),
+      ),
+    ) =>
+      _isMade(object, 'action'),
+    _ => _isMade(expression, 'query') || _isMade(expression, 'action'),
+  };
 
   /// Notes [call] when it is one of a method that there is not.
   void _method(CallExpression call) {

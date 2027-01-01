@@ -1897,13 +1897,15 @@ Future<void> _resolveQuery(
       'status': status,
       'data': data,
       'error': error,
+      // What `view` tells "idle" from "busy" by.
+      if (status == 'busy') 'asked': true,
     };
   }
 
   final before = state[query.key];
   final data = before is Map ? before['data'] : null;
   // After a failure there is nothing to show meanwhile.
-  if (before is Map && before['status'] == 'error') put('busy', data);
+  if (before case {'status': 'busy' || 'error'}) put('busy', data);
 
   final name = _queryName(query);
   final _Answer answer;

@@ -4,6 +4,7 @@ library;
 import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
+import 'package:lahg_core/lahg_core.dart' show closestName;
 
 import 'application.dart';
 import 'dart_code.dart';
@@ -611,6 +612,28 @@ class LahgProject {
         LahgErrorCodes.unusedResult,
         'this markup is not shown',
         suggestion: 'write "return" before it',
+      );
+    }
+    for (final (name, span) in names.unknownCases) {
+      final meant = closestName(name, ModuleNames.statuses);
+      yield _warning(
+        file,
+        span,
+        LahgErrorCodes.incompleteView,
+        'view() has no case "$name", and never shows this',
+        suggestion: meant == null
+            ? 'there are ${ModuleNames.statuses.join(', ')}'
+            : 'did you mean "$meant"?',
+      );
+    }
+    for (final span in names.withoutError) {
+      yield _warning(
+        file,
+        span,
+        LahgErrorCodes.incompleteView,
+        'this view() shows nothing after a failure',
+        suggestion:
+            'add error: (problem) => <p role="alert">{problem.message}</p>',
       );
     }
     for (final (name, span) in names.unusedLists) {

@@ -218,6 +218,35 @@ export default P;
         );
       });
 
+      test('the cases of a view', () {
+        String shown(String call) =>
+            "const q = cycle.query('a.b'); const a = cycle.action('a.c'); "
+            'return <b>{$call}</b>;';
+        const all = '{ busy: 1, error: (e) => e.message, success: (d) => d }';
+        expect(inBody(shown('q.view($all)')), isEmpty);
+        expect(inBody(shown('a.of(on).view($all)')), isEmpty);
+        expect(inBody(shown('on.view({ up: 1 })')), isEmpty);
+        expect(inBody(shown('q.view({ busy: 1, sucess: (d) => d })')), [
+          'LAHG2013 view() has no case "sucess", and never shows this',
+        ]);
+        for (final target in ['q', 'a', 'a.of(on)']) {
+          expect(inBody(shown('$target.view({ success: (d) => d })')), [
+            'LAHG2013 this view() shows nothing after a failure',
+          ], reason: target);
+        }
+      });
+
+      test('a view that a component returns as it is', () {
+        expect(
+          check(
+            "function P(p, cycle) { const q = cycle.query('a.b'); "
+            'return q.view({ busy: <i>a</i>, error: <b>b</b> }); }\nexport default P;',
+            page: true,
+          ),
+          [contains('LAHG2001 what a component returns depends on {q.status}')],
+        );
+      });
+
       test('a list of exports', () {
         expect(
           check(

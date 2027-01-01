@@ -1419,9 +1419,7 @@ class Evaluator {
       case VariableDeclaration(:final name, :final pattern, :final initializer):
         _execDeclaration(name, pattern, initializer, scope, rc);
       case ReturnStatement(:final expression):
-        if (expression
-            case ConditionalExpression(:final condition) ||
-                LogicalExpression(left: final condition)) {
+        if (_conditionOf(expression) case final condition?) {
           _decides(condition, scope);
         }
         return _Return(
@@ -1482,6 +1480,21 @@ class Evaluator {
     }
     return null;
   }
+
+  /// What decides which value [expression] gives, when it chooses one.
+  static Expression? _conditionOf(Expression? expression) =>
+      switch (expression) {
+        ConditionalExpression(:final condition) => condition,
+        LogicalExpression(:final left) => left,
+        CallExpression(callee: MemberExpression(:final object))
+            when BindingResolver.isView(expression) =>
+          MemberExpression(
+            object,
+            const LiteralExpression('status'),
+            span: expression.span,
+          ),
+        _ => null,
+      };
 
   /// Remembers that [condition] decides what a component returns.
   static void _decides(Expression condition, Scope scope) {
@@ -2210,6 +2223,9 @@ class Evaluator {
       final key = callee.computed
           ? evalExpr(callee.property, scope, rc)
           : (callee.property as LiteralExpression).value;
+      if (key == 'view' && (target is CycleQuery || target is CycleAction)) {
+        return _view(target!, expression, scope, rc);
+      }
       final args = _evalArguments(expression.arguments, scope, rc);
       if (target == null && (rc?.isExample ?? false)) return null;
       // What a callback is given comes out of the list.
@@ -2564,9 +2580,7 @@ class Evaluator {
     if (closure.isExpressionBody) {
       final body = closure.body as Expression;
       if (component != null) {
-        if (body
-            case ConditionalExpression(:final condition) ||
-                LogicalExpression(left: final condition)) {
+        if (_conditionOf(body) case final condition?) {
           _decides(condition, local);
         }
       }
@@ -2946,6 +2960,207 @@ class Evaluator {
         return state.key;
       default:
         return null;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // `tasks.view({ idle, busy, error, success })`
+  // -------------------------------------------------------------------------
+
+  /// The name that [viewCases] gives to the query or the action.
+  static const _viewed = r'$view';
+
+  /// What [call], of `view` of [target], shows during the render.
+  Object? _view(
+    Object target,
+    CallExpression call,
+    Scope scope,
+    RenderContext? rc,
+  ) {
+    final given = call.arguments.firstOrNull;
+    final cases = switch (given) {
+      ObjectExpression(:final properties) => properties,
+      null => null,
+      _ => evalExpr(given, scope, rc),
+    };
+    if (cases is! Map) {
+      throw CycleUseException(
+        'view() takes an object with what to show for each status, such as '
+        'view({ busy: <p>Loading…</p>, success: (data) => <p>{data.name}</p> })',
+        span: call.span,
+      );
+    }
+    final (status, data, failure) = switch (target) {
+      // Nobody has asked it yet: the browser does.
+      CycleQuery(isBusy: true) when cases.containsKey('idle') => (
+        'idle',
+        null,
+        null,
+      ),
+      CycleQuery() => (target.status, target.data, target.failure),
+      _ => ((target as CycleAction).status, null, null),
+    };
+    final chosen = cases[status];
+    final value = chosen is Expression ? evalExpr(chosen, scope, rc) : chosen;
+    return isCallable(value)
+        ? callTarget(value, [status == 'error' ? failure : data], scope, rc)
+        : value;
+  }
+
+  /// The cases of [expression], when that is `tasks.view({ … })` with the
+  /// query or action `tasks`: what each shows, and when. `null` for anything
+  /// else, and when a case is a function that does more than declare and
+  /// return.
+  ///
+  /// Each has a scope of its own, where the parameter of a function stands for
+  /// the data or the error of `tasks`, so that both follow the state.
+  List<ViewCase>? viewCases(
+    Expression expression,
+    Scope scope,
+    RenderContext rc,
+  ) {
+    if (!BindingResolver.isView(expression)) return null;
+    final CallExpression(:callee, :arguments) = expression as CallExpression;
+    final object = (callee as MemberExpression).object;
+    final given = arguments.single as ObjectExpression;
+    // Evaluated again here: a name or a part of something, and no hook.
+    final isNamed = switch (object) {
+      IdentifierExpression() || MemberExpression() => true,
+      CallExpression(
+        callee: MemberExpression(property: LiteralExpression(value: 'of')),
+      ) =>
+        true,
+      _ => false,
+    };
+    if (!isNamed) return null;
+    final Object? target;
+    try {
+      target = evalExpr(object, scope, rc);
+    } on LahgException {
+      return null; // reported where it is rendered
+    }
+    final isQuery = target is CycleQuery;
+    if (!isQuery && target is! CycleAction) return null;
+
+    Expression part(String name) => MemberExpression(
+      const IdentifierExpression(_viewed),
+      LiteralExpression(name),
+      span: object.span,
+    );
+    final waits = isQuery && given.properties.containsKey('idle');
+    final cases = <ViewCase>[];
+    for (final MapEntry(key: name, :value) in given.properties.entries) {
+      final test = switch (name) {
+        // The state of a query is "busy" from the start; the browser adds
+        // `asked` once it is.
+        'idle' when isQuery => LogicalExpression(
+          '&&',
+          part('isBusy'),
+          UnaryExpression('!', part('asked')),
+        ),
+        'busy' when waits => LogicalExpression(
+          '&&',
+          part('isBusy'),
+          part('asked'),
+        ),
+        'idle' => part('isIdle'),
+        'busy' => part('isBusy'),
+        'error' => part('isError'),
+        'success' => part('isSuccess'),
+        _ => null,
+      };
+      if (test == null) continue; // `lahg analyze` warns of it
+      final FunctionClosure? function;
+      switch (value) {
+        case ArrowFunctionExpression(
+          :final params,
+          :final body,
+          :final isExpressionBody,
+        ):
+          function = FunctionClosure(
+            params: params,
+            body: body,
+            isExpressionBody: isExpressionBody,
+            scope: scope,
+          );
+        case IdentifierExpression():
+          final named = scope.lookup(value.name);
+          function = named is FunctionClosure ? named : null;
+        default:
+          function = null;
+      }
+      final local = Scope(function?.scope ?? scope)..tracked = true;
+      _track(local, _viewed, ExpressionOrigin(object, scope));
+      local.define(_viewed, target);
+      if (function == null) {
+        cases.add((test: test, body: value, scope: local));
+        continue;
+      }
+      final argument = part(name == 'error' ? 'error' : 'data');
+      final shown = _bodyOf(function, argument, local, rc);
+      if (shown == null) return null;
+      cases.add((test: test, body: shown, scope: local));
+    }
+    return cases;
+  }
+
+  /// What [function] returns for [argument], after its parameters and
+  /// constants have been declared in [local]; `null` when it does more.
+  Expression? _bodyOf(
+    FunctionClosure function,
+    Expression argument,
+    Scope local,
+    RenderContext rc,
+  ) {
+    final body = function.body;
+    final Expression result;
+    final List<Statement> before;
+    if (body is Expression) {
+      (result, before) = (body, const []);
+    } else {
+      final statements = body as List<Statement>;
+      if (statements.lastOrNull case ReturnStatement(:final expression?)) {
+        result = expression;
+      } else {
+        return null;
+      }
+      before = statements.sublist(0, statements.length - 1);
+      if (!before.every((s) => s is VariableDeclaration)) return null;
+    }
+    // The case may be one that is not shown yet, without any data.
+    final outer = rc.isExample;
+    rc.isExample = true;
+    try {
+      final value = evalExpr(argument, local, rc);
+      final origin = ExpressionOrigin(argument, local);
+      for (final param in function.params) {
+        if (param.rest) return null;
+        final isFirst = param.argIndex == 0;
+        var raw = isFirst ? value : null;
+        if (raw == null && param.defaultValue != null) {
+          raw = evalExpr(param.defaultValue!, local, rc);
+        }
+        final binding = param.binding;
+        if (binding != null) raw = _extract(binding, raw, local, rc);
+        _track(
+          local,
+          param.name,
+          !isFirst
+              ? const FixedOrigin()
+              : binding != null
+              ? originOfBinding(binding, origin, local)
+              : param.defaultValue == null
+              ? origin
+              : MixedOrigin([origin]),
+        );
+        local.define(param.name, raw);
+      }
+      execAll(before, local, null, rc);
+      return result;
+    } on LahgException {
+      return null;
+    } finally {
+      rc.isExample = outer;
     }
   }
 
@@ -3772,6 +3987,24 @@ class Evaluator {
         scope = from;
       }
     }
+    if (child.expression case final CallExpression expression
+        when !child.spread && !_rawTextElements.contains(parent?.name)) {
+      final cases = viewCases(expression, scope, rc);
+      // One status at a time: a block for each, next to each other.
+      if (cases != null && cases.any((c) => _isBlock(c.body, c.scope, rc))) {
+        return _sequence(
+          cases,
+          (c) => _branch(
+            LogicalExpression('&&', c.test, c.body, span: c.body.span),
+            c.scope,
+            pass,
+            rc,
+            island,
+            out,
+          ),
+        );
+      }
+    }
     final conditional = _conditionalPlan(parent, child, scope, rc, island);
     if (conditional != null) {
       return _conditionalBlock(
@@ -4144,10 +4377,7 @@ class Evaluator {
     if (_rawTextElements.contains(parent?.name)) return null;
     final expression = child.expression!;
 
-    // Whether a branch is more than a value the browser can compute.
-    bool isBlock(Expression branch) =>
-        _containsJsx(branch) ||
-        _bindingSource(branch, scope, rc, requireState: false) == null;
+    bool isBlock(Expression branch) => _isBlock(branch, scope, rc);
 
     switch (expression) {
       case LogicalExpression(operator: '&&', :final left, :final right):
@@ -4183,6 +4413,11 @@ class Evaluator {
         return null;
     }
   }
+
+  /// Whether [branch] is more than a value the browser can compute.
+  bool _isBlock(Expression branch, Scope scope, RenderContext rc) =>
+      _containsJsx(branch) ||
+      _bindingSource(branch, scope, rc, requireState: false) == null;
 
   _ConditionalPlan? _ternaryPlan(
     Expression condition,

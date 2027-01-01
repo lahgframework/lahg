@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`view` of `cycle.query` and `cycle.action`** shows one thing for each status:
+  `tasks.view({ idle, busy, error: (problem) => …, success: (list) => … })`. A query is `idle` in the
+  page that is sent and `busy` once the browser has asked; without a case for `idle` it is `busy` from
+  the start. `status`, `isIdle` and `isBusy` are as before.
+- `LahgErrorCodes.incompleteView`, LAHG2013.
 - **More of the syntax of JavaScript:** `export default function App() {}`, `export { a, b as c }`, the
   operator `**`, `sort` and `flat` on lists, and `Math.abs`, `ceil`, `floor`, `max`, `min` and `round`. All
   of it follows the state in the browser too. `sort` makes a new list, like `reverse`, and puts

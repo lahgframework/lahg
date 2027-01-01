@@ -64,6 +64,7 @@ clicked. `lahg analyze`, `lahg build` and the editor warn of it:
 | LAHG2010 | a name that is declared twice in one place: the second one counts |
 | LAHG2011 | a missing comma, as in `[1 2]`, which is read as two items |
 | LAHG2012 | a value that is made and not used: markup without a `return` before it, and `items.sort();`, which makes a new list |
+| LAHG2013 | a [`view`](#one-view-for-each-status) without a case for `error`, or with one that is no status, such as `sucess` |
 
 With `--strict` a warning is a failure. What a value is, is not always known: nothing is said about
 `table.close()`, since `table` may have such a function, and nothing about a prop of a component with
@@ -406,6 +407,7 @@ export default TaskList;
 | `status` | `'busy'` in the page that is sent, then `'success'` or `'error'`; `isBusy`, `isSuccess` and `isError` ask for one of them |
 | `data` | the answer, or `null` before the first one |
 | `error` | `{code, message, status, fields}` after a failure, otherwise `null`; `{tasks.error}` shows the message |
+| `view(cases)` | shows one thing for each status; see [below](#one-view-for-each-status) |
 
 - The input is an object of texts, numbers, booleans, lists and objects. It is part of the
   page, so a visitor can read and change it: the server function checks it.
@@ -485,6 +487,7 @@ export default Tasks;
 | `data` | the last answer, or `null`. It stays while the next run is busy and when that fails |
 | `error` | `{code, message, status, fields}` after a failure, otherwise `null` |
 | `of(key)` | the same for one row of a list: each key has a status, data and error of its own |
+| `view(cases)` | shows one thing for each status, also `finish.of(task.id).view(…)`; see [below](#one-view-for-each-status) |
 
 Four options say what happens after a success, in this order. After a failure none of it
 does. A fifth, `expect`, shows the result [before the answer](#showing-the-result-at-once).
@@ -539,6 +542,48 @@ on, also while it waits for the one before.
 
 [Components](components.md#a-page-that-talks-to-the-server) has a larger example with
 `lahg_ui`, and [Services](services.md) the Dart code behind it.
+
+#### One view for each status
+
+`view` of a query or an action takes what to show for each status, and shows the one that
+counts now:
+
+```jsx
+function TaskList(props, cycle) {
+  const tasks = cycle.query('tasks.list');
+  return (
+    <section>
+      {tasks.view({
+        idle: <p>Your tasks will be here in a moment</p>,
+        busy: <p>Loading…</p>,
+        error: (problem) => <p role="alert">{problem.message}</p>,
+        success: (list) => <ul>{list.map((task) => <li key={task.id}>{task.title}</li>)}</ul>,
+      })}
+    </section>
+  );
+}
+
+export default TaskList;
+```
+
+| | a query | an action |
+|---|---|---|
+| `idle` | in the page that is sent, until the browser asks. Without this case it is `busy` from the start | until the first run |
+| `busy` | until the first answer, and when it is asked again after a failure | while it runs |
+| `error` | after a failure | after a failure |
+| `success` | once there is an answer, also while it is asked again | after a success |
+
+- A case is markup, a value or a function. The function of `success` gets the `data`, that of
+  `error` the `error`, and that of `busy` the `data` from before, or `null`. It may declare
+  constants before its `return`, and no conditions: those go into what it returns.
+- A status without a case shows nothing. `lahg analyze` warns when there is none for `error`, or
+  one that is no status (LAHG2013).
+- Cases without markup also work in attributes:
+  `className={add.view({ busy: 'grey', error: 'red', success: 'green' })}`.
+- Write the cases into the call. Those of a variable are shown as the server chose them.
+- It goes into an element, as above. What a component returns is decided once, on the server, so
+  `return tasks.view({ … })` never changes, and is reported.
+- `status`, `isIdle` and `isBusy` are what they were: a query is `busy` from the start for them.
 
 #### Showing the result at once
 
