@@ -1,5 +1,5 @@
-/* The message at the bottom of the page. Any component shows one by sharing
-   the state "toasts": toasts.value = [{ id, text }], with another id each time. */
+// The message at the bottom of the page. Any component shows one by sharing
+// the state "toasts": toasts.value = [{ id, text }], with another id each time.
 function Toasts(props, cycle) {
   const toasts = cycle.state([], { share: 'toasts' });
 

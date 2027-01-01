@@ -1,6 +1,6 @@
-/* The time that is left. The server says how many seconds, since the clock of
-   a visitor may be wrong, and is asked again when the page comes back into view:
-   browsers slow down the clocks of pages nobody looks at. */
+// The time that is left. The server says how many seconds, since the clock of
+// a visitor may be wrong, and is asked again when the page comes back into view:
+// browsers slow down the clocks of pages nobody looks at.
 function Countdown({ seconds }, cycle) {
   const left = cycle.state(seconds);
   const wasAway = cycle.state(false);

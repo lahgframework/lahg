@@ -1,8 +1,8 @@
 import Icon from './icon.lah';
 import Stars from './stars.lah';
 
-/* One quote at a time. The next one comes after six seconds, unless the mouse
-   is on them or the visitor wants less motion. */
+// One quote at a time. The next one comes after six seconds, unless the mouse
+// is on them or the visitor wants less motion.
 function Testimonials({ testimonials }, cycle) {
   const shown = cycle.state(0);
   const isHeld = cycle.state(false);

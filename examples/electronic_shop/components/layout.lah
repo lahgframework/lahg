@@ -6,11 +6,11 @@ import Header from './header.lah';
 import Icon from './icon.lah';
 import Toasts from './toasts.lah';
 
-/* What every page has: the document with its theme, the header and footer, how
-   far the page is read, the way back to the top, and the messages.
-
-   The theme comes from the server, which reads it from a cookie, so a page is
-   sent in the right colours. */
+// What every page has: the document with its theme, the header and footer, how
+// far the page is read, the way back to the top, and the messages.
+//
+// The theme comes from the server, which reads it from a cookie, so a page is
+// sent in the right colours.
 function Layout({ title, active = '', theme = 'dark', children }, cycle) {
   const isLight = cycle.state(theme === 'light');
   const save = cycle.action('theme.set');

@@ -1,5 +1,5 @@
-/* Moves slower than the page (speed above 0), or a little faster (below 0).
-   It stays where it is for visitors who want less motion. */
+// Moves slower than the page (speed above 0), or a little faster (below 0).
+// It stays where it is for visitors who want less motion.
 function Parallax({ speed, className = '', reveal, hidden = false, children }, cycle) {
   const box = cycle.element();
   const shift = cycle.state(0);
