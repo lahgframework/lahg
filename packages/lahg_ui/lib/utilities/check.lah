@@ -12,6 +12,13 @@ export function required(component, prop, value) {
   }
 }
 
+// What a component is of little use without, though it can be shown. This does
+// nothing here: the editor writes the prop along with the tag, and `lahg
+// analyze` warns when it is missing.
+export function expected(component, prop, value) {
+  return value;
+}
+
 // Whether something is there for a screen reader to call it by.
 export function named(component, children, rest) {
   if (!children && !rest['aria-label'] && !rest['aria-labelledby'] && !rest.title) {

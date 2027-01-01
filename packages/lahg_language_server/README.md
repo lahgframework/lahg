@@ -61,8 +61,9 @@ function Price({ amount, currency = 'IDR' }) {
 export default Price;
 ```
 
-`'name or id'` is for two props of which one is enough, and `named` for a component that needs a
-text or an `aria-label`. What is asked for inside of an `if` is not counted, and neither is a prop
+`required` also throws when the component is rendered; `expected` is the same for the editor only, for
+a prop that the component can be shown without. `'name or id'` is for two props of which one is
+enough, and `named` for a component that needs a text or an `aria-label`. What is asked for inside of an `if` is not counted, and neither is a prop
 only because it has no default.
 
 ## The library

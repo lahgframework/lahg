@@ -5,10 +5,12 @@
 - **Components say by their own name what is missing.** `FormField`, `Combobox`, `DropdownField`,
   `AlertDialog`, `ConfirmDialog` and `ConfirmButton` left that to a component inside of them, so
   the message named `Field` or `Button`.
-- These are required now, as the component does nothing without them: `onConfirm` and `onCancel`
-  of `ConfirmDialog`, `onConfirm` of `ConfirmButton`, `onClose` of `AlertDialog`, `options` and
-  `onChange` of `Combobox`, `items` and `onChange` of `SortableList`, `onSelect` of `Tabs`, `page`
-  of `Pagination`.
+- **`lahg analyze` and the editor warn** (LAHG2006) when a component goes without something it needs.
+  That includes props it can be shown without, but then does nothing: `onConfirm` and `onCancel` of
+  `ConfirmDialog`, `onConfirm` and a text of `ConfirmButton`, `onClose` of `AlertDialog`, `onChange`
+  of `Combobox` and `SortableList`, `onSelect` of `Tabs`, `page` of `Pagination`. What could be
+  rendered before still can.
+- `expected` in `utilities/check.lah`, for such props.
 
 ## 2.1.0
 

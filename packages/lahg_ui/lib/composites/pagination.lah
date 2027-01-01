@@ -1,6 +1,6 @@
 import '../styles/layout.css';
 import Button from '../primitives/button.lah';
-import { required } from '../utilities/check.lah';
+import { expected, required } from '../utilities/check.lah';
 
 // The numbers worth showing: the first, the last, and those around `page`.
 function shownPages(page, pages) {
@@ -12,7 +12,7 @@ function shownPages(page, pages) {
 // address, these are links. With `onPage` the page stays, and `page` may be
 // state.
 function Pagination({ page, pages, href, onPage, label = 'Pages', previousLabel = 'Previous', nextLabel = 'Next', pageLabel = 'Page' }) {
-  required('Pagination', 'page', page);
+  expected('Pagination', 'page', page);
   required('Pagination', 'pages', pages);
   required('Pagination', 'href or onPage', href || onPage);
   if (!href) {

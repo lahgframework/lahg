@@ -1,7 +1,7 @@
 import '../styles/tokens.css';
 import '../styles/sortable.css';
 import Button from '../primitives/button.lah';
-import { required } from '../utilities/check.lah';
+import { expected, required } from '../utilities/check.lah';
 
 // A list to put in order, by dragging or with the buttons of each item. `items`
 // are { id, label }, and `onChange` is told the list in its new order. With a
@@ -9,7 +9,7 @@ import { required } from '../utilities/check.lah';
 function SortableList({ label, items, onChange, id, name, upLabel = 'Move up', downLabel = 'Move down', className }, cycle) {
   required('SortableList', 'label', label);
   required('SortableList', 'items', items);
-  required('SortableList', 'onChange', onChange);
+  expected('SortableList', 'onChange', onChange);
   const own = useId();
   const kind = id || own;
   const list = cycle.element();

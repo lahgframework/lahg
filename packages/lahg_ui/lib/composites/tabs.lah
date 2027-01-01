@@ -1,7 +1,7 @@
 import '../styles/tokens.css';
 import '../styles/tabs.css';
 import Button from '../primitives/button.lah';
-import { required } from '../utilities/check.lah';
+import { expected, required } from '../utilities/check.lah';
 
 // Shows one of several contents. `tabs` are { id, label, content }, `selected`
 // is the `id` of the one to show, and `onSelect` is told another one, also when
@@ -10,7 +10,7 @@ function Tabs({ label, tabs, selected, onSelect, id, className }, cycle) {
   required('Tabs', 'label', label);
   required('Tabs', 'tabs', tabs);
   required('Tabs', 'selected', selected);
-  required('Tabs', 'onSelect', onSelect);
+  expected('Tabs', 'onSelect', onSelect);
   const own = useId();
   const name = id || own;
   const list = cycle.element();

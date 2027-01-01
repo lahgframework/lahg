@@ -145,6 +145,7 @@ const Menu = ({ label, items, name, id = name, href, onSelect, children, ...rest
   if (!href) needed('Menu', 'onSelect', onSelect);
   return <p>{items}</p>;
 };
+export function Tab({ onPick, children, ...rest }) { expected('Tab', 'onPick', onPick); expected('Tab', 'children or aria-label', children); return <b {...rest} />; }
 export function Code({ children }) { needed('Code', 'the code', children); return <i>{children}</i>; }
 export function Save({ children, ...rest }) { named('Save', children, rest); return <b {...rest}>{children}</b>; }
 export function Box({ title, ...rest }) { named('Box', null, rest); return <b {...rest}>{title}</b>; }
@@ -179,6 +180,19 @@ export default Menu;
             '2:34 $code <Save> needs something between its tags or '
                 '"aria-label" or "aria-labelledby" or "title"',
             '2:42 $code <Box> needs "aria-label" or "aria-labelledby"',
+          ],
+        );
+      });
+
+      test('of a component that can be shown without', () {
+        expect(
+          check(
+            "import { Tab } from '../lib/menu.lah';\n"
+            'const a = <p><Tab /><Tab onPick={1} aria-label="x" /></p>;',
+          ),
+          [
+            '2:15 $code <Tab> needs "onPick"',
+            '2:15 $code <Tab> needs something between its tags or "aria-label"',
           ],
         );
       });

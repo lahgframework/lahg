@@ -3,7 +3,7 @@
 ## Unreleased
 
 - LAHG2006 warns of an element or a component that goes without something it needs: an `<img>`
-  without `src` or `alt`, or a prop that the component asks for with `required` or `named` of
+  without `src` or `alt`, or a prop that the component asks for with `required`, `expected` or `named` of
   `package:lahg_ui/utilities/check.lah`. `{...rest}` may have it, so nothing is said then.
 - **Completion writes a tag with what it needs**, `<img src="" alt="" />`, with places to fill in
   for editors that have snippets: `Suggestion.snippet`.
