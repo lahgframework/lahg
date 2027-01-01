@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.1
+
+- A page with state of its own comes to life in a layout that has state and returns `<html>`.
+- In handlers, timers and `cycle.on`, `cycle.window` has the values of that moment. In the
+  handler of `scroll` or `visibilitychange` they were those from before the event.
+
 ## 2.0.0
 
 - **Breaking:** `islandDropsAttribute`, deprecated in 0.9.0, is gone. `attributeText` answers

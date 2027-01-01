@@ -20,6 +20,11 @@ command, and it does not need Node.js.
 
 What each version brought. Its number leads to the release notes.
 
+### [2.0.1](docs/release-notes-v2.0.1.md) (2027-01-01)
+
+- A page with state of its own works in a layout that has state and returns `<html>`.
+- A handler sees the window as it is when it runs, also while the visitor scrolls.
+
 ### [2.0.0](docs/release-notes-v2.0.0.md) (2026-12-31)
 
 - **Breaking:** an application is written in LAH and Dart

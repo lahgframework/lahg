@@ -151,14 +151,14 @@ packages:
       path: "../lahg_core"
       relative: true
     source: path
-    version: "2.0.0"
+    version: "2.0.1"
   lahg_dom:
     dependency: "direct main"
     description:
       path: "../lahg_dom"
       relative: true
     source: path
-    version: "2.0.0"
+    version: "2.0.1"
   logging:
     dependency: transitive
     description:
