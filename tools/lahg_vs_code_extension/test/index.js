@@ -54,6 +54,7 @@ async function test() {
   await testSnippets(folder);
   await testTags(folder);
   await testEmmet(folder);
+  await testPicking(folder);
 }
 
 /** The status bar says which version really runs. */
@@ -94,6 +95,9 @@ async function testSnippets(folder) {
     state: 'function Page(props, cycle) {\n  |\n  return <main />;\n}\n\nexport default Page;\n',
     field:
       "function Page(props, cycle) {\n  const value = cycle.state('');\n  return <main>|</main>;\n}\n\nexport default Page;\n",
+    cycle:
+      'function Page(props, cycle) {\n  const note = cycle.state(null);\n  const isRunning = cycle.state(true);\n  |\n' +
+      '  return <main>{note.value}{isRunning.value}</main>;\n}\n\nexport default Page;\n',
     markup:
       "function Page({ items }) {\n  const [value, setValue] = useState('');\n  const [answer, setAnswer] = useState('');\n" +
       '  const [problem, setProblem] = useState(null);\n' +
@@ -110,6 +114,10 @@ async function testSnippets(folder) {
     'Text field with state': frame.field,
     Query: frame.state,
     Action: frame.state,
+    Element: frame.cycle,
+    'Key for the whole page': frame.cycle,
+    'After a while': frame.cycle,
+    'Again and again': frame.cycle,
     Navigate: 'function Page(props, cycle) {\n  return <button onClick={() => |}>a</button>;\n}\n\nexport default Page;\n',
   };
   for (const [i, [name, { body }]] of Object.entries(all).entries()) {
@@ -119,6 +127,8 @@ async function testSnippets(folder) {
     await editor.insertSnippet(new vscode.SnippetString([body].flat().join('\n')));
     // What repeats a field in another form follows when the field is left.
     for (let field = 0; field < 6; field++) await vscode.commands.executeCommand('jumpToNextSnippetPlaceholder');
+    // These end where a handler goes, which cannot be empty.
+    if (body.includes?.('() => $0')) await vscode.commands.executeCommand('type', { text: 'note.value = 1' });
     if (name === 'Page or component') assert.match(document.getText(), /function SnippetPage0\([\s\S]*default SnippetPage0;/);
     if (name === 'State') assert(document.getText().includes("const value = cycle.state('');"), document.getText());
     if (name === 'State with a setter') assert(document.getText().includes("const [value, setValue] = useState('');"), document.getText());
@@ -172,6 +182,31 @@ async function testEmmet(folder) {
   });
   assert(list.length > 0);
   await document.save();
+}
+
+/** Picking a tag writes what it needs, and the import of a component. */
+async function testPicking(folder) {
+  const pick = async (document, written) => {
+    await until(`"${written}"`, async () => {
+      await vscode.commands.executeCommand('editor.action.triggerSuggest');
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await vscode.commands.executeCommand('acceptSelectedSuggestion');
+      return document.getText().includes(written);
+    });
+  };
+  const write = (text) => vscode.commands.executeCommand('type', { text });
+  const image = await open(folder, 'image.lah', 'const a = (\n  <img|\n);\n');
+  await pick(image.document, '<img src="" alt="" />');
+  await write('/a.png');
+  await vscode.commands.executeCommand('jumpToNextSnippetPlaceholder');
+  await write('A');
+  assert.equal(image.document.getText().replace(/\r/g, ''), 'const a = (\n  <img src="/a.png" alt="A" />\n);\n');
+  await image.document.save();
+
+  const card = await open(folder, 'picked.lah', 'const a = (\n  <Car|\n);\n');
+  await pick(card.document, '<Card');
+  await until('the import', () => card.document.getText().startsWith("import Card from '../components/card.lah';"));
+  await card.document.save();
 }
 
 /** Commands run in the folder of the open file's project. */
