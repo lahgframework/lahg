@@ -2,7 +2,7 @@ import Dialog from '../primitives/dialog.lah';
 import Card from '../primitives/card.lah';
 import { required } from '../utilities/check.lah';
 
-// What ConfirmDialog and AlertDialog share: a Dialog that shows a Card and is
+// @internal What ConfirmDialog and AlertDialog share: a Dialog that shows a Card and is
 // named by its title.
 function MessageDialog({ component, open, id, title, role, actions, onClose, children }) {
   required(component, 'title', title);

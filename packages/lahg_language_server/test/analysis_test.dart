@@ -9,10 +9,16 @@ void main() {
   late Directory root;
   late LahgProject project;
 
+  var writes = 0;
+  final begin = DateTime.now();
+
+  /// A file is read again when its time or its size is another, and a test
+  /// writes several within one tick of the clock: each gets a time of its own.
   String write(String path, String text) {
     final file = File('${root.path}/$path')
       ..parent.createSync(recursive: true)
-      ..writeAsStringSync(text);
+      ..writeAsStringSync(text)
+      ..setLastModifiedSync(begin.add(Duration(seconds: ++writes)));
     return LahgRuntime.normalizePath(file.absolute.path);
   }
 
@@ -924,6 +930,182 @@ export default Card;
           for (final name in RegExp(r'`(\w+)`').allMatches(row)) name[1],
         }, reason: kind);
       }
+    });
+
+    group('a component that is not imported', () {
+      /// What [text] becomes when [label] is picked at `|`.
+      String picked(String label, String text, {String path = 'views/p.lah'}) {
+        final offset = text.indexOf('|');
+        final source = text.replaceFirst('|', '');
+        final file = write(path, source);
+        final found = completionsAt(
+          project,
+          file,
+          source,
+          offset,
+          names: project.module(file)?.names,
+        ).singleWhere((s) => s.label == label);
+        final import = found.import!;
+        final start = source.lastIndexOf('<', offset) + 1;
+        return source
+            .replaceRange(start, offset, found.snippet ?? found.insert)
+            .replaceRange(import.offset, import.offset, import.text);
+      }
+
+      List<String> offered(String path) => [
+        for (final s in completionsAt(
+          project,
+          write(path, 'const a = <'),
+          'const a = <',
+          11,
+        ))
+          if (s.import != null) '${s.label} ${s.detail}',
+      ];
+
+      setUp(() {
+        write('pubspec.yaml', '''
+name: app
+dependencies:
+  kit:
+    path: ../kit
+dev_dependencies:
+  other: any
+''');
+        write('.dart_tool/package_config.json', '''
+{"configVersion": 2, "packages": [
+  {"name": "app", "rootUri": "../", "packageUri": "lib/"},
+  {"name": "kit", "rootUri": "../.kit", "packageUri": "lib/"},
+  {"name": "other", "rootUri": "../.other", "packageUri": "lib/"}
+]}''');
+        write('.kit/lib/forms/save.lah', '''
+function Save({ label }) { required('Save', 'label', label); return 1; }
+export default Save;
+''');
+        write(
+          '.kit/lib/part.lah',
+          '// @internal\nconst Part = () => 1;\nexport default Part;',
+        );
+        write('.other/lib/other.lah', 'export const Other = () => 1;');
+        write('components/side-bar.lah', 'export default () => 1;');
+        write('components/parts.lah', '''
+export const width = 1;
+export function Head() { return 1; }
+export const Foot = () => 1;
+function Hidden() { return 1; }
+''');
+        write('views/_row.lah', 'const Row = () => 1;\nexport default Row;');
+        write('views/home.lah', 'const Home = () => 1;\nexport default Home;');
+        write('build/old.lah', 'export const Old = () => 1;');
+      });
+
+      test('is offered, from the application and what it depends on', () {
+        expect(
+          offered('views/p.lah'),
+          unorderedEquals([
+            "Head import from '../components/parts.lah'",
+            "Foot import from '../components/parts.lah'",
+            "SideBar import from '../components/side-bar.lah'",
+            "Row import from './_row.lah'",
+            "Save import from 'package:kit/forms/save.lah'",
+          ]),
+        );
+      });
+
+      test('is not offered where it imports that file itself', () {
+        write(
+          'components/side-bar.lah',
+          "import { Head } from './parts.lah';\nexport default () => <Head />;",
+        );
+        expect(
+          offered('components/parts.lah').where((s) => s.startsWith('Side')),
+          isEmpty,
+        );
+      });
+
+      test('is imported, after the other imports', () {
+        expect(
+          picked(
+            'Save',
+            "import './a.css';\nimport B from './b.lah';\n\nconst a = <Sa|",
+          ),
+          "import './a.css';\nimport B from './b.lah';\n"
+          "import Save from 'package:kit/forms/save.lah';\n\n"
+          r'const a = <Save label="$1" />',
+        );
+        expect(
+          picked('SideBar', 'const a = <|', path: 'components/x.lah'),
+          "import SideBar from './side-bar.lah';\n\nconst a = <SideBar",
+        );
+        expect(
+          picked('Head', "import './a.css'\r\nconst a = <|"),
+          "import './a.css'\r\n"
+          "import { Head } from '../components/parts.lah';\r\nconst a = <Head",
+        );
+      });
+
+      test('joins the import of its module', () {
+        const from = "from '../components/parts.lah';\nconst a = <";
+        for (final (before, after) in [
+          ('{ width }', '{ width, Head }'),
+          ('{ width, }', '{ width, Head }'),
+          ('{}', '{ Head }'),
+          ('{\n  width,\n}', '{\n  width, Head\n}'),
+          ('Parts', 'Parts, { Head }'),
+        ]) {
+          expect(
+            picked('Head', 'import $before $from|'),
+            'import $after ${from}Head',
+            reason: before,
+          );
+        }
+        write(
+          'components/parts.lah',
+          'export const Foot = () => 1;\nconst Parts = () => 1;\nexport default Parts;',
+        );
+        expect(
+          picked('Parts', 'import { Foot } $from|'),
+          'import Parts, { Foot } ${from}Parts',
+        );
+      });
+
+      test('is not offered when it has another name already', () {
+        final file = write(
+          'views/p.lah',
+          "import S from 'package:kit/forms/save.lah';\nconst a = <S />;",
+        );
+        final text = File(file).readAsStringSync();
+        final labels = [
+          for (final s in completionsAt(
+            project,
+            file,
+            text,
+            text.indexOf('<') + 1,
+            names: project.module(file)!.names,
+          ))
+            s.label,
+        ];
+        expect(labels, contains('S'));
+        expect(labels, isNot(contains('Save')));
+      });
+
+      test('is found by its path, and by its name', () {
+        expect(at("import A from '|"), ['./', '../', 'package:kit/']);
+        expect(at("import A from 'package:|"), ['kit/']);
+        expect(at("import A from 'package:kit/|"), ['forms/', 'part.lah']);
+        expect(at("import A from 'package:kit/forms/|"), ['save.lah']);
+        expect(at("import A from 'package:kit/../|"), isEmpty);
+        expect(at("import A from 'package:no/|"), isEmpty);
+        expect(at("import { Foot, | } from '../components/parts.lah';"), [
+          'width',
+          'Head',
+        ]);
+        expect(at("import { He|, Foot } from '../components/parts.lah';"), [
+          'width',
+          'Head',
+        ]);
+        expect(at('import { |'), isEmpty);
+        expect(at('import |'), isEmpty);
+      });
     });
 
     test('files to import', () {

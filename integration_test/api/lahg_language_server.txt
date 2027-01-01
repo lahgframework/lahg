@@ -17,7 +17,8 @@ enum DeclarationKind
 class LahgProject
   LahgProject(Directory root)
   List<Diagnostic> check(String path, {bool page = false})
-  List<String> stylesheets()
+  List<String> filesIn(String folder, String extension)
+  Map<String, String> get packages
   Set<String> closureOf(String path)
   Set<String> importsOf(String path)
   SourceModule? module(String path)
@@ -61,12 +62,13 @@ class SourceModule
   final String text
   final bool hasDefault
 class Suggestion
-  Suggestion(String label, SuggestionKind kind, {String? detail, String? insert, String? snippet, bool isFirst = false})
+  Suggestion(String label, SuggestionKind kind, {String? detail, String? insert, String? snippet, bool isFirst = false, TextInsert? import})
   final String insert
   final String label
   final String? detail
   final String? snippet
   final SuggestionKind kind
+  final TextInsert? import
   final bool isFirst
 enum SuggestionKind
   SuggestionKind()
@@ -79,6 +81,10 @@ enum SuggestionKind
   value SuggestionKind tag
   value SuggestionKind value
   value SuggestionKind variable
+class TextInsert
+  TextInsert(int offset, String text)
+  final String text
+  final int offset
 Set<String> builtinNames
 List<Suggestion> completionsAt(LahgProject project, String path, String text, int offset, {ModuleNames? names})
 ({String? name, String path, SourceSpan? span}) definitionOf(LahgProject project, String path, Declaration declaration)

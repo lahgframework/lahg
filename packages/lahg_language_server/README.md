@@ -32,6 +32,11 @@ hides other problems of the same file, since the parser stops at the first one.
 - **A tag comes with what it needs.** `img` writes `<img src="" alt="" />`, and `Menu` of `lahg_ui`
   `<Menu label="" items={} />`. Tab goes from one to the next, if the editor has snippets. Only the
   name is written when the tag is there already.
+- **A component that is not imported** is proposed too, and picking it adds the import: components of
+  the application, and of the packages in `dependencies` of `pubspec.yaml`. An import of the same
+  module is extended. Left out are pages (`views/`, unless the name begins with `_`), components
+  that import the file themselves, and modules with `@internal` in a comment.
+- **Imports:** files, also in `package:`, and the names in `import { … } from './parts.lah'`.
 - **What is missing comes first** among the attributes, marked as required. What the tag has is not
   proposed again.
 - **Values** in quotes: those of HTML (`type="email"`), the ones a component allows

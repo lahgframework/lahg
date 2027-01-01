@@ -87,7 +87,9 @@ For source code there is `CodeBlock`.
 - Conditions on props that may be state belong into the JSX (`{busy && …}`,
   `x ? a : b`). An `if` with an early `return` is decided once, on the server.
 - `aria-*` attributes want the texts `'true'` and `'false'`.
-- Share it as `lib/<name>.lah` of a Dart package.
+- Share it as `lib/<name>.lah` of a Dart package. The editor proposes it in every application that
+  depends on the package, and writes the import. A comment with `@internal` in the file keeps it out
+  of there.
 
 ## State
 
