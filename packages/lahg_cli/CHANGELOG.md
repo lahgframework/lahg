@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1
+
+- No changes since 2.0.0.
+
 ## 2.0.0
 
 - `lahg create` begins with `views/home.lah` as the page at `/`, no longer `views/index.lah`.

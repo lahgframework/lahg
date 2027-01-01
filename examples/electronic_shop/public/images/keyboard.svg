@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450" role="img" aria-label="Vortex 87 keyboard">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="75%">
+      <stop offset="0" stop-color="#1b1430"/>
+      <stop offset="1" stop-color="#060911"/>
+    </radialGradient>
+    <linearGradient id="deck" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#39425a"/>
+      <stop offset="1" stop-color="#131826"/>
+    </linearGradient>
+    <linearGradient id="under" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset=".5" stop-color="#a855f7"/>
+      <stop offset="1" stop-color="#f043c6"/>
+    </linearGradient>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="7" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="600" height="450" fill="url(#bg)"/>
+  <ellipse cx="300" cy="368" rx="250" ry="30" fill="#a855f7" opacity=".16"/>
+
+  <!-- underglow -->
+  <rect x="70" y="300" width="460" height="26" rx="13" fill="url(#under)" filter="url(#glow)" opacity=".9">
+    <animate attributeName="opacity" values=".55;1;.55" dur="4s" repeatCount="indefinite"/>
+  </rect>
+
+  <!-- deck -->
+  <path d="M78 132h444a14 14 0 0 1 14 14v154a14 14 0 0 1-14 14H78a14 14 0 0 1-14-14V146a14 14 0 0 1 14-14z" fill="url(#deck)"/>
+  <path d="M64 146h472" stroke="#22d3ee" stroke-opacity=".55" stroke-width="3"/>
+
+  <!-- keys -->
+  <g fill="#0d1220" stroke="#4a5570" stroke-width="1.4">
+    <g id="row">
+      <rect x="86" y="156" width="30" height="26" rx="6"/><rect x="122" y="156" width="30" height="26" rx="6"/>
+      <rect x="158" y="156" width="30" height="26" rx="6"/><rect x="194" y="156" width="30" height="26" rx="6"/>
+      <rect x="230" y="156" width="30" height="26" rx="6"/><rect x="266" y="156" width="30" height="26" rx="6"/>
+      <rect x="302" y="156" width="30" height="26" rx="6"/><rect x="338" y="156" width="30" height="26" rx="6"/>
+      <rect x="374" y="156" width="30" height="26" rx="6"/><rect x="410" y="156" width="30" height="26" rx="6"/>
+      <rect x="446" y="156" width="30" height="26" rx="6"/><rect x="482" y="156" width="50" height="26" rx="6"/>
+    </g>
+    <rect x="86" y="188" width="44" height="26" rx="6"/><rect x="136" y="188" width="30" height="26" rx="6"/>
+    <rect x="172" y="188" width="30" height="26" rx="6"/><rect x="208" y="188" width="30" height="26" rx="6"/>
+    <rect x="244" y="188" width="30" height="26" rx="6"/><rect x="280" y="188" width="30" height="26" rx="6"/>
+    <rect x="316" y="188" width="30" height="26" rx="6"/><rect x="352" y="188" width="30" height="26" rx="6"/>
+    <rect x="388" y="188" width="30" height="26" rx="6"/><rect x="424" y="188" width="30" height="26" rx="6"/>
+    <rect x="460" y="188" width="72" height="26" rx="6"/>
+    <rect x="86" y="220" width="56" height="26" rx="6"/><rect x="148" y="220" width="30" height="26" rx="6"/>
+    <rect x="184" y="220" width="30" height="26" rx="6"/><rect x="220" y="220" width="30" height="26" rx="6"/>
+    <rect x="256" y="220" width="30" height="26" rx="6"/><rect x="292" y="220" width="30" height="26" rx="6"/>
+    <rect x="328" y="220" width="30" height="26" rx="6"/><rect x="364" y="220" width="30" height="26" rx="6"/>
+    <rect x="400" y="220" width="30" height="26" rx="6"/><rect x="436" y="220" width="96" height="26" rx="6"/>
+    <rect x="86" y="252" width="74" height="26" rx="6"/><rect x="166" y="252" width="30" height="26" rx="6"/>
+    <rect x="202" y="252" width="30" height="26" rx="6"/><rect x="238" y="252" width="30" height="26" rx="6"/>
+    <rect x="274" y="252" width="30" height="26" rx="6"/><rect x="310" y="252" width="30" height="26" rx="6"/>
+    <rect x="346" y="252" width="30" height="26" rx="6"/><rect x="382" y="252" width="30" height="26" rx="6"/>
+    <rect x="418" y="252" width="114" height="26" rx="6"/>
+    <rect x="86" y="284" width="30" height="18" rx="6"/><rect x="122" y="284" width="30" height="18" rx="6"/>
+    <rect x="158" y="284" width="240" height="18" rx="6"/><rect x="404" y="284" width="30" height="18" rx="6"/>
+    <rect x="440" y="284" width="30" height="18" rx="6"/><rect x="476" y="284" width="56" height="18" rx="6"/>
+  </g>
+
+  <!-- lit keys -->
+  <g filter="url(#glow)">
+    <rect x="86" y="156" width="30" height="26" rx="6" fill="#22d3ee" opacity=".85">
+      <animate attributeName="opacity" values=".3;1;.3" dur="2.4s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="274" y="252" width="30" height="26" rx="6" fill="#f043c6" opacity=".85">
+      <animate attributeName="opacity" values="1;.25;1" dur="2.4s" begin=".6s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="436" y="188" width="72" height="26" rx="6" fill="#a855f7" opacity=".8">
+      <animate attributeName="opacity" values=".3;1;.3" dur="2.4s" begin="1.2s" repeatCount="indefinite"/>
+    </rect>
+  </g>
+</svg>

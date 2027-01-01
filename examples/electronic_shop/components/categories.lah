@@ -1,0 +1,29 @@
+import Icon from './icon.lah';
+
+function Categories({ categories }, cycle) {
+  return (
+    <div className="cat-grid">
+      {categories.map((category) => (
+        <a
+          className="card cat-card"
+          href={'/shop?category=' + category.id}
+          key={category.id}
+          data-reveal
+        >
+          <img className="cat-media" src={category.image} alt="" aria-hidden="true" />
+          <h3>
+            <Icon name={category.icon} />
+            {category.name}
+          </h3>
+          <p>{category.blurb}</p>
+          <span className="count">
+            {category.count} products
+            <Icon name="arrow" />
+          </span>
+        </a>
+      ))}
+    </div>
+  );
+}
+
+export default Categories;

@@ -1,0 +1,22 @@
+/* Five stars, the first [value] of them lit. */
+
+const places = [0, 1, 2, 3, 4];
+
+function Stars({ value = 5, className = '' }) {
+  return (
+    <span className={'stars ' + className} aria-label={value + ' out of 5 stars'}>
+      {places.map((i) => (
+        <svg
+          key={i}
+          viewBox="0 0 24 24"
+          className={i < value ? 'star on' : 'star'}
+          aria-hidden="true"
+        >
+          <path d="M12 3.4l2.7 5.4 6 .9-4.3 4.2 1 6-5.4-2.8-5.4 2.8 1-6-4.3-4.2 6-.9z" />
+        </svg>
+      ))}
+    </span>
+  );
+}
+
+export default Stars;

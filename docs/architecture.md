@@ -1,6 +1,6 @@
 # LAHG Framework Architecture
 
-> **Milestone:** v2.0.0 (sections below
+> **Milestone:** v2.0.1 (sections below
 > describe the v0.1.0 Foundation unless they say otherwise)
 > **Status legend:** ✅ Implemented · 🟡 Partially implemented · 📋 Planned
 
@@ -52,6 +52,7 @@ lahg/
 ├── examples/              ✅ example apps
 │   ├── todo_app/          ✅ used by e2e tests
 │   ├── task_app/          ✅ components with `cycle`
+│   ├── electronic_shop/   ✅ a shop with animations, a theme and a basket
 │   ├── fullstack_app/     ✅ used by browser tests
 │   └── library_app/       ✅ every official package
 ├── integration_test/      ✅ cross-package and browser tests
@@ -236,6 +237,7 @@ lahg_ui ──► nothing
 
 examples/todo_app ──► lahg_server, lahg_core, lahg_database, lahg_render
 examples/task_app ──► lahg_server, lahg_database, lahg_ui, lahg_testing
+examples/electronic_shop ──► lahg_server, lahg_testing
 examples/library_app ──► lahg_server and the official packages
 integration_test ──► all of the above
 ```

@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450" role="img" aria-label="Flux Pad controller">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="75%">
+      <stop offset="0" stop-color="#12263a"/>
+      <stop offset="1" stop-color="#060911"/>
+    </radialGradient>
+    <linearGradient id="shell" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#414d66"/>
+      <stop offset=".55" stop-color="#1c2333"/>
+      <stop offset="1" stop-color="#10141d"/>
+    </linearGradient>
+    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#f043c6"/>
+    </linearGradient>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="7" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="600" height="450" fill="url(#bg)"/>
+  <ellipse cx="300" cy="376" rx="210" ry="26" fill="#22d3ee" opacity=".14"/>
+
+  <!-- body -->
+  <path d="M186 148c-46 0-84 34-96 84-10 42-4 78 22 92 24 13 52-4 70-34l24-40h188l24 40c18 30 46 47 70 34 26-14 32-50 22-92-12-50-50-84-96-84z"
+        fill="url(#shell)"/>
+  <path d="M186 148c-46 0-84 34-96 84-10 42-4 78 22 92 24 13 52-4 70-34l24-40h188l24 40c18 30 46 47 70 34 26-14 32-50 22-92-12-50-50-84-96-84z"
+        fill="none" stroke="url(#neon)" stroke-width="3" filter="url(#glow)"/>
+
+  <!-- d-pad -->
+  <path d="M212 214h26v-26h26v26h26v26h-26v26h-26v-26h-26z" fill="#0d1220" stroke="#4a5570" stroke-width="2"/>
+
+  <!-- face buttons -->
+  <g>
+    <circle cx="392" cy="196" r="17" fill="#0d1220" stroke="#22d3ee" stroke-width="2.5"/>
+    <circle cx="428" cy="232" r="17" fill="#0d1220" stroke="#f043c6" stroke-width="2.5"/>
+    <circle cx="356" cy="232" r="17" fill="#0d1220" stroke="#a855f7" stroke-width="2.5"/>
+    <circle cx="392" cy="268" r="17" fill="#0d1220" stroke="#34d399" stroke-width="2.5"/>
+    <path d="M386 196h12M392 190v12" stroke="#22d3ee" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="428" cy="232" r="6" fill="#f043c6"/>
+    <path d="M350 232h12" stroke="#a855f7" stroke-width="3" stroke-linecap="round"/>
+    <path d="M386 268h12M392 262v12" stroke="#34d399" stroke-width="3" stroke-linecap="round"/>
+  </g>
+
+  <!-- sticks -->
+  <g>
+    <circle cx="264" cy="286" r="34" fill="#0d1220" stroke="#4a5570" stroke-width="3"/>
+    <circle cx="264" cy="286" r="22" fill="#1b2434" stroke="#22d3ee" stroke-width="2.5"/>
+    <circle cx="264" cy="286" r="9" fill="#22d3ee" opacity=".9"/>
+    <circle cx="336" cy="286" r="34" fill="#0d1220" stroke="#4a5570" stroke-width="3"/>
+    <circle cx="336" cy="286" r="22" fill="#1b2434" stroke="#f043c6" stroke-width="2.5"/>
+    <circle cx="336" cy="286" r="9" fill="#f043c6" opacity=".9">
+      <animate attributeName="r" values="8;11;8" dur="2.4s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+
+  <!-- shoulders -->
+  <path d="M196 148c14-16 44-24 74-24h60c30 0 60 8 74 24" fill="none" stroke="#64748b" stroke-width="10" stroke-linecap="round"/>
+  <path d="M212 140c12-11 34-16 58-16h60c24 0 46 5 58 16" fill="none" stroke="url(#neon)" stroke-width="4" stroke-linecap="round" filter="url(#glow)">
+    <animate attributeName="opacity" values=".5;1;.5" dur="3.4s" repeatCount="indefinite"/>
+  </path>
+
+  <!-- centre -->
+  <rect x="286" y="196" width="28" height="14" rx="7" fill="#0d1220" stroke="#4a5570" stroke-width="2"/>
+  <circle cx="300" cy="234" r="10" fill="#0d1220" stroke="#22d3ee" stroke-width="2.5"/>
+</svg>

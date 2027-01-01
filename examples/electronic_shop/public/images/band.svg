@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 700" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Voltra band">
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#060a13"/>
+      <stop offset=".5" stop-color="#0a1122"/>
+      <stop offset="1" stop-color="#140a22"/>
+    </linearGradient>
+    <pattern id="dots" width="46" height="46" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="2.2" fill="#4f8cff" fill-opacity=".28"/>
+    </pattern>
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0"/>
+      <stop offset=".45" stop-color="#22d3ee" stop-opacity=".85"/>
+      <stop offset=".75" stop-color="#a855f7" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#f043c6" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="blur" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="26"/>
+    </filter>
+  </defs>
+
+  <rect width="1600" height="700" fill="url(#base)"/>
+  <rect width="1600" height="700" fill="url(#dots)"/>
+
+  <!-- soft beams -->
+  <g filter="url(#blur)">
+    <rect x="-100" y="120" width="900" height="60" rx="30" fill="url(#beam)" opacity=".5">
+      <animate attributeName="y" values="120;180;120" dur="12s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="700" y="430" width="1000" height="70" rx="35" fill="url(#beam)" opacity=".4">
+      <animate attributeName="y" values="430;370;430" dur="15s" repeatCount="indefinite"/>
+    </rect>
+  </g>
+
+  <!-- traces -->
+  <g fill="none" stroke-width="2.6" stroke-linecap="round">
+    <path d="M0 250h240l70-70h260l70 70h300" stroke="#22d3ee" stroke-opacity=".55">
+      <animate attributeName="stroke-opacity" values=".2;.8;.2" dur="7s" repeatCount="indefinite"/>
+    </path>
+    <path d="M1600 470h-260l-80 80H940l-70-70H560" stroke="#f043c6" stroke-opacity=".5">
+      <animate attributeName="stroke-opacity" values=".8;.2;.8" dur="9s" repeatCount="indefinite"/>
+    </path>
+    <path d="M160 700V540l90-90h330l80 80h240" stroke="#a855f7" stroke-opacity=".45"/>
+    <path d="M1440 0v150l-90 90h-300" stroke="#4f8cff" stroke-opacity=".5"/>
+  </g>
+
+  <g>
+    <circle cx="570" cy="180" r="9" fill="#22d3ee">
+      <animate attributeName="opacity" values=".2;1;.2" dur="3.4s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="1260" cy="550" r="9" fill="#f043c6">
+      <animate attributeName="opacity" values="1;.2;1" dur="4.2s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="250" cy="450" r="7" fill="#a855f7"/>
+    <circle cx="1350" cy="240" r="7" fill="#4f8cff"/>
+  </g>
+
+  <!-- big circuit rings -->
+  <g fill="none" stroke="#22d3ee" stroke-opacity=".22" stroke-width="2">
+    <circle cx="1300" cy="140" r="180"/>
+    <circle cx="1300" cy="140" r="240" stroke-dasharray="14 22"/>
+    <circle cx="220" cy="600" r="150" stroke="#f043c6" stroke-opacity=".2"/>
+    <circle cx="220" cy="600" r="210" stroke-dasharray="10 26" stroke="#f043c6" stroke-opacity=".2"/>
+  </g>
+</svg>

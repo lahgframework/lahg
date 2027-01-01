@@ -1,0 +1,43 @@
+// The time that is left. The server says how many seconds, since the clock of
+// a visitor may be wrong, and is asked again when the page comes back into view:
+// browsers slow down the clocks of pages nobody looks at.
+function Countdown({ seconds }, cycle) {
+  const left = cycle.state(seconds);
+  const wasAway = cycle.state(false);
+  const ask = cycle.action('deal.left', { data: left });
+
+  cycle.every(1000, () => left.value--, { when: left.value > 0 });
+  cycle.after(0, () => (wasAway.value = true), { when: !cycle.window.isVisible });
+  cycle.after(0, () => {
+    wasAway.value = false;
+    ask.run({});
+  }, { when: wasAway.value && cycle.window.isVisible });
+
+  const s = left.value % 60;
+  const m = ((left.value - s) / 60) % 60;
+  const h = ((left.value - s - m * 60) / 3600) % 24;
+  const d = (left.value - s - m * 60 - h * 3600) / 86400;
+
+  return (
+    <div className="countdown">
+      <div className="cd-unit">
+        <b>{`${d}`.padStart(2, '0')}</b>
+        <span>Days</span>
+      </div>
+      <div className="cd-unit">
+        <b>{`${h}`.padStart(2, '0')}</b>
+        <span>Hours</span>
+      </div>
+      <div className="cd-unit">
+        <b>{`${m}`.padStart(2, '0')}</b>
+        <span>Minutes</span>
+      </div>
+      <div className="cd-unit">
+        <b>{`${s}`.padStart(2, '0')}</b>
+        <span>Seconds</span>
+      </div>
+    </div>
+  );
+}
+
+export default Countdown;

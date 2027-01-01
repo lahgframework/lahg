@@ -1,0 +1,141 @@
+import Band from '../components/band.lah';
+import Icon from '../components/icon.lah';
+import Layout from '../components/layout.lah';
+import Newsletter from '../components/newsletter.lah';
+import Parallax from '../components/parallax.lah';
+import Services from '../components/services.lah';
+import Testimonials from '../components/testimonials.lah';
+
+function About({ theme, timeline, values, stats, services, testimonials }, cycle) {
+  return (
+    <Layout title="Our story — Voltra" active="/about" theme={theme}>
+      <main>
+        <section className="section" style={{ paddingTop: '2.4rem' }}>
+          <div className="container">
+            <nav className="crumbs" aria-label="Breadcrumb" data-reveal="fade">
+              <a href="/">Home</a>
+              <span>/</span>
+              <span>Story</span>
+            </nav>
+
+            <div className="story" style={{ marginTop: '1.6rem' }}>
+              <div data-reveal="left">
+                <span className="eyebrow">Since 2016</span>
+                <h2>
+                  A repair bench that <span className="grad-text">grew a shop</span>
+                </h2>
+                <p>
+                  Voltra started because two engineers were tired of selling
+                  devices they would not keep. The first catalogue was a
+                  whiteboard: six products, all of them opened, measured and
+                  abused before anybody was allowed to order one.
+                </p>
+                <p>
+                  Ten years later the whiteboard is a warehouse and the rule has
+                  not moved — if we would not repair it ourselves, it does not get
+                  a page. That is also why the catalogue is small: ten products,
+                  sixty-one spare-part numbers, and a support line answered by
+                  people who have held a screwdriver.
+                </p>
+
+                <div className="hero-cta">
+                  <a className="btn btn-primary" href="/shop">
+                    See the catalogue
+                    <Icon name="arrow" />
+                  </a>
+                  <a className="btn btn-ghost" href="#timeline">
+                    The timeline
+                    <Icon name="bolt" />
+                  </a>
+                </div>
+              </div>
+
+              <Parallax className="story-media" speed={0.08} reveal="right">
+                <img src="/images/store.svg" alt="The Voltra storefront" />
+                <span className="frame-label">Old harbour district, 2019</span>
+              </Parallax>
+            </div>
+          </div>
+        </section>
+
+        <Band stats={stats} />
+
+        <section className="section" id="timeline">
+          <div className="container">
+            <div className="section-head">
+              <div data-reveal="left">
+                <span className="eyebrow">Timeline</span>
+                <h2>Ten years, four moves</h2>
+              </div>
+            </div>
+
+            <ul className="timeline">
+              {timeline.map((item) => (
+                <li className="tl-item" key={item.year} data-reveal="left">
+                  <b>{item.year}</b>
+                  <h3>{item.title}</h3>
+                  <p>{item.text}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        <section className="section" id="values">
+          <div className="container">
+            <div className="section-head">
+              <div data-reveal="left">
+                <span className="eyebrow">Values</span>
+                <h2>Three rules we do not bend</h2>
+              </div>
+            </div>
+
+            <div className="values">
+              {values.map((value) => (
+                <div className="value-card" key={value.title} data-reveal="fade">
+                  <span className="service-icon">
+                    <Icon name={value.icon} className="icon-lg" />
+                  </span>
+                  <h3>{value.title}</h3>
+                  <p>{value.text}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="section">
+          <div className="container">
+            <div className="section-head">
+              <div data-reveal="left">
+                <span className="eyebrow">The promise</span>
+                <h2>What every order comes with</h2>
+              </div>
+            </div>
+            <Services services={services} />
+          </div>
+        </section>
+
+        <section className="section">
+          <div className="container">
+            <div className="section-head">
+              <div data-reveal="left">
+                <span className="eyebrow">Owners</span>
+                <h2>Words from the other side of the box</h2>
+              </div>
+            </div>
+            <Testimonials testimonials={testimonials} />
+          </div>
+        </section>
+
+        <section className="section">
+          <div className="container">
+            <Newsletter />
+          </div>
+        </section>
+      </main>
+    </Layout>
+  );
+}
+
+export default About;

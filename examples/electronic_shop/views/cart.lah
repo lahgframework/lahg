@@ -1,0 +1,316 @@
+import Icon from '../components/icon.lah';
+import Layout from '../components/layout.lah';
+import Newsletter from '../components/newsletter.lah';
+
+function Basket(props, cycle) {
+  const cart = cycle.query('cart.list');
+  const code = cycle.state('');
+  const apply = cycle.action('cart.promo', { reload: ['cart.list'] });
+  const clear = cycle.action('cart.clear', { reload: ['cart.list'] });
+  const set = cycle.action('cart.set', { reload: ['cart.list'] });
+  const remove = cycle.action('cart.remove', { reload: ['cart.list'] });
+
+  const name = cycle.state('');
+  const email = cycle.state('');
+  const address = cycle.state('');
+  const city = cycle.state('');
+  const postal = cycle.state('');
+  const checkout = cycle.action('checkout.place', {
+    reload: ['cart.list'],
+    reset: ['name', 'email', 'address', 'city', 'postal', 'code'],
+  });
+
+  return (
+    <main className="section" style={{ paddingTop: '1.8rem' }}>
+      <div className="container">
+        <div className="section-head">
+          <div data-reveal="fade">
+            <span className="eyebrow">Your basket</span>
+            <h1>Almost yours</h1>
+            <p>Everything here is reserved for fifteen minutes of browsing.</p>
+          </div>
+        </div>
+
+        {checkout.isSuccess ? (
+          <div className="placed">
+            <span className="placed-mark">
+              <Icon name="check" />
+            </span>
+            <h2>Order confirmed</h2>
+            <p>
+              Thank you, {checkout.data.name}. A receipt is on its way to{' '}
+              {checkout.data.email} and the parcel {checkout.data.eta}.
+            </p>
+            <span className="order-code">{checkout.data.order}</span>
+            <div className="hero-cta" style={{ justifyContent: 'center' }}>
+              <a className="btn btn-primary" href="/shop">
+                Keep browsing
+                <Icon name="arrow" />
+              </a>
+            </div>
+          </div>
+        ) : cart.isBusy ? (
+          <div className="loading">
+            <span className="spinner" />
+            Loading your basket…
+          </div>
+        ) : cart.isError ? (
+          <div className="empty">
+            <h3>The basket could not be loaded</h3>
+            <p>{cart.error.message}</p>
+          </div>
+        ) : cart.data.isEmpty ? (
+          <div className="empty" data-reveal="fade">
+            <h3>Nothing in here yet</h3>
+            <p>
+              Ten devices are waiting on the shelf, and at least three of them
+              are probably yours.
+            </p>
+            <a className="btn btn-primary" href="/shop">
+              Find something
+              <Icon name="arrow" />
+            </a>
+          </div>
+        ) : (
+          <div className="cart-grid">
+            <div className="cart-lines">
+              <div className="result-line">
+                <span>
+                  {cart.data.count} item{cart.data.count === 1 ? '' : 's'} ·{' '}
+                  {cart.data.saved} saved
+                </span>
+                <button
+                  className="remove-btn"
+                  type="button"
+                  disabled={clear.isBusy}
+                  onClick={() => clear.run({})}
+                >
+                  Empty the basket
+                </button>
+              </div>
+
+              {cart.data.items.map((line) => (
+                <div className="line" data-reveal="fade" key={line.id}>
+                  <div className="line-media">
+                    <img src={line.image} alt={line.name} />
+                  </div>
+
+                  <div className="line-info">
+                    <b>
+                      <a href={'/product/' + line.id}>{line.name}</a>
+                    </b>
+                    <small>
+                      {line.brand} · {line.tagline}
+                    </small>
+
+                    <span className="qty">
+                      <button
+                        type="button"
+                        aria-label="One fewer"
+                        disabled={set.of(line.id).isBusy || line.qty <= 1}
+                        onClick={() =>
+                          set.of(line.id).run({ id: line.id, qty: line.qty - 1 })
+                        }
+                      >
+                        −
+                      </button>
+                      <b>{line.qty}</b>
+                      <button
+                        type="button"
+                        aria-label="One more"
+                        disabled={set.of(line.id).isBusy || line.qty >= line.max}
+                        onClick={() =>
+                          set.of(line.id).run({ id: line.id, qty: line.qty + 1 })
+                        }
+                      >
+                        +
+                      </button>
+                    </span>
+                  </div>
+
+                  <div className="line-actions">
+                    <span className="line-total">${line.lineTotal}</span>
+                    <button
+                      className="remove-btn"
+                      type="button"
+                      disabled={remove.of(line.id).isBusy}
+                      onClick={() => remove.of(line.id).run({ id: line.id })}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <aside className="summary" data-reveal="right">
+              <h2>Summary</h2>
+
+              <div className="sum-row">
+                <span>Subtotal</span>
+                <span>${cart.data.subtotal}</span>
+              </div>
+
+              {cart.data.percent > 0 && (
+                <div className="sum-row discount">
+                  <span>Promo {cart.data.promo}</span>
+                  <span>−${cart.data.discount}</span>
+                </div>
+              )}
+
+              <div className="sum-row">
+                <span>Shipping</span>
+                <span>
+                  {cart.data.shippingValue > 0 ? '$' + cart.data.shipping : 'Free'}
+                </span>
+              </div>
+
+              <div className="sum-row total">
+                <span>Total</span>
+                <span>${cart.data.total}</span>
+              </div>
+
+              <div className="stock-row">
+                <span className="progress">
+                  <i style={{ width: cart.data.freeShippingProgress + '%' }} />
+                </span>
+              </div>
+              <p className="form-note">
+                {cart.data.freeShippingLeft === '0.00'
+                  ? 'Free two-day delivery unlocked.'
+                  : 'Add $' +
+                  cart.data.freeShippingLeft +
+                  ' more for free two-day delivery.'}
+              </p>
+
+              <form
+                className="promo"
+                onSubmit={() => apply.run({ code: code.value })}
+              >
+                <input
+                  name="code"
+                  placeholder="PROMO CODE"
+                  aria-label="Promo code"
+                  value={code.value}
+                  onInput={(e) => (code.value = e.target.value)}
+                />
+                <button className="btn btn-sm" type="submit" disabled={apply.isBusy}>
+                  Apply
+                </button>
+              </form>
+              <p className="promo-msg" role="status">
+                {apply.isError ? (
+                  <span className="error-text">{apply.error.message}</span>
+                ) : (
+                  apply.data && <span className="success-text">{apply.data.message}</span>
+                )}
+              </p>
+
+              <form
+                className="checkout"
+                onSubmit={() =>
+                  checkout.run({
+                    name: name.value,
+                    email: email.value,
+                    address: address.value,
+                    city: city.value,
+                    postal: postal.value,
+                  })
+                }
+              >
+                <div className="field">
+                  <label htmlFor="co-name">Full name</label>
+                  <input
+                    id="co-name"
+                    name="name"
+                    autoComplete="name"
+                    value={name.value}
+                    onInput={(e) => (name.value = e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="co-email">Email</label>
+                  <input
+                    id="co-email"
+                    type="email"
+                    name="email"
+                    autoComplete="email"
+                    value={email.value}
+                    onInput={(e) => (email.value = e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="co-address">Address</label>
+                  <input
+                    id="co-address"
+                    name="address"
+                    autoComplete="street-address"
+                    value={address.value}
+                    onInput={(e) => (address.value = e.target.value)}
+                  />
+                </div>
+                <div className="form-row">
+                  <div className="field">
+                    <label htmlFor="co-city">City</label>
+                    <input
+                      id="co-city"
+                      name="city"
+                      autoComplete="address-level2"
+                      value={city.value}
+                      onInput={(e) => (city.value = e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="co-postal">Postal code</label>
+                    <input
+                      id="co-postal"
+                      name="postal"
+                      autoComplete="postal-code"
+                      value={postal.value}
+                      onInput={(e) => (postal.value = e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <button
+                  className="btn btn-primary btn-block"
+                  type="submit"
+                  disabled={checkout.isBusy}
+                >
+                  <Icon name="bolt" />
+                  {checkout.isBusy ? 'Placing the order…' : 'Place the order'}
+                </button>
+
+                {checkout.isError && (
+                  <p className="error-text" role="alert">
+                    {checkout.error.message}
+                  </p>
+                )}
+                <p className="form-note">
+                  Demo checkout: no payment is taken, and the basket empties
+                  itself.
+                </p>
+              </form>
+            </aside>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function Cart({ theme }) {
+  return (
+    <Layout title="Basket — Voltra" active="/cart" theme={theme}>
+      <Basket />
+
+      <section className="section">
+        <div className="container">
+          <Newsletter />
+        </div>
+      </section>
+    </Layout>
+  );
+}
+
+export default Cart;

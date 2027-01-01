@@ -1,0 +1,109 @@
+import Icon from './icon.lah';
+import Stars from './stars.lah';
+
+function ProductCard({ product }, cycle) {
+  const add = cycle.action('cart.add', { reload: ['cart.list'] });
+  // Kept while the tab is open, and the same wherever the product is shown.
+  const isSaved = cycle.state(false, { share: `wish-${product.id}`, keep: true });
+  const toasts = cycle.state([], { share: 'toasts' });
+  const tilt = cycle.state('none');
+
+  const save = () => {
+    isSaved.value = !isSaved.value;
+    toasts.value = [
+      {
+        id: toasts.value.length > 0 ? toasts.value[0].id + 1 : 1,
+        text: isSaved.value ? 'Saved to your wishlist' : 'Removed from your wishlist',
+      },
+    ];
+  };
+
+  // The card leans towards the mouse.
+  const lean = (e) => {
+    if (e.pointerType !== 'mouse' || cycle.window.prefersReducedMotion) return;
+    const card = e.currentTarget;
+    const x = (e.clientX - card.left) / card.width - 0.5;
+    const y = (e.clientY - card.top) / card.height - 0.5;
+    tilt.value = `perspective(900px) rotateX(${(y * -9).toFixed(2)}deg) rotateY(${(x * 11).toFixed(2)}deg) translateY(-4px)`;
+  };
+
+  return (
+    <article
+      className="card p-card"
+      data-tilt
+      data-reveal
+      style={{ transform: tilt.value }}
+      onPointerMove={lean}
+      onPointerLeave={() => (tilt.value = 'none')}
+    >
+      <div className="p-media">
+        <div className="p-badges">
+          {product.oldPriceLabel && (
+            <span className="tag tag-sale">−{product.discount}%</span>
+          )}
+          {product.badge && (
+            <span
+              className={
+                product.badge === 'sale'
+                  ? 'tag tag-sale'
+                  : product.badge === 'new'
+                  ? 'tag tag-new'
+                  : 'tag tag-best'
+              }
+            >
+              {product.badge}
+            </span>
+          )}
+        </div>
+
+        <button
+          className={isSaved.value ? 'wish on' : 'wish'}
+          type="button"
+          aria-label="Save"
+          aria-pressed={isSaved.value ? 'true' : 'false'}
+          onClick={save}
+        >
+          <Icon name="heart" />
+        </button>
+
+        <a href={'/product/' + product.id} aria-label={product.name}>
+          <img src={product.image} alt={product.name} loading="lazy" />
+        </a>
+      </div>
+
+      <div className="p-body">
+        <span className="p-brand">{product.brand}</span>
+        <h3 className="p-name">
+          <a href={'/product/' + product.id}>{product.name}</a>
+        </h3>
+        <p className="p-tagline">{product.tagline}</p>
+
+        <div className="rating">
+          <Stars value={product.rating >= 4.5 ? 5 : product.rating >= 4 ? 4 : 3} />
+          <span>
+            {product.ratingLabel} · {product.reviews} reviews
+          </span>
+        </div>
+
+        <div className="p-foot">
+          <span className="price">
+            <span>${product.priceLabel}</span>
+            {product.oldPriceLabel && <s>${product.oldPriceLabel}</s>}
+          </span>
+
+          <button
+            className={'add-btn' + (add.isSuccess ? ' done' : '')}
+            type="button"
+            disabled={add.isBusy}
+            onClick={() => add.run({ id: product.id, qty: 1 })}
+          >
+            <Icon name="cart" />
+            {add.isBusy ? 'Adding…' : add.isSuccess ? 'In basket' : 'Add'}
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+export default ProductCard;

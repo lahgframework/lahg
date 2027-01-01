@@ -10,18 +10,18 @@ this documentation. Take the one for your platform from the
 [releases](https://github.com/lahgframework/lahg/releases), and the `.sha256` next to it:
 
 ```console
-sha256sum -c lahg-sdk-2.0.0-linux-x64.tar.gz.sha256
-tar -xzf lahg-sdk-2.0.0-linux-x64.tar.gz
-export PATH="$PATH:$PWD/lahg-sdk-2.0.0/bin"
+sha256sum -c lahg-sdk-2.0.1-linux-x64.tar.gz.sha256
+tar -xzf lahg-sdk-2.0.1-linux-x64.tar.gz
+export PATH="$PATH:$PWD/lahg-sdk-2.0.1/bin"
 lahg sdk verify
 ```
 
 On macOS `shasum -a 256 -c` does the first step. In PowerShell:
 
 ```powershell
-(Get-FileHash lahg-sdk-2.0.0-windows-x64.tar.gz).Hash   # compare with the .sha256 file
-tar -xzf lahg-sdk-2.0.0-windows-x64.tar.gz
-$env:PATH += ";$PWD\lahg-sdk-2.0.0\bin"
+(Get-FileHash lahg-sdk-2.0.1-windows-x64.tar.gz).Hash   # compare with the .sha256 file
+tar -xzf lahg-sdk-2.0.1-windows-x64.tar.gz
+$env:PATH += ";$PWD\lahg-sdk-2.0.1\bin"
 lahg sdk verify
 ```
 
@@ -201,4 +201,5 @@ server is in [deployment.md](deployment.md).
 - [The server](../packages/lahg_server/README.md): routes, middleware, REST, security
 - [Configuration](configuration.md) and [troubleshooting](troubleshooting.md)
 - Applications to read: [task_app](../examples/task_app),
+  [electronic_shop](../examples/electronic_shop),
   [fullstack_app](../examples/fullstack_app), [library_app](../examples/library_app)

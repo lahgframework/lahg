@@ -1,0 +1,63 @@
+import Countdown from './countdown.lah';
+import Icon from './icon.lah';
+import Stars from './stars.lah';
+
+function Deal({ deal }, cycle) {
+  const add = cycle.action('cart.add', { reload: ['cart.list'] });
+  const product = deal.product;
+  const taken = deal.taken;
+  const stock = deal.stock;
+  const percent = deal.takenPercent;
+
+  return (
+    <div className="deal">
+      <div className="deal-media" data-reveal="zoom">
+        <span className="glow-ring" aria-hidden="true" />
+        <img src={product.image} alt={product.name} />
+      </div>
+
+      <div className="deal-body" data-reveal="right">
+        <span className="eyebrow">Deal of the week</span>
+        <h2>
+          {product.name}, <span className="grad-text">{product.discount}% off</span>{' '}
+          until the clock runs out
+        </h2>
+        <p>{product.description}</p>
+
+        <Countdown seconds={deal.secondsLeft} />
+
+        <div className="stock-row">
+          <span className="progress">
+            <i style={{ width: percent + '%' }} />
+          </span>
+          <span>
+            {taken} of {stock} claimed
+          </span>
+        </div>
+
+        <div className="buy-row">
+          <span className="price">
+            <span>${product.priceLabel}</span>
+            {product.oldPriceLabel && <s>${product.oldPriceLabel}</s>}
+          </span>
+          <Stars value={5} />
+          <button
+            className={'btn btn-primary' + (add.isSuccess ? ' done' : '')}
+            type="button"
+            disabled={add.isBusy}
+            onClick={() => add.run({ id: product.id, qty: 1 })}
+          >
+            <Icon name="bolt" />
+            {add.isBusy ? 'Adding…' : add.isSuccess ? 'In basket' : 'Grab the deal'}
+          </button>
+          <a className="btn btn-ghost" href={'/product/' + product.id}>
+            Details
+            <Icon name="arrow" />
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default Deal;

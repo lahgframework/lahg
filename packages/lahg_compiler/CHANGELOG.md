@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.1
+
+- A page with state of its own works in a layout that has state and returns `<html>`. It did not
+  come to life in the browser.
+
 ## 2.0.0
 
 - **Breaking:** modules are `.lah` files. Loading another file, or importing one, fails with

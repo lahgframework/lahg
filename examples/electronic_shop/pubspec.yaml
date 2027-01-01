@@ -1,0 +1,24 @@
+name: electronic_shop
+description: A shop for electronics — animations, a theme and a basket in LAH and Dart.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  lahg_server:
+    path: ../../packages/lahg_server
+
+dev_dependencies:
+  lahg_cli:
+    path: ../../packages/lahg_cli
+  lahg_testing:
+    path: ../../packages/lahg_testing
+  test: ^1.25.0
+
+lahg:
+  entry: bin/server.dart
+  views: views
+  public: public
+  port: 8080

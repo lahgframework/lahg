@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450" role="img" aria-label="Orbit Ultra watch">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0" stop-color="#10263a"/>
+      <stop offset="1" stop-color="#060911"/>
+    </radialGradient>
+    <linearGradient id="case" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5a687f"/>
+      <stop offset=".5" stop-color="#2b3446"/>
+      <stop offset="1" stop-color="#141a26"/>
+    </linearGradient>
+    <linearGradient id="face" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#08131f"/>
+      <stop offset="1" stop-color="#0d1b31"/>
+    </linearGradient>
+    <linearGradient id="strap" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1b2233"/>
+      <stop offset="1" stop-color="#0d1119"/>
+    </linearGradient>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="600" height="450" fill="url(#bg)"/>
+  <ellipse cx="300" cy="400" rx="140" ry="18" fill="#22d3ee" opacity=".14"/>
+
+  <!-- straps -->
+  <path d="M252 40h96l10 96H242z" fill="url(#strap)"/>
+  <path d="M242 314h116l-10 96H252z" fill="url(#strap)"/>
+  <g stroke="#22d3ee" stroke-opacity=".25" stroke-width="3">
+    <path d="M258 62h84M254 86h92M254 340h92M258 366h84"/>
+  </g>
+
+  <!-- case -->
+  <rect x="196" y="118" width="208" height="216" rx="52" fill="url(#case)"/>
+  <rect x="212" y="134" width="176" height="184" rx="42" fill="url(#face)"/>
+  <rect x="212" y="134" width="176" height="184" rx="42" fill="none" stroke="#22d3ee" stroke-width="2.5" opacity=".8" filter="url(#glow)"/>
+
+  <!-- crown + button -->
+  <rect x="404" y="176" width="16" height="40" rx="8" fill="#48566f"/>
+  <rect x="404" y="236" width="12" height="34" rx="6" fill="#39445a"/>
+
+  <!-- face content -->
+  <g>
+    <circle cx="300" cy="226" r="62" fill="none" stroke="#1e293b" stroke-width="9"/>
+    <circle cx="300" cy="226" r="62" fill="none" stroke="url(#wall)" stroke-width="9"
+            stroke-linecap="round" stroke-dasharray="150 240" transform="rotate(-90 300 226)">
+      <animateTransform attributeName="transform" type="rotate" from="-90 300 226" to="270 300 226" dur="8s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="300" cy="226" r="44" fill="none" stroke="#f043c6" stroke-width="6"
+            stroke-linecap="round" stroke-dasharray="90 190" opacity=".9">
+      <animateTransform attributeName="transform" type="rotate" from="0 300 226" to="-360 300 226" dur="14s" repeatCount="indefinite"/>
+    </circle>
+    <text x="300" y="216" text-anchor="middle" font-family="Space Grotesk, Inter, sans-serif"
+          font-size="40" font-weight="700" fill="#e9eef8">72</text>
+    <text x="300" y="244" text-anchor="middle" font-family="Inter, sans-serif"
+          font-size="13" letter-spacing="3" fill="#22d3ee">BPM</text>
+    <text x="300" y="278" text-anchor="middle" font-family="Inter, sans-serif"
+          font-size="12" letter-spacing="2" fill="#8d9bb2">16 DAYS</text>
+  </g>
+
+  <circle cx="300" cy="150" r="4" fill="#34d399">
+    <animate attributeName="opacity" values="1;.2;1" dur="1.6s" repeatCount="indefinite"/>
+  </circle>
+</svg>

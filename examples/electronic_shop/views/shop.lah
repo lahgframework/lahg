@@ -1,0 +1,114 @@
+import Icon from '../components/icon.lah';
+import Layout from '../components/layout.lah';
+import Parallax from '../components/parallax.lah';
+import ProductCard from '../components/product_card.lah';
+
+function Shop(
+  { theme, categories, visible, term, activeCategory, sort, sorts, allHref, resultLabel, total },
+  cycle,
+) {
+  return (
+    <Layout title="Shop — Voltra" active="/shop" theme={theme}>
+      <main>
+        <section className="shop-hero">
+          <Parallax className="shop-hero-bg" speed={0.1} hidden>
+            <img src="/images/store.svg" alt="" />
+          </Parallax>
+
+          <div className="container">
+            <nav className="crumbs" aria-label="Breadcrumb" data-reveal="fade">
+              <a href="/">Home</a>
+              <span>/</span>
+              <span>Shop</span>
+            </nav>
+            <h1 data-reveal>
+              Ten devices, <span className="grad-text">zero filler</span>
+            </h1>
+            <p className="hero-sub" data-reveal>
+              Filter by aisle, search by name, sort by what matters to you. The
+              prices are the same everywhere — we do not play that game.
+            </p>
+          </div>
+        </section>
+
+        <section className="section" style={{ paddingTop: '1rem' }}>
+          <div className="container">
+            <form className="filters" action="/shop" method="get" data-reveal="fade">
+              <input type="hidden" name="category" value={activeCategory} />
+              <input type="hidden" name="sort" value={sort} />
+
+              <nav className="chips" aria-label="Categories">
+                <a className={'chip' + (activeCategory === 'all' ? ' on' : '')} href={allHref}>
+                  All<small>{total}</small>
+                </a>
+                {categories.map((category) => (
+                  <a
+                    className={'chip' + (activeCategory === category.id ? ' on' : '')}
+                    href={category.href}
+                    key={category.id}
+                  >
+                    {category.name}
+                    <small>{category.count}</small>
+                  </a>
+                ))}
+              </nav>
+
+              <div className="search">
+                <input
+                  type="search"
+                  name="q"
+                  value={term}
+                  placeholder="Search devices…"
+                  aria-label="Search products"
+                />
+                <button type="submit" aria-label="Search">
+                  <Icon name="search" />
+                </button>
+              </div>
+            </form>
+
+            <div className="sorts-row" data-reveal="fade">
+              <span className="result-line">
+                <b>{resultLabel}</b>
+                {term ? ' for “' + term + '”' : ''}
+              </span>
+              <nav className="chips" aria-label="Sort">
+                {sorts.map((option) => (
+                  <a
+                    className={'chip chip-quiet' + (sort === option.id ? ' on' : '')}
+                    href={option.href}
+                    key={option.id}
+                  >
+                    {option.label}
+                  </a>
+                ))}
+              </nav>
+            </div>
+
+            {visible.length > 0 ? (
+              <div className="grid-products">
+                {visible.map((product) => (
+                  <ProductCard product={product} key={product.id} />
+                ))}
+              </div>
+            ) : (
+              <div className="empty">
+                <h3>Nothing matches that yet</h3>
+                <p>
+                  Try a shorter word, another aisle, or start again from the whole
+                  shelf.
+                </p>
+                <a className="btn btn-primary" href="/shop">
+                  Show everything
+                  <Icon name="arrow" />
+                </a>
+              </div>
+            )}
+          </div>
+        </section>
+      </main>
+    </Layout>
+  );
+}
+
+export default Shop;

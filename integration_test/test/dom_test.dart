@@ -270,4 +270,70 @@ window.confirm = (text) => { window.asked.push(text); return window.answer; }'''
       expect(browser.messages, isEmpty);
     },
   );
+
+  test(
+    'a handler sees the window as it is when it runs',
+    skip: findBrowser() == null ? 'needs Chrome' : null,
+    () async {
+      final server = await serveFiles({
+        'views/index.lah': r'''
+function Inner({ y }, cycle) {
+  const seen = cycle.state('-');
+  return <button id="inner" onClick={() => seen.value = `${y}`}>{seen.value}</button>;
+}
+
+function Page(props, cycle) {
+  const y = cycle.state(-1);
+  const clicked = cycle.state(-1);
+  const views = cycle.state('');
+  const last = cycle.state(-1);
+  cycle.on('scroll', () => { y.value = cycle.window.scrollY; });
+  cycle.on('visibilitychange', () => { views.value += cycle.window.isVisible ? 'seen ' : 'away '; });
+  cycle.after(1, () => last.value = cycle.window.scrollY, { when: clicked.value });
+  return (
+    <main style={{ height: 5000 }}>
+      <title>Window</title>
+      <p id="y">{y.value}</p>
+      <p id="views">{views.value}</p>
+      <p id="last">{last.value}</p>
+      <button id="ask" onClick={() => clicked.value = cycle.window.scrollY}>{clicked.value}</button>
+      <Inner y={cycle.window.scrollY} />
+    </main>
+  );
+}
+export default Page;
+''',
+      }, clientRuntime: await buildClientRuntime());
+      final browser = await openBrowser();
+      await browser.open('${server.uri('/')}');
+      Future<void> shows(String id, String text) => browser.until(
+        'document.getElementById("$id").textContent === "$text"',
+      );
+
+      // One jump is one event: there is no later one that would correct it.
+      for (final y in [700, 90, 0]) {
+        await browser.eval('scrollTo(0, $y)');
+        await shows('y', '$y');
+      }
+
+      // Before the browser has told anybody that it scrolled. The timer that the
+      // first click starts runs after the last line.
+      await browser.eval('''
+scrollTo(0, 300);
+document.getElementById('ask').click();
+document.getElementById('inner').click();
+scrollTo(0, 400);''');
+      await shows('ask', '300');
+      await shows('inner', '300');
+      await shows('last', '400');
+
+      for (final state in ['hidden', 'visible']) {
+        await browser.eval('''
+Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => '$state' });
+document.dispatchEvent(new Event('visibilitychange'));''');
+      }
+      await shows('views', 'away seen ');
+      expect(browser.messages, isEmpty);
+    },
+  );
 }

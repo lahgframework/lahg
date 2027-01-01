@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450" role="img" aria-label="Vision Curve 34 ultrawide monitor">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="75%">
+      <stop offset="0" stop-color="#101f38"/>
+      <stop offset="1" stop-color="#060911"/>
+    </radialGradient>
+    <linearGradient id="bezel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#414d66"/>
+      <stop offset="1" stop-color="#12161f"/>
+    </linearGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b2b45"/>
+      <stop offset=".45" stop-color="#152a63"/>
+      <stop offset="1" stop-color="#3d1a5e"/>
+    </linearGradient>
+    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#f043c6"/>
+    </linearGradient>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="7" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="600" height="450" fill="url(#bg)"/>
+  <ellipse cx="300" cy="392" rx="220" ry="24" fill="#4f8cff" opacity=".14"/>
+
+  <!-- stand -->
+  <path d="M282 330h36l14 46H268z" fill="url(#bezel)"/>
+  <rect x="232" y="370" width="136" height="16" rx="8" fill="url(#bezel)"/>
+  <rect x="232" y="370" width="136" height="4" rx="2" fill="url(#neon)" opacity=".85"/>
+
+  <!-- curved panel -->
+  <g filter="url(#glow)">
+    <path d="M64 96c110-26 362-26 472 0v214c-110 26-362 26-472 0z" fill="url(#bezel)"/>
+    <path d="M78 110c104-22 340-22 444 0v186c-104 22-340 22-444 0z" fill="url(#panel)"/>
+    <path d="M78 110c104-22 340-22 444 0" fill="none" stroke="url(#neon)" stroke-width="3"/>
+  </g>
+
+  <!-- screen content -->
+  <g opacity=".9">
+    <rect x="112" y="140" width="150" height="10" rx="5" fill="#22d3ee" opacity=".85">
+      <animate attributeName="width" values="150;230;150" dur="5s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="112" y="164" width="230" height="8" rx="4" fill="#7dd3fc" opacity=".5"/>
+    <rect x="112" y="182" width="188" height="8" rx="4" fill="#a855f7" opacity=".55"/>
+    <rect x="112" y="200" width="214" height="8" rx="4" fill="#7dd3fc" opacity=".3"/>
+    <rect x="112" y="226" width="120" height="34" rx="10" fill="#f043c6" opacity=".35"/>
+    <rect x="380" y="140" width="110" height="120" rx="12" fill="#0d1220" opacity=".7"/>
+    <circle cx="435" cy="188" r="34" fill="none" stroke="#22d3ee" stroke-width="6"
+            stroke-dasharray="120 100" stroke-linecap="round">
+      <animateTransform attributeName="transform" type="rotate" from="0 435 188" to="360 435 188" dur="7s" repeatCount="indefinite"/>
+    </circle>
+    <rect x="400" y="232" width="70" height="8" rx="4" fill="#f043c6" opacity=".7"/>
+  </g>
+
+  <!-- glow line under panel -->
+  <path d="M64 316c110 26 362 26 472 0" fill="none" stroke="url(#neon)" stroke-width="4" filter="url(#glow)">
+    <animate attributeName="opacity" values=".5;1;.5" dur="3.6s" repeatCount="indefinite"/>
+  </path>
+</svg>

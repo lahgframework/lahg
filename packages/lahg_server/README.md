@@ -804,7 +804,7 @@ LahgServer(root: 'app', clientRuntime: 'packages/lahg_render/build/lahg.js');
 clientRuntimeUrl;                       // '/_lahg/runtime.js'
 clientRuntimeMarker;                    // 'data-lahg-'
 clientRuntimeTag;                       // the injected <script defer> tag
-lahgServerVersion;                      // '2.0.0' — sent as X-Lahg-Version
+lahgServerVersion;                      // '2.0.1' — sent as X-Lahg-Version
 
 // Server lifecycle:
 final server = LahgServer(root: 'app', port: 1234, log: true);
@@ -818,7 +818,7 @@ LahgServer(root: 'app', shutdownTimeout: ..., onStop: () => database.close());
 lahg.runtime.renderModule('app.lah');   // just the markup
 lahg.runtime.renderJsx('<b>hi</b>');    // a raw JSX snippet
 lahg.css.render();                      // collected CSS body
-lahgCompilerVersion;                    // '2.0.0' — framework version
+lahgCompilerVersion;                    // '2.0.1' — framework version
 contentHash(declarations);              // the CSS class hash helper
 
 // Structured results (document + CSS + warnings + island metadata):

@@ -822,6 +822,9 @@ In a handler, `cycle.window` also has `scrollTo({ top: 0, smooth: true })`, `scr
 `setTitle('3 new')`, `copy(text)` and `print()`. Browsers let a page copy on `https:` and
 `localhost` only.
 
+A handler sees the values of the moment it runs: in `cycle.on('scroll', …)`,
+`cycle.window.scrollY` is where the page has been scrolled to by then.
+
 `cycle.window.confirm(text)` asks the visitor in a dialog of the browser, and is `true` for a
 yes. What comes after it waits for the answer:
 
