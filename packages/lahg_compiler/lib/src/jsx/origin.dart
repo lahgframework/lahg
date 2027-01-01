@@ -596,6 +596,12 @@ class BindingResolver {
         );
       case CallExpression() when _isQuestion(node, scope):
         return _ask(node, scope);
+      case CallExpression(:final callee) when _isMath(callee, scope):
+        return CallExpression(
+          callee,
+          _all(node.arguments, scope),
+          span: node.span,
+        );
       case CallExpression(callee: MemberExpression callee):
         // Written into the page, it would fail once somebody clicks.
         if (callee
@@ -682,6 +688,17 @@ class BindingResolver {
     }
   }
 
+  /// Whether [callee] is a function of `Math`, which the browser has too.
+  static bool _isMath(Expression callee, Scope scope) => switch (callee) {
+    MemberExpression(
+      object: IdentifierExpression(name: 'Math'),
+      property: LiteralExpression(:final value),
+      computed: false,
+    ) =>
+      mathFunctions.contains(value) && !scope.contains('Math'),
+    _ => false,
+  };
+
   /// Whether [node] calls a method of a list with a function.
   static bool _isListCall(CallExpression node) => switch (node) {
     CallExpression(
@@ -695,7 +712,7 @@ class BindingResolver {
             MemberExpression(),
       ],
     ) =>
-      listMethods.contains(value),
+      takesFunction('$value'),
     _ => false,
   };
 
@@ -1271,7 +1288,7 @@ class BindingResolver {
 
   /// Whether [resolved], an expression in terms of the state, reads any.
   bool _readsItself(Expression resolved) =>
-      _collected(resolved).any((name) => name != r'$event');
+      _collected(resolved).any((name) => name != r'$event' && name != 'Math');
 
   /// Whether no state goes into the value of [expression].
   bool isFixed(Expression expression, Scope scope) =>

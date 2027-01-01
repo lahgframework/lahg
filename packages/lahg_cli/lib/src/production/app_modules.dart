@@ -113,7 +113,9 @@ class AppModules {
     r'\b(?:useState|useReducer|cycle)\b|data-lahg-island',
   );
   static final _lazy = RegExp(r'data-lahg-hydrate\b');
-  static final _declaresRoutes = RegExp(r'\bexport\s+const\s+routes?\b');
+  static final _declaresRoutes = RegExp(
+    r'\bexport\s+const\s+routes?\b|\bexport\s*\{[^}]*\broutes?\b',
+  );
 
   static Iterable<String> _filesNamedIn(String source) =>
       RegExp(r'''['"]([^'"\n]+\.lah)['"]''')

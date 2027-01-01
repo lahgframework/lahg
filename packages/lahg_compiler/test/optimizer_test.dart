@@ -465,6 +465,22 @@ export default () => <Used>{h(1)}</Used>;
     'a.lah': ['z'],
   });
 
+  final listed = _shake({
+    'page.lah':
+        "import { a, c } from './a.lah';\n"
+        'export default function Page() { return <p>{a}{c}</p>; }',
+    'a.lah':
+        'export { a, b, d as c };\n'
+        'const a = 1; const b = 2; const d = 3; const e = 4;',
+  });
+  _equal('names in a list of exports', listed.removedNames, {
+    'a.lah': ['b', 'e'],
+  });
+  _check(
+    'a default function stays',
+    listed.sources['page.lah']!.contains('function Page()'),
+  );
+
   final broken = _shake({
     'page.lah': "import { a } from './a.lah'; export default () => {",
     'a.lah': 'const a = 1; const b = 2;',

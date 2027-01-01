@@ -64,7 +64,7 @@ String insteadOf(String name) {
 bool isForeignMethod(String name) => _foreign.contains(name);
 
 const _foreign = {
-  'sort', 'toSorted', 'flat', 'flatMap', 'splice', 'unshift', 'reduceRight', //
+  'toSorted', 'flatMap', 'splice', 'unshift', 'reduceRight', //
   'findLast', 'findLastIndex', 'toReversed', 'localeCompare', 'matchAll',
   'toLocaleString', 'toLocaleDateString', 'toLocaleTimeString',
   'toLocaleLowerCase', 'toLocaleUpperCase', 'codePointAt',
@@ -77,8 +77,20 @@ const _instead = {
   'shift': 'make a new list: list.slice(1)',
   'splice': 'use toSpliced, which makes a new list',
   'toReversed': 'use reverse, which makes a new list',
-  'sort': 'sort it in Dart, and pass it as a prop',
-  'toSorted': 'sort it in Dart, and pass it as a prop',
+  'toSorted': 'use sort, which makes a new list',
+  'flatMap': 'use map, and then flat',
+};
+
+/// What to do instead of `Math.[name]`, which there is not.
+String insteadOfMath(String name) => switch (name) {
+  'pow' => 'write a ** b',
+  'sqrt' => 'write a ** 0.5',
+  'trunc' => 'use Math.floor, or Math.ceil below zero',
+  'random' => 'choose it in Dart, and pass it as a prop',
+  _ => switch (closestName(name, mathMembers.keys)) {
+    final meant? => 'did you mean "$meant"?',
+    null => 'there are ${mathMembers.keys.join(', ')}',
+  },
 };
 
 final Set<String> _knownTags = {...htmlTags, 'col', 'colgroup', 'meter', 'area'}

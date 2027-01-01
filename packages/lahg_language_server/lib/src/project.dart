@@ -17,6 +17,7 @@ import 'needs.dart';
 const Set<String> builtinNames = {
   'css',
   'Await',
+  'Math',
   'NaN',
   'Infinity',
   'undefined',
@@ -53,6 +54,8 @@ class SourceModule {
     this.error,
     this.hasDefault = false,
     this.missingCommas = const [],
+    this.exports = const [],
+    this.exportedNames = const {},
   });
 
   final String path;
@@ -63,6 +66,12 @@ class SourceModule {
 
   /// What stands after something without a comma in between.
   final List<SourceSpan> missingCommas;
+
+  /// The names in its `export { … }`, declared or not.
+  final List<(String, SourceSpan?)> exports;
+
+  /// The names it exports, without the default.
+  final Set<String> exportedNames;
 
   /// Why it does not parse.
   final Diagnostic? error;
@@ -156,13 +165,16 @@ class LahgProject {
   ]) {
     final parser = Parser(text, file: path, mapping: mapping);
     try {
-      final names = ModuleNames(parser.parseProgram());
+      final statements = parser.parseProgram();
+      final names = ModuleNames(statements, exports: parser.exportedLocals);
       return SourceModule._(
         path,
         text,
         names: names,
         hasDefault: parser.hasDefaultExport,
         missingCommas: parser.missingCommas,
+        exports: parser.exportedLocals,
+        exportedNames: parser.exportedNames,
       );
     } on Exception catch (error) {
       final diagnostic = diagnosticOf(error, file: path);
@@ -466,8 +478,24 @@ class LahgProject {
         }
       }
     }
+    for (final (name, span) in module.exports) {
+      if (names.module.declarations.containsKey(name)) continue;
+      found.add(
+        _error(
+          file,
+          span,
+          LahgErrorCodes.exportNotFound,
+          'there is no "$name" to export',
+          suggestion: 'declare it in this file, or import it',
+        ),
+      );
+    }
+    final exported = {
+      for (final (_, span) in module.exports) ?span?.start.offset,
+    };
     for (final reference in names.references) {
       if (reference.declaration != null ||
+          exported.contains(reference.span.start.offset) ||
           builtinNames.contains(reference.name)) {
         continue;
       }
@@ -580,9 +608,27 @@ class LahgProject {
       yield _warning(
         file,
         span,
-        LahgErrorCodes.unusedMarkup,
+        LahgErrorCodes.unusedResult,
         'this markup is not shown',
         suggestion: 'write "return" before it',
+      );
+    }
+    for (final (name, span) in names.unusedLists) {
+      yield _warning(
+        file,
+        span,
+        LahgErrorCodes.unusedResult,
+        '"$name" makes a new list, and nothing uses it',
+        suggestion: 'the old one stays as it is: give the new one a name',
+      );
+    }
+    for (final (name, span) in names.unknownMath) {
+      yield _warning(
+        file,
+        span,
+        LahgErrorCodes.notAFunction,
+        'Math has no "$name"',
+        suggestion: insteadOfMath(name),
       );
     }
     for (final (name, span) in names.unknownMethods) {

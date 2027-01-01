@@ -16,27 +16,33 @@ otherwise.
 
 | | |
 |---|---|
-| modules | `import` of `.lah` and `.css` files, by relative path or `package:name/path`; `export`, `export default` |
+| modules | `import` of `.lah` and `.css` files, by relative path or `package:name/path`; `export const a = …`, `export { a, b as c }`, `export default App`, `export default function App() {}` |
 | declarations | `function`, `const`, `let`, `var`, arrow functions, destructuring with defaults and `...rest` (one level deep) |
 | statements | `if`, `for`, `for…of`, `for…in`, `while`, `do…while`, `break`, `continue`, `return`, `throw`, `try…catch…finally` |
-| expressions | literals, templates, `?:`, `&&`, `\|\|`, `??`, `?.`, spreads, computed keys, assignment, `++`, `typeof` |
+| expressions | literals, templates, `?:`, `&&`, `\|\|`, `??`, `?.`, spreads, computed keys, assignment, `++`, `**`, `typeof` |
 | on texts | `length`, `at`, `charAt`, `charCodeAt`, `concat`, `endsWith`, `includes`, `indexOf`, `lastIndexOf`, `padEnd`, `padStart`, `repeat`, `replace`, `replaceAll`, `slice`, `split`, `startsWith`, `substring`, `toLowerCase`, `toUpperCase`, `trim`, `trimEnd`, `trimStart` |
-| on lists | `length`, `at`, `concat`, `fill`, `includes`, `indexOf`, `join`, `lastIndexOf`, `reverse`, `slice`, `toSpliced`; with a function `every`, `filter`, `find`, `findIndex`, `forEach`, `map`, `reduce`, `some` |
+| on lists | `length`, `at`, `concat`, `fill`, `flat`, `includes`, `indexOf`, `join`, `lastIndexOf`, `reverse`, `slice`, `sort`, `toSpliced`; with a function `every`, `filter`, `find`, `findIndex`, `forEach`, `map`, `reduce`, `some`, and `sort` too |
 | on numbers | `toFixed`, `toPrecision`, `toString` |
+| of `Math` | `abs`, `ceil`, `floor`, `max`, `min`, `round` |
 | hooks | `useState`, `useReducer`, `useMemo`, `useCallback`, `useRef`, `useEffect`, `useId`, `createContext` with `useContext`, functions `use…` of your own, and the [`cycle`](../packages/lahg_compiler/README.md#the-cycle-api) object |
 
 ## What there is not
 
 `async` and `await`, `class`, `new`, `switch`, regular expressions, and the global objects
-of JavaScript: `Math`, `JSON`, `Object`, `Date`, `console`, `window`. There is no `sort` or
-`flat`. Using them is an error; for some it says what to
-do instead. Prepare data in Dart,
-where all of this is easy, and pass it as props.
+of JavaScript: `JSON`, `Object`, `Date`, `console`, `window`, and the rest of `Math`. Using them is
+an error; for some it says what to do instead. Prepare data in Dart, where all of this is easy, and
+pass it as props.
+
+`export { a } from './b.lah'` is missing too: import the names, and export them.
 
 ## Differences from JavaScript
 
 - `==` is `===`: `1 == '1'` is false. Lists and objects are equal when their content is.
 - `undefined` is `null`.
+- `sort` and `reverse` make a new list, and the old one stays as it is. A list of the state can be
+  shown in order with `items.value.sort((a, b) => a.price - b.price)`.
+- `sort` without a function puts numbers in order by their value, `[10, 9].sort()` is `[9, 10]`, and
+  everything else as text.
 - A list index that is no whole number, or far beyond the end, is an error when written.
 - Props and other values from Dart that cannot be changed say so when code tries to.
 - A loop ends with an error after 1,000,000 rounds, endless recursion with one too.
@@ -51,13 +57,13 @@ clicked. `lahg analyze`, `lahg build` and the editor warn of it:
 | | |
 |---|---|
 | LAHG1009 | a name that nobody declares, also in handlers and effects, or that is used before it is declared |
-| LAHG1010 | a method that texts, lists, numbers or `cycle` do not have, such as `items.sort()` |
+| LAHG1010 | a method that texts, lists, numbers or `cycle` do not have, such as `items.toSorted()`, and what `Math` does not have |
 | LAHG2001 | markup that is looked up by state, `{{ busy: <A />, success: <B /> }[tasks.status]}`: the browser has only the one that the server chose |
 | LAHG2005 | an attribute or a prop that is almost another one: `<a hreff="/">`, `<Card titel="Tea" />` |
 | LAHG2009 | a `const` that is assigned to again. The value changes, unlike in JavaScript |
 | LAHG2010 | a name that is declared twice in one place: the second one counts |
 | LAHG2011 | a missing comma, as in `[1 2]`, which is read as two items |
-| LAHG2012 | markup that is a statement of its own: there is no `return` before it |
+| LAHG2012 | a value that is made and not used: markup without a `return` before it, and `items.sort();`, which makes a new list |
 
 With `--strict` a warning is a failure. What a value is, is not always known: nothing is said about
 `table.close()`, since `table` may have such a function, and nothing about a prop of a component with

@@ -3,6 +3,8 @@
 ## Unreleased
 
 - "Did you mean" also finds a name with two letters swapped, `titel` for `title`.
+- In `language.dart`: the operator `**`, the methods `sort` and `flat` of lists, `sortList`,
+  `mathFunctions` and `mathFunction`.
 
 ## 2.3.0
 

@@ -16,7 +16,10 @@ export 'package:lahg_core/language.dart'
         isTruthy,
         listIndex,
         listMethods,
+        mathFunction,
+        mathFunctions,
         noSuchMethodResult,
+        sortList,
         stringify,
         toNumber;
 
@@ -29,6 +32,11 @@ Object? binaryOperation(String operator, Object? left, Object? right) =>
 /// Calls a built-in method; [language.noSuchMethodResult] if there is none.
 Object? callMethod(Object? target, String name, List<Object?> args) =>
     _checked(() => language.callMethod(target, name, args));
+
+/// Whether the method [name] of a list takes a function, which the browser can
+/// call too.
+bool takesFunction(String name) =>
+    language.listMethods.contains(name) || name == 'sort';
 
 /// Whether a text, a list or a number has a built-in method [name] that the
 /// browser has too. What a value is, is not always known before it is there.

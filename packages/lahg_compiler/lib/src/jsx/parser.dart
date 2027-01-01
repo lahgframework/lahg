@@ -68,6 +68,13 @@ class Parser {
   /// [parseProgram] has returned.
   Set<String> get exportedNames => Set<String>.unmodifiable(_exportedNames);
 
+  /// The names in every `export { … }`, as the module itself has them, which
+  /// says nothing of whether it does.
+  final List<(String, SourceSpan?)> exportedLocals = [];
+
+  /// What exporting a name takes once everything is declared.
+  final List<Statement> _atEnd = [];
+
   /// Whether `export default` has been seen already — a module may
   /// declare it only once.
   bool _hasDefaultExport = false;
@@ -264,9 +271,13 @@ class Parser {
         _advance();
         continue;
       }
+      if (_atIdentifier('export') && _peek(1).isPunct('{')) {
+        _parseExportList();
+        continue;
+      }
       statements.add(_parseStatement());
     }
-    return statements;
+    return statements..addAll(_atEnd);
   }
 
   Expression _parseSingleExpression() {
@@ -584,6 +595,86 @@ class Parser {
       }
     }
     _expectIdentifier('default');
+    _claimDefault(exportToken);
+    if (_atIdentifier('function')) return _parseDefaultFunction(exportToken);
+    final expression = _parseExpression();
+    _eatSemicolon();
+    return ExportDefaultStatement(expression, span: _spanFrom(exportToken));
+  }
+
+  /// `export default function App() {}` is `function App() {}` and
+  /// `export default App;`. Without a name it is an arrow function.
+  Statement _parseDefaultFunction(Token exportToken) {
+    if (_peek(1).isPunct('(')) {
+      final start = _advance();
+      final function = ArrowFunctionExpression(
+        _parseParams(),
+        _parseBlock(),
+        isExpressionBody: false,
+        span: _spanFrom(start),
+      );
+      return ExportDefaultStatement(function, span: _spanFrom(exportToken));
+    }
+    final declaration = _parseFunctionDeclaration() as FunctionDeclaration;
+    _atEnd.add(
+      ExportDefaultStatement(
+        // Written only once, so this use of the name has no place of its own.
+        IdentifierExpression(declaration.name),
+        span: declaration.span,
+      ),
+    );
+    return declaration;
+  }
+
+  /// `export { a, b as c, d as default };`
+  ///
+  /// Whatever a module declares can be imported, so this only matters for
+  /// names that change.
+  void _parseExportList() {
+    final exportToken = _advance();
+    _expectPunct('{');
+    while (!_atPunct('}')) {
+      final token = _expect(TokenType.identifier, 'name to export');
+      final local = IdentifierExpression(token.value, span: _spanOf(token));
+      var name = token;
+      if (_atIdentifier('as')) {
+        _advance();
+        name = _expect(TokenType.identifier, 'exported name');
+      }
+      exportedLocals.add((token.value, local.span));
+      if (name.value == 'default') {
+        _claimDefault(exportToken);
+        _atEnd.add(ExportDefaultStatement(local, span: _spanFrom(token)));
+      } else {
+        _claimExport(name.value, exportToken);
+        if (name.value != token.value) {
+          _atEnd.add(
+            VariableDeclaration(
+              name: name.value,
+              nameSpan: _spanOf(name),
+              initializer: local,
+              isConstant: true,
+              span: _spanFrom(token),
+            ),
+          );
+        }
+      }
+      _separator();
+    }
+    _expectPunct('}');
+    if (_atIdentifier('from')) {
+      final token = _peek();
+      throw ParseException(
+        '"export { … } from" is not supported: import the names, and export '
+        'them',
+        token.line,
+        token.column,
+      );
+    }
+    _eatSemicolon();
+  }
+
+  void _claimDefault(Token exportToken) {
     if (_hasDefaultExport) {
       throw ParseException(
         'duplicate export: "export default" already declared in this module',
@@ -592,9 +683,6 @@ class Parser {
       );
     }
     _hasDefaultExport = true;
-    final expression = _parseExpression();
-    _eatSemicolon();
-    return ExportDefaultStatement(expression, span: _spanFrom(exportToken));
   }
 
   /// Records a named export, rejecting a second export of [name].
@@ -902,6 +990,7 @@ class Parser {
     '*=',
     '/=',
     '%=',
+    '**=',
     '&&=',
     '||=',
     '??=',
@@ -957,10 +1046,12 @@ class Parser {
     ['<', '>', '<=', '>='],
     ['+', '-'],
     ['*', '/', '%'],
+    ['**'],
   ];
 
   Expression _parseBinary(int level) {
     if (level >= _binaryLevels.length) return _parseUnary();
+    final start = _peek();
     var left = _parseBinary(level + 1);
     while (true) {
       final token = _peek();
@@ -969,7 +1060,20 @@ class Parser {
         break;
       }
       _advance();
-      final right = _parseBinary(level + 1);
+      final isPower = token.value == '**';
+      if (isPower &&
+          (const {'-', '+', '!'}.contains(start.value) &&
+                  start.type == TokenType.punct ||
+              start.isIdentifier('typeof'))) {
+        throw ParseException(
+          'expected parentheses before "**": (${start.value}a) ** b, or '
+          '${start.value}(a ** b)',
+          start.line,
+          start.column,
+        );
+      }
+      // `2 ** 3 ** 2` is `2 ** (3 ** 2)`, and the only one of its kind.
+      final right = _parseBinary(isPower ? level : level + 1);
       if (token.value == '&&' || token.value == '||' || token.value == '??') {
         left = LogicalExpression(
           token.value,

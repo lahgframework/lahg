@@ -268,6 +268,9 @@ const Map<String, String> builtinSummaries = {
       'Shows a `Deferred` value of the page once it is there: its '
       '`value` goes to the function between the tags. `error` is for when it '
       'fails.',
+  'Math':
+      'Whole numbers and the like: `abs`, `ceil`, `floor`, `max`, `min` and '
+      '`round`.',
   'NaN': 'What is no number.',
   'Infinity': 'More than every number.',
   'undefined': 'The same as `null`.',

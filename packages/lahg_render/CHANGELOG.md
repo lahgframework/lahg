@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The browser evaluates `**`, `sort` and `flat`, the functions of `Math` and spreads in the arguments of
+  a method.
+
 ## 2.3.0
 
 - No changes since 2.2.0.

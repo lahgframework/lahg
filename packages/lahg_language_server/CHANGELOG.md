@@ -2,15 +2,21 @@
 
 ## Unreleased
 
+- **The new syntax is known:** completion and hover for `Math`, `sort` and `flat`; names in
+  `export { … }` lead to what they name, are proposed for import, and are reported when there is no
+  such name (LAHG1015).
 - **Mistakes that run are reported**, as warnings:
   - undefined names in event handlers and effects too, and names that are used before they are
     declared, or assigned to without being declared (LAHG1009);
-  - methods that there are not, such as `items.sort()` or `name.value.toUpprCase()` (LAHG1010);
+  - methods that there are not, such as `items.toSorted()` or `name.value.toUpprCase()`, and what `Math`
+    does not have (LAHG1010);
   - attributes and props that are almost others, such as `<a hreff="/">` (LAHG2005);
   - a `const` that is assigned to again (LAHG2009), a name that is declared twice (LAHG2010), a
-    missing comma (LAHG2011), and markup without a `return` (LAHG2012).
-- In the library: `ModuleNames.early`, `assignedConstants`, `duplicates`, `unusedMarkup` and
-  `unknownMethods`, `SourceModule.missingCommas`, `Declaration.value`, `isConstant` and `end`.
+    missing comma (LAHG2011), and what is made and not used: markup without a `return`, and the new
+    list of `items.sort();` (LAHG2012).
+- In the library: `ModuleNames.early`, `assignedConstants`, `duplicates`, `unusedMarkup`,
+  `unusedLists`, `unknownMethods` and `unknownMath`, `SourceModule.missingCommas`, `exports` and
+  `exportedNames`, `Declaration.value`, `isConstant` and `end`.
 
 ## 2.3.0
 

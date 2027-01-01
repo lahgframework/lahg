@@ -76,13 +76,7 @@ List<Importable> importableFor(LahgProject project, String path) {
 }
 
 /// The names that [module] exports, without the default.
-List<String> exportsOf(SourceModule module) => [
-  for (final export in RegExp(
-    r'^export\s+(?:function|const|let|var)\s+(\w+)',
-    multiLine: true,
-  ).allMatches(module.text))
-    export[1]!,
-];
+List<String> exportsOf(SourceModule module) => [...module.exportedNames];
 
 /// The name to import the default export of [names] by, if it is a component:
 /// its own, or for one without a name that of the [file].

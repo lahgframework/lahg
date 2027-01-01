@@ -404,7 +404,7 @@ class Lexer {
   }
 
   String _readPunct() {
-    const threeChar = ['===', '!==', '...', '??=', '&&=', '||='];
+    const threeChar = ['===', '!==', '...', '??=', '&&=', '||=', '**='];
     for (final op in threeChar) {
       if (_startsWith(op)) {
         for (var i = 0; i < op.length; i++) {
@@ -429,6 +429,7 @@ class Lexer {
       '%=',
       '++',
       '--',
+      '**',
     ];
     for (final op in twoChar) {
       if (_startsWith(op)) {

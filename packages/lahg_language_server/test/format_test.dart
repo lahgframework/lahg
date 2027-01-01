@@ -41,6 +41,12 @@ const a = b
 : 2;
 const c =
 d && e;
+const p = 2 **
+q;
+export {
+p,
+c as d,
+};
 if (a)
 f();
 else
@@ -57,6 +63,12 @@ const a = b
   : 2;
 const c =
   d && e;
+const p = 2 **
+  q;
+export {
+  p,
+  c as d,
+};
 if (a)
   f();
 else

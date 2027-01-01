@@ -1348,6 +1348,10 @@ class Evaluator {
   final LahgRuntime runtime;
   static const _noBuiltin = Object();
   static const _cssTag = CssTag();
+  static final Map<String, Object?> _math = Map.unmodifiable({
+    for (final name in mathFunctions)
+      name: (List<Object?> args) => mathFunction(name, args),
+  });
 
   /// Safety net for `while (true)`-style loops in untrusted templates.
   static const _loopLimit = 1000000;
@@ -2007,6 +2011,8 @@ class Evaluator {
         return double.infinity;
       case 'undefined':
         return null;
+      case 'Math':
+        return _math;
       case 'createContext':
         final LahgFunction createContext = (List<Object?> args) =>
             Context(args.isNotEmpty ? args.first : null);
@@ -2777,6 +2783,8 @@ class Evaluator {
       return callListMethod(target, name, (item, i) => call(fn, [item, i]));
     }
     switch (name) {
+      case 'sort' when args.firstOrNull != null:
+        return sortList(target, (a, b) => call(args.first, [a, b]));
       case 'forEach':
         final fn = args.isNotEmpty ? args.first : null;
         for (var i = 0; i < target.length; i++) {
