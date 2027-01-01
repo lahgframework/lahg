@@ -1,0 +1,33 @@
+import '../styles/tokens.css';
+import '../styles/motion.css';
+import { required } from '../utilities/check.lah';
+
+const steps = 35;
+
+// A number that counts up when it comes into view, in `duration` milliseconds.
+// The server sends the whole number, so it is right without the script too,
+// and for visitors who want less motion.
+function Counter({ value, decimals = 0, separator = ',', point = '.', prefix = '', suffix = '', duration = 1400, className, ...rest }, cycle) {
+  required('Counter', 'value', value !== null);
+  const step = cycle.state(steps);
+  const isStarted = cycle.state(false);
+
+  const start = () => {
+    if (isStarted.value || cycle.window.prefersReducedMotion) return;
+    isStarted.value = true;
+    step.value = 0;
+  };
+  cycle.every(duration / steps, () => step.value++, { when: step.value < steps });
+
+  // Fast at first, and slower towards the end.
+  const left = 1 - step.value / steps;
+  const shown = (value * (1 - left * left * left)).toFixed(decimals);
+  const isNegative = shown.startsWith('-');
+  const whole = shown.split('.')[0].replace('-', '');
+  const grouped = whole.split('').map((digit, i) => (i > 0 && (whole.length - i) % 3 === 0 ? separator : '') + digit).join('');
+
+  return (
+    <span {...rest} className={'lahg-counter' + (className ? ' ' + className : '')} onEnterView={start}>{isNegative ? '-' : ''}{prefix}{grouped}{decimals > 0 ? point + shown.split('.')[1] : ''}{suffix}</span>
+  );
+}
+export default Counter;

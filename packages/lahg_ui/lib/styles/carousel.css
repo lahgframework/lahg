@@ -1,0 +1,60 @@
+/* Slides that lie on top of each other, so that the tallest one gives the
+   height and nothing jumps. */
+.lahg-carousel {
+  color: var(--lahg-color-text);
+  font-family: var(--lahg-font);
+}
+
+.lahg-carousel-slides {
+  display: grid;
+}
+
+.lahg-slide {
+  grid-area: 1 / 1;
+  min-width: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.4s, visibility 0.4s;
+}
+
+.lahg-slide-shown {
+  opacity: 1;
+  visibility: visible;
+}
+
+.lahg-carousel-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lahg-space-1);
+  margin-block-start: var(--lahg-space-3);
+}
+
+/* Stronger than the look of a button, wherever that stands. */
+.lahg-carousel-controls .lahg-carousel-dot {
+  box-sizing: content-box;
+  width: 0.75rem;
+  min-width: 0;
+  height: 0.75rem;
+  min-height: 0;
+  padding: 0;
+  border: 0.375rem solid transparent;
+  border-radius: 50%;
+  background: var(--lahg-color-border) padding-box;
+  cursor: pointer;
+}
+
+.lahg-carousel-controls .lahg-carousel-dot[aria-current='true'] {
+  background-color: var(--lahg-color-primary);
+}
+
+.lahg-carousel-dot:focus-visible {
+  outline: var(--lahg-focus-width) solid var(--lahg-color-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lahg-slide {
+    transition: none;
+  }
+}

@@ -64,7 +64,10 @@ void main() {
     ).listSync(recursive: true).whereType<File>()) {
       if (!file.path.endsWith('.lah')) continue;
       final source = file.readAsStringSync();
-      expect(source, isNot(contains('style=')), reason: file.path);
+      // How far Parallax is shifted is no style: it changes as one scrolls.
+      if (!file.path.endsWith('parallax.lah')) {
+        expect(source, isNot(contains('style=')), reason: file.path);
+      }
       expect(source, isNot(contains('css`')), reason: file.path);
     }
   });

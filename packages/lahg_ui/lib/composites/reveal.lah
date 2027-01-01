@@ -1,0 +1,13 @@
+import '../styles/motion.css';
+import { oneOf } from '../utilities/check.lah';
+
+const sides = ['below', 'above', 'left', 'right', 'near', 'nowhere'];
+
+// What is inside comes in as it is scrolled into view, `from` one side. That
+// is CSS alone: in a browser that does not know it, and for visitors who want
+// less motion, everything is simply there.
+function Reveal({ from = 'below', className, children, ...rest }) {
+  oneOf('Reveal', 'from', from, sides);
+  return <div {...rest} className={'lahg-reveal lahg-reveal-' + from + (className ? ' ' + className : '')}>{children}</div>;
+}
+export default Reveal;

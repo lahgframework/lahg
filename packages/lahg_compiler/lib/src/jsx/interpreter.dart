@@ -4016,7 +4016,8 @@ class Evaluator {
     ConditionalExpression() ||
     LogicalExpression() ||
     BinaryExpression() ||
-    TemplateExpression() => true,
+    TemplateExpression() ||
+    ObjectWithSpreads() => true,
     MemberExpression(:final object) => _isComputed(object),
     ObjectExpression(:final properties) => properties.values.any(_isComputed),
     _ => false,
@@ -5116,7 +5117,12 @@ class Evaluator {
           name == 'dangerouslySetInnerHTML') {
         continue;
       }
-      final source = _bindingSource(expression, attribute.scope, rc);
+      final source = _bindingSource(
+        expression,
+        attribute.scope,
+        rc,
+        isStyle: name == 'style',
+      );
       _checkFollows(expression, attribute.scope, rc, isBound: source != null);
       if (source == null) continue;
       if (name == 'value') {
@@ -5157,12 +5163,14 @@ class Evaluator {
     Scope scope,
     RenderContext rc, {
     bool requireState = true,
+    bool isStyle = false,
   }) {
     final resolver = rc.resolver(this)!;
     final resolved = resolver.resolve(
       expression,
       scope,
       requireState: requireState,
+      isStyle: isStyle,
     );
     if (requireState) {
       if (resolver.withoutValue case final state?) {

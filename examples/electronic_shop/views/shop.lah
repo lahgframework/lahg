@@ -1,6 +1,6 @@
 import Icon from '../components/icon.lah';
 import Layout from '../components/layout.lah';
-import Parallax from '../components/parallax.lah';
+import Parallax from 'package:lahg_ui/composites/parallax.lah';
 import ProductCard from '../components/product_card.lah';
 
 function Shop(
@@ -11,7 +11,7 @@ function Shop(
     <Layout title="Shop — Voltra" active="/shop" theme={theme}>
       <main>
         <section className="shop-hero">
-          <Parallax className="shop-hero-bg" speed={0.1} hidden>
+          <Parallax className="shop-hero-bg" speed={0.1} aria-hidden="true">
             <img src="/images/store.svg" alt="" />
           </Parallax>
 

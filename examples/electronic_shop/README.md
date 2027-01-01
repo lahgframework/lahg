@@ -17,8 +17,9 @@ when the server stops. There is no database, and nothing is paid or sent.
 | To see | Look at |
 | --- | --- |
 | a layout that returns `<html>` and has state, for a theme that changes at once and is in the next page | [layout.lah](components/layout.lah), `theme.set` in [app.dart](lib/app.dart) |
-| something that follows scrolling, with `cycle.on`, `cycle.element` and `cycle.window` | [parallax.lah](components/parallax.lah), [layout.lah](components/layout.lah) |
-| a number that counts up, and a clock that runs, with `cycle.every` and `cycle.after` | [counter.lah](components/counter.lah), [countdown.lah](components/countdown.lah) |
+| something that follows scrolling, with `cycle.on`, `cycle.element` and `cycle.window` | [layout.lah](components/layout.lah) |
+| pictures that lag behind, and numbers that count up, from [`lahg_ui`](../../packages/lahg_ui) | `Parallax` and `Counter` in [band.lah](components/band.lah) |
+| a clock that runs, with `cycle.every` and `cycle.after` | [countdown.lah](components/countdown.lah) |
 | something that leans towards the mouse | [product_card.lah](components/product_card.lah) |
 | state that components share, and state that is kept on the next page | `toasts` and `wish-…` in [product_card.lah](components/product_card.lah), [toasts.lah](components/toasts.lah) |
 | a basket whose count follows in the header, with `cycle.query` and `reload` | [product.lah](views/product.lah), [header.lah](components/header.lah), [cart.dart](lib/cart.dart) |

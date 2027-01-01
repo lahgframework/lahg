@@ -212,52 +212,45 @@ void main() {
     }
   });
 
-  test('the header fits into every window, and the menu can be reached', () async {
-    await open('/nowhere');
-    for (final width in [320, 390, 768, 980, 981, 1280]) {
-      // A frame is a window of its own width.
-      await browser.eval('''
-        document.body.innerHTML =
-          '<iframe src="/" style="width: ${width}px; height: 800px; border: 0"></iframe>'
-      ''');
-      const page = 'document.querySelector("iframe").contentDocument';
-      await browser.until(
-        '$page.readyState === "complete" && !!$page.querySelector(".site-header")',
-      );
-      Future<Object?> shown(String selector) => read('''
-        [...$page.querySelectorAll('$selector')].filter((e) => {
+  test(
+    'the header fits into every window, and the menu can be reached',
+    () async {
+      for (final width in [320, 390, 768, 980, 981, 1280]) {
+        await browser.resize(width, 800);
+        await open('/');
+        Future<Object?> shown(String selector) => read('''
+        [...document.querySelectorAll('$selector')].filter((e) => {
           const box = e.getBoundingClientRect();
-          return box.width > 0 && box.left >= 0 && box.right <= $width;
+          return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
         }).length
       ''');
-      final isSmall = width <= 980;
-      expect(await shown('.menu-btn'), isSmall ? 1 : 0, reason: '$width');
-      expect(
-        await shown('.header-inner .search'),
-        isSmall ? 0 : 1,
-        reason: '$width',
-      );
-      expect(
-        await shown('.header-inner .nav'),
-        isSmall ? 0 : 1,
-        reason: '$width',
-      );
-      expect(
-        await shown('.header-actions .icon-btn'),
-        isSmall ? 3 : 2,
-        reason: '$width',
-      );
+        expect(await read('innerWidth'), width);
+        final isSmall = width <= 980;
+        expect(await shown('.menu-btn'), isSmall ? 1 : 0, reason: '$width');
+        expect(
+          await shown('.header-inner .search'),
+          isSmall ? 0 : 1,
+          reason: '$width',
+        );
+        expect(
+          await shown('.header-inner .nav'),
+          isSmall ? 0 : 1,
+          reason: '$width',
+        );
+        expect(
+          await shown('.header-actions .icon-btn'),
+          isSmall ? 3 : 2,
+          reason: '$width',
+        );
 
-      if (!isSmall) continue;
-      await browser.until('''(() => {
-        const open = $page.querySelector(".mobile-panel.open");
-        if (!open) $page.querySelector(".menu-btn").click();
-        return !!open;
-      })()''');
-      expect(await shown('.mobile-panel .search'), 1, reason: '$width');
-      expect(await shown('.mobile-panel .nav-link'), 4, reason: '$width');
-    }
-  });
+        if (!isSmall) continue;
+        await browser.click('.menu-btn');
+        await browser.until('!!document.querySelector(".mobile-panel.open")');
+        expect(await shown('.mobile-panel .search'), 1, reason: '$width');
+        expect(await shown('.mobile-panel .nav-link'), 4, reason: '$width');
+      }
+    },
+  );
 }
 
 late String runtime;

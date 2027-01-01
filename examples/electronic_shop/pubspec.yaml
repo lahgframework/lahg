@@ -9,6 +9,8 @@ environment:
 dependencies:
   lahg_server:
     path: ../../packages/lahg_server
+  lahg_ui:
+    path: ../../packages/lahg_ui
 
 dev_dependencies:
   lahg_cli:

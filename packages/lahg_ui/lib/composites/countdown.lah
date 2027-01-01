@@ -1,0 +1,39 @@
+import '../styles/tokens.css';
+import '../styles/motion.css';
+import { required } from '../utilities/check.lah';
+
+// The time that is left. The server says how many `seconds`, since the clock
+// of a visitor may be wrong. `onEnd` is called when none are left. `seconds`
+// may be state: a new number begins anew.
+function Countdown({ seconds, onEnd = () => {}, label = 'Time left', days = 'Days', hours = 'Hours', minutes = 'Minutes', secondsLabel = 'Seconds', className }, cycle) {
+  required('Countdown', 'seconds', seconds !== null);
+  const gone = cycle.state(0);
+  const from = cycle.state(seconds);
+
+  // Counts from the new number when the page gives another one.
+  cycle.after(0, () => {
+    gone.value = 0;
+    from.value = seconds;
+  }, { when: seconds !== from.value });
+
+  const left = from.value > gone.value ? from.value - gone.value : 0;
+  cycle.every(1000, () => {
+    gone.value++;
+    if (gone.value >= from.value) onEnd();
+  }, { when: left > 0 });
+
+  const s = left % 60;
+  const m = ((left - s) / 60) % 60;
+  const h = ((left - s - m * 60) / 3600) % 24;
+  const d = (left - s - m * 60 - h * 3600) / 86400;
+
+  return (
+    <div role="timer" aria-label={label} className={'lahg-countdown' + (className ? ' ' + className : '')}>
+      <span><b>{`${d}`.padStart(2, '0')}</b><small>{days}</small></span>
+      <span><b>{`${h}`.padStart(2, '0')}</b><small>{hours}</small></span>
+      <span><b>{`${m}`.padStart(2, '0')}</b><small>{minutes}</small></span>
+      <span><b>{`${s}`.padStart(2, '0')}</b><small>{secondsLabel}</small></span>
+    </div>
+  );
+}
+export default Countdown;

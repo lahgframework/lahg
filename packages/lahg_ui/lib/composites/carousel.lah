@@ -1,0 +1,46 @@
+import '../styles/tokens.css';
+import '../styles/carousel.css';
+import Button from '../primitives/button.lah';
+import { required } from '../utilities/check.lah';
+
+// Shows one of several slides, and another one on a click. `slides` are
+// { id, label, content }. With `interval`, the next one comes after that many
+// milliseconds, unless the mouse or the focus is on them, the visitor pressed
+// the button for it, or wants less motion.
+function Carousel({ label, slides, interval = 0, previousLabel = 'Previous', nextLabel = 'Next', pauseLabel = 'Pause', playLabel = 'Play', className }, cycle) {
+  required('Carousel', 'label', label);
+  required('Carousel', 'slides', slides);
+  const shown = cycle.state(0);
+  const isHeld = cycle.state(false);
+  const isPaused = cycle.state(false);
+  const count = slides.length;
+
+  const next = () => shown.value = (shown.value + 1) % count;
+  const previous = () => shown.value = (shown.value + count - 1) % count;
+  const isRunning = interval > 0 && count > 1 && !isPaused.value && !cycle.window.prefersReducedMotion;
+  // The time begins again with each slide, also after a click.
+  cycle.after(interval, next, { when: isRunning && !isHeld.value && shown.value + 1 });
+
+  return (
+    <section aria-roledescription="carousel" aria-label={label} className={'lahg-carousel' + (className ? ' ' + className : '')}
+      onMouseEnter={() => isHeld.value = true} onMouseLeave={() => isHeld.value = false}
+      onFocusIn={() => isHeld.value = true} onFocusOut={() => isHeld.value = false}>
+      <div className="lahg-carousel-slides" aria-live={isRunning ? 'off' : 'polite'}>
+        {slides.map((slide, i) => (
+          <div key={slide.id} role="group" aria-roledescription="slide" aria-label={slide.label || `${i + 1} / ${count}`} className={shown.value === i ? 'lahg-slide lahg-slide-shown' : 'lahg-slide'} inert={shown.value !== i}>{slide.content}</div>
+        ))}
+      </div>
+      {count > 1 && (
+        <div className="lahg-carousel-controls">
+          <Button variant="ghost" size="small" aria-label={previousLabel} onClick={previous}>‹</Button>
+          {slides.map((slide, i) => (
+            <Button key={slide.id} variant="ghost" className="lahg-carousel-dot" aria-label={slide.label || `${i + 1} / ${count}`} aria-current={shown.value === i ? 'true' : 'false'} onClick={() => shown.value = i} />
+          ))}
+          <Button variant="ghost" size="small" aria-label={nextLabel} onClick={next}>›</Button>
+          {interval > 0 && <Button variant="ghost" size="small" onClick={() => isPaused.value = !isPaused.value}>{isPaused.value ? playLabel : pauseLabel}</Button>}
+        </div>
+      )}
+    </section>
+  );
+}
+export default Carousel;

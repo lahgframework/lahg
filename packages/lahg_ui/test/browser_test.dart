@@ -408,6 +408,173 @@ void main() {
       expect(await browser.text('#n'), '1');
     });
 
+    test('Counter counts when it comes into view, once', () async {
+      final server = await serveFiles({
+        'views/index.lah': page(
+          '<div style={{ height: 3000 }} />'
+          '<Counter id="n" value={128000} suffix="+" duration={350} />',
+        ),
+      }, clientRuntime: runtime);
+      final browser = await openBrowser();
+      const number = "document.querySelector('#n').textContent";
+      Future<void> see(String y) => browser.eval('scrollTo(0, $y)');
+      // Everything it shows, from now on.
+      const watch =
+          '''
+window.seen = [];
+new MutationObserver(() => seen.push($number))
+  .observe(document.querySelector('#n'), {childList: true, subtree: true, characterData: true});''';
+      await browser.open('${server.uri('/')}');
+      await browser.eval(watch);
+      expect(await browser.eval(number), '128,000+');
+      await see('document.body.scrollHeight');
+      await browser.until("seen.length > 3 && $number === '128,000+'");
+      final seen = (await browser.eval('seen'))! as List;
+      final values = [
+        for (final text in seen.toSet())
+          int.parse('$text'.replaceAll(RegExp('[,+]'), '')),
+      ];
+      expect(values, orderedEquals([...values]..sort()));
+      expect(values.first, lessThan(64000));
+      await browser.eval('seen = []');
+      await see('0');
+      await see('document.body.scrollHeight');
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(await browser.eval('seen'), isEmpty);
+
+      await browser.prefer(reducedMotion: true);
+      await browser.open('${server.uri('/')}');
+      await browser.eval(watch);
+      await see('document.body.scrollHeight');
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(await browser.eval('seen'), isEmpty);
+      expect(browser.errors, isEmpty);
+      expect(browser.messages, isEmpty);
+    });
+
+    test('Countdown runs, ends once, and begins anew', () async {
+      final server = await serveFiles({
+        'views/index.lah': page(
+          '<Countdown seconds={s} onEnd={() => setN(n + 1)} />'
+          '<p id="n">{n}</p><Button id="more" onClick={() => setS(3600)}>More</Button>',
+          state: {'s': '2', 'n': '0'},
+        ),
+      }, clientRuntime: runtime);
+      await browser.open('${server.uri('/')}');
+      const time =
+          "[...document.querySelectorAll('.lahg-countdown b')].map((e) => e.textContent).join(':')";
+      await browser.until("$time === '00:00:00:01'");
+      await browser.until("$time === '00:00:00:00'");
+      await browser.until("document.querySelector('#n').textContent === '1'");
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect(await browser.eval(time), '00:00:00:00');
+      expect(await browser.text('#n'), '1');
+      await browser.click('#more');
+      await browser.until("$time === '00:00:59:59'");
+    });
+
+    test('Carousel goes on by itself, and stops when asked to', () async {
+      const slides =
+          "[{ id: 'a', label: 'A', content: <p>One</p> }, "
+          "{ id: 'b', label: 'B', content: <a href='/'>Two</a> }, "
+          "{ id: 'c', label: 'C', content: <p>Three</p> }]";
+      Future<Browser> show(String props) async {
+        final server = await serveFiles({
+          'views/index.lah': page(
+            '<h1>Top</h1><Carousel label="Quotes" slides={$slides} $props />',
+          ),
+        }, clientRuntime: runtime);
+        final browser = await openBrowser();
+        await browser.prefer(reducedMotion: false);
+        await browser.open('${server.uri('/')}');
+        return browser;
+      }
+
+      const shown = "document.querySelector('.lahg-slide-shown').textContent";
+      var browser = await show('');
+      for (final (button, text) in [
+        ('Previous', 'Three'),
+        ('Next', 'One'),
+        ('B', 'Two'),
+      ]) {
+        await browser.click('button[aria-label="$button"]');
+        await browser.until("$shown === '$text'");
+        expect(
+          await browser.eval(
+            "document.querySelectorAll('.lahg-slide:not([inert]), [aria-current=true]').length",
+          ),
+          2,
+        );
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(await browser.eval(shown), 'Two');
+      expect(browser.messages, isEmpty);
+
+      browser = await show('interval={250}');
+      await browser.until("$shown === 'Two'");
+      await browser.until("$shown === 'One'");
+      // Not while the mouse is there.
+      await browser.hover('.lahg-carousel');
+      final held = await browser.eval(shown);
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(await browser.eval(shown), held);
+      await browser.hover('h1');
+      await browser.until("$shown !== '$held'");
+
+      await browser.click('.lahg-carousel-controls > :last-child');
+      await browser.until(
+        "document.querySelector('.lahg-carousel-controls > :last-child').textContent === 'Play'",
+      );
+      await browser.hover('h1');
+      await browser.eval('document.activeElement.blur()');
+      final stopped = await browser.eval(shown);
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(await browser.eval(shown), stopped);
+
+      await browser.prefer(reducedMotion: true);
+      await browser.eval('location.reload()');
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      expect(await browser.eval(shown), 'One');
+      expect(browser.errors, isEmpty);
+    });
+
+    test('Parallax and Reveal move while the page scrolls', () async {
+      final server = await serveFiles({
+        'views/index.lah': page(
+          '<div style={{ height: 1500 }} />'
+          '<Parallax speed={0.2} id="p" style={{ height: 100 }}>P</Parallax>'
+          '<Reveal from="left" id="r" style={{ height: 300 }}>R</Reveal>'
+          '<div style={{ height: 1500 }} />',
+        ),
+      }, clientRuntime: runtime);
+      final browser = await openBrowser();
+      await browser.resize(1000, 600);
+      await browser.prefer(reducedMotion: false);
+      await browser.open('${server.uri('/')}');
+      const shift =
+          "new DOMMatrix(getComputedStyle(document.querySelector('#p')).transform).m42";
+      const opacity =
+          "Number(getComputedStyle(document.querySelector('#r')).opacity)";
+      // In the middle of the window it is where it would be anyway: its own
+      // middle is at 1550, and there may be a margin around the page.
+      await browser.eval('scrollTo(0, 1250)');
+      await browser.until('Math.abs($shift) < 4 && $opacity === 1');
+      await browser.eval('scrollTo(0, 1050)');
+      await browser.until('$shift < -36 && $shift > -44');
+      await browser.eval('scrollTo(0, 1450)');
+      await browser.until('$shift > 36 && $shift < 44');
+      await browser.eval('scrollTo(0, 0)');
+      await browser.until('$opacity === 0');
+
+      await browser.prefer(reducedMotion: true);
+      await browser.until('$opacity === 1 && $shift === 0');
+      await browser.eval('scrollTo(0, 1050)');
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(await browser.eval(shift), 0);
+      expect(browser.errors, isEmpty);
+      expect(browser.messages, isEmpty);
+    });
+
     test('Tooltip shows for the mouse and for the focus', () async {
       await browser.open('${(await gallery()).uri('/')}');
       const open =

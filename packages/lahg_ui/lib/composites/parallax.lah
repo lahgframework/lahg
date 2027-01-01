@@ -1,0 +1,27 @@
+import '../styles/motion.css';
+
+// Moves slower than the page with a `speed` above 0, and faster with one below.
+// It stays where it is without the script, and for visitors who want less
+// motion.
+function Parallax({ speed = 0.1, className, style, children, ...rest }, cycle) {
+  const box = cycle.element();
+  const shift = cycle.state(0);
+  const isIn = cycle.state(false);
+
+  const move = () => {
+    // Where its middle would be without the shift, from that of the window.
+    const middle = box.top - shift.value + box.height / 2 - cycle.window.height / 2;
+    shift.value = -middle * speed;
+  };
+  const when = isIn.value && !cycle.window.prefersReducedMotion;
+  cycle.on('scroll', move, { when });
+  cycle.on('resize', move, { when });
+  cycle.after(0, move, { when });
+
+  return (
+    <div {...rest} ref={box} className={'lahg-parallax' + (className ? ' ' + className : '')}
+      style={{ ...style, transform: cycle.window.prefersReducedMotion ? 'none' : `translate3d(0, ${shift.value.toFixed(1)}px, 0)` }}
+      onEnterView={() => isIn.value = true} onLeaveView={() => isIn.value = false}>{children}</div>
+  );
+}
+export default Parallax;
