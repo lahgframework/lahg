@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `onEnterView` and `onLeaveView`: a part of the element comes into view, and none of it is in
+  view any more.
+
 ## 2.0.1
 
 - A page with state of its own comes to life in a layout that has state and returns `<html>`.

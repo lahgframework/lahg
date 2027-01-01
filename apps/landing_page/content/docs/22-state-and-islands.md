@@ -156,6 +156,7 @@ export default Search;
 | `cycle.on(event, handler, { key, outside, when })` | Event di seluruh halaman selama komponen ditampilkan. |
 | `cycle.after(ms, handler, { when })` | Menjalankan handler satu kali setelah waktu tertentu. |
 | `cycle.every(ms, handler, { when })` | Menjalankan handler berulang kali. |
+| `onEnterView`, `onLeaveView` | Atribut elemen: handler berjalan saat elemen mulai terlihat di layar, dan saat tidak terlihat lagi. |
 | `cycle.window` | Ukuran, posisi gulir, jaringan, dan preferensi tampilan. |
 
 Daftar lengkapnya tersedia di [referensi bahasa](https://github.com/lahgframework/lahg/blob/master/docs/language.md#elements-keys-and-the-window).

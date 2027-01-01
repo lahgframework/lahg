@@ -759,7 +759,7 @@ p { margin: 0; }
 [data-reveal="zoom"] { --from: 0 0; --from-scale: 0.94; }
 [data-reveal="fade"] { --from: 0 0; }
 
-@media (prefers-reduced-motion: no-preference) {
+@media screen and (prefers-reduced-motion: no-preference) {
   main > :first-child [data-reveal],
   main.section [data-reveal] {
     animation: reveal 0.85s var(--ease) var(--delay, 0s) backwards;

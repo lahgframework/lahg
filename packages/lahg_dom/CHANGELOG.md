@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- New events `enterview` and `leaveview`, and `viewEvents`.
+
 ## 2.0.1
 
 - No changes since 2.0.0.

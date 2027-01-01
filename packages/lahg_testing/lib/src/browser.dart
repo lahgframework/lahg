@@ -308,7 +308,8 @@ class Browser {
   /// against what the server sent. Ask before doing anything on the page.
   ///
   /// Empty when hydration left the markup alone, as it should. Values people
-  /// typed are not compared, nor what the runtime keeps for itself.
+  /// typed are not compared, nor what the runtime keeps for itself, such as the
+  /// size of the window, which the server could only guess.
   Future<List<String>> hydrationChanges() async {
     final tree = await _send('Page.getResourceTree');
     final frame = (tree['frameTree']! as Map)['frame'] as Map;
@@ -329,6 +330,20 @@ class Browser {
             : JSON.stringify(n.data.slice(0, 80));
         const nodes = (e) => [...e.childNodes].filter((n) => n.nodeType === 1
             || n.nodeType === 3 && n.data.trim());
+        // The server does not know the window: what the state holds of it is
+        // right from now on, which is no change.
+        const value = (e, n) => {
+          const text = e.getAttribute(n);
+          if (n !== 'data-lahg-state' || text === null
+              || !e.hasAttribute('data-lahg-window')) {
+            return text;
+          }
+          const state = JSON.parse(text);
+          for (const fact in JSON.parse(e.getAttribute('data-lahg-window'))) {
+            delete state[fact];
+          }
+          return JSON.stringify(state);
+        };
         const compare = (a, b) => {
           if (a.nodeName !== b.nodeName) {
             changes.push(name(a) + ' became ' + name(b));
@@ -340,7 +355,7 @@ class Browser {
             names.delete('data-lahg-hydrate-status');
             names.delete('data-lahg-each-scope');
             for (const n of names) {
-              if (a.getAttribute(n) !== b.getAttribute(n)) {
+              if (value(a, n) !== value(b, n)) {
                 changes.push(n + ' of ' + name(a) + ' became '
                     + JSON.stringify(b.getAttribute(n)));
               }
@@ -389,10 +404,11 @@ class Browser {
   );
 
   /// Makes the page believe that the visitor prefers [dark] colours or
-  /// [reducedMotion], from now on and for the next pages too. What is not
-  /// named is as the computer has it.
-  Future<void> prefer({bool? dark, bool? reducedMotion}) =>
+  /// [reducedMotion], or that it is on [paper], as when it is printed: from now
+  /// on and for the next pages too. What is not named is as the computer has it.
+  Future<void> prefer({bool? dark, bool? reducedMotion, bool paper = false}) =>
       _send('Emulation.setEmulatedMedia', {
+        'media': paper ? 'print' : '',
         'features': [
           if (dark != null)
             {'name': 'prefers-color-scheme', 'value': dark ? 'dark' : 'light'},

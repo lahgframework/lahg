@@ -49,6 +49,7 @@ bool isMeasured(String value)
 Set<String> passiveEvents
 ({double left, String side, double top}) placeBox({required ({double height, double left, double top, double width}) anchor, required ({double height, double width}) size, required ({double height, double width}) window, String side = 'bottom', double gap = 4, double margin = 8})
 Set<String> placementSides
+Set<String> viewEvents
 Map<String, DomMethod> windowMethods
 String windowQuestion
 Map<String, ({Object first, String summary})> windowValues

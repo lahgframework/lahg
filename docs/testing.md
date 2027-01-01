@@ -81,7 +81,8 @@ expect(await browser.eval('document.documentElement.scrollWidth'), 390);
 
 `browser.screenshot()` is a picture of the whole page as a PNG, and
 `browser.difference(before, after)` how much of two pictures is different, from 0 to 1. Use it
-to compare a page before and after a change, on the same computer.
+to compare a page before and after a change, on the same computer. What comes in as the visitor
+scrolls, such as a `Reveal`, is not on the picture before: `prefer(reducedMotion: true)` shows it.
 
 A database for one test is `sqlite::memory:`. `examples/library_app/test/app_test.dart`
 tests an application with accounts that way.

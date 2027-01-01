@@ -566,6 +566,12 @@ new MutationObserver(() => seen.push($number))
       await browser.eval('scrollTo(0, 0)');
       await browser.until('$opacity === 0');
 
+      // On paper nothing is missing, and nothing is moved.
+      await browser.prefer(reducedMotion: false, paper: true);
+      await browser.until('$opacity === 1 && $shift === 0');
+      await browser.prefer(reducedMotion: false);
+      await browser.until('$opacity === 0');
+
       await browser.prefer(reducedMotion: true);
       await browser.until('$opacity === 1 && $shift === 0');
       await browser.eval('scrollTo(0, 1050)');

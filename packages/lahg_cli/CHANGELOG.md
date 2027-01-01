@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `lahg migrate` says what a script of the application does, line by line, and what does the same
+  in LAH.
+
 ## 2.0.1
 
 - No changes since 2.0.0.

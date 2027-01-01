@@ -39,11 +39,13 @@ class ModuleNames
   Reference? referenceAt(int offset)
   final LexicalScope module
   final List<JsxElementNode> scripts
+  final List<JsxNameAttribute> lost
   final List<JsxNameAttribute> scriptAttributes
   final List<LexicalScope> scopes
   final List<Reference> references
   final List<Statement> statements
   static bool isComponent(String name)
+  static const Map<String, String> lostAttributes
 class Reference
   Reference(String name, SourceSpan span, Declaration? declaration, {bool live = false})
   final Declaration? declaration

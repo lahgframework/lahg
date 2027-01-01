@@ -5,15 +5,20 @@ import Checkbox from 'package:lahg_ui/primitives/checkbox.lah';
 import Radio from 'package:lahg_ui/primitives/radio.lah';
 import Spinner from 'package:lahg_ui/primitives/spinner.lah';
 import AlertDialog from 'package:lahg_ui/composites/alert-dialog.lah';
+import Carousel from 'package:lahg_ui/composites/carousel.lah';
 import CodeBlock from 'package:lahg_ui/composites/code-block.lah';
 import Combobox from 'package:lahg_ui/composites/combobox.lah';
 import ConfirmButton from 'package:lahg_ui/composites/confirm-button.lah';
 import ConfirmDialog from 'package:lahg_ui/composites/confirm-dialog.lah';
+import Countdown from 'package:lahg_ui/composites/countdown.lah';
+import Counter from 'package:lahg_ui/composites/counter.lah';
 import DropdownField from 'package:lahg_ui/composites/dropdown-field.lah';
 import FormField from 'package:lahg_ui/composites/form-field.lah';
 import Menu from 'package:lahg_ui/composites/menu.lah';
 import Pagination from 'package:lahg_ui/composites/pagination.lah';
+import Parallax from 'package:lahg_ui/composites/parallax.lah';
 import PasswordField from 'package:lahg_ui/composites/password-field.lah';
+import Reveal from 'package:lahg_ui/composites/reveal.lah';
 import SearchField from 'package:lahg_ui/composites/search-field.lah';
 import SortableList from 'package:lahg_ui/composites/sortable-list.lah';
 import Tabs from 'package:lahg_ui/composites/tabs.lah';
@@ -100,6 +105,17 @@ function Gallery({ page, found }) {
 
       <Card title="Order">
         <SortableList id="tasks" label="Tasks" name="task" items={tasks} onChange={setTasks} />
+      </Card>
+
+      <Card title="What moves">
+        <p><Counter value={128000} suffix="+" /> cups so far</p>
+        <Countdown seconds={93784} />
+        <Carousel label="What people say" slides={[
+          { id: 'ada', label: 'Ada', content: <p>“Finally a kettle that listens.”</p> },
+          { id: 'jon', label: 'Jon', content: <p>“It whistles in tune.”</p> },
+        ]} />
+        <Parallax speed={0.05}><p>This lags behind.</p></Parallax>
+        <Reveal from="left"><p>This came from the left.</p></Reveal>
       </Card>
 
       <Card title="Dialogs">

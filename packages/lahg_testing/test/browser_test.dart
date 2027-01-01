@@ -213,6 +213,40 @@ export default Page;
       );
     });
 
+    test('the size of the window is no change, other state is', () async {
+      String view(String script) =>
+          'function Page(props, cycle) {\n'
+          '  const n = cycle.state(1);\n'
+          '  return <main><p>sent</p><button onClick={() => n.value++}>'
+          "{n.value}{cycle.window.width > 1 ? '' : '!'}</button>$script</main>;\n"
+          '}\n'
+          'export default Page;';
+      final server = await serveFiles({
+        'public/late.js':
+            "const e = document.querySelector('[data-lahg-state]');"
+            'const state = JSON.parse(e.dataset.lahgState);'
+            'state.n = 7;'
+            'e.dataset.lahgState = JSON.stringify(state);',
+        'views/index.lah': view(''),
+        'views/changed.lah': view('<script defer src="/late.js"></script>'),
+      }, clientRuntime: await buildClientRuntime());
+      await browser.resize(612, 484);
+      await browser.open('${server.uri('/')}');
+      expect(
+        await browser.eval(
+          "document.querySelector('[data-lahg-state]').dataset.lahgState",
+        ),
+        contains('612'),
+      );
+      expect(await browser.hydrationChanges(), isEmpty);
+
+      await browser.open('${server.uri('/changed')}');
+      expect(
+        await browser.hydrationChanges(),
+        contains(allOf(startsWith('data-lahg-state of '), contains('7'))),
+      );
+    });
+
     test('tells what hydration changed', () async {
       final server = await serveFiles({
         'public/late.js':

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `defaultValue` and `defaultChecked` are reported as a warning, LAHG2005: no browser knows them,
+  and `value` and `checked` do what they are meant for. `defaultValue` is not proposed any more.
+- Proposes `onEnterView` and `onLeaveView`.
+
 ## 2.0.1
 
 - No changes since 2.0.0.
