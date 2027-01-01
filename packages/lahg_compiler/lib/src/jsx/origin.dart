@@ -411,9 +411,24 @@ class BindingResolver {
     } finally {
       _wholeValues = false;
     }
-    if (requireState && !_readsItself(resolved)) return null;
+    if (requireState) {
+      // Only what is part of a module comes up again.
+      final names = identical(resolved, expression)
+          ? _identifiers(resolved)
+          : _collected(resolved);
+      if (!names.any((name) => name != r'$event' && name != 'Math')) {
+        return null;
+      }
+    }
     return _replaced ? const ConstantFolding().expression(resolved) : resolved;
   }
+
+  /// [resolved], which [resolve] gave for [written], as source. It is the same
+  /// every time when nothing in [written] had to be replaced.
+  static String? printed(Expression resolved, Expression written) =>
+      identical(resolved, written)
+      ? _sources[written] ??= printExpression(written)
+      : printExpression(resolved);
 
   /// The props behind [expression] (`props`, `rest`), or `null`.
   static PropsOrigin? propsOf(Expression expression, Scope scope) =>
@@ -586,6 +601,7 @@ class BindingResolver {
             LiteralExpression(asked.substring(2).toLowerCase()),
           );
         }
+        if (identical(target, object) && identical(key, property)) return node;
         return MemberExpression(
           target,
           key,
@@ -666,32 +682,36 @@ class BindingResolver {
           span: node.span,
         );
       case BinaryExpression(:final operator, :final left, :final right):
-        return BinaryExpression(
-          operator,
-          _resolve(left, scope),
-          _resolve(right, scope),
-          span: node.span,
-        );
+        final first = _resolve(left, scope);
+        final second = _resolve(right, scope);
+        return identical(first, left) && identical(second, right)
+            ? node
+            : BinaryExpression(operator, first, second, span: node.span);
       case LogicalExpression(:final operator, :final left, :final right):
-        return LogicalExpression(
-          operator,
-          _resolve(left, scope),
-          _resolve(right, scope),
-          span: node.span,
-        );
+        final first = _resolve(left, scope);
+        final second = _resolve(right, scope);
+        return identical(first, left) && identical(second, right)
+            ? node
+            : LogicalExpression(operator, first, second, span: node.span);
       case UnaryExpression(:final operator, :final operand):
-        return UnaryExpression(
-          operator,
-          _resolve(operand, scope),
-          span: node.span,
-        );
+        final value = _resolve(operand, scope);
+        return identical(value, operand)
+            ? node
+            : UnaryExpression(operator, value, span: node.span);
       case ConditionalExpression():
-        return ConditionalExpression(
-          _resolve(node.condition, scope),
-          _resolve(node.consequent, scope),
-          _resolve(node.alternate, scope),
-          span: node.span,
-        );
+        final condition = _resolve(node.condition, scope);
+        final consequent = _resolve(node.consequent, scope);
+        final alternate = _resolve(node.alternate, scope);
+        return identical(condition, node.condition) &&
+                identical(consequent, node.consequent) &&
+                identical(alternate, node.alternate)
+            ? node
+            : ConditionalExpression(
+                condition,
+                consequent,
+                alternate,
+                span: node.span,
+              );
       case ArrayExpression(:final elements):
         return ArrayExpression(_all(elements, scope), span: node.span);
       case ObjectExpression():
@@ -1331,10 +1351,6 @@ class BindingResolver {
   // -------------------------------------------------------------------------
   // What depends on state
   // -------------------------------------------------------------------------
-
-  /// Whether [resolved], an expression in terms of the state, reads any.
-  bool _readsItself(Expression resolved) =>
-      _collected(resolved).any((name) => name != r'$event' && name != 'Math');
 
   /// Whether no state goes into the value of [expression].
   bool isFixed(Expression expression, Scope scope) =>
@@ -2457,4 +2473,5 @@ class BindingResolver {
   static final Expando<Set<String>> _names = Expando('names');
   static final Expando<List<CallExpression>> _calls = Expando('calls');
   static final Expando<bool> _evaluable = Expando('evaluable');
+  static final Expando<String> _sources = Expando('sources');
 }
