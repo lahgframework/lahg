@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Syntax errors of a whole file**, one for each function or constant that has any, and not only the
+  first. In the library: `SourceModule.errors`.
 - **The cases of `view` are checked:** LAHG2013 warns of a case that is no status, and when there is none
   for `error`. In the library: `ModuleNames.statuses`, `unknownCases` and `withoutError`.
 - **The new syntax is known:** completion and hover for `Math`, `sort` and `flat`; names in

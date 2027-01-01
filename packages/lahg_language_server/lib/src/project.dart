@@ -52,7 +52,7 @@ class SourceModule {
     this.path,
     this.text, {
     this.names,
-    this.error,
+    this.errors = const [],
     this.hasDefault = false,
     this.missingCommas = const [],
     this.exports = const [],
@@ -74,8 +74,12 @@ class SourceModule {
   /// The names it exports, without the default.
   final Set<String> exportedNames;
 
-  /// Why it does not parse.
-  final Diagnostic? error;
+  /// Why it does not parse: the first error, and one for each further
+  /// declaration that has any.
+  final List<Diagnostic> errors;
+
+  /// The first of the [errors].
+  Diagnostic? get error => errors.firstOrNull;
 
   /// Whether it has an `export default`.
   final bool hasDefault;
@@ -180,7 +184,15 @@ class LahgProject {
     } on Exception catch (error) {
       final diagnostic = diagnosticOf(error, file: path);
       if (diagnostic == null) rethrow;
-      return SourceModule._(path, text, error: diagnostic);
+      final others = Parser(text, file: path, mapping: mapping).findErrors();
+      return SourceModule._(
+        path,
+        text,
+        errors: [
+          diagnostic,
+          for (final other in others.skip(1)) ?diagnosticOf(other, file: path),
+        ],
+      );
     }
   }
 
@@ -367,7 +379,7 @@ class LahgProject {
         _error(file, null, LahgErrorCodes.importNotFound, 'file not found'),
       ];
     }
-    if (module.error case final error?) return [error];
+    if (module.errors.isNotEmpty) return module.errors;
     final names = module.names!;
 
     final found = <Diagnostic>[...foreignScripts(file, names)];

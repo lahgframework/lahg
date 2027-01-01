@@ -488,6 +488,58 @@ export default Menu;
       ]);
     });
 
+    test('one that does not parse has a problem for each declaration', () {
+      expect(
+        check('''
+import A from 'a.lah'
+
+const text = `
+  one
+`;
+const b = [1, 2;
+
+function C() {
+  return <p>{new Date()}</p>;
+}
+
+// Fine.
+function D({ a }) {
+  return <p>{a}</p>;
+}
+
+export const e = 'open;
+export const e = 1;
+export default function F() {
+  return (
+    <p>
+      a
+    </b>
+  );
+}
+'''),
+        [
+          '6:16 LAHG1007 unexpected ";"',
+          startsWith('9:14 LAHG1013 "new" is not supported'),
+          '17:18 LAHG1004 unterminated string',
+          '23:5 LAHG1001 unexpected closing tag, expected </p>',
+        ],
+      );
+    });
+
+    test('and one that is not indented only the first', () {
+      expect(
+        check(
+          'function C() {\nconst a = [1;\nconst b = 2;\nreturn a;\n}\n'
+          'const c = [1;\n',
+        ),
+        hasLength(1),
+      );
+      expect(
+        check('const a = `\n  \${[1;}\nplain\nconst x\n`;\nconst b = 1;'),
+        hasLength(1),
+      );
+    });
+
     test('a page needs a default export, a component module does not', () {
       expect(check('const a = 1;'), isEmpty);
       expect(check('const a = 1;', page: true), [contains('LAHG1011')]);

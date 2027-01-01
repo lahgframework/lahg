@@ -7,6 +7,7 @@
   page that is sent and `busy` once the browser has asked; without a case for `idle` it is `busy` from
   the start. `status`, `isIdle` and `isBusy` are as before.
 - `LahgErrorCodes.incompleteView`, LAHG2013.
+- `Parser.findErrors` finds a syntax error in every declaration of a module, and not only the first.
 - **More of the syntax of JavaScript:** `export default function App() {}`, `export { a, b as c }`, the
   operator `**`, `sort` and `flat` on lists, and `Math.abs`, `ceil`, `floor`, `max`, `min` and `round`. All
   of it follows the state in the browser too. `sort` makes a new list, like `reverse`, and puts

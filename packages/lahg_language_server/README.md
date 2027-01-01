@@ -26,8 +26,9 @@ Not there: rename, find references, formatting of a selection, and checks of typ
 attribute, prop or method is reported when it is almost another one; the rest of what is found is
 [listed here](../../docs/language.md#mistakes-that-run).
 
-Documents are analyzed as they are in the editor, saved or not. A syntax error
-hides other problems of the same file, since the parser stops at the first one.
+Documents are analyzed as they are in the editor, saved or not. Syntax errors
+hide the other problems of a file. Of these there is one for each function or constant, as long as the
+code is indented.
 
 ### Completion
 
