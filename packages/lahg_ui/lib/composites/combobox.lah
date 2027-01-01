@@ -1,12 +1,17 @@
 import '../styles/popups.css';
 import FieldFrame from './field-frame.lah';
 import Input from '../primitives/input.lah';
+import { required } from '../utilities/check.lah';
 
 // A labelled Input that proposes `options`, texts or { value, label }, which
 // have what is typed in them. `value` is the text in the field, and `onChange`
 // is told the next one, typed or chosen. `onSelect` is told the `value` of a
 // chosen option.
 function Combobox({ label, name, id = name, options, value = '', onChange, onSelect, hint, error, className, ...rest }, cycle) {
+  required('Combobox', 'label', label);
+  required('Combobox "' + label + '"', 'name or id', id);
+  required('Combobox', 'options', options);
+  required('Combobox', 'onChange', onChange);
   const field = cycle.element();
   const list = cycle.element();
   const pressed = (e) => {

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Components say by their own name what is missing.** `FormField`, `Combobox`, `DropdownField`,
+  `AlertDialog`, `ConfirmDialog` and `ConfirmButton` left that to a component inside of them, so
+  the message named `Field` or `Button`.
+- These are required now, as the component does nothing without them: `onConfirm` and `onCancel`
+  of `ConfirmDialog`, `onConfirm` of `ConfirmButton`, `onClose` of `AlertDialog`, `options` and
+  `onChange` of `Combobox`, `items` and `onChange` of `SortableList`, `onSelect` of `Tabs`, `page`
+  of `Pagination`.
+
 ## 2.1.0
 
 - `Counter`, `Countdown`, `Carousel`, `Parallax` and `Reveal`.

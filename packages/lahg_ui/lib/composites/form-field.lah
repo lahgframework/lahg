@@ -1,9 +1,12 @@
 import FieldFrame from './field-frame.lah';
 import Input from '../primitives/input.lah';
 import Textarea from '../primitives/textarea.lah';
+import { required } from '../utilities/check.lah';
 
 // A labelled Input, or with `multiline` a Textarea.
 function FormField({ label, name, id = name, hint, error, className, multiline, ...rest }) {
+  required('FormField', 'label', label);
+  required('FormField "' + label + '"', 'name or id', id);
   const Field = multiline ? Textarea : Input;
   return (
     <FieldFrame id={id} label={label} hint={hint} error={error} required={rest.required} className={className}>

@@ -1,8 +1,11 @@
 import FieldFrame from './field-frame.lah';
 import Select from '../primitives/select.lah';
+import { required } from '../utilities/check.lah';
 
 // A labelled Select.
 function DropdownField({ label, name, id = name, hint, error, className, options, children, ...rest }) {
+  required('DropdownField', 'label', label);
+  required('DropdownField "' + label + '"', 'name or id', id);
   return (
     <FieldFrame id={id} label={label} hint={hint} error={error} required={rest.required} className={className}>
       <Select {...rest} options={options} id={id} name={name} error={error} aria-describedby={error ? (hint ? id + '-hint ' : '') + id + '-error' : (hint ? id + '-hint' : null)}>{children}</Select>
