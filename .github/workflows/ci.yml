@@ -71,7 +71,7 @@ jobs:
           include-hidden-files: true
 
   # ---------------------------------------------------------------------------
-  # The browser runtime in Firefox, and a production build of
+  # The browser runtime and lahg_dom in Firefox, and a production build of
   # examples/library_app with sign-in, forms, dialogs and navigation. Chrome is part
   # of the job above, and Safari in macos.yml, which is started by hand.
   # ---------------------------------------------------------------------------
@@ -92,7 +92,7 @@ jobs:
           sdk: 3.14.0
 
       - name: Browser runtime
-        run: dart run tools/check_release.dart --only lahg_render,tests --browsers firefox
+        run: dart run tools/check_release.dart --only lahg_dom,lahg_render,tests --browsers firefox
 
       - name: A production build
         run: dart test test/browsers_test.dart
