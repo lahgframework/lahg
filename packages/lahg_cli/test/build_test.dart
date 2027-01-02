@@ -25,7 +25,11 @@ void main() {
     final base = project.parent;
     writeFiles(base, {
       'ui/pubspec.yaml': 'name: ui\nenvironment:\n  sdk: ^3.14.0\n',
+      'ui/lib/look.css': [
+        for (var i = 0; i < 300; i++) '.look-$i { color: red; }\n',
+      ].join(),
       'ui/lib/badge.lah':
+          "import './look.css';\n\n"
           'function Badge({ text }) {\n  return <b>{text}</b>;\n}\n\n'
           'export default Badge;\n',
       'ui/lib/unused.lah': 'export default 1;\n',
@@ -75,6 +79,7 @@ void main() {
       [
         'app/.dart_tool/package_config.json',
         'app/.lahg/packages/ui/lib/badge.lah',
+        'app/.lahg/packages/ui/lib/look.css',
         'app/components/layout.lah',
         'app/public/favicon.svg',
         'app/public/notes.txt',
@@ -87,6 +92,7 @@ void main() {
         'assets.json',
         'lahg.js',
         'lahg.json',
+        ...files.where((file) => file.startsWith('styles/')),
       ]..sort(),
     );
     expect(jsonDecode(File('${output.path}/lahg.json').readAsStringSync()), {
@@ -102,8 +108,13 @@ void main() {
         (jsonDecode(File('${output.path}/assets.json').readAsStringSync())
                 as Map)['files']
             as Map<String, Object?>;
+    const look = '/_lahg/styles/.lahg/packages/ui/lib/look.css';
     expect(assets.keys, [
-      '/_lahg/runtime.js', '/favicon.svg', '/notes.txt', '/style/extra.css', //
+      '/_lahg/runtime.js',
+      look,
+      '/favicon.svg',
+      '/notes.txt',
+      '/style/extra.css', //
     ]);
     String address(String path) => (assets[path]! as Map)['url']! as String;
     final report = jsonDecode(
@@ -131,6 +142,18 @@ void main() {
     expect(page.status, 200, reason: page.body);
     expect(page.body, contains('<b>New</b>'));
     expect(page.body, isNot(contains('_lahg/dev')));
+    // A page that a link leads to has its styles in a file.
+    expect(page.body, contains('.look-7{color:red}'));
+    final next = await get(
+      url,
+      headers: {'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate'},
+    );
+    expect(next.body, isNot(contains('.look-7')));
+    expect(
+      next.body,
+      contains('<link rel="stylesheet" href="${address(look)}">'),
+    );
+    expect((await get('$url${address(look)}')).body, contains('.look-7{'));
     expect((await get('$url/posts/hello')).status, 200);
     expect((await get('$url/posts/none')).status, 404);
     expect((await get('$url/notes.txt')).body, 'public');

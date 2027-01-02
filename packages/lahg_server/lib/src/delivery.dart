@@ -167,8 +167,15 @@ void writeNotModified(HttpResponse response) {
 /// Sends [body], which is complete, as the answer to [request]. Status,
 /// content type and the application's headers must be set.
 ///
+/// [identity] is what the body has in common with the other forms the same
+/// answer can take: a client that has one of them is told that it is current.
+///
 /// `HEAD` gets the headers only.
-Future<void> sendBody(HttpRequest request, List<int> body) async {
+Future<void> sendBody(
+  HttpRequest request,
+  List<int> body, {
+  List<int>? identity,
+}) async {
   final response = request.response;
   final headers = response.headers;
   final delivery = Delivery.of(request);
@@ -177,8 +184,9 @@ Future<void> sendBody(HttpRequest request, List<int> body) async {
   final compress = delivery.compresses(request, length: body.length);
 
   if (delivery.etags && _mayHaveEtag(request, body)) {
-    final digest = sha256.convert(body).bytes.sublist(0, 16);
+    final digest = sha256.convert(identity ?? body).bytes.sublist(0, 16);
     var etag = '"${base64Url.encode(digest).replaceAll('=', '')}"';
+    if (identity != null) etag = 'W/$etag';
     if (compress) etag = compressedEtag(etag);
     headers.set(HttpHeaders.etagHeader, etag);
     if (matchesEtag(request.headers, etag) ?? false) {

@@ -76,8 +76,52 @@ class StaticAssets {
 
   static bool _isText(String path) => isCompressible(contentTypeFor(path));
 
-  /// Minifies the stylesheet [file], which modules import.
-  void minifyStylesheet(String file) => _stylesheet(file);
+  /// Stylesheets that modules import: path in the application to file.
+  final Map<String, String> _imported = {};
+
+  /// Smaller stylesheets stay in the pages.
+  static const int minStylesheetBytes = 4096;
+
+  /// Adds the stylesheet [file], which modules import as [path] of the
+  /// application, and minifies it.
+  void addImported(String path, String file) {
+    _imported[path] = file;
+    _stylesheet(file);
+  }
+
+  /// What a stylesheet must not have to mean the same as a file of its own:
+  /// rules about its start, and addresses relative to the page.
+  static final RegExp _needsPage = RegExp(
+    r'@(?:charset|import|namespace)|image-set\(|'
+    r'''url\((?!\s*["']?(?:/|[a-z][a-z0-9+.-]*:))''',
+    caseSensitive: false,
+  );
+
+  /// Writes the imported stylesheets that pages can load as files, with the
+  /// content that they would have in a page.
+  void _writeStylesheets() {
+    // Without a digest, browsers would have to ask for them with every page.
+    if (!hash) return;
+    final manifest = BuildAssets({..._done}).manifest;
+    for (final MapEntry(key: path, value: from) in _imported.entries) {
+      final css = manifest
+          .rewriteCss(File(p.join(stage.path, from)).readAsStringSync())
+          .trim();
+      final bytes = utf8.encode(css);
+      final name = p.url.basename(path);
+      if (bytes.length < minStylesheetBytes ||
+          !_plain.hasMatch(name) ||
+          _needsPage.hasMatch(css)) {
+        continue;
+      }
+      final url = AssetManifest.hashedPath('/_lahg/$name', digest(bytes));
+      final file = 'styles/${p.url.basename(url)}';
+      File(p.join(stage.path, file))
+        ..parent.createSync(recursive: true)
+        ..writeAsBytesSync(bytes);
+      addFinished('${BuildAssets.stylesPath}$path', url: url, file: file);
+    }
+  }
 
   String _stylesheet(String file) {
     final target = File(p.join(stage.path, file));
@@ -96,6 +140,7 @@ class StaticAssets {
     for (final url in _public.keys.toList()..sort()) {
       _finish(url, {});
     }
+    _writeStylesheets();
     return BuildAssets(_done, directory: stage.path);
   }
 

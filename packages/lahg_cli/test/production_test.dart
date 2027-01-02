@@ -321,6 +321,60 @@ void main() {
       expect(read('app/a.css'), css);
     });
 
+    test('imported stylesheets become files when they are large', () {
+      final rules = [for (var i = 0; i < 400; i++) '.a$i { color: red }'];
+      String large(String rule) => '$rule ${rules.join('\n')}';
+      BuildAssets build(Map<String, String> files, {bool hash = true}) {
+        writeFiles(folder, {
+          'app/logo.svg': '<svg/>',
+          for (final MapEntry(:key, :value) in files.entries) 'app/$key': value,
+        });
+        final static = StaticAssets(folder, minify: true, hash: hash)
+          ..addPublic('/logo.svg', 'app/logo.svg');
+        for (final path in files.keys) {
+          static.addImported(path, 'app/$path');
+        }
+        return static.finish();
+      }
+
+      Iterable<String> styles(BuildAssets assets) => [
+        for (final path in assets.files.keys)
+          if (path.startsWith(BuildAssets.stylesPath))
+            path.substring(BuildAssets.stylesPath.length),
+      ];
+
+      final assets = build({
+        'styles/site.css': large('b { background: url(/logo.svg) }'),
+        '.lahg/packages/ui/lib/all.css': large(
+          'i { background: url("data:x") }',
+        ),
+        'styles/small.css': 'b { color: red }',
+        // Mean something else in a file of their own.
+        'styles/near.css': large('b { background: url(logo.svg) }'),
+        'styles/quoted.css': large("b { background: url( './logo.svg') }"),
+        'styles/shape.css': large('b { filter: url(#blur) }'),
+        'styles/set.css': large('b { background: image-set("a.png" 1x) }'),
+        'styles/first.css': large('@import "/x.css";'),
+        'styles/my site.css': large(''),
+      });
+      expect(styles(assets), [
+        'styles/site.css',
+        '.lahg/packages/ui/lib/all.css',
+      ]);
+      final site = assets.files['${BuildAssets.stylesPath}styles/site.css']!;
+      expect(site.url, matches(r'^/_lahg/site\.[0-9a-f]{10}\.css$'));
+      // The content that the server would put into a page.
+      expect(
+        read(site.file),
+        assets.manifest.rewriteCss(read('app/styles/site.css')).trim(),
+      );
+      expect(read(site.file), contains(assets.files['/logo.svg']!.url));
+      expect(StaticAssets.verify(assets, folder), isEmpty);
+
+      // Browsers would ask for an address without a digest with every page.
+      expect(styles(build({'a.css': large('')}, hash: false)), isEmpty);
+    });
+
     test('are verified against the list', () {
       final (_, assets) = finish({'/a.txt': 'a', '/b.txt': 'b'});
       writeFiles(folder, {'app/a.txt': 'c', 'lahg.js': 'x("islands.0123.js")'});

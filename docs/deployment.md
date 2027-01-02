@@ -165,6 +165,19 @@ void addHeaders(Lahg lahg) => lahg.use(
 );
 ```
 
+A policy of your own needs `'self'` in `style-src`. Without it pages still work, but each
+one contains all its styles. A policy that only the proxy adds is not known to the
+server, so it has to allow them.
+
+## Styles
+
+`lahg build` writes larger stylesheets to files that browsers keep. The first page somebody
+opens contains its styles, so it is shown as early as possible; the pages after it only
+link them. Nothing has to be set up, and a proxy has to pass on the `Sec-Fetch-*` headers,
+which it does unless told otherwise. Without them, every page contains its styles.
+
+Safari does not load the files ahead: there, the second page does.
+
 ## Browsers
 
 The runtime is tested in current versions of Chrome, Firefox and WebKit, the engine of

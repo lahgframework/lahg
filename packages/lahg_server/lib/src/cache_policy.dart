@@ -93,6 +93,18 @@ class CachePolicy {
     );
   }
 
+  /// Whether a cache shared between visitors may keep the answer to [request],
+  /// as far as is known before it is sent.
+  static bool isShared(HttpRequest request) {
+    final header = request.response.headers.value(
+      HttpHeaders.cacheControlHeader,
+    );
+    if (header != null) {
+      return header.contains('public') || header.contains('s-maxage');
+    }
+    return (_policies[request]?.isPublic ?? false) && !isPersonal(request);
+  }
+
   /// Whether the answer to [request] may be meant for one visitor only.
   static bool isPersonal(HttpRequest request) {
     final context = request.context;

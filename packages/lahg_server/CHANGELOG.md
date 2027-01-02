@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Pages after the first one link their styles** instead of containing them, in a build of
+  `lahg build`. Five pages of the example shop weigh 59 KB instead of 86, and the first one is shown as
+  early as before. Apps need no changes; `docs/deployment.md` has the details.
+- Such pages have a weak `ETag`.
+
 ## 2.4.0
 
 - No changes since 2.3.0.

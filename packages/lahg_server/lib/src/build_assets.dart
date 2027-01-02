@@ -90,6 +90,10 @@ class BuildAssets {
   static const String fileName = 'assets.json';
   static const int format = 1;
 
+  /// Before the path of an imported stylesheet, in the application's folder,
+  /// that pages can load as a file of its own.
+  static const String stylesPath = '/_lahg/styles/';
+
   final Map<String, BuildAsset> files;
 
   /// Folder the paths of [files] are relative to.

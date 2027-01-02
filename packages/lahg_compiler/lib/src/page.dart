@@ -32,6 +32,7 @@ class PageCompiler {
     this.titleOverride,
     this.meta = const <String, String>{},
     this.link = const <String, String>{},
+    this.styles = styleElement,
   });
 
   /// Module loader/runtime used to evaluate `.lah` files.
@@ -67,6 +68,10 @@ class PageCompiler {
 
   /// `<link rel=stylesheet href>` pairs always injected into `<head>`.
   final Map<String, String> link;
+
+  /// The elements that bring collected CSS: one `<style>` by default. A server
+  /// may link files with the same rules instead.
+  final String Function(String css) styles;
 
   static final _titlePattern = RegExp(
     r'<title(?:\s[^>]*)?>([\s\S]*?)</title>',
@@ -420,7 +425,7 @@ class PageCompiler {
       );
     }
     if (head.isNotEmpty) buffer.writeln(head);
-    if (css.isNotEmpty) buffer.writeln(styleElement(css));
+    if (css.isNotEmpty) buffer.writeln(styles(css));
     buffer
       ..writeln('</head>')
       ..writeln('<body${parts.body}>');
@@ -430,7 +435,7 @@ class PageCompiler {
   /// The document after its content, with [css] the head did not have.
   String _closing({HydrationPayload? hydration, String css = ''}) {
     final buffer = StringBuffer();
-    if (css.isNotEmpty) buffer.writeln(styleElement(css));
+    if (css.isNotEmpty) buffer.writeln(styles(css));
 
     // Hydration payload first (data the runtime reads), then the runtime
     // itself — both before </body>, escaped so neither can inject markup.

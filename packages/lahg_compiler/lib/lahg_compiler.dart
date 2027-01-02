@@ -38,7 +38,7 @@ export 'src/assets/asset_manifest.dart' show AssetManifest;
 export 'src/compiler.dart';
 export 'src/compiler/compiler_options.dart';
 export 'src/css/css_minifier.dart' show minifyCss, rewriteCssUrls;
-export 'src/css/css_rules.dart' hide styleElement;
+export 'src/css/css_rules.dart';
 export 'src/diagnostics/diagnose.dart';
 export 'src/diagnostics/diagnostic.dart';
 export 'src/jsx/ast.dart';

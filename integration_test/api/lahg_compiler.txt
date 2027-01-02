@@ -591,13 +591,14 @@ class PageCompiler
   Future<RenderResult> renderResultAsync(File file, {Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
   Future<RenderResult?> renderStreamed(File file, {Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}, required Future<void> Function(String, {required bool last}) write})
   Future<String> renderAsync(File file, {Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
-  PageCompiler({required LahgRuntime runtime, String lang = 'en', void Function(String)? onWarning, String? runtimeScriptUrl, bool embedHydration = true, String? titleOverride, Map<String, String> meta = const <String, String>{}, Map<String, String> link = const <String, String>{}})
+  PageCompiler({required LahgRuntime runtime, String lang = 'en', void Function(String)? onWarning, String? runtimeScriptUrl, bool embedHydration = true, String? titleOverride, Map<String, String> meta = const <String, String>{}, Map<String, String> link = const <String, String>{}, String Function(String) styles = styleElement})
   RenderResult renderResult(File file, {Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
   RenderResult renderSource(String source, {required String filename, Map<Object?, Object?> props = const {}, Map<Object?, Object?> globals = const {}})
   String render(File file, {Map<Object?, Object?> props = const {}})
   final LahgRuntime runtime
   final Map<String, String> link
   final Map<String, String> meta
+  final String Function(String) styles
   final String lang
   final String? runtimeScriptUrl
   final String? titleOverride
@@ -893,6 +894,7 @@ Set<String> referencedNames(Iterable<Object> nodes)
 String rewriteCssUrls(String css, String? Function(String) replace)
 ShakenModules shakeModules(Map<String, String> sources, {required Iterable<String> entries, required String? Function(String, String) resolve, bool Function(String) isNamedElsewhere = _nowhere})
 SourceSpan? sourceSpanOf(Object error)
+String styleElement(String css)
 from lahg_core: styleObjectToCss
 
 library package:lahg_compiler/plugin_host.dart

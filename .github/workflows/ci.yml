@@ -143,7 +143,7 @@ jobs:
         if: matrix.package == 'packages/lahg_server'
 
       - name: Delivery and plugin tests
-        run: dart test test/delivery_test.dart test/build_assets_test.dart test/server_plugin_test.dart
+        run: dart test test/delivery_test.dart test/build_assets_test.dart test/page_styles_test.dart test/server_plugin_test.dart
         if: matrix.package == 'packages/lahg_server'
 
       - name: Database tests
