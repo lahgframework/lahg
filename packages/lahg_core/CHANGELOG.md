@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.0
+
+- No changes since 2.4.0.
+
 ## 2.4.0
 
 - "Did you mean" also finds a name with two letters swapped, `titel` for `title`.

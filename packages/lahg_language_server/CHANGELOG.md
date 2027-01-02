@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.5.0
 
 - `export { a } from './b.lah'` is understood: names that the other module does not export are
   reported, and its names and files are completed.

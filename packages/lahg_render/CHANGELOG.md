@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.0
+
+- No changes since 2.4.0.
+
 ## 2.4.0
 
 - The browser marks a query once it has asked it, for the `idle` of `view`.

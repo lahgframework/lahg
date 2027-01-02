@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.5.0
 
 - **`lahg build` writes imported stylesheets of 4 KB or more to files**, `styles/` in the output, which
   pages link after the first one. With `assetHashing: false` they stay in the pages.

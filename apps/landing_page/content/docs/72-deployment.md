@@ -58,9 +58,9 @@ Header `Host` harus diteruskan. Tanpa header tersebut, formulir dan server funct
 
 ```text
 FROM dart:3.14 AS build
-ADD https://github.com/lahgframework/lahg/releases/download/v2.4.0/lahg-sdk-2.4.0-linux-x64.tar.gz /tmp/lahg.tar.gz
+ADD https://github.com/lahgframework/lahg/releases/download/v2.5.0/lahg-sdk-2.5.0-linux-x64.tar.gz /tmp/lahg.tar.gz
 RUN tar -xzf /tmp/lahg.tar.gz -C /opt
-ENV PATH="/opt/lahg-sdk-2.4.0/bin:$PATH"
+ENV PATH="/opt/lahg-sdk-2.5.0/bin:$PATH"
 WORKDIR /app
 COPY . .
 RUN rm -f pubspec_overrides.yaml && lahg sdk use && lahg build --strict
