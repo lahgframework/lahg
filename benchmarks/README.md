@@ -1,7 +1,7 @@
 # Benchmarks
 
-Measures the compiler, the server, the browser runtime and `lahg build`, and
-compares a run with a stored one.
+Measures the compiler, the server, the browser runtime, `lahg build` and the pages
+it makes, and compares a run with a stored one.
 
 ```bash
 cd benchmarks
@@ -24,10 +24,12 @@ suites last. Close other programs, and compare only runs of the same computer.
 | `streaming` | time to the first and last byte of a page that waits 40 ms for data |
 | `hydration` | islands coming to life in Chrome; size of the browser runtime |
 | `build` | `lahg build`: without the cache, unchanged, after edits; size of the output |
+| `weight` | what a visitor of `examples/electronic_shop` downloads, as built by `lahg build`: the first page, and five pages with their styles; when Chrome shows the first page and the next one on a slow mobile connection |
 
 Name suites to run only those: `benchmark ssr http`. `hydration` is skipped
-without Chrome or the runtime, `build` without a Dart SDK. All but `build` take
-about four minutes together, `build` two more.
+without Chrome or the runtime, `build` and `weight` without a Dart SDK. Without
+Chrome `weight` has only the sizes. It takes about a minute, `build` two, and the
+others four minutes together.
 
 ## Comparing
 
