@@ -134,6 +134,7 @@ Zero LAHG dependencies (Dart SDK only). Contains:
 | `src/middleware.dart`, `src/request.dart` | pipeline, request helpers |
 | `src/errors.dart` | `NotFoundException`, `ApiException` (HTTP-mapped) |
 | `src/delivery.dart`, `src/cache_policy.dart` | compression, `ETag`, `Cache-Control` |
+| `src/page_styles.dart` | styles in the page or in files of their own |
 | `src/build_assets.dart`, `src/bundle.dart` | the output of `lahg build`: addresses of static files, running it |
 | `src/log.dart`, `src/health.dart` | text and JSON log, health checks |
 
@@ -493,7 +494,30 @@ in `assets.json` only; the server resolves it and serves the file with
 `immutable`. The address of an earlier build answers `404`: its content is gone,
 and other content under that address would stay in caches. A page that was open
 during an update therefore misses files it has not loaded yet until it is
-reloaded.
+reloaded. Styles are the exception: see below.
+
+**Styles** are in the page while developing. `lahg build` also writes each imported
+stylesheet of 4 KB or more to `styles/`, and `PageStyles` of the server decides per
+request which form a page gets:
+
+| Request | Styles |
+|---|---|
+| somebody opens the first page (`Sec-Fetch-Site` is not `same-origin`) | in the page, with a `prefetch` for each file |
+| a link or a form of the site leads there | `<link rel="stylesheet">` |
+| no `Sec-Fetch-*` headers, or not a navigation | in the page |
+| the answer may be kept by a shared cache | in the page |
+| a Content-Security-Policy without `'self'` for styles | in the page |
+
+A linked stylesheet costs the first page a round trip, which is why it is not linked
+there. The rules and their order are the same in every form. What stays in the page:
+smaller stylesheets, `` css`…` `` templates, and files with `@import`, `@charset`,
+`@namespace`, `image-set` or an address relative to the page. All forms have one weak
+`ETag`, so a browser that has either is told `304`.
+
+Style files are answered before any middleware runs: a page that is shown without
+signing in needs them, too. The address of an earlier build answers with the
+stylesheet of the same name, `no-cache`, so that a page that came from it has its
+looks.
 
 ### Delivery (v0.7.0)
 
@@ -635,7 +659,7 @@ the middle layer; plain constructors carry defaults (lowest). There is
 | Unit (CLI) | `packages/lahg_cli/test` | `dart test` | exit codes, configuration, watcher, browser channel, `dev`, `build`, `start`, every template |
 | Browser (CLI) | `integration_test/test/cli_test.dart` | `dart test` | from `lahg create` through `dev`, `build` and `start` to `test`, in Chrome |
 | Unit (optimizer, assets, streaming) | `packages/lahg_compiler/test/{optimizer,assets,streaming}_test.dart` | harness executables | each pass, output with and without, invalidation, CSS minifier, deferred content |
-| Delivery (server) | `packages/lahg_server/test/{delivery,build_assets}_test.dart` | `dart test` | gzip, `ETag`, `Cache-Control`, streaming, limits, health, JSON log |
+| Delivery (server) | `packages/lahg_server/test/{delivery,build_assets,page_styles}_test.dart` | `dart test` | gzip, `ETag`, `Cache-Control`, streaming, limits, health, JSON log |
 | SDK | `integration_test/test/sdk_test.dart` | `dart test` | the packed SDK, through its program alone: verify, create, dev, build, start, in Chrome |
 | Browser (production) | `integration_test/test/production_test.dart` | `dart test` | the output of `lahg build` in Chrome: split runtime, islands, streaming, caching, graceful stop |
 | Unit (official packages) | `packages/lahg_{validation,cache,forms,db,session,auth,ui,testing}/test` | `dart test` | behavior, plugin lifecycle, settings, failures; forms and components also in Chrome |

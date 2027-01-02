@@ -36,6 +36,7 @@ import 'static_assets.dart';
 ///   assets.json      static files and their addresses
 ///   lahg.js          browser runtime, when there are pages
 ///   islands.js       its code for islands, when that is loaded separately
+///   styles/          larger stylesheets that pages import, as files
 ///   bin/server[.exe] the application, compiled
 ///   lib/             native libraries it needs, if any
 ///   app/             pages, components, styles and static files
@@ -385,7 +386,8 @@ class Builder {
       final target = File(p.join(app, to))..parent.createSync(recursive: true);
       target.writeAsStringSync(modules.sources[file]!);
       if (to.toLowerCase().endsWith('.css')) {
-        static.minifyStylesheet('app/${to.replaceAll(r'\', '/')}');
+        final path = to.replaceAll(r'\', '/');
+        static.addImported(path, 'app/$path');
       }
     }
 

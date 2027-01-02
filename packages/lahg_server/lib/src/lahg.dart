@@ -40,6 +40,7 @@ import 'errors.dart';
 import 'host.dart';
 import 'log.dart';
 import 'middleware.dart';
+import 'page_styles.dart';
 import 'request.dart';
 import 'routing/route.dart';
 import 'rpc.dart';
@@ -287,7 +288,17 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
   late final PageCompiler compiler = PageCompiler(
     runtime: runtime,
     onWarning: (warning) => log.add(LogLevel.warning, 'Lahg warning: $warning'),
+    styles: _styles?.write ?? styleElement,
   );
+
+  /// The stylesheets of the build, when it has any.
+  late final PageStyles? _styles = switch (assets) {
+    final assets? => switch (PageStyles(assets)) {
+      final styles when !styles.isEmpty => styles,
+      _ => null,
+    },
+    null => null,
+  };
 
   /// CSS collected from imports and CSS-in-JS templates.
   CssRegistry get css => runtime.css;
@@ -750,13 +761,15 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
       for (final hook in _extensions.requestHooks) {
         hook(request);
       }
-      await runMiddleware(
-        _extensions.middleware.isEmpty
-            ? _middleware
-            : [..._extensions.middleware, ..._middleware],
-        request,
-        () => _route(request),
-      );
+      if (!await _serveStyles(request)) {
+        await runMiddleware(
+          _extensions.middleware.isEmpty
+              ? _middleware
+              : [..._extensions.middleware, ..._middleware],
+          request,
+          () => _route(request),
+        );
+      }
     } catch (error, stackTrace) {
       await _writeFailure(request, error, stackTrace);
     }
@@ -1146,6 +1159,21 @@ class Lahg implements RouteHost, AsyncRouteHost, PageHost {
     final allow = {...methods, 'OPTIONS'}.toList()..sort();
     return EmptyResult(headers: {HttpHeaders.allowHeader: allow.join(', ')})
         .write(request);
+  }
+
+  /// Answers a request for the styles of a page. What a middleware refuses, a
+  /// page before signing in for example, may contain them nevertheless, so they
+  /// are not asked.
+  Future<bool> _serveStyles(HttpRequest request) async {
+    final styles = _styles;
+    if (styles == null || request.method != 'GET' && request.method != 'HEAD') {
+      return false;
+    }
+    final path = request.aliasOf ?? styles.currentOf(request.uri.path);
+    if (path == null || !path.startsWith(BuildAssets.stylesPath)) return false;
+    final file = '${assets!.directory}/${assets!.files[path]!.file}';
+    await _serveAsset(request, file, path);
+    return true;
   }
 
   /// Sends the static [file] that is written as [path] in the source.

@@ -34,6 +34,7 @@ import '../delivery.dart';
 import '../errors.dart';
 import '../host.dart';
 import '../middleware.dart';
+import '../page_styles.dart';
 import '../request.dart';
 import '../security.dart';
 
@@ -60,12 +61,13 @@ Future<void> _send(
   required ContentType type,
   required List<int> body,
   required Map<String, String> headers,
+  List<int>? identity,
 }) {
   final response = request.response;
   response.statusCode = status;
   response.headers.contentType = type;
   headers.forEach(response.headers.set);
-  return sendBody(request, body);
+  return sendBody(request, body, identity: identity);
 }
 
 /// A rendered HTML document.
@@ -83,13 +85,18 @@ class HtmlResult extends RouteResult {
   final Map<String, String> headers;
 
   @override
-  Future<void> write(HttpRequest request) async => _send(
-    request,
-    status: status,
-    type: ContentType.html,
-    body: utf8.encode(LahgHost.current?.document(request, body) ?? body),
-    headers: headers,
-  );
+  Future<void> write(HttpRequest request) async {
+    final page = LahgHost.current?.document(request, body) ?? body;
+    final identity = PageStyles.identityOf(request, page);
+    return _send(
+      request,
+      status: status,
+      type: ContentType.html,
+      body: utf8.encode(page),
+      headers: headers,
+      identity: identity == null ? null : utf8.encode(identity),
+    );
+  }
 }
 
 /// Plain text (or any [mime] type) — used for health checks, feeds, APIs.

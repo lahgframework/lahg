@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.0
+
+- `PageCompiler.styles` decides which elements bring the collected CSS. `styleElement` is the default.
+
 ## 2.4.0
 
 - **`view` of `cycle.query` and `cycle.action`** shows one thing for each status:
