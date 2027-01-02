@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.5.0
+## Unreleased
 
 - **Pages after the first one link their styles** instead of containing them, in a build of
   `lahg build`. Five pages of the example shop weigh 59 KB instead of 86, and the first one is shown as
