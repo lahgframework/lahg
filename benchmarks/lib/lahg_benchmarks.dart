@@ -13,3 +13,4 @@ export 'src/memory_suite.dart' show memorySuite;
 export 'src/report.dart';
 export 'src/ssr_suite.dart' show pagesApp, ssrPages, ssrSuite;
 export 'src/streaming_suite.dart' show streamingSuite;
+export 'src/weight_suite.dart' show stylesheetsOf, visitWeight, weightSuite;

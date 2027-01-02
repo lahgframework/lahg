@@ -79,6 +79,8 @@ Future<void> _run(List<String> arguments) async {
           ],
     'build': () async =>
         cli.existsSync() ? await buildSuite(cli.absolute.path) : null,
+    'weight': () async =>
+        cli.existsSync() ? await weightSuite(cli.absolute.path) : null,
   };
   final unknown = wanted.difference(suites.keys.toSet());
   if (unknown.isNotEmpty) {
@@ -103,7 +105,7 @@ Future<void> _run(List<String> arguments) async {
       final found = await suites[name]!();
       if (found == null) {
         stdout.writeln(
-          '$name: skipped (needs ${name == 'build' ? 'a Dart SDK and the lahg command' : 'Chrome and a built runtime'})',
+          '$name: skipped (needs ${name == 'build' || name == 'weight' ? 'a Dart SDK and the lahg command' : 'Chrome and a built runtime'})',
         );
         continue;
       }
