@@ -300,6 +300,63 @@ function Page({ name }) {
 export default Page;
 ''');
 
+    void write(String name, String text) =>
+        File('${dir.path}/$name').writeAsStringSync(text);
+    write('card.lah', '''
+import './card.css';
+export const size = 2;
+const Card = ({ children }) => <b className="card">{children}</b>;
+export default Card;
+''');
+    write('card.css', '.card { color: red; }');
+    write('all.lah', '''
+export { default as Card, size, size as width } from './card.lah';
+export { Frame as default } from './frame.lah';
+''');
+    write(
+      'frame.lah',
+      'export const Frame = ({ children }) => <i>{children}</i>;',
+    );
+    write('same.lah', "export { default } from './passed.lah';");
+    write('passed.lah', '''
+import Frame, { Card, size, width } from './all.lah';
+import { default as Again } from './card.lah';
+export default () => <Frame><Card>{size + width}</Card><Again>x</Again></Frame>;
+''');
+    final passing = PageCompiler(runtime: LahgRuntime(root: dir.path));
+    String passed() => passing.renderResult(File('${dir.path}/same.lah')).html;
+    _expect(
+      'names of another module are exported',
+      passed().contains('<i><b class="card">4</b><b class="card">x</b></i>'),
+      true,
+    );
+    _expect(
+      'its styles come along',
+      passed().contains('.card { color: red; }'),
+      true,
+    );
+    write(
+      'frame.lah',
+      'export const Frame = ({ children }) => <u>{children}</u>;',
+    );
+    File('${dir.path}/frame.lah')
+        .setLastModifiedSync(DateTime.now().add(const Duration(seconds: 5)));
+    _expect('an edit reaches through it', passed().contains('<u><b'), true);
+    for (final (text, message) in [
+      ("export { nope } from './card.lah';", 'has no export "nope"'),
+      ("export { default as F } from './frame.lah';", 'has no default export'),
+      ("export { default } from './frame.lah';", 'has no default export'),
+    ]) {
+      write('wrong.lah', text);
+      Object? failure;
+      try {
+        LahgRuntime(root: dir.path).loadModule('${dir.path}/wrong.lah');
+      } on LahgException catch (error) {
+        failure = error.message;
+      }
+      _expect(text, '$failure'.contains(message), true);
+    }
+
     final warnings = <String>[];
     final compiler = PageCompiler(
       runtime: LahgRuntime(root: dir.path),

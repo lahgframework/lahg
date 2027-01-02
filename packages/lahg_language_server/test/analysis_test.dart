@@ -264,6 +264,38 @@ export default P;
         );
       });
 
+      test('exports of another module', () {
+        write(
+          'views/card.lah',
+          'export const size = 1;\nconst Card = () => size;\nexport default Card;',
+        );
+        write('views/part.lah', 'export const Part = () => 1;');
+        expect(
+          check(
+            "export { default as Card, size, size as width } from './card.lah';\n"
+            "export { Part as default } from './part.lah';",
+          ),
+          isEmpty,
+        );
+        expect(
+          check(
+            "export { sise } from './card.lah';\n"
+            "export { a, default as Part } from './part.lah';\n"
+            "export { b } from './none.lah';",
+          ),
+          [
+            '1:10 LAHG1015 ./card.lah has no export "sise"',
+            '2:10 LAHG1015 ./part.lah has no export "a"',
+            contains('2:13 LAHG'),
+            contains('3:19 LAHG'),
+          ],
+        );
+        expect(
+          check("export { route } from './card.lah';"),
+          contains(contains('"route" has to be written in the module')),
+        );
+      });
+
       test('a method that is not there', () {
         String no(String name) => 'LAHG1010 there is no method "$name"';
         for (final (code, name) in [
@@ -998,7 +1030,64 @@ export default Tree;
     });
   });
 
+  test('exports of another module lead to where they are made', () {
+    final card = write(
+      'card.lah',
+      'const Card = () => 1;\nexport const size = 1;\nexport default Card;',
+    );
+    write(
+      'all.lah',
+      "export { default as Card, size as width } from './card.lah';\n"
+          "export { default } from './card.lah';",
+    );
+    final page = write(
+      'p.lah',
+      "import Main, { Card, width } from './all.lah';\n"
+          'export default () => <Main>{width}<Card /></Main>;',
+    );
+    final names = project.module(page)!.names!;
+    String place(String name) {
+      final found = definitionOf(
+        project,
+        page,
+        names.module.declarations[name]!,
+      );
+      expect(found.path, card);
+      return '${found.name} ${found.span!.start}';
+    }
+
+    expect(place('Card'), 'Card 1:7');
+    expect(place('Main'), 'Card 1:7');
+    expect(place('width'), 'size 2:14');
+  });
+
   group('completion', () {
+    test('in exports of another module', () {
+      write(
+        'views/parts.lah',
+        'export const Head = 1;\nexport const Foot = 1;',
+      );
+      List<String> at(String text) {
+        final offset = text.indexOf('|');
+        final source = text.replaceFirst('|', '');
+        return [
+          for (final s in completionsAt(
+            project,
+            write('views/p.lah', source),
+            source,
+            offset,
+          ))
+            s.insert,
+        ];
+      }
+
+      expect(at("export { | } from './parts.lah';"), ['Head', 'Foot']);
+      expect(at("export { Head, F| } from './parts.lah';"), ['Foot']);
+      expect(at("export { Head } from './|';"), contains('parts.lah'));
+      // This module's own names.
+      expect(at('const own = 1;\nexport { | };'), isNot(contains('Head')));
+    });
+
     List<Suggestion> suggestions(String text) {
       final offset = text.indexOf('|');
       final source = text.replaceFirst('|', '');

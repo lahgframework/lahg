@@ -481,6 +481,35 @@ export default () => <Used>{h(1)}</Used>;
     listed.sources['page.lah']!.contains('function Page()'),
   );
 
+  final passedOn = _shake({
+    'page.lah':
+        "import Main, { a } from './all.lah'; export default () => Main(a);",
+    'all.lah':
+        "export { a } from './a.lah';\n"
+        "export { b } from './b.lah';\n"
+        "export { Main as default } from './main.lah';\n"
+        "export { default as Other } from './styled.lah';\n"
+        'const own = 1;',
+    'a.lah': 'const a = 1; const x = 2;',
+    'b.lah': 'const b = 1;',
+    'main.lah': 'const Main = (a) => a; const y = 1;',
+    'styled.lah': "import './s.css'; export default 1;",
+    's.css': 'p {}',
+  });
+  _equal('names that are passed on', passedOn.removedNames, {
+    'a.lah': ['x'],
+    'all.lah': ['b', 'own'],
+    'main.lah': ['y'],
+  });
+  _equal('their files, but for those with styles', passedOn.removedFiles, [
+    'b.lah',
+  ]);
+  _equal(
+    'nothing of the statement is left',
+    passedOn.sources['all.lah']!.split('\n')[1],
+    '',
+  );
+
   final broken = _shake({
     'page.lah': "import { a } from './a.lah'; export default () => {",
     'a.lah': 'const a = 1; const b = 2;',

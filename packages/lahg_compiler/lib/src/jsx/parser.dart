@@ -337,7 +337,7 @@ class Parser {
     if (_atPunct(';')) {
       _advance();
     } else if (_atIdentifier('export') && _peek(1).isPunct('{')) {
-      _parseExportList();
+      if (_parseExportList() case final reexport?) statements.add(reexport);
     } else {
       statements.add(_parseStatement());
     }
@@ -657,6 +657,14 @@ class Parser {
           return declaration;
       }
     }
+    if (token.isPunct('*')) {
+      throw ParseException(
+        '"export *" is not supported: name what is exported, as in '
+        "export { a, b } from './b.lah'",
+        token.line,
+        token.column,
+      );
+    }
     _expectIdentifier('default');
     _claimDefault(exportToken);
     if (_atIdentifier('function')) return _parseDefaultFunction(exportToken);
@@ -692,22 +700,32 @@ class Parser {
   /// `export { a, b as c, d as default };`
   ///
   /// Whatever a module declares can be imported, so this only matters for
-  /// names that change.
-  void _parseExportList() {
+  /// names that change. With `from './b.lah'` it is the import that is returned.
+  Statement? _parseExportList() {
     final exportToken = _advance();
     _expectPunct('{');
+    final names = <(Token, Token)>[];
     while (!_atPunct('}')) {
       final token = _expect(TokenType.identifier, 'name to export');
-      final local = IdentifierExpression(token.value, span: _spanOf(token));
       var name = token;
       if (_atIdentifier('as')) {
         _advance();
         name = _expect(TokenType.identifier, 'exported name');
       }
+      names.add((token, name));
+      _separator();
+    }
+    _expectPunct('}');
+    if (_atIdentifier('from')) return _parseExportFrom(exportToken, names);
+
+    for (final (token, name) in names) {
+      final local = IdentifierExpression(token.value, span: _spanOf(token));
+      // Up to the new name, as it is written.
+      final span = _spanRange(token.start, name.end);
       exportedLocals.add((token.value, local.span));
       if (name.value == 'default') {
         _claimDefault(exportToken);
-        _atEnd.add(ExportDefaultStatement(local, span: _spanFrom(token)));
+        _atEnd.add(ExportDefaultStatement(local, span: span));
       } else {
         _claimExport(name.value, exportToken);
         if (name.value != token.value) {
@@ -717,24 +735,45 @@ class Parser {
               nameSpan: _spanOf(name),
               initializer: local,
               isConstant: true,
-              span: _spanFrom(token),
+              span: span,
             ),
           );
         }
       }
-      _separator();
-    }
-    _expectPunct('}');
-    if (_atIdentifier('from')) {
-      final token = _peek();
-      throw ParseException(
-        '"export { … } from" is not supported: import the names, and export '
-        'them',
-        token.line,
-        token.column,
-      );
     }
     _eatSemicolon();
+    return null;
+  }
+
+  /// The rest of `export { a, b as c } from './b.lah';`.
+  Statement _parseExportFrom(Token exportToken, List<(Token, Token)> names) {
+    _expectIdentifier('from');
+    final source = _expect(TokenType.string, 'module specifier');
+    _eatSemicolon();
+    final named = <String, String>{};
+    final spans = <String, SourceSpan>{};
+    for (final (token, name) in names) {
+      if (name.value == 'default') {
+        _claimDefault(exportToken);
+        // No other name can be this one.
+        _atEnd.add(
+          const ExportDefaultStatement(IdentifierExpression('default')),
+        );
+      } else {
+        _claimExport(name.value, exportToken);
+      }
+      named[name.value] = token.value;
+      if (_spanRange(token.start, name.end) case final span?)
+        spans[name.value] = span;
+    }
+    return ImportStatement(
+      source: source.value,
+      sourceSpan: _spanOf(source),
+      named: named,
+      namedSpans: spans,
+      isExport: true,
+      span: _spanFrom(exportToken),
+    );
   }
 
   void _claimDefault(Token exportToken) {

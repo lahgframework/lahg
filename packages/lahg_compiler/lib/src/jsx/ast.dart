@@ -20,7 +20,8 @@ sealed class Statement {
   final SourceSpan? span;
 }
 
-/// `import Name, {other as alias} from 'path';`
+/// `import Name, {other as alias} from 'path';`, and with [isExport]
+/// `export {other as alias} from 'path';`.
 class ImportStatement extends Statement {
   const ImportStatement({
     required this.source,
@@ -29,6 +30,7 @@ class ImportStatement extends Statement {
     this.sourceSpan,
     this.defaultNameSpan,
     this.namedSpans = const {},
+    this.isExport = false,
     super.span,
   });
 
@@ -39,6 +41,9 @@ class ImportStatement extends Statement {
   final String? defaultName;
 
   /// `import { Header, Footer as F } from './layout.lah'`
+  ///
+  /// `default` stands for the default export, on either side: as a local name,
+  /// which only an export can have, it is what this module exports as its own.
   final Map<String, String> named; // local name -> exported name
 
   /// Where [source] is written, quotes included.
@@ -49,6 +54,9 @@ class ImportStatement extends Statement {
 
   /// Where each entry of [named] is written (`Footer as F`), by local name.
   final Map<String, SourceSpan> namedSpans;
+
+  /// Whether this module exports the names, too.
+  final bool isExport;
 }
 
 /// `function name(params) { ... }`

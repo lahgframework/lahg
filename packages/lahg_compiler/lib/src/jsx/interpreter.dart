@@ -1860,6 +1860,15 @@ class Evaluator {
       scope.define(defaultName, imported.defaultExport);
     }
     statement.named.forEach((local, exported) {
+      if (exported == 'default') {
+        final value = imported.defaultExport;
+        if (value == null) {
+          throw LahgException(
+            'module ${runtime._displayPath(resolved)} has no default export',
+          );
+        }
+        return scope.define(local, value);
+      }
       if (!imported.scope.contains(exported)) {
         throw LahgException(
           'module ${runtime._displayPath(resolved)} has no export "$exported"',

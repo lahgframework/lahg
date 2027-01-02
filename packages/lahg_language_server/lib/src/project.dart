@@ -735,6 +735,16 @@ class LahgProject {
       );
     }
     for (final MapEntry(key: local, value: exported) in import.named.entries) {
+      if (exported == 'default') {
+        if (imported.hasDefault) continue;
+        yield _error(
+          file,
+          import.namedSpans[local],
+          LahgErrorCodes.missingDefaultExport,
+          '${import.source} has no default export',
+        );
+        continue;
+      }
       if (names.module.declarations.containsKey(exported)) continue;
       yield _error(
         file,

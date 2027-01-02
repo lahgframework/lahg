@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:lahg_compiler/lahg_compiler.dart';
 
+import 'completion.dart' show definitionOf;
 import 'module.dart';
 import 'project.dart';
 
@@ -32,8 +33,16 @@ class Importable {
   final String? exported;
 
   /// Where it is declared, to read its props.
-  Declaration? declarationIn(LahgProject project) =>
-      project.module(path)?.names?.module.declarations[exported ?? name];
+  Declaration? declarationIn(LahgProject project) {
+    final declared = project
+        .module(path)
+        ?.names
+        ?.module
+        .declarations[exported ?? name];
+    if (declared?.import == null) return declared;
+    final origin = definitionOf(project, path, declared!);
+    return project.module(origin.path)?.names?.module.declarations[origin.name];
+  }
 }
 
 /// Every component that the module at [path] could import: those of the

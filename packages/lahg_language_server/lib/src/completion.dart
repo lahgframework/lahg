@@ -83,10 +83,15 @@ List<Suggestion> completionsAt(
 }) {
   final before = text.substring(0, offset);
 
-  final import = RegExp(r'''\bimport\b[^;'"]*['"]([^'"\n]*)$''')
-      .firstMatch(before);
+  final import = RegExp(
+    r'''\b(?:import\b[^;'"]*|export\s*\{[^;'"]*\}\s*from\s*)['"]([^'"\n]*)$''',
+  ).firstMatch(before);
   if (import != null) return _files(project, path, import.group(1)!);
   if (RegExp(r'''(?:^|\n)[ \t]*import\s[^;'"]*$''').hasMatch(before)) {
+    return _imported(project, path, text, offset);
+  }
+  if (_inExportList.hasMatch(before) &&
+      _toFrom.hasMatch(text.substring(offset))) {
     return _imported(project, path, text, offset);
   }
 
@@ -569,14 +574,18 @@ List<String> _classes(LahgProject project, String path, ModuleNames? names) {
   return (path: file, name: current.name, span: current.span);
 }
 
-/// The names in `import { … } from '…'` at [offset], once it says from where.
+final RegExp _inExportList = RegExp(r'''(?:^|\n)[ \t]*export\s*\{[^{};'"]*$''');
+final RegExp _toFrom = RegExp(r'''^[^{};'"]*\}\s*from\s*['"]''');
+
+/// The names in `import { … } from '…'` and `export { … } from '…'` at
+/// [offset], once it says from where.
 List<Suggestion> _imported(
   LahgProject project,
   String path,
   String text,
   int offset,
 ) {
-  final start = text.lastIndexOf(RegExp(r'\bimport\s'), offset);
+  final start = text.lastIndexOf(RegExp(r'\bimport\s|\bexport\s*\{'), offset);
   final written = text.substring(start, offset);
   final rest = RegExp(r'''^([^{}'";]*)\}\s*from\s*['"]([^'"\n]+)['"]''')
       .firstMatch(text.substring(offset));

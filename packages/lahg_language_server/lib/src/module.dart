@@ -203,6 +203,7 @@ class ModuleNames {
     for (final scope in [...around, module]) {
       scope.declarations.forEach((k, v) => visible.putIfAbsent(k, () => v));
     }
+    visible.remove('default'); // of `export { Card as default } from '…'`
     return visible;
   }
 
@@ -253,7 +254,7 @@ class ModuleNames {
         isConstant: isConstant,
         end: statement?.end.offset,
         depth: _depth,
-      );
+      )..used = import?.isExport ?? false;
     }
 
     for (final statement in statements) {
@@ -273,7 +274,7 @@ class ModuleNames {
               DeclarationKind.import,
               statement.namedSpans[local],
               import: statement,
-              exported: exported,
+              exported: exported == 'default' ? null : exported,
             ),
           );
         case FunctionDeclaration(:final name, :final nameSpan, :final span):

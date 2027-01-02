@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`export { a, b as c } from './b.lah'`** exports names of another module. `default` stands for its
+  default export, and after `as` for the one of this module; `import { default as Card }` works, too.
+  `ImportStatement.isExport` tells such a statement from an import.
 - `PageCompiler.styles` decides which elements bring the collected CSS. `styleElement` is the default.
 
 ## 2.4.0
