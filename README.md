@@ -20,6 +20,13 @@ command, and it does not need Node.js.
 
 What each version brought. Its number leads to the release notes.
 
+### [2.5.0](docs/release-notes-v2.5.0.md) (2027-01-02)
+
+- Pages after the first one link their styles: a visit of five pages of the example shop weighs a
+  third less, and the next page is shown earlier.
+- `export { a } from './b.lah'`.
+- A benchmark of what a visitor downloads and waits for.
+
 ### [2.4.0](docs/release-notes-v2.4.0.md) (2027-01-02)
 
 - `view` shows one thing for each status of a query or an action: `idle`, `busy`, `error`, `success`.
