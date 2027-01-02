@@ -23,8 +23,11 @@ The shop in `examples/electronic_shop`, built by `lahg build` and compressed, on
 |---|---|---|
 | the first page | 21.0 KB | 21.1 KB |
 | five pages with their styles | 86.3 KB | 58.5 KB |
-| the first page is shown after | 308 ms | 306 ms |
-| the next page is shown after | 338 ms | 280 ms |
+| the first page is shown after | 292 ms | 292 ms |
+| the next page is shown after | 284 ms | 229 ms |
+
+The server answers as many requests per second as before, and about 10 % more for pages that link their
+styles.
 
 Somebody who looks at one page only loads 10 KB of styles for a second one that never comes, after the
 page is complete. An application with little CSS gains little: what is smaller than 4 KB stays in the
