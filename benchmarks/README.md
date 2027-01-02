@@ -8,7 +8,7 @@ cd benchmarks
 dart pub get
 (cd ../packages/lahg_render && dart run bin/build.dart)   # for "hydration"
 dart build cli --target bin/benchmark.dart --output build
-build/bundle/bin/benchmark --baseline baselines/v2.0.0.json --json out.json
+build/bundle/bin/benchmark --baseline baselines/v2.4.0.json --json out.json
 ```
 
 Compile it: a program started with `dart run` warms up for longer than most
