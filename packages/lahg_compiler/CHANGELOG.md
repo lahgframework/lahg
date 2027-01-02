@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.5.0
+## Unreleased
 
 - `PageCompiler.styles` decides which elements bring the collected CSS. `styleElement` is the default.
 
