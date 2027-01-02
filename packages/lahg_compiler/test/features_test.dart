@@ -502,7 +502,15 @@ void _duplicateExports() {
   for (final (source, message) in [
     ('export default function A() {}\nexport default A;', 'duplicate export'),
     ('export const a = 1;\nexport { a };', 'duplicate export'),
-    ("export { a } from './b.lah';", 'is not supported'),
+    ("export * from './b.lah';", 'name what is exported'),
+    (
+      "export { a } from './b.lah';\nexport { c as a } from './b.lah';",
+      'duplicate export',
+    ),
+    (
+      "export { default } from './b.lah';\nexport default 1;",
+      'duplicate export',
+    ),
     ('const a = -2 ** 2;', 'expected parentheses'),
   ]) {
     final result = compiler.compileDocument(source, filename: 'forms.lah');

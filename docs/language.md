@@ -16,7 +16,7 @@ otherwise.
 
 | | |
 |---|---|
-| modules | `import` of `.lah` and `.css` files, by relative path or `package:name/path`; `export const a = …`, `export { a, b as c }`, `export default App`, `export default function App() {}` |
+| modules | `import` of `.lah` and `.css` files, by relative path or `package:name/path`; `export const a = …`, `export { a, b as c }`, `export { a } from './b.lah'`, `export default App`, `export default function App() {}` |
 | declarations | `function`, `const`, `let`, `var`, arrow functions, destructuring with defaults and `...rest` (one level deep) |
 | statements | `if`, `for`, `for…of`, `for…in`, `while`, `do…while`, `break`, `continue`, `return`, `throw`, `try…catch…finally` |
 | expressions | literals, templates, `?:`, `&&`, `\|\|`, `??`, `?.`, spreads, computed keys, assignment, `++`, `**`, `typeof` |
@@ -33,7 +33,8 @@ of JavaScript: `JSON`, `Object`, `Date`, `console`, `window`, and the rest of `M
 an error; for some it says what to do instead. Prepare data in Dart, where all of this is easy, and
 pass it as props.
 
-`export { a } from './b.lah'` is missing too: import the names, and export them.
+`export * from './b.lah'` is missing too: name what is exported, as in
+`export { Card, default as Table } from './b.lah'`.
 
 ## Differences from JavaScript
 

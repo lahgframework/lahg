@@ -329,13 +329,14 @@ class IfStatement extends Statement
   final List<Statement> thenBranch
   final List<Statement>? elseBranch
 class ImportStatement extends Statement
-  ImportStatement({required String source, String? defaultName, Map<String, String> named = const {}, SourceSpan? sourceSpan, SourceSpan? defaultNameSpan, Map<String, SourceSpan> namedSpans = const {}, SourceSpan? span})
+  ImportStatement({required String source, String? defaultName, Map<String, String> named = const {}, SourceSpan? sourceSpan, SourceSpan? defaultNameSpan, Map<String, SourceSpan> namedSpans = const {}, bool isExport = false, SourceSpan? span})
   final Map<String, SourceSpan> namedSpans
   final Map<String, String> named
   final SourceSpan? defaultNameSpan
   final SourceSpan? sourceSpan
   final String source
   final String? defaultName
+  final bool isExport
 class InstanceFrame
   CycleReaction? lastReaction
   InstanceFrame(String key)

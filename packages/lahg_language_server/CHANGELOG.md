@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.5.0
+
+- `export { a } from './b.lah'` is understood: names that the other module does not export are
+  reported, and its names and files are completed.
+- A component that a module only passes on is completed with its props.
+
 ## 2.4.0
 
 - **Syntax errors of a whole file**, one for each function or constant that has any, and not only the

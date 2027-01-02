@@ -50,6 +50,19 @@ class ModuleMetadata {
     final exported = parser.exportedNames;
     final routes = <DeclaredRoute>[];
     for (final statement in statements) {
+      if (statement case ImportStatement(
+        isExport: true,
+        :final named,
+        :final namedSpans,
+      )) {
+        for (final name in const ['route', 'routes']) {
+          if (!named.containsKey(name)) continue;
+          throw _invalid(
+            '"$name" has to be written in the module that it is for',
+            namedSpans[name],
+          );
+        }
+      }
       if (statement is! VariableDeclaration) continue;
       final name = statement.name;
       if (name == null || !exported.contains(name)) continue;
